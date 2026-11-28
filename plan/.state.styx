@@ -1,6 +1,6 @@
 schema_version 7
 
-last_sync_at 2026-11-28T03:54:36.876339Z
+last_sync_at 2026-11-28T04:03:20.524454Z
 
 rule_versions (
     {id bindings.api, version 0}
@@ -74,6 +74,9 @@ rule_versions (
     {id bindings.optional, version 0}
     {id bindings.pagination, version 0}
     {id bindings.partial-models, version 1}
+    {id bindings.personal-data, version 0}
+    {id bindings.personal-inventory, version 0}
+    {id bindings.personal-masking, version 0}
     {id bindings.pipeline, version 1}
     {id bindings.pipeline-binder, version 0}
     {id bindings.pipeline-expressions, version 3}
@@ -362,6 +365,8 @@ rule_versions (
     {id napi.naming, version 5}
     {id napi.notices, version 0}
     {id napi.packages, version 1}
+    {id napi.personal-data, version 0}
+    {id napi.personal-data-terse, version 0}
     {id napi.pipeline-table-names, version 0}
     {id napi.platform-loading, version 0}
     {id napi.promises, version 0}
@@ -376,6 +381,38 @@ rule_versions (
     {id napi.transactions, version 4}
     {id napi.typing, version 1}
     {id napi.values, version 2}
+    {id personal.activity, version 0}
+    {id personal.anonymizer, version 0}
+    {id personal.as-data, version 0}
+    {id personal.boundary, version 0}
+    {id personal.catalog, version 0}
+    {id personal.category, version 0}
+    {id personal.checks, version 0}
+    {id personal.completeness, version 0}
+    {id personal.drift, version 0}
+    {id personal.erase, version 0}
+    {id personal.erase-function, version 0}
+    {id personal.erasure, version 0}
+    {id personal.export, version 0}
+    {id personal.export-function, version 0}
+    {id personal.field, version 0}
+    {id personal.frozen, version 0}
+    {id personal.function-security, version 0}
+    {id personal.guide, version 0}
+    {id personal.inventory, version 0}
+    {id personal.key, version 0}
+    {id personal.mask-debug, version 0}
+    {id personal.mask-errors, version 0}
+    {id personal.mask-logs, version 0}
+    {id personal.mask-values, version 0}
+    {id personal.not-secret, version 0}
+    {id personal.opt-out, version 0}
+    {id personal.pseudonymise, version 0}
+    {id personal.records, version 0}
+    {id personal.retention-clock, version 0}
+    {id personal.subject, version 0}
+    {id personal.sweep, version 0}
+    {id personal.verify, version 0}
     {id pipeline.compose, version 2}
     {id pipeline.described, version 1}
     {id pipeline.qualify, version 5}
@@ -392,6 +429,8 @@ rule_versions (
     {id python.lifecycle, version 4}
     {id python.naming, version 4}
     {id python.package, version 0}
+    {id python.personal-data, version 0}
+    {id python.personal-data-classes, version 0}
     {id python.pipeline, version 1}
     {id python.raw, version 0}
     {id python.records, version 1}
@@ -1036,6 +1075,18 @@ derived_priorities (
     {id pair-deletion, priority 3, derived_at 2026-09-06T16:36:02.710141Z}
     {id parameter-wire-types, priority 1, derived_at 2026-09-06T16:36:02.710141Z}
     {id perf-drizzle, priority 0, derived_at 2026-11-28T02:23:08.61685Z}
+    {id personal-data.anonymizer, priority 3, derived_at 2026-11-28T04:03:20.524454Z}
+    {id personal-data.api, priority 3, derived_at 2026-11-28T04:03:20.524454Z}
+    {id personal-data.bindings, priority 3, derived_at 2026-11-28T04:03:20.524454Z}
+    {id personal-data.database, priority 3, derived_at 2026-11-28T04:03:20.524454Z}
+    {id personal-data.declare, priority 1, derived_at 2026-11-28T04:03:20.524454Z}
+    {id personal-data.inventory, priority 2, derived_at 2026-11-28T04:03:20.524454Z}
+    {id personal-data.masking, priority 3, derived_at 2026-11-28T04:03:20.524454Z}
+    {id personal-data.napi, priority 3, derived_at 2026-11-28T04:03:20.524454Z}
+    {id personal-data.napi-terse, priority 3, derived_at 2026-11-28T04:03:20.524454Z}
+    {id personal-data.python, priority 3, derived_at 2026-11-28T04:03:20.524454Z}
+    {id personal-data.python-classes, priority 3, derived_at 2026-11-28T04:03:20.524454Z}
+    {id personal-data.retention, priority 3, derived_at 2026-11-28T04:03:20.524454Z}
     {id personal-data.spec, priority 0, derived_at 2026-11-28T03:54:36.876339Z}
     {id pg-query-18, priority 0, derived_at 2026-10-09T14:17:42.819993Z}
     {id pg-query-19, priority 0, derived_at 2026-10-09T14:17:42.819993Z}
@@ -3498,6 +3549,7 @@ impl_evidence (
         {impl_name main, rule exec.stream}
         {impl_name main, rule exec.stream.decode}
     )}
+    {id personal-data.declare}
     {id pipeline-model-read-casts, covered_rules (
         exec.verify
         pipeline.terminal
