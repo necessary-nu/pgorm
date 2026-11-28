@@ -84,7 +84,7 @@ rust_decimal = { version = "1.43", features = ["db-tokio-postgres"], default-fea
 # the revision is held the same way: pgorm-sql-check, pgorm-codegen and
 # pgorm-query's oracle name the same commit, and tests/fork_pin_tests.rs holds
 # every declaration and every committed lockfile to it.
-pgsql-syntax = { git = "https://github.com/necessary-nu/pgsql-rs.git", rev = "9f15dec2433c4139117f68392b9b3b61b154bb6b" }
+pgsql-syntax = { git = "https://github.com/necessary-nu/pgsql-rs.git", rev = "9d05b5aea0abf5e6ed1f9b4b594c85db09065316" }
 pgorm-macros = { version = "0.2.0", path = "pgorm-macros", default-features = false }
 pgorm-sql-check = { version = "0.2.0", path = "pgorm-sql-check" }
 pgorm-sql-macro = { version = "0.2.0", path = "pgorm-sql-macro" }
