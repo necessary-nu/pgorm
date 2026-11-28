@@ -15,11 +15,13 @@ import {
   LifecycleError,
   Pool,
   type Queryable,
+  type RowStream,
   STATEMENT_CACHE_CHANNEL,
   TimeoutError,
   type Transaction,
   Value,
 } from "../lib/index.js";
+import { native } from "../lib/operations.js";
 import { dsn, holdTransaction, runFixture, same, scratchDatabase, tlsCa } from "./support.ts";
 
 let database: { dsn: string; drop(): Promise<void> } | undefined;
@@ -714,7 +716,7 @@ test("a signal bounds a pool's own statement and acquisition", async () => {
   assert.equal((await held.one("SELECT 8 AS n")).n, 8);
 });
 
-// [spec:pgorm:req:bindings.streams+2/test]
+// [spec:pgorm:req:bindings.streams+3/test]
 test("a stream yields its rows one per pull and returns its connection after the last", async () => {
   await using single = new Pool(scratch(), { maxSize: 1, acquireTimeout: 1000 });
   const rows = [];
@@ -729,7 +731,7 @@ test("a stream yields its rows one per pull and returns its connection after the
   assert.equal(tagged.closed, true);
 });
 
-// [spec:pgorm:req:bindings.streams+2/test]
+// [spec:pgorm:req:bindings.streams+3/test]
 test("the rows a stream took before a decode error or a database error reach the program first", async () => {
   await using single = new Pool(scratch(), { maxSize: 1, acquireTimeout: 1000 });
   const decoded: string[] = [];
@@ -752,7 +754,7 @@ test("the rows a stream took before a decode error or a database error reach the
   assert.equal((await single.one("SELECT 13 AS n")).n, 13);
 });
 
-// [spec:pgorm:req:bindings.streams+2/test]
+// [spec:pgorm:req:bindings.streams+3/test]
 test("leaving a stream early releases its connection", async () => {
   await using single = new Pool(scratch(), { maxSize: 1, acquireTimeout: 1000 });
   let seen = 0;
@@ -768,7 +770,7 @@ test("leaving a stream early releases its connection", async () => {
   assert.equal((await single.one("SELECT 11 AS n")).n, 11);
 });
 
-// [spec:pgorm:req:bindings.streams+2/test]
+// [spec:pgorm:req:bindings.streams+3/test]
 test("a connection's stream holds the connection, freeing it at the end and discarding it if left early", async () => {
   const connection = await pool().acquire();
   const stream = connection.stream("SELECT generate_series(1, 3) AS n");
@@ -786,7 +788,135 @@ test("a connection's stream holds the connection, freeing it at the end and disc
   await connection.close();
 });
 
-// [spec:pgorm:req:bindings.streams+2/test]
+interface Crossings {
+  batches: number;
+  ends: number;
+}
+
+/** The addon's batch pulls and end reports the streams `use` reads make, counted as they happen. */
+async function counted(use: (calls: Crossings) => Promise<void>): Promise<Crossings> {
+  const calls = { batches: 0, ends: 0 };
+  const { streamNext, streamEnd } = native;
+  native.streamNext = (...args: unknown[]) => {
+    calls.batches += 1;
+    return streamNext(...args);
+  };
+  native.streamEnd = (...args: unknown[]) => {
+    calls.ends += 1;
+    return streamEnd(...args);
+  };
+  try {
+    await use(calls);
+  } finally {
+    Object.assign(native, { streamNext, streamEnd });
+  }
+  return calls;
+}
+
+// [spec:pgorm:req:bindings.streams+3/test]
+test("a batch that met the stream's end carries it, and the pull after its last row reports it with no batch pulled", async () => {
+  const connection = await pool().acquire();
+  const one = await counted(async () => {
+    const stream = connection.stream("SELECT 7 AS n");
+    assert.deepEqual(await stream.next(), { done: false, value: { n: 7 } });
+    await assert.rejects(connection.query("SELECT 1"), lifecycle(/busy/));
+    assert.deepEqual(await stream.next(), { done: true, value: undefined });
+    assert.equal(stream.closed, true);
+  });
+  assert.deepEqual(one, { batches: 1, ends: 1 });
+  assert.equal(connection.closed, false);
+  assert.equal((await connection.one("SELECT 14 AS n")).n, 14);
+  const many = await counted(async (calls) => {
+    const stream = connection.stream("SELECT generate_series(1, 128) AS n");
+    const seen: unknown[] = [];
+    for (let at = 0; at < 128; at += 1) seen.push((await stream.next()).value?.n);
+    assert.deepEqual(seen, Array.from({ length: 128 }, (_, at) => at + 1));
+    await assert.rejects(connection.query("SELECT 1"), lifecycle(/busy/));
+    const pulled = calls.batches;
+    assert.deepEqual(await stream.next(), { done: true, value: undefined });
+    assert.equal(calls.batches, pulled);
+  });
+  assert.equal(many.ends, 1);
+  assert.equal(connection.closed, false);
+  assert.equal((await connection.one("SELECT 15 AS n")).n, 15);
+  await connection.close();
+});
+
+// [spec:pgorm:req:bindings.streams+3/test]
+test("a failure a batch met after its rows is reported after them with no batch pulled", async () => {
+  await using single = new Pool(scratch(), { maxSize: 1, acquireTimeout: 1000 });
+  const seen: unknown[] = [];
+  const failed = await counted(async () => {
+    await assert.rejects(
+      async () => {
+        for await (const row of single.stream("SELECT CASE WHEN n = 3 THEN 1 / (n - 3) ELSE n END AS n FROM generate_series(1, 3) AS n")) {
+          seen.push(row.n);
+        }
+      },
+      (error: unknown) => error instanceof DatabaseError && error.sqlstate === "22012",
+    );
+  });
+  assert.deepEqual(seen, [1, 2]);
+  assert.deepEqual(failed, { batches: 1, ends: 1 });
+  assert.equal((await single.one("SELECT 16 AS n")).n, 16);
+  const decoded: string[] = [];
+  const refused = await counted(async () => {
+    await assert.rejects(async () => {
+      for await (const row of single.stream("SELECT CASE WHEN n < 3 THEN n::numeric ELSE 1e-40 END AS v FROM generate_series(1, 4) AS n")) {
+        decoded.push(String(row.v));
+      }
+    }, DecodeError);
+  });
+  assert.deepEqual(decoded, ["1", "2"]);
+  assert.deepEqual(refused, { batches: 1, ends: 1 });
+  assert.equal((await single.one("SELECT 17 AS n")).n, 17);
+});
+
+// [spec:pgorm:req:bindings.streams+3/test]
+test("a close between a batch that carried the end and the next pull drops its rows and reports the close", async () => {
+  for (const close of ["connection", "pool"] as const) {
+    const closing = new Pool(scratch(), { maxSize: 1 });
+    const connection = await closing.acquire();
+    const crossed = await counted(async () => {
+      const stream = connection.stream("SELECT generate_series(1, 3) AS n");
+      assert.deepEqual((await stream.next()).value, { n: 1 });
+      await within(close === "connection" ? connection.close() : closing.close());
+      await assert.rejects(stream.next(), lifecycle(close === "connection" ? /connection is closed/ : /pool is closed/));
+      assert.equal(stream.closed, true);
+      assert.deepEqual(await stream.next(), { done: true, value: undefined });
+    });
+    assert.deepEqual(crossed, { batches: 1, ends: 1 });
+    await closing.close();
+  }
+  let stream: RowStream | undefined;
+  await assert.rejects(
+    pool().transaction(async (tx) => {
+      stream = tx.stream("SELECT generate_series(1, 3) AS n");
+      assert.deepEqual((await stream.next()).value, { n: 1 });
+    }),
+    lifecycle(/busy/),
+  );
+  assert.ok(stream);
+  await assert.rejects(stream.next(), lifecycle(/closed/));
+  assert.equal(stream.closed, true);
+});
+
+// [spec:pgorm:req:bindings.streams+3/test]
+test("a transaction's stream reserves it until the pull that reports the end its last batch carried", async () => {
+  await pool().transaction(async (tx) => {
+    const crossed = await counted(async () => {
+      const stream = tx.stream("SELECT generate_series(1, 2) AS n");
+      assert.deepEqual((await stream.next()).value, { n: 1 });
+      assert.deepEqual((await stream.next()).value, { n: 2 });
+      await assert.rejects(tx.one("SELECT 1 AS one"), lifecycle(/busy/));
+      assert.deepEqual(await stream.next(), { done: true, value: undefined });
+    });
+    assert.deepEqual(crossed, { batches: 1, ends: 1 });
+    assert.equal((await tx.one("SELECT 18 AS n")).n, 18);
+  });
+});
+
+// [spec:pgorm:req:bindings.streams+3/test]
 test("a stream holds the server back while nothing pulls", async () => {
   await using streaming = new Pool(scratch(), { maxSize: 2 });
   const marker = `held back ${process.pid}`;
@@ -804,7 +934,7 @@ test("a stream holds the server back while nothing pulls", async () => {
   await stream.close();
 });
 
-// [spec:pgorm:req:bindings.streams+2/test]
+// [spec:pgorm:req:bindings.streams+3/test]
 // [spec:pgorm:req:bindings.cancellation/test]
 test("closing a pool ends an idle stream and an idle transaction without waiting for them", async () => {
   const closing = new Pool(scratch(), { maxSize: 2 });

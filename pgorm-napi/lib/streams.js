@@ -1,7 +1,7 @@
 // @ts-check
 
 // Row streams over a pool's or a connection's connection.
-// [spec:pgorm:req:bindings.streams+2]
+// [spec:pgorm:req:bindings.streams+3]
 
 import { LifecycleError } from "./errors.js";
 import { abortable, native, queryOptions, row, TRUSTED } from "./operations.js";
@@ -56,6 +56,11 @@ export class RowStream {
    */
   #batch = [];
   #at = 0;
+  /**
+   * Whether the addon's last batch met what follows its rows, the stream's
+   * end or a failure, which `native.streamEnd` reports once they are yielded.
+   */
+  #last = false;
   /** @type {Decode} */
   #decode = row;
   #tagged;
@@ -96,7 +101,8 @@ export class RowStream {
     if (this.#pulling) throw new LifecycleError("the stream is busy: one row is pulled at a time");
     this.#pulling = true;
     try {
-      if (this.#at < this.#batch.length && native.streamPullable(this.#native)) {
+      const held = this.#at < this.#batch.length && native.streamPullable(this.#native);
+      if (held || this.#last) {
         const signal = this.#signal;
         if (signal !== undefined) {
           signal.throwIfAborted();
@@ -105,7 +111,11 @@ export class RowStream {
           await undefined;
           signal.throwIfAborted();
         }
-        return this.#item(this.#batch[this.#at++]);
+        if (held) return this.#item(this.#batch[this.#at++]);
+        this.#batch = [];
+        native.streamEnd(this.#native);
+        await this.#finish(false);
+        return { done: true, value: undefined };
       }
       this.#batch = [];
       return await abortable(this.#signal, async (token) => {
@@ -115,9 +125,9 @@ export class RowStream {
           await this.#finish(false);
           return { done: true, value: undefined };
         }
-        const [rows, names, kinds] = batch;
+        const [rows, names, kinds, last] = batch;
         if (names) [this.#names, this.#kinds] = [names, kinds];
-        [this.#batch, this.#at] = [rows, 1];
+        [this.#batch, this.#at, this.#last] = [rows, 1, last];
         return this.#item(rows[0]);
       });
     } catch (error) {

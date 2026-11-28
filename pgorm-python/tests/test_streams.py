@@ -8,6 +8,31 @@ import unittest
 import pgorm as p
 
 
+class Counted:
+    """A native stream whose batch pulls and end reports are counted."""
+
+    def __init__(self, native):
+        self.native = native
+        self.batches = 0
+        self.ends = 0
+
+    def next(self):
+        self.batches += 1
+        return self.native.next()
+
+    def end(self):
+        self.ends += 1
+        return self.native.end()
+
+    def __getattr__(self, name):
+        return getattr(self.native, name)
+
+
+def counted(rows):
+    rows._native = Counted(rows._native)
+    return rows
+
+
 class StreamTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.pool = p.Pool(os.environ["PGORM_TEST_DSN"], max_size=1, acquire_timeout=0.5)
@@ -15,7 +40,7 @@ class StreamTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         await asyncio.wait_for(self.pool.close(), 2)
 
-    # [spec:pgorm:req:bindings.streams+2/test]
+    # [spec:pgorm:req:bindings.streams+3/test]
     async def test_stream_exhaustion_releases_pool_lease(self):
         stream = await self.pool.stream(p.RawSQL("SELECT generate_series(1, 20) AS n"))
         with self.assertRaises(p.TimeoutError):
@@ -24,7 +49,7 @@ class StreamTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(stream.closed)
         self.assertTrue(await self.pool.ping())
 
-    # [spec:pgorm:req:bindings.streams+2/test]
+    # [spec:pgorm:req:bindings.streams+3/test]
     async def test_connection_stream_reserves_and_releases_owner(self):
         async with self.pool.connection() as connection:
             before = await connection.one(p.RawSQL("SELECT pg_backend_pid() AS pid"))
@@ -35,7 +60,7 @@ class StreamTests(unittest.IsolatedAsyncioTestCase):
             after = await connection.one(p.RawSQL("SELECT pg_backend_pid() AS pid"))
             self.assertEqual(before["pid"], after["pid"])
 
-    # [spec:pgorm:req:bindings.streams+2/test]
+    # [spec:pgorm:req:bindings.streams+3/test]
     async def test_early_close_discards_incomplete_query(self):
         async with self.pool.connection() as connection:
             before = (await connection.one(p.RawSQL("SELECT pg_backend_pid() AS pid")))["pid"]
@@ -59,7 +84,7 @@ class StreamTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 await pool.close()
 
-    # [spec:pgorm:req:bindings.streams+2/test]
+    # [spec:pgorm:req:bindings.streams+3/test]
     async def test_stream_abandonment_releases_without_async_cleanup(self):
         rows = await self.pool.stream(p.RawSQL("SELECT generate_series(1, 1000000) AS n"))
         self.assertEqual((await anext(rows))["n"], 1)
@@ -67,7 +92,7 @@ class StreamTests(unittest.IsolatedAsyncioTestCase):
         gc.collect()
         self.assertTrue(await asyncio.wait_for(self.pool.ping(), 1))
 
-    # [spec:pgorm:req:bindings.streams+2/test]
+    # [spec:pgorm:req:bindings.streams+3/test]
     async def test_decode_failure_is_not_stream_exhaustion(self):
         rows = await self.pool.stream(p.RawSQL("SELECT timetz '12:00+02' AS n"))
         with self.assertRaises(p.DecodeError):
@@ -75,7 +100,7 @@ class StreamTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(rows.closed)
         self.assertTrue(await self.pool.ping())
 
-    # [spec:pgorm:req:bindings.streams+2/test]
+    # [spec:pgorm:req:bindings.streams+3/test]
     async def test_database_failure_keeps_sqlstate(self):
         with self.assertRaises(p.DatabaseError) as caught:
             rows = await self.pool.stream(p.RawSQL("SELECT 1/0 AS n"))
@@ -132,7 +157,7 @@ class StreamTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(rows.closed)
         self.assertTrue(await asyncio.wait_for(self.pool.ping(), 1))
 
-    # [spec:pgorm:req:bindings.streams+2/test]
+    # [spec:pgorm:req:bindings.streams+3/test]
     async def test_late_database_error_preserves_prior_rows(self):
         query = p.RawSQL("SELECT CASE WHEN n=3 THEN 1/(n-3) ELSE n END AS n FROM generate_series(1, 3) AS n")
         rows = await self.pool.stream(query)
@@ -143,7 +168,7 @@ class StreamTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(caught.exception.sqlstate, "22012")
         self.assertTrue(await self.pool.ping())
 
-    # [spec:pgorm:req:bindings.streams+2/test]
+    # [spec:pgorm:req:bindings.streams+3/test]
     async def test_rows_before_a_decode_failure_come_first(self):
         rows = await self.pool.stream(p.RawSQL(
             "SELECT CASE WHEN n < 3 THEN n::numeric ELSE 1e-40 END AS v FROM generate_series(1, 4) AS n"
@@ -156,7 +181,7 @@ class StreamTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(rows.closed)
         self.assertTrue(await self.pool.ping())
 
-    # [spec:pgorm:req:bindings.streams+2/test]
+    # [spec:pgorm:req:bindings.streams+3/test]
     async def test_owner_close_drops_held_rows(self):
         for close_pool in (False, True):
             pool = p.Pool(os.environ["PGORM_TEST_DSN"], max_size=1)
@@ -170,6 +195,94 @@ class StreamTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(rows.closed)
             finally:
                 await pool.close()
+
+    # [spec:pgorm:req:bindings.streams+3/test]
+    async def test_batch_end_needs_no_further_pull(self):
+        async with self.pool.connection() as connection:
+            rows = counted(await connection.stream(p.RawSQL("SELECT 7 AS n")))
+            self.assertEqual((await anext(rows))["n"], 7)
+            with self.assertRaises(p.LifecycleError):
+                await connection.ping()
+            with self.assertRaises(StopAsyncIteration):
+                await anext(rows)
+            self.assertEqual((rows._native.batches, rows._native.ends), (1, 1))
+            self.assertTrue(rows.closed)
+            self.assertFalse(connection.closed)
+            self.assertTrue(await connection.ping())
+            rows = counted(await connection.stream(p.RawSQL("SELECT generate_series(1, 128) AS n")))
+            self.assertEqual([(await anext(rows))["n"] for _ in range(128)], list(range(1, 129)))
+            with self.assertRaises(p.LifecycleError):
+                await connection.ping()
+            pulled = rows._native.batches
+            with self.assertRaises(StopAsyncIteration):
+                await anext(rows)
+            self.assertEqual((rows._native.batches, rows._native.ends), (pulled, 1))
+            self.assertTrue(await connection.ping())
+
+    # [spec:pgorm:req:bindings.streams+3/test]
+    async def test_batch_failure_follows_rows_without_pull(self):
+        rows = counted(await self.pool.stream(p.RawSQL(
+            "SELECT CASE WHEN n = 3 THEN 1 / (n - 3) ELSE n END AS n FROM generate_series(1, 3) AS n"
+        )))
+        seen = []
+        with self.assertRaises(p.DatabaseError) as caught:
+            async for row in rows:
+                seen.append(row["n"])
+        self.assertEqual(caught.exception.sqlstate, "22012")
+        self.assertEqual(seen, [1, 2])
+        self.assertEqual((rows._native.batches, rows._native.ends), (1, 1))
+        self.assertTrue(await self.pool.ping())
+        rows = counted(await self.pool.stream(p.RawSQL(
+            "SELECT CASE WHEN n < 3 THEN n::numeric ELSE 1e-40 END AS v FROM generate_series(1, 4) AS n"
+        )))
+        decoded = []
+        with self.assertRaises(p.DecodeError):
+            async for row in rows:
+                decoded.append(str(row["v"]))
+        self.assertEqual(decoded, ["1", "2"])
+        self.assertEqual((rows._native.batches, rows._native.ends), (1, 1))
+        self.assertTrue(await self.pool.ping())
+
+    # [spec:pgorm:req:bindings.streams+3/test]
+    async def test_close_before_carried_end_reports_close(self):
+        for close_pool in (False, True):
+            pool = p.Pool(os.environ["PGORM_TEST_DSN"], max_size=1)
+            try:
+                connection = await pool.acquire()
+                rows = counted(await connection.stream(p.RawSQL("SELECT generate_series(1, 3) AS n")))
+                self.assertEqual((await anext(rows))["n"], 1)
+                await asyncio.wait_for(pool.close() if close_pool else connection.close(), 1)
+                with self.assertRaisesRegex(p.LifecycleError, "pool is closed" if close_pool else "connection is closed"):
+                    await anext(rows)
+                self.assertTrue(rows.closed)
+                self.assertEqual((rows._native.batches, rows._native.ends), (1, 1))
+                with self.assertRaises(StopAsyncIteration):
+                    await anext(rows)
+            finally:
+                await pool.close()
+        rows = None
+        with self.assertRaises(p.LifecycleError):
+            async with self.pool.connection() as connection:
+                async with connection.transaction() as tx:
+                    rows = await tx.stream(p.RawSQL("SELECT generate_series(1, 3) AS n"))
+                    self.assertEqual((await anext(rows))["n"], 1)
+        assert rows is not None
+        with self.assertRaisesRegex(p.LifecycleError, "closed"):
+            await anext(rows)
+        self.assertTrue(rows.closed)
+
+    # [spec:pgorm:req:bindings.streams+3/test]
+    async def test_transaction_stream_reserved_until_end_reported(self):
+        async with self.pool.connection() as connection:
+            async with connection.transaction() as tx:
+                rows = counted(await tx.stream(p.RawSQL("SELECT generate_series(1, 2) AS n")))
+                self.assertEqual([(await anext(rows))["n"], (await anext(rows))["n"]], [1, 2])
+                with self.assertRaises(p.LifecycleError):
+                    await tx.one(p.RawSQL("SELECT 1 AS one"))
+                with self.assertRaises(StopAsyncIteration):
+                    await anext(rows)
+                self.assertEqual((rows._native.batches, rows._native.ends), (1, 1))
+                self.assertEqual((await tx.one(p.RawSQL("SELECT 18 AS n")))["n"], 18)
 
     # [spec:pgorm:req:python.runtime+2/test]
     async def test_foreign_loop_does_not_consume_stream(self):
