@@ -17,7 +17,7 @@ use crate::{
 /// its own rows, a disjoint one's, makes of it.
 pub(crate) type RowDecode = Arc<dyn Fn(pgorm_driver::Row) -> PyResult<Py<PyAny>> + Send + Sync>;
 
-// [spec:pgorm:req:bindings.streams+2]
+// [spec:pgorm:req:bindings.streams+3]
 // [spec:pgorm:req:bindings.cancellation]
 #[pyclass(name = "_Stream", module = "pgorm._native", frozen)]
 pub(crate) struct NativeStream {
@@ -42,7 +42,9 @@ impl fmt::Debug for NativeStream {
 
 #[pymethods]
 impl NativeStream {
-    /// The rows the pull took, at least one, or `None` at the end.
+    /// The rows the pull took, at least one, and whether they are the
+    /// stream's last, whose end or failure `end` then reports; or `None` at
+    /// the end.
     fn next<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         self.state.connection().pool.check_owner(py)?;
         let (state, decode) = (self.state.clone(), self.decode.clone());
@@ -54,7 +56,7 @@ impl NativeStream {
                 })
                 .await
                 .py()?;
-            let Some(rows) = pulled.transpose()? else {
+            let Some(pgorm_bindings::Batch { rows, last }) = pulled.transpose()? else {
                 return Ok(None);
             };
             Python::attach(|py| {
@@ -65,8 +67,18 @@ impl NativeStream {
                     })
                     .collect::<PyResult<Vec<_>>>()
             })
-            .map(Some)
+            .map(|rows| Some((rows, last)))
         })
+    }
+
+    /// What follows the rows of a batch `next` marked the stream's last,
+    /// reported at once: nothing at the end, which releases what the stream
+    /// holds, or the failure raised; once the stream, its connection, its
+    /// pool or its transaction has closed, what a pull then reports.
+    // [spec:pgorm:req:bindings.streams+3]
+    fn end(&self, py: Python<'_>) -> PyResult<()> {
+        self.state.connection().pool.check_owner(py)?;
+        self.state.end().py()?
     }
 
     /// Whether a pull could give a row, which `RowStream` asks before
@@ -127,7 +139,7 @@ impl Source {
     }
 }
 
-// [spec:pgorm:req:bindings.streams+2]
+// [spec:pgorm:req:bindings.streams+3]
 pub(crate) fn open<'py>(
     py: Python<'py>,
     source: Source,

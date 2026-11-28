@@ -547,7 +547,7 @@ closed, and a transaction by the block or callback it was opened for ending.
 > entity's write that reads back no row, pgorm's `RecordNotFound`, is a
 > `DecodeError` too.
 
-> [spec:pgorm:req:bindings.streams+2]
+> [spec:pgorm:req:bindings.streams+3]
 > `stream` on a pool or a connection MUST give an async iterator over a
 > statement's rows through pgorm's `query_raw`, each pull giving one row. The
 > binding takes the rows from the runtime a batch at a time and yields each
@@ -556,27 +556,30 @@ closed, and a transaction by the block or callback it was opened for ending.
 > and at most twice as many as the batch before it after that, up to 256,
 > and no further row once it holds 1 MiB of row data. What a stream reads
 > ahead of the program is so one bounded batch, and the driver's bounded
-> buffer and the socket hold the server back while nothing pulls. A row a
-> batch holds is yielded only while a pull could still give one: once the
-> stream, its connection, its pool or its transaction has closed, the next
-> pull reports what a pull then reports. A second pull while one is pending
-> is refused. The stream holds its connection until its last row, which
-> frees it, or until it is closed or abandoned early, which discards the
-> connection if rows remained, a batch's rows not yet given included. A
-> pool's stream holds a connection of its own; a connection's stream
-> reserves that connection, which refuses other work meanwhile. A decode
-> error ends the stream as an error, never as its end, and a database error
-> keeps its SQLSTATE; the rows before either reach the program first, in
-> order.
+> buffer and the socket hold the server back while nothing pulls. A batch
+> that met what follows its rows, the stream's end or a failure, carries it,
+> and the pull after the batch's last row reports it without waiting on the
+> runtime. A batch's rows, and what it carries, reach the program only while
+> a pull could still reach them: once the stream, its connection, its pool
+> or its transaction has closed, the next pull reports what a pull then
+> reports. A second pull while one is pending is refused. The stream holds
+> its connection until the pull that reports its end, which frees it, or
+> until it is closed or abandoned early, which discards the connection if
+> rows remained, a batch's rows not yet given included. A pool's stream
+> holds a connection of its own; a connection's stream reserves that
+> connection, which refuses other work meanwhile. A decode error ends the
+> stream as an error, never as its end, and a database error keeps its
+> SQLSTATE; the rows before either reach the program first, in order.
 >
 > `stream` on a transaction or a savepoint MUST give the same iterator through
 > pgorm's `query_raw` on the `DatabaseTransaction`, opened by the closure
 > transaction's task (`bindings.transactions`) and reserving the transaction
-> until its last row: the transaction refuses other work meanwhile with a
-> `LifecycleError`, and its scope ending while the stream is open, or the
-> stream closed or abandoned with rows remaining, discards the transaction
-> with its connection, nothing committed. A model's, a graph's and a disjoint
-> read's `stream` take a transaction as they take a connection.
+> until the pull that reports the stream's end: the transaction refuses
+> other work meanwhile with a `LifecycleError`, and its scope ending while
+> the stream is open, or the stream closed or abandoned with rows remaining,
+> discards the transaction with its connection, nothing committed. A model's,
+> a graph's and a disjoint read's `stream` take a transaction as they take a
+> connection.
 
 > [spec:pgorm:req:bindings.transactions+3]
 > Transactions MUST open only through the language's scoped form on a pool or

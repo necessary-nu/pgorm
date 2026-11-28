@@ -1,14 +1,15 @@
 //! Row streams: pgorm's `query_raw` row stream, pulled a batch of rows at a
 //! time, so the driver's bounded buffer and the socket hold back the server
 //! while the language is not asking for rows, and the language crosses into
-//! the runtime once per batch rather than once per row.
+//! the runtime once per batch rather than once per row, and not again for the
+//! end, or a failure, its last batch met.
 
 use std::{fmt, pin::Pin, sync::Arc};
 
 use futures_util::{FutureExt, TryStreamExt};
 use pgorm::{ConnectionMut, SqlText, Writes, pgorm_query::Value};
 use pgorm_driver::{Row, RowStream, types::ToSql};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OwnedMutexGuard};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -18,6 +19,7 @@ use crate::{
 };
 
 const STREAM_CLOSED: &str = "the stream is closed";
+const TRANSACTION_CLOSED: &str = "the transaction is closed";
 
 /// The most rows a stream's first pull takes, so its first row waits on the
 /// decoding of few others. Each later pull may take twice as many as the one
@@ -52,8 +54,8 @@ impl<O: Send + Sync + 'static> Hold<O> {
     }
 }
 
-/// What a pull met after the rows it took, which the next pull reports, so
-/// the rows before it reach the language first.
+/// What a pull met after the rows it took, which the language reports once
+/// it has yielded them, so the rows before it reach the program first.
 enum Ahead<E> {
     End,
     Failed(pgorm_driver::Error),
@@ -69,7 +71,29 @@ struct Active<O, E> {
     limit: usize,
 }
 
-/// A stream, which holds its connection or transaction until a pull finds
+/// The open result a pull took, and the slot it goes back to.
+type Taken<O, E> = (OwnedMutexGuard<Option<Active<O, E>>>, Active<O, E>);
+
+/// The rows one pull took, at least one, and whether they are the stream's
+/// last: whether the pull met what follows them, the end or a failure,
+/// which [`StreamState::end`] reports without waiting on the runtime.
+#[derive(Debug)]
+pub struct Batch<T> {
+    /// The rows, as the pull's decode read each.
+    pub rows: Vec<T>,
+    /// Whether the pull met what follows the rows.
+    pub last: bool,
+}
+
+/// What a pull gives for what it met before any row of its own: nothing at
+/// the end, and a row's refusal in place of the batch.
+fn pulled<T, E>(
+    reached: Result<Result<(), E>, Failure>,
+) -> Result<Option<Result<Batch<T>, E>>, Failure> {
+    reached.map(|reached| reached.err().map(Err))
+}
+
+/// A stream, which holds its connection or transaction until a pull reports
 /// its end, or its close; `E` is what its rows' decode refuses with.
 pub struct StreamState<O = (), E = Failure> {
     connection: Arc<ConnectionState<O>>,
@@ -125,7 +149,7 @@ impl<O: Send + Sync + 'static, E: Send + 'static> StreamState<O, E> {
 
     /// `sql`'s rows on the connection `operation` took, which the stream
     /// holds until its last row.
-    // [spec:pgorm:req:bindings.streams+2]
+    // [spec:pgorm:req:bindings.streams+3]
     pub async fn on_connection<P: ToSql + Send + Sync + 'static>(
         operation: Operation<O>,
         sql: String,
@@ -165,7 +189,7 @@ impl<O: Send + Sync + 'static, E: Send + 'static> StreamState<O, E> {
     /// `sql`'s rows in the transaction `state`, the stream holding the lock
     /// taken as the language opened it until its last row. A statement the
     /// server refuses leaves the transaction as any failed statement does.
-    // [spec:pgorm:req:bindings.streams+2]
+    // [spec:pgorm:req:bindings.streams+3]
     pub async fn in_transaction<P: ToSql + Send + Sync + 'static>(
         state: &Arc<State<O>>,
         lock: tokio::sync::OwnedMutexGuard<()>,
@@ -238,21 +262,11 @@ impl<O: Send + Sync + 'static, E: Send + 'static> StreamState<O, E> {
             || self.connection.is_closed())
     }
 
-    /// The next rows, at least one, as `decode` reads each, or `None` at the
-    /// end, which releases what the stream holds. A pull waits for one row,
-    /// then takes the rows already received, up to its limit, without
-    /// waiting for more. What it meets after them, the end, a failure or a
-    /// row `decode` refuses, is the next pull's, which reports it as a pull
-    /// meeting it first does. A row `decode` refuses, a failure or a pull
-    /// cut off discards what the stream holds, its state unknown; one the
-    /// server ended the statement with leaves it known, as the last row
-    /// does: a transaction's is aborted, and its commit reports so.
-    // [spec:pgorm:req:bindings.streams+2]
-    pub async fn next<T>(
-        &self,
-        cancel: &CancellationToken,
-        mut decode: impl FnMut(Row) -> Result<T, E>,
-    ) -> Result<Option<Result<Vec<T>, E>>, Failure> {
+    /// The stream's open result, taken for a pull, with the slot it goes
+    /// back to, or `None` once the stream has ended. Refused once the stream,
+    /// its connection, its pool or its transaction has closed, and while
+    /// another pull holds it.
+    fn take(&self) -> Result<Option<Taken<O, E>>, Failure> {
         self.connection.ensure_open()?;
         if self.cancelled.is_cancelled() {
             return Err(Failure::Lifecycle(STREAM_CLOSED.to_owned()));
@@ -260,14 +274,36 @@ impl<O: Send + Sync + 'static, E: Send + 'static> StreamState<O, E> {
         if self.finished.is_cancelled() {
             return Ok(None);
         }
+        if self.ended.is_cancelled() {
+            return Err(Failure::Lifecycle(TRANSACTION_CLOSED.to_owned()));
+        }
         let mut slot = self.active.clone().try_lock_owned().map_err(|_| {
             Failure::Lifecycle("the stream is busy: one row is pulled at a time".to_owned())
         })?;
-        let Some(mut active) = slot.take() else {
+        Ok(slot.take().map(|active| (slot, active)))
+    }
+
+    /// The next rows, at least one, as `decode` reads each, or `None` at the
+    /// end, which releases what the stream holds. A pull waits for one row,
+    /// then takes the rows already received, up to its limit, without
+    /// waiting for more. What it meets after them, the end, a failure or a
+    /// row `decode` refuses, marks the batch its stream's last, and
+    /// [`Self::end`] reports it as a pull meeting it first does. A row
+    /// `decode` refuses, a failure or a pull cut off discards what the
+    /// stream holds, its state unknown; one the server ended the statement
+    /// with leaves it known, as the last row does: a transaction's is
+    /// aborted, and its commit reports so.
+    // [spec:pgorm:req:bindings.streams+3]
+    pub async fn next<T>(
+        &self,
+        cancel: &CancellationToken,
+        mut decode: impl FnMut(Row) -> Result<T, E>,
+    ) -> Result<Option<Result<Batch<T>, E>>, Failure> {
+        let Some((mut slot, mut active)) = self.take()? else {
             return Ok(None);
         };
         if let Some(ahead) = active.ahead.take() {
-            return self.reached(active, ahead);
+            return pulled(self.reached(active, ahead));
         }
         let first = tokio::select! {
             biased;
@@ -280,20 +316,20 @@ impl<O: Send + Sync + 'static, E: Send + 'static> StreamState<O, E> {
                 return Err(Failure::Lifecycle(POOL_CLOSED.to_owned()));
             }
             () = self.ended.cancelled() => {
-                return Err(Failure::Lifecycle("the transaction is closed".to_owned()));
+                return Err(Failure::Lifecycle(TRANSACTION_CLOSED.to_owned()));
             }
             row = active.rows.try_next() => row,
         };
         let row = match first {
             Ok(Some(row)) => row,
-            Ok(None) => return self.reached(active, Ahead::End),
-            Err(error) => return self.reached(active, Ahead::Failed(error)),
+            Ok(None) => return pulled(self.reached(active, Ahead::End)),
+            Err(error) => return pulled(self.reached(active, Ahead::Failed(error))),
         };
         let mut bytes = row.raw_size_bytes();
         let mut rows = Vec::with_capacity(active.limit);
         match decode(row) {
             Ok(decoded) => rows.push(decoded),
-            Err(refused) => return self.reached(active, Ahead::Refused(refused)),
+            Err(refused) => return pulled(self.reached(active, Ahead::Refused(refused))),
         }
         while rows.len() < active.limit && bytes < MOST_BYTES {
             let Some(next) = active.rows.try_next().now_or_never() else {
@@ -317,22 +353,40 @@ impl<O: Send + Sync + 'static, E: Send + 'static> StreamState<O, E> {
             break;
         }
         active.limit = (active.limit * 2).min(MOST_ROWS);
+        let last = active.ahead.is_some();
         *slot = Some(active);
-        Ok(Some(Ok(rows)))
+        Ok(Some(Ok(Batch { rows, last })))
     }
 
-    /// Report what a pull met with no rows before it: the end, which
-    /// releases what the stream holds, a failure, or a row's refusal.
-    fn reached<T>(
-        &self,
-        active: Active<O, E>,
-        ahead: Ahead<E>,
-    ) -> Result<Option<Result<Vec<T>, E>>, Failure> {
+    /// Report what the pull that took a stream's last batch met after its
+    /// rows, as the next pull would, without waiting on the runtime: the
+    /// end, `Ok(Ok(()))`, which releases what the stream holds, a failure,
+    /// or a row's refusal. Once the stream, its connection, its pool or its
+    /// transaction has closed, it reports that as a pull does.
+    // [spec:pgorm:req:bindings.streams+3]
+    pub fn end(&self) -> Result<Result<(), E>, Failure> {
+        let Some((mut slot, mut active)) = self.take()? else {
+            return Ok(Ok(()));
+        };
+        match active.ahead.take() {
+            Some(ahead) => self.reached(active, ahead),
+            None => {
+                *slot = Some(active);
+                Err(Failure::Internal(
+                    "the stream's last batch has not been pulled".to_owned(),
+                ))
+            }
+        }
+    }
+
+    /// Report what a pull met where it would have taken a row: the end,
+    /// which releases what the stream holds, a failure, or a row's refusal.
+    fn reached(&self, active: Active<O, E>, ahead: Ahead<E>) -> Result<Result<(), E>, Failure> {
         match ahead {
             Ahead::End => {
                 active.hold.release();
                 self.finished.cancel();
-                Ok(None)
+                Ok(Ok(()))
             }
             Ahead::Failed(error) => {
                 if error.as_db_error().is_some() {
@@ -341,7 +395,7 @@ impl<O: Send + Sync + 'static, E: Send + 'static> StreamState<O, E> {
                 }
                 Err(self.connection.pool.failure(&error.into()))
             }
-            Ahead::Refused(refused) => Ok(Some(Err(refused))),
+            Ahead::Refused(refused) => Ok(Err(refused)),
         }
     }
 

@@ -55,7 +55,7 @@ pub use metrics::{Database, Hook, Metrics, Report, Reporter};
 pub use model::{BelongsTo, with_relation};
 pub use panic::panicked;
 pub use pool::{Built, PoolOptions, PoolSettings, connect_listener, listener_config};
-pub use stream::StreamState;
+pub use stream::{Batch, StreamState};
 pub use tls::{Connector, TlsMode, TlsSettings};
 pub use types::{builtin_column, created_column, enum_column, sized_named_type, unknown_type};
 pub use verify::describe;
