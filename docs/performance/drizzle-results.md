@@ -420,6 +420,21 @@ What text costs pgorm is per value, not per byte. A 15-byte label adds
   - The model path builds and renders its statement through the addon on
     every call. That costs 13 µs over the raw path for a lookup and for a
     one-row read.
+  - Since this run, a model builds the `SELECT` of its fields and each
+    field's column reference once, and its queries start from those. A
+    clause extends its receiver's statement instead of rebuilding it, and a
+    read by a one-field key filters on its comparison alone. A lookup now
+    calls into the addon 4 times instead of 16, and a one-row read 4 times
+    instead of 21.
+  - Those calls were most of the cost. Each object the addon returns also
+    has a finalizer that the event loop runs later, which made an object
+    cost 1 to 3 µs under load where the call alone took 0.2 to 0.4 µs.
+  - Measured on the JavaScript thread's CPU time at one-minute loads of 60
+    to 85, building a lookup fell from 18.6 µs to 6.2 µs and building a
+    one-row read from 24.9 µs to 6.5 µs (medians of four runs, finalizers
+    included). The lookup's whole cost over the raw path fell by more than
+    half.
+  - Rendering the statement as it runs takes about 2 µs and is unchanged.
   - Drizzle's unprepared builder costs 28 µs over its prepared statement on
     `pg`.
 - **postgres.js and string parameters.** Unprepared Drizzle over postgres.js

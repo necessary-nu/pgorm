@@ -21,7 +21,7 @@ T = TypeVar("T", default=Record)
 U = TypeVar("U")
 
 
-# [spec:pgorm:req:bindings.streams+2]
+# [spec:pgorm:req:bindings.streams+3]
 class RowStream(Generic[T]):
     """An async iterator owning an active native query and its connection.
 
@@ -31,7 +31,9 @@ class RowStream(Generic[T]):
     and one from a Transaction that transaction, which an early close
     discards with its connection. A model's stream yields each row decoded as
     its query decodes it. The native stream hands over the rows it has
-    received in batches, which the stream yields from memory.
+    received in batches, which the stream yields from memory, and says when
+    a batch met the end or a failure, which the stream then reports without
+    waiting on the native runtime.
     """
 
     def __init__(
@@ -46,6 +48,7 @@ class RowStream(Generic[T]):
         self._decode: Callable[[Record], T] | None = None
         self._batch: list[Any] = []
         self._at = 0
+        self._last = False
 
     def _decoding(self, decode: Callable[[Record], U]) -> "RowStream[U]":
         """This stream, each row decoded by ``decode``: a decode that fails
@@ -69,6 +72,15 @@ class RowStream(Generic[T]):
         if self._at < len(self._batch) and self._native.pullable():
             record = self._batch[self._at]
             self._at += 1
+        elif self._last:
+            self._batch = []
+            try:
+                self._native.end()
+            except BaseException:
+                await self.aclose()
+                raise
+            await self._finish()
+            raise StopAsyncIteration
         else:
             self._batch = []
             pending = self._native.next()
@@ -80,8 +92,9 @@ class RowStream(Generic[T]):
             if batch is None:
                 await self._finish()
                 raise StopAsyncIteration
-            self._batch, self._at = batch, 1
-            record = batch[0]
+            rows, self._last = batch
+            self._batch, self._at = rows, 1
+            record = rows[0]
         if self._decode is None:
             return cast(T, record)
         try:

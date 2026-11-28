@@ -92,7 +92,7 @@ def check_wheel(path: Path) -> None:
             for package in dependencies["packages"]
             if package["source"].startswith("git+https://github.com/necessary-nu/pgsql-rs.git")
         }
-        assert {"pgsql-syntax", "pgsql-parser", "pg19-parser"} <= parser.keys()
+        assert {"pgsql-syntax", "pgsql-parser", "pgsql-grammar"} <= parser.keys()
         for package in parser.values():
             sources = {notice["source"] for notice in package["notices"]}
             assert {"pgsql-rs/LICENSE", "pgsql-rs/LICENSE-PostgreSQL"} <= sources

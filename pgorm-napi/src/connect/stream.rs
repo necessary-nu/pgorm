@@ -1,7 +1,8 @@
 //! Row streams: pgorm's `query_raw` row stream, pulled a batch of rows at a
 //! time, so the driver's bounded buffer and the socket hold back the server
 //! while JavaScript is not asking for rows, and `lib/streams.js` yields each
-//! batch's rows from memory.
+//! batch's rows from memory, then reports the end or failure a last batch met
+//! through `streamEnd`, which waits on nothing.
 
 use std::{
     fmt,
@@ -20,6 +21,7 @@ use crate::{codec::Codec, decode, errors::Failure, rows, settle, values::Tagged}
 pub(super) fn export(cx: &mut ModuleContext) -> NeonResult<()> {
     cx.export_function("connectionStream", connection_stream)?;
     cx.export_function("streamNext", stream_next)?;
+    cx.export_function("streamEnd", stream_end)?;
     cx.export_function("streamClose", stream_close)?;
     cx.export_function("streamClosed", stream_closed)?;
     cx.export_function("streamPullable", stream_pullable)?;
@@ -96,7 +98,7 @@ pub(crate) fn decode_argument(cx: &mut FunctionContext, index: usize) -> Option<
 /// stream, which holds the connection until the last row or `close`, each
 /// row read by `decoder` when one is given, a disjoint read's codec or a
 /// registered read's selector.
-// [spec:pgorm:req:bindings.streams+2]
+// [spec:pgorm:req:bindings.streams+3]
 // [spec:pgorm:req:bindings.disjoint+2]
 fn connection_stream(mut cx: FunctionContext) -> JsResult<JsPromise> {
     let connection = cx.argument::<JsBox<ConnectionHandle>>(0)?.0.clone();
@@ -130,11 +132,12 @@ enum Pulled {
 }
 
 /// The next rows, decoded, with the column names when they hold the first
-/// row; `None` at the end, which returns the connection to its slot.
+/// row, and whether they are the stream's last; `None` at the end, which
+/// returns the connection to its slot.
 async fn next(
     stream: Arc<Stream>,
     abort: Abort,
-) -> Result<Option<(Vec<Pulled>, Option<Vec<String>>)>, Failure> {
+) -> Result<Option<(Vec<Pulled>, Option<Vec<String>>, bool)>, Failure> {
     let mut names = None;
     let pulled = stream
         .state
@@ -148,24 +151,27 @@ async fn next(
             Ok(Pulled::Values(decode::row(&row)?))
         })
         .await?;
-    Ok(pulled.transpose()?.map(|rows| (rows, names)))
+    Ok(pulled
+        .transpose()?
+        .map(|batch| (batch.rows, names, batch.last)))
 }
 
-/// `streamNext(stream, tagged, abort)`: `[rows, names?, kinds?]`, the rows
-/// the pull took, at least one, each its values or what the stream's decode
-/// made of it, with the names and kinds when the first row is among them,
-/// or `null` at the end. A failure, an abort or a decode error discards the
-/// connection.
-// [spec:pgorm:req:bindings.streams+2]
+/// `streamNext(stream, tagged, abort)`: `[rows, names?, kinds?, last]`, the
+/// rows the pull took, at least one, each its values or what the stream's
+/// decode made of it, with the names and kinds when the first row is among
+/// them, and whether the pull met what follows them, which `streamEnd` then
+/// reports; or `null` at the end. A failure, an abort or a decode error
+/// discards the connection.
+// [spec:pgorm:req:bindings.streams+3]
 fn stream_next(mut cx: FunctionContext) -> JsResult<JsPromise> {
     let state = cx.argument::<JsBox<StreamHandle>>(0)?.0.clone();
     let tagged = cx.argument::<JsBoolean>(1)?.value(&mut cx);
     let abort = abort_argument(&mut cx, 2)?;
     settle::promise(&mut cx, next(state, abort), move |cx, item| {
-        let Some((pulled, names)) = item else {
+        let Some((pulled, names, last)) = item else {
             return Ok(cx.null().upcast());
         };
-        let batch = JsArray::new(cx, 3);
+        let batch = JsArray::new(cx, 4);
         if let Some(names) = names {
             let list = rows::names(cx, &names)?;
             batch.set(cx, 1, list)?;
@@ -186,13 +192,29 @@ fn stream_next(mut cx: FunctionContext) -> JsResult<JsPromise> {
             list.set(cx, u32::try_from(at).unwrap_or(u32::MAX), row)?;
         }
         batch.set(cx, 0, list)?;
+        let last = cx.boolean(last);
+        batch.set(cx, 3, last)?;
         Ok(batch.upcast())
     })
 }
 
+/// `streamEnd(stream)`: what follows the rows of a batch `streamNext` marked
+/// the stream's last, reported at once: `undefined` at the end, which returns
+/// the connection to its slot, or the failure thrown; once the stream, its
+/// connection, its pool or its transaction has closed, what a pull then
+/// reports.
+// [spec:pgorm:req:bindings.streams+3]
+fn stream_end(mut cx: FunctionContext) -> JsResult<JsUndefined> {
+    let state = cx.argument::<JsBox<StreamHandle>>(0)?.0.state.clone();
+    match state.end() {
+        Ok(Ok(())) => Ok(cx.undefined()),
+        Ok(Err(failure)) | Err(failure) => crate::errors::throw(&mut cx, failure),
+    }
+}
+
 /// `streamClose(stream)`: end the stream, discarding its connection if rows
 /// remained, and resolve once it is released.
-// [spec:pgorm:req:bindings.streams+2]
+// [spec:pgorm:req:bindings.streams+3]
 fn stream_close(mut cx: FunctionContext) -> JsResult<JsPromise> {
     let stream = cx.argument::<JsBox<StreamHandle>>(0)?.0.clone();
     let work = async move {
@@ -209,7 +231,7 @@ fn stream_closed(mut cx: FunctionContext) -> JsResult<JsBoolean> {
 
 /// `streamPullable(stream)`: whether a pull could give a row, which
 /// `lib/streams.js` asks before yielding a row it holds.
-// [spec:pgorm:req:bindings.streams+2]
+// [spec:pgorm:req:bindings.streams+3]
 fn stream_pullable(mut cx: FunctionContext) -> JsResult<JsBoolean> {
     let pullable = cx.argument::<JsBox<StreamHandle>>(0)?.0.state.pullable();
     Ok(cx.boolean(pullable))

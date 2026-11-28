@@ -13312,6 +13312,28 @@ children (
                     }
                 )
             }
+
+            {
+                id postgres-19.pgsql-rs-main
+                title "pgorm parses through necessary-nu/pgsql-rs's main at 9d05b5ae, its crates under their release-independent pgsql-* names in every manifest, lockfile, license clarification and notice, held by tests/fork_pin_tests.rs"
+                kind @build
+                sealed true
+                log (
+                    {
+                        at 2026-11-28T19:10:58.418159Z
+                        author "brendan@necessary.nu"
+                        kind @decision
+                        text "2026-11-28, operator: \"pull the pgsql-* deps\". pgsql-rs main moved from 9f15dec2 (pinned since pg-query-19) to 9d05b5aea0abf5e6ed1f9b4b594c85db09065316, three commits: 791c5bdd2 \"Use release-independent names for the Rust crates\" (pg19-* become pgsql-*: pgsql-codec, -engine, -grammar, -lexer, -nodes, -operations, -parser, -plpgsql, -reference, -tables), 1133a5606 \"Build C comparisons from a pinned libpg_query checkout\", 9d05b5aea \"Use a safe indexed arena for raw parse trees\" (grammar records in typed pools owned by RawTree, no unsafe in the grammar crate). Moving the rev means every declaration (root, pgorm-sql-check, pgorm-codegen, pgorm-query dev-dep), every committed lockfile (detached workspaces under security/, pgorm-python/, pgorm-napi/, benches/native included), deny.toml's [[licenses.clarify]] entries renamed to the new crates, both bindings' notices regenerated, the docs naming pg19-* crates (CLAUDE.md, DISTRIBUTION.md, the Python distribution chapter), and tests/fork_pin_tests.rs."
+                    }
+
+                    {
+                        at 2026-11-28T20:20:41.945169Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
+            }
         )
     }
 
@@ -14851,12 +14873,30 @@ children (
                 id napi.model-statement-reuse
                 title "A model query whose shape repeats does not rebuild its statement through the addon on every call (perf-drizzle: the model path costs about 13 µs over the raw path on a primary-key lookup)"
                 kind @perf
+                sealed true
+                log (
+                    {
+                        at 2026-11-28T19:23:16.326801Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
             }
 
             {
                 id napi.stream-end
                 title "A stream reports its end with its last batch, so reaching the end costs no pull of its own (napi.stream-batches: the kept end is one more crossing, about 10 to 20 µs a stream, most of a one-row stream's cost)"
                 kind @perf
+                sealed true
+                log (
+                    {
+                        at 2026-11-28T19:39:53.966772Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
             }
 
             {
@@ -14901,6 +14941,20 @@ children (
                         text "2026-11-26, operator: \"Can we use decorators in TS and/or Python as well? Right now it's quite object heavy\", then, of the proposed lighter object form, \"your js proposals are good\". Not decorators: Node 26.11 refuses `@decorator` syntax, both in .mjs and under its own type stripping, so every user would need a transpile step, and a decorator cannot produce a type, so each field would carry a TypeScript type and a decorator naming its SQL type, two declarations that can drift. The proposed form: model(name, fields, options) with no `columns:` level; a bare kind string (\"varchar\", \"bool\") for a column with no options; key(\"i32\") (primary key, auto-increment), numeric(10, 2), varchar(n), nullable(\"text\"); camelCase fields map to snake_case column names by default, a breaking change to today's default. Scopes and personal data take the same form: scoped(CompanyId), personal(CvAnswer, \"text\")."
                     }
                 )
+            }
+
+            {
+                id napi.model-statement-render
+                title "A model statement renders without cloning its statement node, and a value bound into a builder is not read back into JavaScript through the codec's describe callback (napi.model-statement-reuse: about 2 µs of rendering and 0.6 µs per bound value remain, most of a model write's per-field cost)"
+                kind @perf
+                deps (napi.model-statement-reuse)
+            }
+
+            {
+                id napi.stream-pool-release
+                title "A pool's stream reports its end without waiting on its lent connection's return to the pool (napi.stream-end: the async close is about 20 µs of a JavaScript pool stream's end and 80 to 130 µs of a Python one's)"
+                kind @perf
+                deps (napi.stream-end)
             }
         )
         log (

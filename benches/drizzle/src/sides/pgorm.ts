@@ -71,7 +71,8 @@ interface Internals {
   readonly native: {
     connectionRun(handle: unknown, terminal: "all", sql: string, params: readonly unknown[], tagged: boolean, token: unknown): Promise<Result>;
     connectionStream(handle: unknown, sql: string, params: readonly unknown[], token: unknown): Promise<unknown>;
-    streamNext(stream: unknown, tagged: boolean, token: unknown): Promise<[unknown[][], string[] | undefined, string[] | undefined] | null>;
+    streamNext(stream: unknown, tagged: boolean, token: unknown): Promise<[unknown[][], string[] | undefined, string[] | undefined, boolean] | null>;
+    streamEnd(stream: unknown): undefined;
     streamClose(stream: unknown): Promise<void>;
   };
   readonly records: (names: string[], columns: unknown[][], count: number) => Record<string, unknown>[];
@@ -150,6 +151,10 @@ function attribution(connection: Connection, parts: Internals): (count: number) 
               if (batch === null) break;
               if (batch[1]) names = batch[1];
               rows.push(...batch[0]);
+              if (batch[3]) {
+                parts.native.streamEnd(stream);
+                break;
+              }
             }
           } finally {
             await parts.native.streamClose(stream);

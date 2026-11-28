@@ -166,6 +166,51 @@ test("clauses keep the model's records", async () => {
 });
 
 // [spec:pgorm:req:bindings.model-clauses/test]
+// [spec:pgorm:req:bindings.statements/test]
+test("a query made clause by clause reads as the one its whole recipe makes, in whatever order the clauses came", () => {
+  const shown = ({ sql, values }: { sql: string; values: readonly { kind: string; value: unknown }[] }) => ({
+    sql,
+    values: values.map((value) => [value.kind, value.value]),
+  });
+  const named = Account.col("name");
+  const chains = [
+    [
+      Account.find().where(Account.col("id").gt(1)).orderBy(named.asc()).limit(2).offset(1),
+      Account.find().offset(1).limit(2).orderBy(named.asc()).where(Account.col("id").gt(1)),
+    ],
+    [
+      Account.select("id", "name").join(posts).where(Post.col("title").ne("x")).groupBy(Account.col("id"))
+        .having(postsCounted().gt(1)).distinct(),
+      Account.select("id", "name").distinct().groupBy(Account.col("id")).join(posts).having(postsCounted().gt(1))
+        .where(Post.col("title").ne("x")),
+    ],
+    [
+      Post.find().distinct().distinctOn(Post.col("authorId")).orderBy(Post.col("authorId").asc()).orderBy(Post.col("id").desc()),
+      Post.find().orderBy(Post.col("authorId").asc(), Post.col("id").desc()).distinctOn(Post.col("authorId")),
+    ],
+    [Post.find().distinctOn(Post.col("authorId")).distinct(), Post.find().distinct()],
+    [
+      Post.select("id").orderBy().groupBy().limit(3).limit(null).offset(2).offset(null).lock("share")
+        .lock("update", { wait: "skipLocked" }),
+      Post.select("id").lock("update", { wait: "skipLocked" }),
+    ],
+    [
+      Account.find().joinRev(author).where(Post.col("title").eq("b1")).where(named.ne("Cy")),
+      Account.find().where(Post.col("title").eq("b1")).joinRev(author).where(named.ne("Cy")),
+    ],
+    [
+      Post.find().join(author, { kind: "left", alias: "w" }).where(Condition.any(Post.col("id").eq(10), Post.col("id").eq(12))),
+      Post.find().where(Condition.any(Post.col("id").eq(10), Post.col("id").eq(12))).join(author, { kind: "left", alias: "w" }),
+    ],
+  ] as const;
+  for (const [made, reordered] of chains) {
+    assert.deepStrictEqual(shown(made.inspect()), shown(made.intoModel().inspect()));
+    assert.deepStrictEqual(shown(reordered.inspect()), shown(made.inspect()));
+    assert.deepStrictEqual(shown(made.inspect("count")), shown(made.intoModel().inspect("count")));
+  }
+});
+
+// [spec:pgorm:req:bindings.model-clauses/test]
 test("a locked query reads in a transaction, and another worker passes over its rows", async () => {
   const queue = Post.select("id").orderBy(Post.col("id").asc()).limit(1).lock("update", { wait: "skipLocked" });
   assert.match(queue.inspect().sql, /LIMIT \$1 FOR UPDATE SKIP LOCKED$/);

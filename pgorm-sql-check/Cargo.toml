@@ -19,7 +19,7 @@ rust-version = "1.89"
 # pgsql-syntax at the root crate's revision, so every check holds SQL to the
 # grammar every other parse in pgorm uses. The root manifest says why it is a
 # git dependency.
-pgsql-syntax = { git = "https://github.com/necessary-nu/pgsql-rs.git", rev = "9f15dec2433c4139117f68392b9b3b61b154bb6b" }
+pgsql-syntax = { git = "https://github.com/necessary-nu/pgsql-rs.git", rev = "9d05b5aea0abf5e6ed1f9b4b594c85db09065316" }
 # The same fork, at the same revision, as the root crate's runtime pipeline:
 # the two must move in lockstep so `prql!`, the run-time PRQL check and
 # `pgorm::pipeline` emit through one compiler. The root manifest says why it
