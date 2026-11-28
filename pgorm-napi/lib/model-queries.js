@@ -28,11 +28,13 @@ export class ModelQuery extends Clauses {
   /**
    * @param {Recipe} recipe
    * @param {symbol} token
+   * @param {Select} [statement] The SELECT `recipe` reads, where a clause
+   *   made it from its receiver's.
    */
-  constructor(recipe, token) {
+  constructor(recipe, token, statement) {
     if (token !== MADE) throw new TypeError("a ModelQuery comes from a model's find() or select()");
-    super(recipe, (changed) => new ModelQuery(changed, MADE));
-    this.#statement = selectOf(recipe);
+    super(recipe, (changed, extend) => new ModelQuery(changed, MADE, extend(this.#statement)));
+    this.#statement = statement ?? selectOf(recipe);
   }
 
   /** The SELECT it runs. */

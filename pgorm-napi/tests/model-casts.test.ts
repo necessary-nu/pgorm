@@ -125,6 +125,24 @@ test("a column reads, writes and compares through its type's casts", () => {
   assert.equal(fromModel(Slot).table.inspect().sql, `CREATE TABLE "slot" ( "span" interval HOUR TO MINUTE NOT NULL )`);
 });
 
+// [spec:pgorm:req:bindings.model-casts/test]
+test("a column read through selectWith is read through what the function answers as each query is made", () => {
+  let shouting = true;
+  const Toggled = model("t", {
+    columns: {
+      id: column("i32", { primaryKey: true }),
+      c: column("text", { selectWith: (c: Expr) => call(shouting ? "upper" : "lower", c) }),
+    },
+  });
+  assert.equal(Toggled.find().inspect().sql, `SELECT "t"."id", UPPER("t"."c") AS "c" FROM "t"`);
+  shouting = false;
+  assert.equal(Toggled.find().inspect().sql, `SELECT "t"."id", LOWER("t"."c") AS "c" FROM "t"`);
+  assert.equal(Toggled.select("c").inspect().sql, `SELECT LOWER("t"."c") AS "c" FROM "t"`);
+  shouting = true;
+  assert.equal(Toggled.select("c").inspect().sql, `SELECT UPPER("t"."c") AS "c" FROM "t"`);
+  assert.equal(Toggled.select("id").inspect().sql, `SELECT "t"."id" FROM "t"`);
+});
+
 // [spec:pgorm:req:bindings.model-casts/test]    each refusal comes before anything is sent
 test("what the casts cannot say is refused", () => {
   const refusals = [
