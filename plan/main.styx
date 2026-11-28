@@ -14851,6 +14851,15 @@ children (
                 id napi.model-statement-reuse
                 title "A model query whose shape repeats does not rebuild its statement through the addon on every call (perf-drizzle: the model path costs about 13 µs over the raw path on a primary-key lookup)"
                 kind @perf
+                sealed true
+                log (
+                    {
+                        at 2026-11-28T19:23:16.326801Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
             }
 
             {
