@@ -13317,12 +13317,20 @@ children (
                 id postgres-19.pgsql-rs-main
                 title "pgorm parses through necessary-nu/pgsql-rs's main at 9d05b5ae, its crates under their release-independent pgsql-* names in every manifest, lockfile, license clarification and notice, held by tests/fork_pin_tests.rs"
                 kind @build
+                sealed true
                 log (
                     {
                         at 2026-11-28T19:10:58.418159Z
                         author "brendan@necessary.nu"
                         kind @decision
                         text "2026-11-28, operator: \"pull the pgsql-* deps\". pgsql-rs main moved from 9f15dec2 (pinned since pg-query-19) to 9d05b5aea0abf5e6ed1f9b4b594c85db09065316, three commits: 791c5bdd2 \"Use release-independent names for the Rust crates\" (pg19-* become pgsql-*: pgsql-codec, -engine, -grammar, -lexer, -nodes, -operations, -parser, -plpgsql, -reference, -tables), 1133a5606 \"Build C comparisons from a pinned libpg_query checkout\", 9d05b5aea \"Use a safe indexed arena for raw parse trees\" (grammar records in typed pools owned by RawTree, no unsafe in the grammar crate). Moving the rev means every declaration (root, pgorm-sql-check, pgorm-codegen, pgorm-query dev-dep), every committed lockfile (detached workspaces under security/, pgorm-python/, pgorm-napi/, benches/native included), deny.toml's [[licenses.clarify]] entries renamed to the new crates, both bindings' notices regenerated, the docs naming pg19-* crates (CLAUDE.md, DISTRIBUTION.md, the Python distribution chapter), and tests/fork_pin_tests.rs."
+                    }
+
+                    {
+                        at 2026-11-28T20:20:41.945169Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
                     }
                 )
             }
