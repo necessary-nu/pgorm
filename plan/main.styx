@@ -14857,6 +14857,15 @@ children (
                 id napi.stream-end
                 title "A stream reports its end with its last batch, so reaching the end costs no pull of its own (napi.stream-batches: the kept end is one more crossing, about 10 to 20 µs a stream, most of a one-row stream's cost)"
                 kind @perf
+                sealed true
+                log (
+                    {
+                        at 2026-11-28T19:39:53.966772Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
             }
 
             {
