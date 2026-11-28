@@ -300,6 +300,47 @@ test("find, select and findByKey read records, filtered, ordered and windowed", 
   assert.equal(await Account.find().limit(1).count(pool()), 3);
 });
 
+// [spec:pgorm:req:bindings.statements/test]
+// [spec:pgorm:req:bindings.model-reads+1/test]
+test("a model's queries of one shape, made again and again, each read their own rows and change no other", async () => {
+  await seed();
+  const every = Account.find();
+  const sql = every.inspect().sql;
+  for (const [id, name] of [[1, "Ann"], [2, "Bob"], [3, "Cy"], [1, "Ann"]] as const) {
+    const found = Account.findByKey({ id });
+    assert.deepStrictEqual(found.inspect().values.map((value) => value.value), [BigInt(id)]);
+    assert.equal((await found.one(pool())).name, name);
+    assert.deepStrictEqual(
+      (await every.where(Account.col("name").eq(name)).all(pool())).map((row) => row.id),
+      [BigInt(id)],
+    );
+  }
+  assert.equal(every.inspect().sql, sql);
+  assert.equal(Account.find().inspect().sql, sql);
+  assert.notEqual(Account.find().statement, Account.find().statement);
+  const extended = Account.find().statement.where(Account.col("id").eq(2));
+  assert.deepStrictEqual((await pool().query(extended)).map((row) => row.name), ["Bob"]);
+  assert.equal(Account.find().inspect().sql, sql);
+
+  const nameFirst = await Account.select("name", "id").where(Account.col("id").eq(1)).one(pool());
+  const idFirst = await Account.select("id", "name").where(Account.col("id").eq(1)).one(pool());
+  assert.deepStrictEqual(Object.keys(nameFirst), ["name", "id"]);
+  assert.deepStrictEqual(Object.keys(idFirst), ["id", "name"]);
+  assert.match(Account.select("name", "id").inspect().sql, /^SELECT "account"\."name", "account"\."id" FROM/);
+
+  // Twelve aliases: more than a field keeps its column's reference under.
+  for (let round = 0; round < 2; round++) {
+    for (let at = 0; at < 12; at++) {
+      const alias = `a${at}`;
+      const aliased = Account.as(alias);
+      assert.match(aliased.find().inspect().sql, new RegExp(`^SELECT "${alias}"\\."id", `));
+      assert.equal(aliased.col("name").inspect().sql, `SELECT "${alias}"."name"`);
+      assert.equal((await aliased.findByKey({ id: 2 }).one(pool())).name, "Bob");
+    }
+  }
+  assert.equal(Account.find().inspect().sql, sql);
+});
+
 // [spec:pgorm:req:bindings.model-columns+2/test]
 // [spec:pgorm:req:bindings.column-operators+4/test]
 test("a column compares through its declared kind, and refuses what it cannot bind", async () => {

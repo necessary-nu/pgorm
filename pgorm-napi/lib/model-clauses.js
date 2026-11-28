@@ -77,6 +77,49 @@ export function orderingsOf(orderings) {
 }
 
 /**
+ * How many lists of fields, other than its every field, a shape keeps the
+ * SELECT of: a program names a handful, and one past them is built each
+ * time.
+ */
+const KEPT_SELECTIONS = 16;
+
+/** @type {WeakMap<import("./model-shape.js").Shape, { every: unknown, named: Map<string, unknown> }>} */
+const selections = new WeakMap();
+
+// [spec:pgorm:req:bindings.statements]
+// [spec:pgorm:req:bindings.model-casts]
+/**
+ * The native half of `SELECT fields FROM table`, each field projected as its
+ * declaration reads it, which every query of `fields` of `shape` starts from.
+ * Nothing it is built from changes and no builder changes it, so it is built
+ * once per list of fields, except where a field reads through a
+ * `selectWith`: that function is the program's, and runs as each query is
+ * made.
+ *
+ * @param {import("./model-shape.js").Shape} shape
+ * @param {readonly import("./model-shape.js").Field[]} fields
+ * @returns {unknown}
+ */
+function fieldsSelect(shape, fields) {
+  const build = () =>
+    arg(select(...fields.map((field) => projected(field, qualified(field, shape.qualifier), field.sql))).from(shape.table));
+  if (fields.some((field) => field.column.selectWith !== null)) return build();
+  let kept = selections.get(shape);
+  if (kept === undefined) {
+    kept = { every: undefined, named: new Map() };
+    selections.set(shape, kept);
+  }
+  if (fields === shape.fields) return kept.every ??= build();
+  const key = JSON.stringify(fields.map((field) => field.field));
+  let handle = kept.named.get(key);
+  if (handle === undefined) {
+    handle = build();
+    if (kept.named.size < KEPT_SELECTIONS) kept.named.set(key, handle);
+  }
+  return handle;
+}
+
+/**
  * The SELECT a recipe reads, its ordering and window those given.
  *
  * @param {Recipe} recipe
@@ -87,15 +130,14 @@ export function orderingsOf(orderings) {
  */
 export function selectOf(recipe, orders = recipe.orders, wheres = recipe.wheres, limit = recipe.limit) {
   const { shape } = recipe;
-  let projection;
+  let query;
   if (recipe.items === null) {
-    projection = recipe.fields.map((field) => projected(field, qualified(field, shape.qualifier), field.sql));
+    query = new Select(fieldsSelect(shape, recipe.fields), TRUSTED);
   } else if (recipe.items.length === 0) {
     throw new ConstructionError("a projection selects at least one item");
   } else {
-    projection = recipe.items.map((item) => item.projected);
+    query = select(...recipe.items.map((item) => item.projected)).from(shape.table);
   }
-  let query = select(...projection).from(shape.table);
   for (const join of recipe.joins) query = query.join(join.table, join.on, { kind: /** @type {any} */ (join.kind) });
   for (const where of wheres) query = query.where(where);
   if (recipe.groups.length > 0) query = query.groupBy(.../** @type {any[]} */ (recipe.groups));
@@ -117,11 +159,24 @@ export function selectOf(recipe, orders = recipe.orders, wheres = recipe.wheres,
  * items, each under the result column it is projected as.
  *
  * @param {Recipe} recipe
- * @returns {import("./model-decode.js").Source[]}
+ * @returns {readonly import("./model-decode.js").Source[]}
  */
 export function sourcesOf(recipe) {
-  const fields = recipe.items === null ? recipe.fields : recipe.items.map((item) => item.field);
-  return [{ fields, names: fields.map((field) => field.sql), optional: false }];
+  if (recipe.items !== null) return sourcesFor(recipe.items.map((item) => item.field));
+  let sources = fieldSources.get(recipe.fields);
+  if (sources === undefined) {
+    sources = sourcesFor(recipe.fields);
+    fieldSources.set(recipe.fields, sources);
+  }
+  return sources;
+}
+
+/** @type {WeakMap<readonly import("./model-shape.js").Field[], readonly import("./model-decode.js").Source[]>} */
+const fieldSources = new WeakMap();
+
+/** @param {readonly import("./model-shape.js").Field[]} fields */
+function sourcesFor(fields) {
+  return Object.freeze([Object.freeze({ fields, names: Object.freeze(fields.map((field) => field.sql)), optional: false })]);
 }
 
 /**
@@ -138,19 +193,29 @@ export function tablesOf(recipe) {
 export let recipeOf;
 
 /**
+ * How a clause changes the statement its receiver reads: the statement
+ * builder's own call for it. Each clause adds to or replaces only its own
+ * part of a statement, so the statement made this way reads as the one
+ * `selectOf` builds from the whole changed recipe.
+ *
+ * @typedef {(statement: Select) => Select} Extend
+ */
+
+/**
  * The clauses a model query and a projection of one share: each returns a
- * new query over the changed recipe.
+ * new query over the changed recipe, made by `make` from it and from the
+ * change the clause makes to a statement.
  */
 // [spec:pgorm:req:bindings.model-clauses]
 export class Clauses {
   /** @type {Recipe} */
   #recipe;
-  /** @type {(recipe: Recipe) => any} */
+  /** @type {(recipe: Recipe, extend: Extend) => any} */
   #make;
 
   /**
    * @param {Recipe} recipe
-   * @param {(recipe: Recipe) => any} make
+   * @param {(recipe: Recipe, extend: Extend) => any} make
    */
   constructor(recipe, make) {
     this.#recipe = Object.freeze(recipe);
@@ -163,10 +228,11 @@ export class Clauses {
 
   /**
    * @param {Partial<Recipe>} change
+   * @param {Extend} extend
    * @returns {this}
    */
-  #with(change) {
-    return this.#make({ ...this.#recipe, ...change });
+  #with(change, extend) {
+    return this.#make({ ...this.#recipe, ...change }, extend);
   }
 
   /**
@@ -175,27 +241,32 @@ export class Clauses {
    * @param {unknown} predicate
    */
   where(predicate) {
-    return this.#with({ wheres: [...this.#recipe.wheres, predicateOf(predicate)] });
+    const added = predicateOf(predicate);
+    return this.#with({ wheres: [...this.#recipe.wheres, added] }, (statement) => statement.where(added));
   }
 
   /** @param {...unknown} orderings */
   orderBy(...orderings) {
-    return this.#with({ orders: [...this.#recipe.orders, ...orderingsOf(orderings)] });
+    const added = orderingsOf(orderings);
+    return this.#with(
+      { orders: [...this.#recipe.orders, ...added] },
+      (statement) => (added.length === 0 ? statement : statement.orderBy(...added)),
+    );
   }
 
   /** @param {number | bigint | null} count */
   limit(count) {
-    return this.#with({ limit: count });
+    return this.#with({ limit: count }, (statement) => statement.limit(count));
   }
 
   /** @param {number | bigint | null} count */
   offset(count) {
-    return this.#with({ offset: count });
+    return this.#with({ offset: count }, (statement) => statement.offset(count));
   }
 
   /** `SELECT DISTINCT`, replacing a `distinctOn`. */
   distinct() {
-    return this.#with({ distinct: true });
+    return this.#with({ distinct: true }, (statement) => statement.distinct());
   }
 
   /**
@@ -209,7 +280,8 @@ export class Clauses {
     for (const column of columns) {
       if (!(column instanceof Expr)) throw new TypeError("distinctOn takes columns");
     }
-    return this.#with({ distinct: /** @type {Expr[]} */ (columns) });
+    const listed = /** @type {Expr[]} */ (columns);
+    return this.#with({ distinct: listed }, (statement) => statement.distinctOn(...listed));
   }
 
   /**
@@ -219,12 +291,16 @@ export class Clauses {
    * @param {...unknown} items
    */
   groupBy(...items) {
-    return this.#with({ groups: [...this.#recipe.groups, ...items] });
+    return this.#with(
+      { groups: [...this.#recipe.groups, ...items] },
+      (statement) => (items.length === 0 ? statement : statement.groupBy(.../** @type {any[]} */ (items))),
+    );
   }
 
   /** @param {unknown} predicate */
   having(predicate) {
-    return this.#with({ havings: [...this.#recipe.havings, predicateOf(predicate)] });
+    const added = predicateOf(predicate);
+    return this.#with({ havings: [...this.#recipe.havings, added] }, (statement) => statement.having(added));
   }
 
   /**
@@ -245,7 +321,11 @@ export class Clauses {
     if (!Array.isArray(of)) throw new TypeError("a lock's of is a list of Table or FromItem");
     // Refused as the statement builder refuses it, as the query is made.
     select().lock(/** @type {any} */ (strength), { of: /** @type {any[]} */ (of), wait: /** @type {any} */ (wait) });
-    return this.#with({ lock: { strength, wait: /** @type {string | undefined} */ (wait), of: [...of] } });
+    const listed = [...of];
+    return this.#with(
+      { lock: { strength, wait: /** @type {string | undefined} */ (wait), of: listed } },
+      (statement) => statement.lock(/** @type {any} */ (strength), { of: /** @type {any[]} */ (listed), wait: /** @type {any} */ (wait) }),
+    );
   }
 
   /**
@@ -315,7 +395,10 @@ export class Clauses {
     if (held === null) unscopedJoin(end);
     const scoped = heldOn(end, held, qualifier);
     if (scoped !== null) on = Condition.all(on, scoped);
-    return this.#with({ joins: [...this.#recipe.joins, { table, on, kind, shape: end, qualifier }] });
+    return this.#with(
+      { joins: [...this.#recipe.joins, { table, on, kind, shape: end, qualifier }] },
+      (statement) => statement.join(table, on, { kind: /** @type {any} */ (kind) }),
+    );
   }
 
   /**

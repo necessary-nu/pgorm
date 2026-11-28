@@ -152,6 +152,34 @@ function record({ source, template, textual }, indexes, columns, at) {
   return made;
 }
 
+/** @type {WeakMap<readonly import("./model-shape.js").Field[], Map<boolean, Omit<Reader, "source">>>} */
+const readings = new WeakMap();
+
+/**
+ * The template each record of `fields` copies and which of them are read
+ * from their text, made once per list of fields: neither is ever written.
+ *
+ * @param {readonly import("./model-shape.js").Field[]} fields
+ * @param {boolean} castsText
+ * @returns {Omit<Reader, "source">}
+ */
+function readingOf(fields, castsText) {
+  let kept = readings.get(fields);
+  if (kept === undefined) {
+    kept = new Map();
+    readings.set(fields, kept);
+  }
+  let reading = kept.get(castsText);
+  if (reading === undefined) {
+    reading = {
+      template: Object.freeze(Object.fromEntries(fields.map((field) => [field.field, null]))),
+      textual: fields.map((field) => fromText(field, castsText)),
+    };
+    kept.set(castsText, reading);
+  }
+  return reading;
+}
+
 /**
  * A decoder for a result of `sources`, given its columns of values and a
  * row: one source's record, or a tuple of each source's. It finds its columns
@@ -167,11 +195,7 @@ export function decoder(sources, { exhaustive = true, castsText = true } = {}) {
   /** @type {number[][] | null} */
   let plans = null;
   /** @type {Reader[]} */
-  const readers = sources.map((source) => ({
-    source,
-    template: Object.fromEntries(source.fields.map((field) => [field.field, null])),
-    textual: source.fields.map((field) => fromText(field, castsText)),
-  }));
+  const readers = sources.map((source) => ({ source, ...readingOf(source.fields, castsText) }));
   return (names, columns, kinds, at) => {
     plans ??= plan(names, kinds, sources, { exhaustive, castsText });
     const found = plans;

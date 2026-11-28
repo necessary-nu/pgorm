@@ -53,6 +53,40 @@ function fieldsOf(columns, renameAll) {
   return fields;
 }
 
+/**
+ * The comparisons of each primary-key field of `shape` with the value
+ * `values` gives it, refusing a key that gives another field or leaves one
+ * out.
+ *
+ * @param {import("./model-shape.js").Shape} shape
+ * @param {unknown} values
+ */
+function keyComparisons(shape, values) {
+  if (shape.primaryKey.length === 0) throw new ConstructionError(`${shape.name} declares no primary key`);
+  if (typeof values !== "object" || values === null) throw new TypeError("a key is an object of the key's fields");
+  const given = Object.keys(values);
+  const wanted = shape.primaryKey.map((field) => field.field);
+  if (given.length !== wanted.length || !wanted.every((name) => Object.hasOwn(values, name))) {
+    throw new TypeError(`a key of ${shape.name} gives ${wanted.join(", ")}, and nothing else`);
+  }
+  return shape.primaryKey.map((field) =>
+    qualified(field, shape.qualifier).eq(/** @type {Record<string, unknown>} */ (values)[field.field])
+  );
+}
+
+/**
+ * What a read by key filters on: the one comparison of a one-field key,
+ * which a `WHERE` writes as it writes the condition of it alone, or the
+ * condition of every comparison of a composite key.
+ *
+ * @param {import("./model-shape.js").Shape} shape
+ * @param {unknown} values
+ */
+function keyMatch(shape, values) {
+  const comparisons = keyComparisons(shape, values);
+  return comparisons.length === 1 ? /** @type {import("./expressions.js").Expr} */ (comparisons[0]) : Condition.all(...comparisons);
+}
+
 const KEY_OPTIONS = new Set(["fields", "name", "nullsNotDistinct"]);
 
 /**
@@ -236,17 +270,7 @@ export class Model {
    * @param {unknown} values
    */
   key(values) {
-    const shape = shapeOf(this);
-    if (shape.primaryKey.length === 0) throw new ConstructionError(`${shape.name} declares no primary key`);
-    if (typeof values !== "object" || values === null) throw new TypeError("a key is an object of the key's fields");
-    const given = Object.keys(values);
-    const wanted = shape.primaryKey.map((field) => field.field);
-    if (given.length !== wanted.length || !wanted.every((name) => Object.hasOwn(values, name))) {
-      throw new TypeError(`a key of ${shape.name} gives ${wanted.join(", ")}, and nothing else`);
-    }
-    return Condition.all(...shape.primaryKey.map((field) =>
-      qualified(field, shape.qualifier).eq(/** @type {Record<string, unknown>} */ (values)[field.field])
-    ));
+    return Condition.all(...keyComparisons(shapeOf(this), values));
   }
 
   /** Every field of every row. */
@@ -301,7 +325,7 @@ export class Model {
    */
   findByKey(values) {
     const shape = shapeOf(this);
-    return query(shape, shape.fields, null).where(this.key(values));
+    return query(shape, shape.fields, null).where(keyMatch(shape, values));
   }
 
   /**
@@ -312,7 +336,7 @@ export class Model {
    * @param {unknown} values
    */
   findByKeyFor(cx, values) {
-    return this.findFor(cx).where(this.key(values));
+    return this.findFor(cx).where(keyMatch(shapeOf(this), values));
   }
 
   /**

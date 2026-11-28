@@ -114,7 +114,40 @@ export function fieldOf(shape, name) {
  * @param {string} qualifier
  */
 export function qualified(field, qualifier) {
-  return modelColumn(native.exprCol(field.sql, qualifier, undefined), field.field, field.column);
+  return modelColumn(reference(field, qualifier), field.field, field.column);
+}
+
+/**
+ * How many qualifiers each field keeps its column's reference under: a
+ * program reads a model under its own name and a few aliases, and a
+ * reference under any qualifier past them is made each time.
+ */
+const KEPT_QUALIFIERS = 8;
+
+/** @type {WeakMap<Field, Map<string, unknown>>} */
+const references = new WeakMap();
+
+// [spec:pgorm:req:bindings.statements]
+/**
+ * The native half of `field`'s column qualified by `qualifier`, made once
+ * and shared by every expression over it, as a builder's state never
+ * changes.
+ *
+ * @param {Field} field
+ * @param {string} qualifier
+ */
+function reference(field, qualifier) {
+  let kept = references.get(field);
+  if (kept === undefined) {
+    kept = new Map();
+    references.set(field, kept);
+  }
+  let handle = kept.get(qualifier);
+  if (handle === undefined) {
+    handle = native.exprCol(field.sql, qualifier, undefined);
+    if (kept.size < KEPT_QUALIFIERS) kept.set(qualifier, handle);
+  }
+  return handle;
 }
 
 /**
