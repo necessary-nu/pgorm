@@ -14925,6 +14925,13 @@ children (
                     }
                 )
             }
+
+            {
+                id napi.model-statement-render
+                title "A model statement renders without cloning its statement node, and a value bound into a builder is not read back into JavaScript through the codec's describe callback (napi.model-statement-reuse: about 2 µs of rendering and 0.6 µs per bound value remain, most of a model write's per-field cost)"
+                kind @perf
+                deps (napi.model-statement-reuse)
+            }
         )
         log (
             {
