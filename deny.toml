@@ -48,11 +48,11 @@ confidence-threshold = 0.9
 # `LICENSE-PostgreSQL` (the PostgreSQL License, the scanner, grammar and
 # PL/pgSQL ported from the server), sit at its root, and the README names them
 # as the licenses of the code the workspace includes. Each crate here is read
-# under both, the expression its siblings `pg19-nodes`, `pg19-parser` and
+# under both, the expression its siblings `pgsql-nodes`, `pgsql-grammar` and
 # `pgsql-parser` declare. The paths are relative to each crate's directory, and
 # the hashes hold the files to the text read at the pinned revision.
 [[licenses.clarify]]
-crate = "pg19-codec"
+crate = "pgsql-codec"
 expression = "BSD-3-Clause AND PostgreSQL"
 license-files = [
     { path = "../../LICENSE", hash = 0xa1c5ff14 },
@@ -60,7 +60,7 @@ license-files = [
 ]
 
 [[licenses.clarify]]
-crate = "pg19-engine"
+crate = "pgsql-engine"
 expression = "BSD-3-Clause AND PostgreSQL"
 license-files = [
     { path = "../../LICENSE", hash = 0xa1c5ff14 },
@@ -68,7 +68,7 @@ license-files = [
 ]
 
 [[licenses.clarify]]
-crate = "pg19-lexer"
+crate = "pgsql-lexer"
 expression = "BSD-3-Clause AND PostgreSQL"
 license-files = [
     { path = "../../LICENSE", hash = 0xa1c5ff14 },
@@ -76,7 +76,7 @@ license-files = [
 ]
 
 [[licenses.clarify]]
-crate = "pg19-operations"
+crate = "pgsql-operations"
 expression = "BSD-3-Clause AND PostgreSQL"
 license-files = [
     { path = "../../LICENSE", hash = 0xa1c5ff14 },
@@ -84,7 +84,7 @@ license-files = [
 ]
 
 [[licenses.clarify]]
-crate = "pg19-plpgsql"
+crate = "pgsql-plpgsql"
 expression = "BSD-3-Clause AND PostgreSQL"
 license-files = [
     { path = "../../LICENSE", hash = 0xa1c5ff14 },
@@ -92,7 +92,7 @@ license-files = [
 ]
 
 [[licenses.clarify]]
-crate = "pg19-tables"
+crate = "pgsql-tables"
 expression = "BSD-3-Clause AND PostgreSQL"
 license-files = [
     { path = "../../LICENSE", hash = 0xa1c5ff14 },

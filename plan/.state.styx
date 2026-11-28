@@ -1796,6 +1796,7 @@ assertions (
     {id pool-config-forwarding, kind @complete, author "brendan@necessary.nu", at 2026-09-05T19:51:28.002934Z}
     {id pool-config-secret-debug, kind @complete, author "brendan@necessary.nu", at 2026-09-05T19:51:32.292134Z}
     {id pool-savepoint-quoted, kind @complete, author "brendan@necessary.nu", at 2026-09-21T17:04:49.769326Z}
+    {id postgres-19.pgsql-rs-main, kind @complete, author "brendan@necessary.nu", at 2026-11-28T20:20:41.945169Z}
     {id prqlc-distinct-on-dropped-key, kind @complete, author "brendan@necessary.nu", at 2026-09-24T14:38:45.601834Z}
     {id prqlc-git-dependency, kind @complete, author "brendan@necessary.nu", at 2026-09-24T19:21:11.801942Z}
     {id prqlc-group-by-wildcard, kind @complete, author "brendan@necessary.nu", at 2026-09-24T14:38:45.493273Z}

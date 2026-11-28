@@ -181,9 +181,9 @@ notices inside the package:
   under the optional `turso` feature, pg_query's bundled libpg_query and
   PostgreSQL sources, which Turso's engine parses with.
 
-The parser's packages, pgsql-syntax and pgsql-parser with the `pg19-*`
-crates beneath them, are ordinary entries there. pgsql-syntax is MIT; the
-rest are BSD-3-Clause AND PostgreSQL, libpg_query's licence and the
+The parser's packages, pgsql-syntax and pgsql-parser with the other
+`pgsql-*` crates beneath them, are ordinary entries there. pgsql-syntax is
+MIT; the rest are BSD-3-Clause AND PostgreSQL, libpg_query's licence and the
 PostgreSQL License, and each carries the pgsql-rs workspace's `LICENSE` and
 `LICENSE-PostgreSQL` as its notices.
 
@@ -208,7 +208,7 @@ assert {component["owner"].split("@")[0] for component in inventory["bundled_nat
     "pg_query",
 }
 
-parser = [entry for entry in inventory["packages"] if entry["name"].startswith(("pgsql-", "pg19-"))]
+parser = [entry for entry in inventory["packages"] if entry["name"].startswith("pgsql-")]
 assert {"pgsql-syntax", "pgsql-parser"} <= {entry["name"] for entry in parser}
 for entry in parser:
     sources = {notice["source"] for notice in entry["notices"]}

@@ -258,7 +258,7 @@ any one addon contains, with its licence and the hashes of its notice texts.
 into every platform package. The inventory also names ring's bundled
 cryptography and the optional `pg_query` C parser components. The ordinary
 addon uses a Rust PostgreSQL parser:
-pgsql-syntax (MIT) and pgsql-parser with the `pg19-*` crates beneath them
+pgsql-syntax (MIT) and pgsql-parser with the other `pgsql-*` crates beneath them
 (BSD-3-Clause AND PostgreSQL, libpg_query's licence and the PostgreSQL
 License), ordinary packages in the inventory, each carrying the pgsql-rs
 workspace's `LICENSE` and `LICENSE-PostgreSQL` as its notices. Building the

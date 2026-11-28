@@ -1095,82 +1095,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pg19-codec"
-version = "0.1.0"
-source = "git+https://github.com/necessary-nu/pgsql-rs.git?rev=9f15dec2433c4139117f68392b9b3b61b154bb6b#9f15dec2433c4139117f68392b9b3b61b154bb6b"
-dependencies = [
- "itoa",
- "pg19-lexer",
- "pg19-nodes",
- "prost-reflect",
-]
-
-[[package]]
-name = "pg19-engine"
-version = "0.1.0"
-source = "git+https://github.com/necessary-nu/pgsql-rs.git?rev=9f15dec2433c4139117f68392b9b3b61b154bb6b#9f15dec2433c4139117f68392b9b3b61b154bb6b"
-dependencies = [
- "pg19-lexer",
- "pg19-nodes",
- "pg19-tables",
-]
-
-[[package]]
-name = "pg19-lexer"
-version = "0.1.0"
-source = "git+https://github.com/necessary-nu/pgsql-rs.git?rev=9f15dec2433c4139117f68392b9b3b61b154bb6b#9f15dec2433c4139117f68392b9b3b61b154bb6b"
-
-[[package]]
-name = "pg19-nodes"
-version = "0.1.0"
-source = "git+https://github.com/necessary-nu/pgsql-rs.git?rev=9f15dec2433c4139117f68392b9b3b61b154bb6b#9f15dec2433c4139117f68392b9b3b61b154bb6b"
-
-[[package]]
-name = "pg19-operations"
-version = "0.1.0"
-source = "git+https://github.com/necessary-nu/pgsql-rs.git?rev=9f15dec2433c4139117f68392b9b3b61b154bb6b#9f15dec2433c4139117f68392b9b3b61b154bb6b"
-dependencies = [
- "pg19-codec",
- "pg19-lexer",
- "pg19-nodes",
- "pg19-parser",
- "prost 0.14.6",
- "xxhash-rust",
-]
-
-[[package]]
-name = "pg19-parser"
-version = "0.1.0"
-source = "git+https://github.com/necessary-nu/pgsql-rs.git?rev=9f15dec2433c4139117f68392b9b3b61b154bb6b#9f15dec2433c4139117f68392b9b3b61b154bb6b"
-dependencies = [
- "allocator-api2",
- "bumpalo",
- "itoa",
- "pg19-engine",
- "pg19-lexer",
- "pg19-nodes",
- "pg19-tables",
-]
-
-[[package]]
-name = "pg19-plpgsql"
-version = "0.1.0"
-source = "git+https://github.com/necessary-nu/pgsql-rs.git?rev=9f15dec2433c4139117f68392b9b3b61b154bb6b#9f15dec2433c4139117f68392b9b3b61b154bb6b"
-dependencies = [
- "pg19-engine",
- "pg19-lexer",
- "pg19-nodes",
- "pg19-parser",
- "pg19-tables",
- "serde_json",
-]
-
-[[package]]
-name = "pg19-tables"
-version = "0.1.0"
-source = "git+https://github.com/necessary-nu/pgsql-rs.git?rev=9f15dec2433c4139117f68392b9b3b61b154bb6b#9f15dec2433c4139117f68392b9b3b61b154bb6b"
-
-[[package]]
 name = "pgorm"
 version = "0.2.0"
 dependencies = [
@@ -1326,22 +1250,91 @@ dependencies = [
 ]
 
 [[package]]
+name = "pgsql-codec"
+version = "0.1.0"
+source = "git+https://github.com/necessary-nu/pgsql-rs.git?rev=9d05b5aea0abf5e6ed1f9b4b594c85db09065316#9d05b5aea0abf5e6ed1f9b4b594c85db09065316"
+dependencies = [
+ "itoa",
+ "pgsql-lexer",
+ "pgsql-nodes",
+ "prost-reflect",
+]
+
+[[package]]
+name = "pgsql-engine"
+version = "0.1.0"
+source = "git+https://github.com/necessary-nu/pgsql-rs.git?rev=9d05b5aea0abf5e6ed1f9b4b594c85db09065316#9d05b5aea0abf5e6ed1f9b4b594c85db09065316"
+dependencies = [
+ "pgsql-lexer",
+ "pgsql-nodes",
+ "pgsql-tables",
+]
+
+[[package]]
+name = "pgsql-grammar"
+version = "0.1.0"
+source = "git+https://github.com/necessary-nu/pgsql-rs.git?rev=9d05b5aea0abf5e6ed1f9b4b594c85db09065316#9d05b5aea0abf5e6ed1f9b4b594c85db09065316"
+dependencies = [
+ "itoa",
+ "pgsql-engine",
+ "pgsql-lexer",
+ "pgsql-nodes",
+ "pgsql-tables",
+]
+
+[[package]]
+name = "pgsql-lexer"
+version = "0.1.0"
+source = "git+https://github.com/necessary-nu/pgsql-rs.git?rev=9d05b5aea0abf5e6ed1f9b4b594c85db09065316#9d05b5aea0abf5e6ed1f9b4b594c85db09065316"
+
+[[package]]
+name = "pgsql-nodes"
+version = "0.1.0"
+source = "git+https://github.com/necessary-nu/pgsql-rs.git?rev=9d05b5aea0abf5e6ed1f9b4b594c85db09065316#9d05b5aea0abf5e6ed1f9b4b594c85db09065316"
+
+[[package]]
+name = "pgsql-operations"
+version = "0.1.0"
+source = "git+https://github.com/necessary-nu/pgsql-rs.git?rev=9d05b5aea0abf5e6ed1f9b4b594c85db09065316#9d05b5aea0abf5e6ed1f9b4b594c85db09065316"
+dependencies = [
+ "pgsql-codec",
+ "pgsql-grammar",
+ "pgsql-lexer",
+ "pgsql-nodes",
+ "prost 0.14.6",
+ "xxhash-rust",
+]
+
+[[package]]
 name = "pgsql-parser"
 version = "0.1.0"
-source = "git+https://github.com/necessary-nu/pgsql-rs.git?rev=9f15dec2433c4139117f68392b9b3b61b154bb6b#9f15dec2433c4139117f68392b9b3b61b154bb6b"
+source = "git+https://github.com/necessary-nu/pgsql-rs.git?rev=9d05b5aea0abf5e6ed1f9b4b594c85db09065316#9d05b5aea0abf5e6ed1f9b4b594c85db09065316"
 dependencies = [
- "pg19-codec",
- "pg19-lexer",
- "pg19-nodes",
- "pg19-operations",
- "pg19-parser",
- "pg19-plpgsql",
+ "pgsql-codec",
+ "pgsql-grammar",
+ "pgsql-lexer",
+ "pgsql-nodes",
+ "pgsql-operations",
+ "pgsql-plpgsql",
+]
+
+[[package]]
+name = "pgsql-plpgsql"
+version = "0.1.0"
+source = "git+https://github.com/necessary-nu/pgsql-rs.git?rev=9d05b5aea0abf5e6ed1f9b4b594c85db09065316#9d05b5aea0abf5e6ed1f9b4b594c85db09065316"
+dependencies = [
+ "pgsql-engine",
+ "pgsql-grammar",
+ "pgsql-lexer",
+ "pgsql-nodes",
+ "pgsql-tables",
+ "serde_json",
 ]
 
 [[package]]
 name = "pgsql-syntax"
 version = "19.0.0"
-source = "git+https://github.com/necessary-nu/pgsql-rs.git?rev=9f15dec2433c4139117f68392b9b3b61b154bb6b#9f15dec2433c4139117f68392b9b3b61b154bb6b"
+source = "git+https://github.com/necessary-nu/pgsql-rs.git?rev=9d05b5aea0abf5e6ed1f9b4b594c85db09065316#9d05b5aea0abf5e6ed1f9b4b594c85db09065316"
 dependencies = [
  "heck",
  "pgsql-parser",
@@ -1352,6 +1345,11 @@ dependencies = [
  "serde_json",
  "thiserror 1.0.69",
 ]
+
+[[package]]
+name = "pgsql-tables"
+version = "0.1.0"
+source = "git+https://github.com/necessary-nu/pgsql-rs.git?rev=9d05b5aea0abf5e6ed1f9b4b594c85db09065316#9d05b5aea0abf5e6ed1f9b4b594c85db09065316"
 
 [[package]]
 name = "pgvector"
