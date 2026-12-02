@@ -19205,6 +19205,20 @@ children (
                     }
                 )
             }
+
+            {
+                id disjoint.read-key-bounds
+                title "A disjoint read whose condition bounds the base's key carries the bound onto each kind table's join, so PostgreSQL reads a kind table by its index rather than whole (probe on PostgreSQL 19, 200k rows, half of one kind: a 1,000-row key range takes 10.8 ms as a hash join over the whole kind table at the default random_page_cost, 0.59 ms with the bound repeated, 0.36 ms on one table)"
+                kind @perf
+                log (
+                    {
+                        at 2026-12-02T23:41:51.553497Z
+                        author "brendan@necessary.nu"
+                        kind @note
+                        text "Found 2026-12-03 while measuring layouts for evolving models. disjoint.read joins the base LEFT JOIN each kind table on the key alone. PostgreSQL does not carry a WHERE on the base's key across the outer join to the nullable side. So for `WHERE id BETWEEN a AND a+999` it planned a Hash Right Join with a Seq Scan of the whole kind table (100k rows): 10.8–16.4 ms. Two plans avoid that. Repeating the bound in the join (`ON v.id = b.id AND v.id BETWEEN ..`) gives a Merge Left Join over both primary-key indexes: 0.59 ms. random_page_cost = 1.1 gives a Nested Loop: 1.1 ms. A one-table read of the same range takes 0.36 ms. Other figures from the same probe: a primary-key lookup takes 26 µs disjoint against 12–14 µs one-table; a full scan of 200k rows takes 82 ms against 21 ms server-side, dominated by hashing the kind table. The probe schema was the base plus one kind table with pgorm's (id, kind) foreign key; it lacked the base's generated key columns. Re-measure on create_disjoint's real DDL and the real read SQL before fixing. Also check the graph and cursor paths, which bound keys the same way."
+                    }
+                )
+            }
         )
         log (
             {
