@@ -35,8 +35,8 @@ inherent = "1.0.14"
 pgorm-query-attr = { version = "0.2.0", path = "pgorm-query-attr", default-features = false, optional = true }
 pgorm-query-derive = { version = "0.2.0", path = "pgorm-query-derive", default-features = false, optional = true }
 serde_json = { version = "1.0.151", default-features = false, features = ["std"] }
-jiff = { version = "0.2.38", default-features = false, features = ["std"] }
-postgres-types = { version = "0.2.14", default-features = false }
+jiff = { version = "1.1.0", default-features = false, features = ["std"] }
+postgres-types = { version = "0.2.15", default-features = false }
 pgvector = { version = "0.4.2", default-features = false, features = ["postgres"] }
 rust_decimal = { version = "1.43", default-features = false }
 uuid = { version = "1.27", default-features = false }

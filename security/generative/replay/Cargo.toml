@@ -27,7 +27,7 @@ pgorm-driver = { path = "../../../crates/pgorm-driver", version = "0.2.0" }
 # A streamed step observes a bounded prefix, so the harness has to drive
 # `RowStream` item by item rather than collect it.
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
-jiff = { version = "0.2.38", default-features = false, features = ["std"] }
+jiff = { version = "1.1.0", default-features = false, features = ["std"] }
 rust_decimal = "1.43.0"
 uuid = "1.27.0"
 bytes = "1.12.1"

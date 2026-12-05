@@ -1,20 +1,54 @@
 use jiff::{
     civil::{Date, DateTime, Time},
-    tz::TimeZone,
+    tz::{Offset, TimeZone},
 };
 use pgorm::pgorm_query::{ArrayType, Value};
 use pyo3::{
     prelude::*,
-    types::{PyDate, PyDateTime, PyDict, PyTime},
+    types::{PyDate, PyDateAccess, PyDateTime, PyTime, PyTimeAccess, PyTzInfo},
 };
 
 use crate::errors::{ConstructionError, DecodeError};
+
+fn read_date(date: &impl PyDateAccess) -> PyResult<Date> {
+    let year = i16::try_from(date.get_year())
+        .map_err(|_| ConstructionError::new_err("date is outside jiff's range"))?;
+    let month = i8::try_from(date.get_month())
+        .map_err(|_| ConstructionError::new_err("date is outside jiff's range"))?;
+    let day = i8::try_from(date.get_day())
+        .map_err(|_| ConstructionError::new_err("date is outside jiff's range"))?;
+    Date::new(year, month, day)
+        .map_err(|_| ConstructionError::new_err("date is outside jiff's range"))
+}
+
+fn read_time(time: &impl PyTimeAccess) -> PyResult<Time> {
+    let hour = i8::try_from(time.get_hour())
+        .map_err(|_| ConstructionError::new_err("time is outside jiff's range"))?;
+    let minute = i8::try_from(time.get_minute())
+        .map_err(|_| ConstructionError::new_err("time is outside jiff's range"))?;
+    let second = i8::try_from(time.get_second())
+        .map_err(|_| ConstructionError::new_err("time is outside jiff's range"))?;
+    let subsec_nanosecond = i32::try_from(time.get_microsecond())
+        .ok()
+        .and_then(|microseconds| microseconds.checked_mul(1_000))
+        .ok_or_else(|| ConstructionError::new_err("time is outside jiff's range"))?;
+    Time::new(hour, minute, second, subsec_nanosecond)
+        .map_err(|_| ConstructionError::new_err("time is outside jiff's range"))
+}
+
+fn read_datetime(datetime: &Bound<'_, PyDateTime>) -> PyResult<DateTime> {
+    Ok(DateTime::from_parts(
+        read_date(datetime)?,
+        read_time(datetime)?,
+    ))
+}
 
 // [spec:pgorm:req:python.values+7]
 pub(super) fn from_python(data: &Bound<'_, PyAny>, kind: &ArrayType) -> PyResult<Value> {
     match kind {
         ArrayType::Date if data.is_exact_instance_of::<PyDate>() => {
-            Ok(Value::Date(Some(Box::new(data.extract::<Date>()?))))
+            let date = data.cast::<PyDate>()?;
+            Ok(Value::Date(Some(Box::new(read_date(date)?))))
         }
         ArrayType::Time if data.is_exact_instance_of::<PyTime>() => {
             if !data.getattr("tzinfo")?.is_none() || data.getattr("fold")?.extract::<u8>()? != 0 {
@@ -22,13 +56,17 @@ pub(super) fn from_python(data: &Bound<'_, PyAny>, kind: &ArrayType) -> PyResult
                     "time requires no timezone and fold=0",
                 ));
             }
-            Ok(Value::Time(Some(Box::new(data.extract::<Time>()?))))
+            let time = data.cast::<PyTime>()?;
+            Ok(Value::Time(Some(Box::new(read_time(time)?))))
         }
         ArrayType::DateTime if data.is_exact_instance_of::<PyDateTime>() => {
-            if data.getattr("fold")?.extract::<u8>()? != 0 {
-                return Err(ConstructionError::new_err("naive datetime requires fold=0"));
+            if !data.getattr("tzinfo")?.is_none() || data.getattr("fold")?.extract::<u8>()? != 0 {
+                return Err(ConstructionError::new_err(
+                    "naive datetime requires no timezone and fold=0",
+                ));
             }
-            Ok(Value::DateTime(Some(Box::new(data.extract::<DateTime>()?))))
+            let datetime = data.cast::<PyDateTime>()?;
+            Ok(Value::DateTime(Some(Box::new(read_datetime(datetime)?))))
         }
         ArrayType::DateTimeWithTimeZone if data.is_exact_instance_of::<PyDateTime>() => aware(data),
         _ => Err(ConstructionError::new_err(
@@ -60,10 +98,7 @@ fn aware(data: &Bound<'_, PyAny>) -> PyResult<Value> {
     }
     // A zero offset still resolves a fold, so read the wall clock the caller
     // chose rather than re-deriving one.
-    let kwargs = PyDict::new(data.py());
-    kwargs.set_item("tzinfo", data.py().None())?;
-    kwargs.set_item("fold", 0)?;
-    let naive: DateTime = data.call_method("replace", (), Some(&kwargs))?.extract()?;
+    let naive = read_datetime(data.cast::<PyDateTime>()?)?;
     TimeZone::UTC
         .to_timestamp(naive)
         .map(|instant| Value::DateTimeWithTimeZone(Some(Box::new(instant))))
@@ -90,39 +125,88 @@ fn check_time(time: Time) -> PyResult<()> {
     Ok(())
 }
 
+fn write_date(py: Python<'_>, date: Date) -> PyResult<Py<PyAny>> {
+    check_date(date)?;
+    let month = u8::try_from(date.month())
+        .map_err(|_| DecodeError::new_err("date is outside Python's years 1–9999"))?;
+    let day = u8::try_from(date.day())
+        .map_err(|_| DecodeError::new_err("date is outside Python's years 1–9999"))?;
+    Ok(PyDate::new(py, i32::from(date.year()), month, day)?
+        .into_any()
+        .unbind())
+}
+
+fn write_time(py: Python<'_>, time: Time) -> PyResult<Py<PyAny>> {
+    check_time(time)?;
+    let hour = u8::try_from(time.hour())
+        .map_err(|_| DecodeError::new_err("time is outside Python's range"))?;
+    let minute = u8::try_from(time.minute())
+        .map_err(|_| DecodeError::new_err("time is outside Python's range"))?;
+    let second = u8::try_from(time.second())
+        .map_err(|_| DecodeError::new_err("time is outside Python's range"))?;
+    let microsecond = u32::try_from(time.subsec_nanosecond() / 1_000)
+        .map_err(|_| DecodeError::new_err("time is outside Python's range"))?;
+    Ok(PyTime::new(py, hour, minute, second, microsecond, None)?
+        .into_any()
+        .unbind())
+}
+
+fn write_datetime(
+    py: Python<'_>,
+    datetime: DateTime,
+    tzinfo: Option<&Bound<'_, PyTzInfo>>,
+) -> PyResult<Py<PyAny>> {
+    check_date(datetime.date())?;
+    check_time(datetime.time())?;
+    let month = u8::try_from(datetime.month())
+        .map_err(|_| DecodeError::new_err("date is outside Python's years 1–9999"))?;
+    let day = u8::try_from(datetime.day())
+        .map_err(|_| DecodeError::new_err("date is outside Python's years 1–9999"))?;
+    let hour = u8::try_from(datetime.hour())
+        .map_err(|_| DecodeError::new_err("time is outside Python's range"))?;
+    let minute = u8::try_from(datetime.minute())
+        .map_err(|_| DecodeError::new_err("time is outside Python's range"))?;
+    let second = u8::try_from(datetime.second())
+        .map_err(|_| DecodeError::new_err("time is outside Python's range"))?;
+    let microsecond = u32::try_from(datetime.subsec_nanosecond() / 1_000)
+        .map_err(|_| DecodeError::new_err("time is outside Python's range"))?;
+    Ok(PyDateTime::new(
+        py,
+        i32::from(datetime.year()),
+        month,
+        day,
+        hour,
+        minute,
+        second,
+        microsecond,
+        tzinfo,
+    )?
+    .into_any()
+    .unbind())
+}
+
 pub(super) fn to_python(py: Python<'_>, value: &Value) -> PyResult<Option<Py<PyAny>>> {
     match value {
         Value::Date(value) => value
             .as_ref()
-            .map(|date| {
-                check_date(**date)?;
-                Ok((**date).into_pyobject(py)?.into_any().unbind())
-            })
+            .map(|date| write_date(py, **date))
             .transpose(),
         Value::Time(value) => value
             .as_ref()
-            .map(|time| {
-                check_time(**time)?;
-                Ok((**time).into_pyobject(py)?.into_any().unbind())
-            })
+            .map(|time| write_time(py, **time))
             .transpose(),
         Value::DateTime(value) => value
             .as_ref()
-            .map(|date| {
-                check_date(date.date())?;
-                check_time(date.time())?;
-                Ok((**date).into_pyobject(py)?.into_any().unbind())
-            })
+            .map(|date| write_datetime(py, **date, None))
             .transpose(),
         Value::DateTimeWithTimeZone(value) => value
             .as_ref()
             .map(|instant| {
                 // Guard the civil fields Python is actually handed: an instant
                 // reaches Python through its UTC zone.
-                let civil = instant.to_zoned(TimeZone::UTC).datetime();
-                check_date(civil.date())?;
-                check_time(civil.time())?;
-                Ok((**instant).into_pyobject(py)?.into_any().unbind())
+                let civil = Offset::UTC.to_datetime(**instant);
+                let utc = PyTzInfo::utc(py)?;
+                write_datetime(py, civil, Some(&utc))
             })
             .transpose(),
         _ => Err(DecodeError::new_err("not a temporal Rust value")),
