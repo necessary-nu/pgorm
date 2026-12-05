@@ -4,7 +4,7 @@
   "optional_features": [
     "turso"
   ],
-  "cargo_lock_sha256": "93541857358f2be9fba4bb90534df30923266344a68a06f950d6e1bab8f53271",
+  "cargo_lock_sha256": "949f87b6ac7206c412aa50829c7a388c44e75e7d899899c2119e18ead79ff9d8",
   "javascript_runtime_dependencies": [],
   "packages": [
     {
@@ -4046,7 +4046,7 @@
     },
     {
       "name": "pin-project-lite",
-      "version": "0.2.17",
+      "version": "0.2.19",
       "license": "Apache-2.0 OR MIT",
       "repository": "https://github.com/taiki-e/pin-project-lite",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
