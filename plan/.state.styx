@@ -821,6 +821,7 @@ derived_priorities (
     {id domain-enum-predicates, priority 3, derived_at 2026-10-24T06:20:32.099314Z}
     {id domain-enum-remaining, priority 3, derived_at 2026-10-24T06:20:32.099314Z}
     {id domain-unwrap-shared, priority 1, derived_at 2026-10-26T20:21:09.753689Z}
+    {id driver-upstream-sync, priority 0, derived_at 2026-12-05T12:26:40.626573Z}
     {id driver-vendor, priority 1, derived_at 2026-11-24T13:53:18.633361Z}
     {id embedded-index-kinds, priority 0, derived_at 2026-10-09T14:17:42.819993Z}
     {id empty-insert-batch, priority 3, derived_at 2026-09-07T15:33:15.757479Z}
@@ -957,6 +958,7 @@ derived_priorities (
     {id loader-one-refuses-many, priority 0, derived_at 2026-09-20T16:56:53.160541Z}
     {id loader-relation-predicates, priority 3, derived_at 2026-09-07T15:33:15.757479Z}
     {id lock-of-table-names, priority 3, derived_at 2026-10-24T06:20:32.099314Z}
+    {id lockfiles-yanked-deps, priority 0, derived_at 2026-12-05T12:26:40.626573Z}
     {id macro-dependency-renames, priority 0, derived_at 2026-09-06T16:36:02.710141Z}
     {id macro-from-query-result-skip, priority 1, derived_at 2026-09-06T16:36:02.710141Z}
     {id macro-model-type-inference, priority 0, derived_at 2026-09-06T16:36:02.710141Z}
@@ -1150,6 +1152,7 @@ derived_priorities (
     {id pool-config-forwarding, priority 0, derived_at 2026-09-06T16:36:02.710141Z}
     {id pool-config-secret-debug, priority 0, derived_at 2026-09-06T16:36:02.710141Z}
     {id pool-savepoint-quoted, priority 0, derived_at 2026-09-20T16:56:53.160541Z}
+    {id pool-upstream-sync, priority 1, derived_at 2026-12-05T12:26:40.626573Z}
     {id postgres-19.pgsql-rs-main, priority 0, derived_at 2026-12-05T04:05:53.004865Z}
     {id prqlc-distinct-on-dropped-key, priority 0, derived_at 2026-10-09T14:17:42.819993Z}
     {id prqlc-git-dependency, priority 0, derived_at 2026-10-09T14:17:42.819993Z}
@@ -2022,6 +2025,7 @@ assertions (
     {id view-check-rule-callers, kind @complete, author "brendan@necessary.nu", at 2026-11-01T14:08:08.366707Z}
     {id window-frame-bounds, kind @complete, author "brendan@necessary.nu", at 2026-09-15T17:28:37.183269Z}
     {id jiff-1-1, kind @complete, author "brendan@necessary.nu", at 2026-12-05T04:05:47.49075Z}
+    {id lockfiles-yanked-deps, kind @complete, author "brendan@necessary.nu", at 2026-12-05T12:16:46.123514Z}
 )
 
 impl_evidence (

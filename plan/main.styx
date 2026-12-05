@@ -23617,4 +23617,39 @@ children (
             }
         )
     }
+
+    {
+        id lockfiles-yanked-deps
+        title "Update yanked pin-project-lite across all workspace lockfiles so supply-chain and generative CI pass"
+        kind @build
+        sealed true
+        log (
+            {
+                at 2026-12-05T12:15:11.496442Z
+                author "brendan@necessary.nu"
+                kind @status
+                text "Todo → Doing (nplan start)"
+            }
+
+            {
+                at 2026-12-05T12:16:46.123514Z
+                author "brendan@necessary.nu"
+                kind @status
+                text "Doing → Done (nplan complete)"
+            }
+        )
+    }
+
+    {
+        id driver-upstream-sync
+        title "Port tokio-postgres 0.7.19 search_path operator qualification, tcp_user_timeout ms fix, and jiff_1 tests into pgorm-driver"
+        kind @fix
+    }
+
+    {
+        id pool-upstream-sync
+        title "Port deadpool-postgres 0.15 OnceCell statement-prepare coalescing and optional dbname fallback into pgorm-pool"
+        kind @perf
+        deps (driver-upstream-sync)
+    }
 )
