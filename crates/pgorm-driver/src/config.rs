@@ -160,7 +160,8 @@ pub enum Host {
 ///     omitted or the empty string.
 /// * `connect_timeout` - The time limit in seconds applied to each socket-level connection attempt. Note that hostnames
 ///     can resolve to multiple IP addresses, and this limit is applied to each address. Defaults to no timeout.
-/// * `tcp_user_timeout` - The time limit that transmitted data may remain unacknowledged before a connection is forcibly closed.
+/// * `tcp_user_timeout` - The time limit in milliseconds that transmitted data may remain unacknowledged before a
+///     connection is forcibly closed.
 ///     This is ignored for Unix domain socket connections. It is only supported on systems where TCP_USER_TIMEOUT is available
 ///     and will default to the system default if omitted or set to 0; on other systems, it has no effect.
 /// * `keepalives` - Controls the use of TCP keepalive. A value of 0 disables keepalive and nonzero integers enable it.
@@ -652,7 +653,7 @@ impl Config {
                     .parse::<i64>()
                     .map_err(|_| Error::config_parse(Box::new(InvalidValue("tcp_user_timeout"))))?;
                 if timeout > 0 {
-                    self.tcp_user_timeout(Duration::from_secs(timeout as u64));
+                    self.tcp_user_timeout(Duration::from_millis(timeout as u64));
                 }
             }
             #[cfg(not(target_arch = "wasm32"))]
@@ -1258,5 +1259,31 @@ mod tests {
     fn test_invalid_hostaddr_parsing() {
         let s = "user=pass_user dbname=postgres host=host1 hostaddr=127.0.0 port=26257";
         s.parse::<Config>().err().unwrap();
+    }
+
+    #[test]
+    fn test_tcp_user_timeout_milliseconds() {
+        for value in [1_u64, 15_000, i32::MAX as u64] {
+            let kv = format!("tcp_user_timeout={value}")
+                .parse::<Config>()
+                .unwrap();
+            let url = format!("postgresql://?tcp_user_timeout={value}")
+                .parse::<Config>()
+                .unwrap();
+            assert_eq!(
+                kv.get_tcp_user_timeout(),
+                Some(&std::time::Duration::from_millis(value))
+            );
+            assert_eq!(
+                url.get_tcp_user_timeout(),
+                Some(&std::time::Duration::from_millis(value))
+            );
+        }
+        for value in [0, -1] {
+            let kv = format!("tcp_user_timeout={value}")
+                .parse::<Config>()
+                .unwrap();
+            assert_eq!(kv.get_tcp_user_timeout(), None);
+        }
     }
 }
