@@ -23644,6 +23644,22 @@ children (
         id driver-upstream-sync
         title "Port tokio-postgres 0.7.19 search_path operator qualification, tcp_user_timeout ms fix, and jiff_1 tests into pgorm-driver"
         kind @fix
+        sealed true
+        log (
+            {
+                at 2026-12-05T12:26:53.008501Z
+                author "brendan@necessary.nu"
+                kind @status
+                text "Todo → Doing (nplan start)"
+            }
+
+            {
+                at 2026-12-05T12:37:56.603466Z
+                author "brendan@necessary.nu"
+                kind @status
+                text "Doing → Done (nplan complete)"
+            }
+        )
     }
 
     {

@@ -1,10 +1,10 @@
 # Upstream provenance
 
 - Repository: https://github.com/rust-postgres/rust-postgres
-- Revision: `6c161e3226c0ca0f18f665610cbeb09862fe2f4b`
+- Revision: `187fa1a7ace846f87269fa1587cf96af88578e73`
 - Source directory: `tokio-postgres`
-- Upstream package version: `0.7.18`
-- Imported: 2026-11-24
+- Upstream package version: `0.7.19`
+- Imported: 2026-11-24 (synced 2026-12-05)
 
 This is maintained source in the pgorm workspace. The package and Rust crate
 names were changed to `pgorm-driver` and `pgorm_driver`.
