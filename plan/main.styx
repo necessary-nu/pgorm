@@ -23684,4 +23684,26 @@ children (
             }
         )
     }
+
+    {
+        id python-dist-blacksmith-runner
+        title "Run Linux Python distribution build on blacksmith-8vcpu-ubuntu-2404"
+        kind @ci
+        sealed true
+        log (
+            {
+                at 2026-12-05T14:07:37.287209Z
+                author "brendan@necessary.nu"
+                kind @status
+                text "Todo → Doing (nplan start)"
+            }
+
+            {
+                at 2026-12-05T14:07:45.924871Z
+                author "brendan@necessary.nu"
+                kind @status
+                text "Doing → Done (nplan complete)"
+            }
+        )
+    }
 )
