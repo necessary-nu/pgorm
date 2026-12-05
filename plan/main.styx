@@ -23667,5 +23667,21 @@ children (
         title "Port deadpool-postgres 0.15 OnceCell statement-prepare coalescing and optional dbname fallback into pgorm-pool"
         kind @perf
         deps (driver-upstream-sync)
+        sealed true
+        log (
+            {
+                at 2026-12-05T12:38:33.090009Z
+                author "brendan@necessary.nu"
+                kind @status
+                text "Todo → Doing (nplan start)"
+            }
+
+            {
+                at 2026-12-05T12:48:37.259563Z
+                author "brendan@necessary.nu"
+                kind @status
+                text "Doing → Done (nplan complete)"
+            }
+        )
     }
 )
