@@ -20,7 +20,7 @@
   ],
   "ci_candidates": [
     {"platform": "macos-arm64", "runner": "macos-15", "python": "3.14"},
-    {"platform": "linux-x86_64", "runner": "ubuntu-24.04", "python": "3.14"}
+    {"platform": "linux-x86_64", "runner": "blacksmith-8vcpu-ubuntu-2404", "python": "3.14"}
   ],
   "free_threading": false,
   "subinterpreters": false,
