@@ -4,7 +4,7 @@
   "optional_features": [
     "turso"
   ],
-  "cargo_lock_sha256": "5c870a9c9a778e4aed83fb31c165442be6dfb68a2ba27e07139d0957848b748e",
+  "cargo_lock_sha256": "93541857358f2be9fba4bb90534df30923266344a68a06f950d6e1bab8f53271",
   "javascript_runtime_dependencies": [],
   "packages": [
     {
@@ -427,7 +427,7 @@
     },
     {
       "name": "base64",
-      "version": "0.22.1",
+      "version": "0.23.1",
       "license": "MIT OR Apache-2.0",
       "repository": "https://github.com/marshallpierce/rust-base64",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -438,7 +438,7 @@
         },
         {
           "source": "LICENSE-MIT",
-          "sha256": "0dd882e53de11566d50f8e8e2d5a651bcf3fabee4987d70f306233cf39094ba7"
+          "sha256": "ab499c75a0f0da8e0fe83bf9ba3a27e5c39705310f07107c6c66b69958d2401c"
         }
       ]
     },
@@ -2574,6 +2574,27 @@
       ]
     },
     {
+      "name": "jiff",
+      "version": "1.1.0",
+      "license": "Unlicense OR MIT",
+      "repository": "https://github.com/BurntSushi/jiff",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "notices": [
+        {
+          "source": "COPYING",
+          "sha256": "01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f"
+        },
+        {
+          "source": "LICENSE-MIT",
+          "sha256": "0f96a83840e146e43c0ec96a22ec1f392e0680e6c1226e6f3ba87e0740af850f"
+        },
+        {
+          "source": "UNLICENSE",
+          "sha256": "7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c"
+        }
+      ]
+    },
+    {
       "name": "jiff-core",
       "version": "0.1.1",
       "license": "Unlicense OR MIT",
@@ -2595,8 +2616,50 @@
       ]
     },
     {
+      "name": "jiff-core",
+      "version": "1.1.0",
+      "license": "Unlicense OR MIT",
+      "repository": "https://github.com/BurntSushi/jiff",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "notices": [
+        {
+          "source": "COPYING",
+          "sha256": "01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f"
+        },
+        {
+          "source": "LICENSE-MIT",
+          "sha256": "0f96a83840e146e43c0ec96a22ec1f392e0680e6c1226e6f3ba87e0740af850f"
+        },
+        {
+          "source": "UNLICENSE",
+          "sha256": "7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c"
+        }
+      ]
+    },
+    {
       "name": "jiff-static",
       "version": "0.2.38",
+      "license": "Unlicense OR MIT",
+      "repository": "https://github.com/BurntSushi/jiff",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "notices": [
+        {
+          "source": "COPYING",
+          "sha256": "01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f"
+        },
+        {
+          "source": "LICENSE-MIT",
+          "sha256": "0f96a83840e146e43c0ec96a22ec1f392e0680e6c1226e6f3ba87e0740af850f"
+        },
+        {
+          "source": "UNLICENSE",
+          "sha256": "7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c"
+        }
+      ]
+    },
+    {
+      "name": "jiff-static",
+      "version": "1.1.0",
       "license": "Unlicense OR MIT",
       "repository": "https://github.com/BurntSushi/jiff",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -4068,7 +4131,7 @@
     },
     {
       "name": "postgres-protocol",
-      "version": "0.6.12",
+      "version": "0.6.13",
       "license": "MIT OR Apache-2.0",
       "repository": "https://github.com/rust-postgres/rust-postgres",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -4085,7 +4148,7 @@
     },
     {
       "name": "postgres-types",
-      "version": "0.2.14",
+      "version": "0.2.15",
       "license": "MIT OR Apache-2.0",
       "repository": "https://github.com/rust-postgres/rust-postgres",
       "source": "registry+https://github.com/rust-lang/crates.io-index",

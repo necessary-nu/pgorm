@@ -23595,4 +23595,26 @@ children (
             }
         )
     }
+
+    {
+        id jiff-1-1
+        title "Upgrade jiff to 1.1 across workspace and bindings"
+        kind @build
+        sealed true
+        log (
+            {
+                at 2026-12-05T03:12:11.076484Z
+                author "brendan@necessary.nu"
+                kind @status
+                text "Todo → Doing (nplan start)"
+            }
+
+            {
+                at 2026-12-05T04:05:47.49075Z
+                author "brendan@necessary.nu"
+                kind @status
+                text "Doing → Done (nplan complete)"
+            }
+        )
+    }
 )

@@ -51,7 +51,7 @@ bytes = "1.12.1"
 # hands its array and range iterators out through 0.2's `FallibleIterator`, and
 # 0.3's is a different trait those types do not implement.
 fallible-iterator = "0.2.0"
-jiff = { version = "0.2.38", default-features = false, features = ["std"] }
+jiff = { version = "1.1.0", default-features = false, features = ["std"] }
 postgres-protocol = "0.6.12"
 rust_decimal = "1.43.0"
 serde_json = { version = "1.0.151", features = ["raw_value", "float_roundtrip"] }
