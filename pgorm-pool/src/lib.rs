@@ -25,19 +25,15 @@ mod config;
 mod copy;
 mod generic_client;
 mod raw;
+mod statement_cache;
 mod transaction;
 
 use std::{
-    borrow::Cow,
-    collections::HashMap,
     fmt,
     future::Future,
     ops::{Deref, DerefMut},
     pin::Pin,
-    sync::{
-        Arc, Mutex, RwLock, Weak,
-        atomic::{AtomicU64, AtomicUsize, Ordering},
-    },
+    sync::Arc,
 };
 
 use bytes::Buf;
@@ -67,6 +63,7 @@ pub use self::config::{
 pub use self::cache_listener::STATEMENT_CACHE_CHANNEL;
 pub use self::generic_client::GenericClient;
 pub use self::raw::{RawConnection, Unpooled};
+pub use self::statement_cache::{StatementCache, StatementCaches};
 pub use self::transaction::{CommitError, Transaction, TransactionBuilder};
 
 pub use deadpool::managed::reexports::*;
@@ -387,308 +384,6 @@ where
     }
 }
 
-/// Structure holding a reference to all [`StatementCache`]s and providing
-/// access for clearing all caches and removing single statements from them.
-// [spec:pgorm:sem:conn.pool.statement-cache+6]    manager-level registry
-#[derive(Default, Debug)]
-pub struct StatementCaches {
-    caches: Mutex<Vec<Weak<StatementCache>>>,
-    /// Counts [`StatementCaches::clear_before_reuse`] calls and the clears
-    /// the statement-cache listener hears. A connection whose cache was last
-    /// cleared at an older count is cleared before it is lent. Shared with the
-    /// listener's task, which must not hold the manager.
-    generation: Arc<AtomicU64>,
-}
-
-impl StatementCaches {
-    /// Registers a newly created connection's cache. The cache is empty, so it
-    /// is current with every clear asked for so far.
-    fn attach(&self, client: &mut ClientWrapper) {
-        client.cache_generation = self.generation.load(Ordering::Acquire);
-        let cache = Arc::downgrade(&client.statement_cache);
-        self.caches.lock().unwrap().push(cache);
-    }
-
-    fn detach(&self, cache: &Arc<StatementCache>) {
-        let cache = Arc::downgrade(cache);
-        self.caches.lock().unwrap().retain(|sc| !sc.ptr_eq(&cache));
-    }
-
-    /// Clears [`StatementCache`] of all connections which were handed out by a
-    /// [`Manager`].
-    ///
-    /// Every cache is cleared at once, including those of connections that are
-    /// checked out and running statements. A statement whose preparation was
-    /// already in flight can land in a cache after the clear has passed it, so
-    /// after DDL prefer [`StatementCaches::clear_before_reuse`].
-    pub fn clear(&self) {
-        let caches = self.caches.lock().unwrap();
-        for cache in caches.iter() {
-            if let Some(cache) = cache.upgrade() {
-                cache.clear();
-            }
-        }
-    }
-
-    /// Marks the [`StatementCache`] of every connection handed out so far as
-    /// stale: an idle connection's is cleared before the pool next lends it,
-    /// and one checked out at the time keeps its statements until it is
-    /// returned and is cleared before it is lent again.
-    ///
-    /// A cleared statement is closed on the server when its last handle drops,
-    /// which for a statement no `Row` still holds is the clear itself, so the
-    /// server-side prepared statements are deallocated rather than left until
-    /// the connection closes.
-    ///
-    /// Call it after DDL that changes what a cached plan depends on: PostgreSQL
-    /// re-plans most such changes itself, but not a domain's default.
-    // [spec:pgorm:req:conn.pool.statement-cache.clear+2]    bump the generation
-    pub fn clear_before_reuse(&self) {
-        cache_listener::advance(&self.generation);
-    }
-
-    /// Clears `client`'s cache if a [`StatementCaches::clear_before_reuse`]
-    /// has been asked for since it was last cleared. Called only while the
-    /// pool holds the connection idle, so no statement of its owner's can be
-    /// mid-preparation.
-    // [spec:pgorm:req:conn.pool.statement-cache.clear+2]    an idle connection catches up before it is lent
-    fn bring_up_to_date(&self, client: &mut ClientWrapper) {
-        let current = self.generation.load(Ordering::Acquire);
-        if client.cache_generation != current {
-            client.statement_cache.clear();
-            client.cache_generation = current;
-        }
-    }
-
-    /// Removes statement from all caches which were handed out by a
-    /// [`Manager`].
-    pub fn remove(&self, query: &str, types: &[Type]) {
-        let caches = self.caches.lock().unwrap();
-        for cache in caches.iter() {
-            if let Some(cache) = cache.upgrade() {
-                drop(cache.remove(query, types));
-            }
-        }
-    }
-}
-
-impl fmt::Debug for StatementCache {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ClientWrapper")
-            //.field("map", &self.map)
-            .field("size", &self.size)
-            .finish()
-    }
-}
-
-// Allows us to use owned keys in a `HashMap`, but still be able to call `get`
-// with borrowed keys instead of allocating them each time.
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
-struct StatementCacheKey<'a> {
-    query: Cow<'a, str>,
-    types: Cow<'a, [Type]>,
-}
-
-/// Representation of a cache of [`Statement`]s.
-///
-/// [`StatementCache`] is bound to one [`Client`], and [`Statement`]s generated
-/// by that [`Client`] must not be used with other [`Client`]s.
-///
-/// It can be used like that:
-/// ```rust,ignore
-/// let client = pool.get().await?;
-/// let stmt = client
-///     .statement_cache
-///     .prepare(&client, "SELECT 1")
-///     .await;
-/// let rows = client.query(stmt, &[]).await?;
-/// ...
-/// ```
-///
-/// Normally, you probably want to use the [`ClientWrapper::prepare_cached()`]
-/// and [`ClientWrapper::prepare_typed_cached()`] methods instead (or the
-/// similar ones on [`Transaction`]).
-// [spec:pgorm:sem:conn.pool.statement-cache+6]
-pub struct StatementCache {
-    map: RwLock<HashMap<StatementCacheKey<'static>, Statement>>,
-    size: AtomicUsize,
-    capacity: StatementCacheSize,
-}
-
-impl StatementCache {
-    fn new(capacity: StatementCacheSize) -> Self {
-        Self {
-            map: RwLock::new(HashMap::new()),
-            size: AtomicUsize::new(0),
-            capacity,
-        }
-    }
-
-    /// Returns current size of this [`StatementCache`].
-    pub fn size(&self) -> usize {
-        self.size.load(Ordering::Relaxed)
-    }
-
-    /// Clears this [`StatementCache`].
-    ///
-    /// **Important:** This only clears the [`StatementCache`] of one [`Client`]
-    /// instance. If you want to clear the [`StatementCache`] of all [`Client`]s
-    /// you should be calling `pool.manager().statement_caches.clear()` instead.
-    pub fn clear(&self) {
-        let mut map = self.map.write().unwrap();
-        map.clear();
-        self.size.store(0, Ordering::Relaxed);
-    }
-
-    /// Removes a [`Statement`] from this [`StatementCache`].
-    ///
-    /// **Important:** This only removes a [`Statement`] from one [`Client`]
-    /// cache. If you want to remove a [`Statement`] from all
-    /// [`StatementCaches`] you should be calling
-    /// `pool.manager().statement_caches.remove()` instead.
-    pub fn remove(&self, query: &str, types: &[Type]) -> Option<Statement> {
-        let key = StatementCacheKey {
-            query: Cow::Owned(query.to_owned()),
-            types: Cow::Owned(types.to_owned()),
-        };
-        let mut map = self.map.write().unwrap();
-        let removed = map.remove(&key);
-        if removed.is_some() {
-            let _ = self.size.fetch_sub(1, Ordering::Relaxed);
-        }
-        removed
-    }
-
-    /// Removes the native statement at this key only if it is invalidated.
-    ///
-    /// A concurrent caller may have replaced the invalidated handle before
-    /// its error was received. That fresh entry remains cached.
-    // [spec:pgorm:req:conn.pool.statement-cache.invalidate+6]
-    #[cfg(feature = "turso")]
-    pub fn remove_invalidated(&self, query: &str, types: &[Type]) {
-        let key = StatementCacheKey {
-            query: Cow::Borrowed(query),
-            types: Cow::Borrowed(types),
-        };
-        drop(self.discard_invalidated(&key));
-    }
-
-    /// Returns a [`Statement`] from this [`StatementCache`].
-    fn get(&self, query: &str, types: &[Type]) -> Option<Statement> {
-        let key = StatementCacheKey {
-            query: Cow::Borrowed(query),
-            types: Cow::Borrowed(types),
-        };
-        let statement = self.map.read().unwrap().get(&key).map(ToOwned::to_owned);
-        #[cfg(feature = "turso")]
-        if statement.as_ref().is_some_and(Statement::is_invalidated) {
-            return self.discard_invalidated(&key);
-        }
-        statement
-    }
-
-    /// A stream can discover invalidation after its creation returned. Remove
-    /// that handle on the next lookup, without replaying its operation.
-    // [spec:pgorm:req:conn.pool.statement-cache.invalidate+6]
-    #[cfg(feature = "turso")]
-    fn discard_invalidated(&self, key: &StatementCacheKey<'_>) -> Option<Statement> {
-        let key = StatementCacheKey {
-            query: Cow::Owned(key.query.as_ref().to_owned()),
-            types: Cow::Owned(key.types.as_ref().to_owned()),
-        };
-        let (evicted, current) = {
-            let mut map = self.map.write().unwrap();
-            if map.get(&key).is_some_and(Statement::is_invalidated) {
-                let evicted = map.remove(&key);
-                let _ = self.size.fetch_sub(1, Ordering::Relaxed);
-                (evicted, None)
-            } else {
-                (None, map.get(&key).cloned())
-            }
-        };
-        drop(evicted);
-        current
-    }
-
-    /// Inserts a [`Statement`] into this [`StatementCache`], evicting an
-    /// existing entry first if the cache is already at its capacity.
-    ///
-    /// The victim is whichever entry the map yields first, not the least
-    /// recently used: recency would have to be written on every lookup, turning
-    /// the read lock a cache hit takes today into an exclusive one. What the
-    /// bound is for is stopping unbounded growth, and any victim achieves that.
-    // [spec:pgorm:req:conn.pool.statement-cache.bound+2]    evict one to make room
-    fn insert(&self, query: &str, types: &[Type], stmt: Statement) {
-        let Some(capacity) = self.capacity.limit() else {
-            return;
-        };
-        let key = StatementCacheKey {
-            query: Cow::Owned(query.to_owned()),
-            types: Cow::Owned(types.to_owned()),
-        };
-
-        // The evicted statement is dropped after the guard, because dropping the
-        // last handle to a `Statement` queues a `Close` on the connection.
-        let evicted = {
-            let mut map = self.map.write().unwrap();
-            let victim = if map.len() >= capacity.get() && !map.contains_key(&key) {
-                map.keys().next().cloned()
-            } else {
-                None
-            };
-            let evicted = victim.and_then(|victim| map.remove(&victim));
-            let _ = map.insert(key, stmt);
-            self.size.store(map.len(), Ordering::Relaxed);
-            evicted
-        };
-        drop(evicted);
-    }
-
-    /// Creates a new prepared [`Statement`] using this [`StatementCache`], if
-    /// possible.
-    ///
-    /// See [`pgorm_driver::Client::prepare()`].
-    pub async fn prepare(&self, client: &PgClient, query: &str) -> Result<Statement, Error> {
-        self.prepare_typed(client, query, &[]).await
-    }
-
-    /// Creates a new prepared [`Statement`] with specifying its [`Type`]s
-    /// explicitly using this [`StatementCache`], if possible.
-    ///
-    /// Under [`StatementCacheSize::Disabled`] nothing is stored or looked up,
-    /// so this is [`pgorm_driver::Client::prepare_typed()`] itself.
-    ///
-    /// See [`pgorm_driver::Client::prepare_typed()`].
-    // [spec:pgorm:req:conn.pool.statement-cache.bound+2]    Disabled prepares afresh
-    pub async fn prepare_typed(
-        &self,
-        client: &PgClient,
-        query: &str,
-        types: &[Type],
-    ) -> Result<Statement, Error> {
-        if self.capacity.limit().is_none() {
-            return client.prepare_typed(query, types).await;
-        }
-
-        // [spec:pgorm:sem:turso.cleanup] preparation follows queued rollback before using its restored context
-        #[cfg(feature = "turso")]
-        if client.has_pending_turso_restore() {
-            let stmt = client.prepare_typed(query, types).await?;
-            self.insert(query, types, stmt.clone());
-            return Ok(stmt);
-        }
-
-        match self.get(query, types) {
-            Some(statement) => Ok(statement),
-            None => {
-                let stmt = client.prepare_typed(query, types).await?;
-                self.insert(query, types, stmt.clone());
-                Ok(stmt)
-            }
-        }
-    }
-}
-
 /// Wrapper around [`pgorm_driver::Client`] with a [`StatementCache`].
 #[derive(Debug)]
 pub struct ClientWrapper {
@@ -704,7 +399,7 @@ pub struct ClientWrapper {
 
     /// The [`StatementCaches`] generation this client's cache was last
     /// cleared at.
-    cache_generation: u64,
+    pub(crate) cache_generation: u64,
 }
 
 impl ClientWrapper {

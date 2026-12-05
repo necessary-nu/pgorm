@@ -230,8 +230,6 @@ impl fmt::Debug for Config {
 pub enum ConfigError {
     /// This variant is returned if the `url` is invalid
     InvalidUrl(pgorm_driver::Error),
-    /// This variant is returned if the `dbname` is missing from the config
-    DbnameMissing,
     /// This variant is returned if the `dbname` contains an empty string
     DbnameEmpty,
 }
@@ -239,8 +237,7 @@ pub enum ConfigError {
 impl fmt::Display for ConfigError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InvalidUrl(e) => write!(f, "configuration property \"url\" is invalid: {}", e),
-            Self::DbnameMissing => write!(f, "configuration property \"dbname\" not found"),
+            Self::InvalidUrl(e) => write!(f, "configuration property \"url\" is invalid: {e}"),
             Self::DbnameEmpty => write!(
                 f,
                 "configuration property \"dbname\" contains an empty string",
@@ -342,17 +339,11 @@ impl Config {
         if let Some(password) = &self.password {
             cfg.password(password);
         }
-        if let Some(dbname) = self.dbname.as_ref().filter(|s| !s.is_empty()) {
+        if let Some(dbname) = self.dbname.as_ref() {
             cfg.dbname(dbname);
         }
-        match cfg.get_dbname() {
-            None => {
-                return Err(ConfigError::DbnameMissing);
-            }
-            Some("") => {
-                return Err(ConfigError::DbnameEmpty);
-            }
-            _ => {}
+        if let Some("") = cfg.get_dbname() {
+            return Err(ConfigError::DbnameEmpty);
         }
         if let Some(options) = &self.options {
             cfg.options(options.as_str());

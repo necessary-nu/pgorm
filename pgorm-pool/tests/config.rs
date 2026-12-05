@@ -8,13 +8,28 @@ use pgorm_driver::config::{
 };
 use pgorm_pool::{ChannelBinding, Config, LoadBalanceHosts, SslMode, TargetSessionAttrs};
 
-/// The minimum a `Config` needs to build: `get_pg_config` rejects a missing
-/// database name before it looks at anything else.
+/// Named configuration helper used across forwarding tests.
 fn named() -> Config {
     Config {
         dbname: Some("example".to_owned()),
         ..Default::default()
     }
+}
+
+#[test]
+fn omitted_dbname_allowed_empty_dbname_rejected() {
+    let default_cfg = Config::default()
+        .get_pg_config()
+        .expect("omitted dbname falls back to PostgreSQL default");
+    assert_eq!(default_cfg.get_dbname(), None);
+
+    let empty_err = Config {
+        dbname: Some(String::new()),
+        ..Default::default()
+    }
+    .get_pg_config()
+    .expect_err("explicit empty dbname must still be rejected");
+    assert!(matches!(empty_err, pgorm_pool::ConfigError::DbnameEmpty));
 }
 
 // [spec:pgorm:req:conn.pool.config-forwarding+2/test]    target_session_attrs reaches the connection
