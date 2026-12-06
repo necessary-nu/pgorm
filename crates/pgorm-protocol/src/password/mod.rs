@@ -12,12 +12,11 @@ use base64::display::Base64Display;
 use base64::engine::general_purpose::STANDARD;
 use hmac::{Hmac, KeyInit, Mac};
 use md5::Md5;
-use rand::Rng;
 use sha2::digest::FixedOutput;
 use sha2::{Digest, Sha256};
 
 #[cfg(test)]
-mod test;
+mod tests;
 
 const SCRAM_DEFAULT_ITERATIONS: u32 = 4096;
 const SCRAM_DEFAULT_SALT_LEN: usize = 16;
@@ -28,9 +27,7 @@ const SCRAM_DEFAULT_SALT_LEN: usize = 16;
 /// The client may assume the returned string doesn't contain any
 /// special characters that would require escaping in an SQL command.
 pub fn scram_sha_256(password: &[u8]) -> String {
-    let mut salt: [u8; SCRAM_DEFAULT_SALT_LEN] = [0; SCRAM_DEFAULT_SALT_LEN];
-    let mut rng = rand::rng();
-    rng.fill_bytes(&mut salt);
+    let salt: [u8; SCRAM_DEFAULT_SALT_LEN] = rand::random();
     scram_sha_256_salt(password, salt)
 }
 
