@@ -46,7 +46,7 @@ def configuration():
     if len(blocks) != 1:
         raise RuntimeError(f"{chapter.file} holds one ```{CONFIGURATION} block, not {len(blocks)}")
     description = json.loads("\n".join(blocks[0]))
-    description["entity_crate"] = str(ROOT / "pgorm-guide-support")
+    description["entity_crate"] = str(ROOT / "crates/pgorm-guide-support")
     return description
 
 

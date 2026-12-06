@@ -19,10 +19,10 @@ use pretty_assertions::assert_eq;
 /// The entity pgorm-codegen generates from its interval schema: the file its
 /// own tests hold the writer's output to, so what is run here is what the
 /// generator writes.
-#[path = "../pgorm-codegen/tests/sql/interval/interval_span.rs"]
+#[path = "../crates/pgorm-codegen/tests/sql/interval/interval_span.rs"]
 mod interval_span;
 
-const SCHEMA: &str = include_str!("../pgorm-codegen/tests/sql/interval/schema.sql");
+const SCHEMA: &str = include_str!("../crates/pgorm-codegen/tests/sql/interval/schema.sql");
 
 /// Each column of `interval_span` with its type as the server prints it,
 /// typmod included, and whether it is `NOT NULL`.

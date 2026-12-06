@@ -1,0 +1,47 @@
+[package]
+autotests = false
+name = "pgorm-macros"
+version = "0.2.0"
+authors = [ "Billy Chan <ccw.billy.123@gmail.com>" ]
+edition = "2024"
+description = "Derive macros for pgorm"
+license = "MIT OR Apache-2.0"
+documentation = "https://docs.rs/pgorm-macros"
+repository = "https://github.com/necessary-nu/pgorm"
+categories = [ "database" ]
+keywords = ["async", "orm", "postgres"]
+
+[lib]
+name = "pgorm_macros"
+path = "src/lib.rs"
+proc-macro = true
+
+# Every integration suite is a module of tests/it.rs, which links them as
+# one binary; cargo would link each file under tests/ as a binary of its own.
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+[dependencies]
+syn = { version = "3", default-features = false, features = ["parsing", "proc-macro", "derive", "printing", "clone-impls", "extra-traits", "full"] }
+quote = { version = "1.0.47", default-features = false }
+heck = { version = "0.5", default-features = false }
+# The case styles `rename_all` converts by, which pgorm renames run-time
+# models by too.
+pgorm-case-style = { version = "0.2.0", path = "../pgorm-case-style" }
+proc-macro2 = { version = "1.0.107", default-features = false }
+unicode-ident = { version = "1.0.27" }
+# The expansion of `SqlName` and `StaticName`, which pgorm-query-derive's
+# derives of the same names share.
+pgorm-query-derive-internals = { version = "0.2.0", path = "../pgorm-query-derive-internals", optional = true }
+
+[dev-dependencies]
+pgorm = { path = "../..", features = ["macros", "tests-cfg"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.154" }
+trybuild = "1.0.126"
+
+[features]
+default = ["derive"]
+postgres-array = []
+derive = ["dep:pgorm-query-derive-internals"]

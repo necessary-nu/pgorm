@@ -9,19 +9,19 @@ specs ({
                 crates/pgorm-driver/src/**/*.rs
                 crates/pgorm-driver-rustls/src/**/*.rs
                 src/**/*.rs
-                pgorm-case-style/src/**/*.rs
-                pgorm-macros/src/**/*.rs
-                pgorm-codegen/src/**/*.rs
-                pgorm-migration/src/**/*.rs
-                pgorm-pool/src/**/*.rs
-                pgorm-query/src/**/*.rs
-                pgorm-query/pgorm-query-attr/src/**/*.rs
-                pgorm-query/pgorm-query-derive/src/**/*.rs
-                pgorm-sql-check/src/**/*.rs
-                pgorm-sql-macro/src/**/*.rs
-                pgorm-test-support/src/**/*.rs
-                pgorm-guide-support/src/**/*.rs
-                pgorm-bindings/src/**/*.rs
+                crates/pgorm-case-style/src/**/*.rs
+                crates/pgorm-macros/src/**/*.rs
+                crates/pgorm-codegen/src/**/*.rs
+                crates/pgorm-migration/src/**/*.rs
+                crates/pgorm-pool/src/**/*.rs
+                crates/pgorm-query/src/**/*.rs
+                crates/pgorm-query-attr/src/**/*.rs
+                crates/pgorm-query-derive/src/**/*.rs
+                crates/pgorm-sql-check/src/**/*.rs
+                crates/pgorm-sql-macro/src/**/*.rs
+                crates/pgorm-test-support/src/**/*.rs
+                crates/pgorm-guide-support/src/**/*.rs
+                crates/pgorm-bindings/src/**/*.rs
                 .github/workflows/turso.yml
                 docs/turso.md
                 benches/native_baseline.rs
@@ -42,17 +42,17 @@ specs ({
                 crates/pgorm-driver/tests/**/*.rs
                 crates/pgorm-driver-rustls/tests/**/*.rs
                 tests/**/*.rs
-                pgorm-macros/tests/**/*.rs
-                pgorm-codegen/tests/**/*.rs
-                pgorm-migration/tests/**/*.rs
-                pgorm-pool/tests/**/*.rs
-                pgorm-query/tests/**/*.rs
-                pgorm-query/pgorm-query-attr/tests/**/*.rs
-                pgorm-query/pgorm-query-derive/tests/**/*.rs
-                pgorm-sql-macro/tests/**/*.rs
-                pgorm-test-support/tests/**/*.rs
-                pgorm-guide-support/tests/**/*.rs
-                pgorm-bindings/tests/**/*.rs
+                crates/pgorm-macros/tests/**/*.rs
+                crates/pgorm-codegen/tests/**/*.rs
+                crates/pgorm-migration/tests/**/*.rs
+                crates/pgorm-pool/tests/**/*.rs
+                crates/pgorm-query/tests/**/*.rs
+                crates/pgorm-query-attr/tests/**/*.rs
+                crates/pgorm-query-derive/tests/**/*.rs
+                crates/pgorm-sql-macro/tests/**/*.rs
+                crates/pgorm-test-support/tests/**/*.rs
+                crates/pgorm-guide-support/tests/**/*.rs
+                crates/pgorm-bindings/tests/**/*.rs
                 security/sqlmap/adapter/tests/**/*.rs
                 security/generative/tests/**/*.py
                 security/generative/bridge/tests/**/*.rs

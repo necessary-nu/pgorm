@@ -7,5 +7,5 @@ paths-ignore:
   - tests/**
   - '**/tests/**'
   - '**/benches/**'
-  - pgorm-test-support/**
-  - pgorm-guide-support/**
+  - crates/pgorm-test-support/**
+  - crates/pgorm-guide-support/**

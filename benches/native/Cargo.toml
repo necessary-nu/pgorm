@@ -15,7 +15,7 @@ alloc-profile = []
 [dependencies]
 pgorm = { path = "../..", features = ["turso"] }
 pgorm-driver = { path = "../../crates/pgorm-driver", features = ["turso"] }
-pgorm-pool = { path = "../../pgorm-pool", features = ["turso"] }
+pgorm-pool = { path = "../../crates/pgorm-pool", features = ["turso"] }
 turso_pg = { git = "https://github.com/tursodatabase/turso.git", rev = "cefc142df65f59f48ce58c97dc7f661d32855a75" }
 turso_core = { git = "https://github.com/tursodatabase/turso.git", rev = "cefc142df65f59f48ce58c97dc7f661d32855a75" }
 tokio = { version = "1.54", features = ["full"] }

@@ -19,15 +19,15 @@ use pretty_assertions::assert_eq;
 /// The files pgorm-codegen generates from its enum-array schema: the ones its
 /// own tests hold the writer's output to, so what is run here is what the
 /// generator writes.
-#[path = "../pgorm-codegen/tests/sql/enum_array/pgorm_active_enums.rs"]
+#[path = "../crates/pgorm-codegen/tests/sql/enum_array/pgorm_active_enums.rs"]
 mod pgorm_active_enums;
 
-#[path = "../pgorm-codegen/tests/sql/enum_array/survey.rs"]
+#[path = "../crates/pgorm-codegen/tests/sql/enum_array/survey.rs"]
 mod survey;
 
 use pgorm_active_enums::{Mood, Tier};
 
-const SCHEMA: &str = include_str!("../pgorm-codegen/tests/sql/enum_array/schema.sql");
+const SCHEMA: &str = include_str!("../crates/pgorm-codegen/tests/sql/enum_array/schema.sql");
 
 /// The schema the file's qualified enum lives in, which the file itself does
 /// not create.

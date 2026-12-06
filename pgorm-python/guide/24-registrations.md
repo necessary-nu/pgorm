@@ -740,7 +740,7 @@ with `application.json` written beside the guide support crate's
 
 ```sh
 # 1. Write the registration crate, the Python package and the build metadata.
-.venv/bin/python -m pgorm.codegen scaffold pgorm-guide-support/application.json \
+.venv/bin/python -m pgorm.codegen scaffold crates/pgorm-guide-support/application.json \
   --pgorm-source . --output rust-bakery
 
 # 2. The probe build: compile the registrations and install them, starting

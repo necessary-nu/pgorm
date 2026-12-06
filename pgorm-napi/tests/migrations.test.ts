@@ -26,7 +26,7 @@ import {
 } from "../lib/index.js";
 import { deno, scratchDatabase } from "./support.ts";
 
-const SQL = new URL("../../pgorm-migration/tests/sql/", import.meta.url);
+const SQL = new URL("../../crates/pgorm-migration/tests/sql/", import.meta.url);
 const NOTE = new URL("m20260101_000001_create_note.sql", SQL);
 // The digest pgorm-migration's own tests hold NOTE's text to.
 const NOTE_DIGEST = "9ae0994f5653f1500a920aee8881629d9aafeead971627b2f54bc0ace1b1bb17";
