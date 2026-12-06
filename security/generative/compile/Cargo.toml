@@ -16,7 +16,7 @@ name = "pgorm-generative-codegen"
 path = "src/main.rs"
 
 [dependencies]
-pgorm-codegen = { path = "../../../pgorm-codegen" }
+pgorm-codegen = { path = "../../../crates/pgorm-codegen" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

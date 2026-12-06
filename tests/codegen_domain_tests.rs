@@ -22,19 +22,19 @@ use std::ops::Bound::{Excluded, Included};
 /// The files pgorm-codegen generates from its domain schema: the ones its own
 /// tests hold the writer's output to, so what is run here is what the
 /// generator writes.
-#[path = "../pgorm-codegen/tests/sql/domain/pgorm_active_enums.rs"]
+#[path = "../crates/pgorm-codegen/tests/sql/domain/pgorm_active_enums.rs"]
 mod pgorm_active_enums;
 
-#[path = "../pgorm-codegen/tests/sql/domain/pgorm_range_types.rs"]
+#[path = "../crates/pgorm-codegen/tests/sql/domain/pgorm_range_types.rs"]
 mod pgorm_range_types;
 
-#[path = "../pgorm-codegen/tests/sql/domain/stock_line.rs"]
+#[path = "../crates/pgorm-codegen/tests/sql/domain/stock_line.rs"]
 mod stock_line;
 
 use pgorm_active_enums::Mood;
 use pgorm_range_types::Floatrange;
 
-const SCHEMA: &str = include_str!("../pgorm-codegen/tests/sql/domain/schema.sql");
+const SCHEMA: &str = include_str!("../crates/pgorm-codegen/tests/sql/domain/schema.sql");
 
 /// The schema the file's one qualified domain lives in, which the file
 /// itself does not create.

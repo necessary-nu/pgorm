@@ -135,12 +135,12 @@ mod shelves {
     pub enum Relation {}
 }
 
-#[path = "../pgorm-codegen/tests/sql/created_range/measurement.rs"]
+#[path = "../crates/pgorm-codegen/tests/sql/created_range/measurement.rs"]
 mod measurement;
 /// The entity pgorm-codegen generates from its created-range schema: the
 /// files its own tests hold the writer's output to, so what is run here is
 /// what the generator writes.
-#[path = "../pgorm-codegen/tests/sql/created_range/pgorm_range_types.rs"]
+#[path = "../crates/pgorm-codegen/tests/sql/created_range/pgorm_range_types.rs"]
 mod pgorm_range_types;
 
 #[pgorm_macros::test]
@@ -178,7 +178,7 @@ async fn a_generated_entity_round_trips() -> Result<(), Error> {
     let db = ctx.db.get().await?;
     db.batch_execute("CREATE SCHEMA booking").await?;
     db.batch_execute(include_str!(
-        "../pgorm-codegen/tests/sql/created_range/schema.sql"
+        "../crates/pgorm-codegen/tests/sql/created_range/schema.sql"
     ))
     .await?;
 

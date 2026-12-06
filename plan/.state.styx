@@ -770,6 +770,7 @@ derived_priorities (
     {id count-of-expression, priority 0, derived_at 2026-09-20T16:56:53.160541Z}
     {id coverage-obligations-unreached, priority 0, derived_at 2026-09-20T16:56:53.160541Z}
     {id coverage-remaining-gaps, priority 0, derived_at 2026-09-20T16:56:53.160541Z}
+    {id crates-directory-layout, priority 0, derived_at 2026-12-06T22:20:44.753468Z}
     {id created-multiranges, priority 1, derived_at 2026-10-09T14:17:42.819993Z}
     {id created-range-subtype-typmod, priority 0, derived_at 2026-11-02T15:57:08.842122Z}
     {id created-range-types, priority 0, derived_at 2026-10-09T14:17:42.819993Z}
@@ -2032,6 +2033,7 @@ assertions (
     {id pool-upstream-sync, kind @complete, author "brendan@necessary.nu", at 2026-12-05T12:48:37.259563Z}
     {id python-dist-blacksmith-runner, kind @complete, author "brendan@necessary.nu", at 2026-12-05T14:07:45.924871Z}
     {id deps-refresh-aws-lc-rs, kind @complete, author "brendan@necessary.nu", at 2026-12-06T17:43:45.430354Z}
+    {id crates-directory-layout, kind @complete, author "brendan@necessary.nu", at 2026-12-06T22:18:43.110111Z}
 )
 
 impl_evidence (

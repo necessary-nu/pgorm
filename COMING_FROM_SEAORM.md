@@ -1444,7 +1444,7 @@ The first `up` finds the `seaql_migrations` table and renames it to
 instead, return it from `migration_table_name()`. A migration can also
 report a `checksum()`, so that editing a migration after it ran is caught.
 
-The starter crate at `pgorm-migration/template/migration/` has a `main`
+The starter crate at `crates/pgorm-migration/template/migration/` has a `main`
 that runs `up` and `status`.
 
 ## Generating entities

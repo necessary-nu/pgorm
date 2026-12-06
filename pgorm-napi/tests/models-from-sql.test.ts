@@ -29,7 +29,7 @@ import {
 import * as m from "./models-from-sql/models.ts";
 import { deno, same, scratchDatabase } from "./support.ts";
 
-const schema = readFileSync(new URL("../../pgorm-codegen/tests/models/schema.sql", import.meta.url), "utf8");
+const schema = readFileSync(new URL("../../crates/pgorm-codegen/tests/models/schema.sql", import.meta.url), "utf8");
 const committed = readFileSync(new URL("./models-from-sql/models.ts", import.meta.url), "utf8");
 
 let database: { dsn: string; drop(): Promise<void> } | undefined;
@@ -95,7 +95,7 @@ test("the command line writes the module", {
   skip: deno && "the suite runs under Deno without --allow-write, so Node holds the writing",
 }, () => {
   const cli = fileURLToPath(new URL("../codegen/cli.js", import.meta.url));
-  const schemaFile = fileURLToPath(new URL("../../pgorm-codegen/tests/models/schema.sql", import.meta.url));
+  const schemaFile = fileURLToPath(new URL("../../crates/pgorm-codegen/tests/models/schema.sql", import.meta.url));
   // A file of its own, not /dev/stdout: Linux refuses to open that when the
   // child's stdout is the socket a spawn connects it by (ENXIO).
   const directory = mkdtempSync(join(tmpdir(), "pgorm-models-cli-"));

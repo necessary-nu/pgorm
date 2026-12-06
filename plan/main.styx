@@ -23728,4 +23728,26 @@ children (
             }
         )
     }
+
+    {
+        id crates-directory-layout
+        title "Move all workspace sub-crates into crates/ and flatten pgorm-query sub-crates"
+        kind @refactor
+        sealed true
+        log (
+            {
+                at 2026-12-06T22:18:28.929975Z
+                author "brendan@necessary.nu"
+                kind @status
+                text "Todo → Doing (nplan start)"
+            }
+
+            {
+                at 2026-12-06T22:18:43.110111Z
+                author "brendan@necessary.nu"
+                kind @status
+                text "Doing → Done (nplan complete)"
+            }
+        )
+    }
 )

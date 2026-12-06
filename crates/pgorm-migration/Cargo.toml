@@ -1,0 +1,42 @@
+[package]
+autotests = false
+name = "pgorm-migration"
+version = "0.2.0"
+authors = []
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+# Every integration suite is a module of tests/it.rs, which links them as
+# one binary; cargo would link each file under tests/ as a binary of its own.
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+[dependencies]
+async-trait = { version = "0.1.92", default-features = false }
+pgorm = { path = "../..", features = ["macros"] }
+# The `MigrationName` derive, re-exported beside the trait it implements.
+pgorm-macros = { version = "0.2.0", path = "../pgorm-macros", default-features = false, features = ["derive"] }
+# The compile-time half of `sql_migration!`: it reads and checks the file
+# through the same grammar check as `pgorm::sql!`.
+pgorm-sql-macro = { version = "0.2.0", path = "../pgorm-sql-macro" }
+# The grammar check `sql_migration!` makes while a crate compiles, made of a
+# file `SqlMigration::read` reads as the program runs.
+pgorm-sql-check = { version = "0.2.0", path = "../pgorm-sql-check" }
+# The digest a SQL-file migration reports as its checksum; already in the
+# dependency graph through pgorm-driver's SCRAM support.
+sha2 = { version = "0.11.3", default-features = false }
+# pgorm-cli = { path = "../pgorm/pgorm-cli", default-features = false, optional = true }
+tracing = { version = "0.1.44", default-features = false, features = ["log"] }
+futures = { version = "0.3.34", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+dotenvy = "0.15.7"
+# Run-scoped names for the databases the live tests create, and the sweep of
+# crashed runs' leftovers (tests/common/setup.rs).
+pgorm-test-support = { path = "../pgorm-test-support" }
+tokio.workspace = true
+
+[features]
+default = []

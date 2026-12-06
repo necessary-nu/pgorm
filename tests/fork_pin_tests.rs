@@ -89,7 +89,7 @@ const PRQLC: Fork = Fork {
     dependency: "prqlc",
     repository: "https://github.com/necessary-nu/prql.git",
     crates: &["prqlc", "prqlc-parser"],
-    declarers: &["Cargo.toml", "pgorm-sql-check/Cargo.toml"],
+    declarers: &["Cargo.toml", "crates/pgorm-sql-check/Cargo.toml"],
     detached: &RUNTIME_DETACHED,
     // The codegen runner reaches pgorm only through pgorm-codegen's
     // development dependency, so it compiles no prqlc.
@@ -116,9 +116,9 @@ const PGSQL_RS: Fork = Fork {
     ],
     declarers: &[
         "Cargo.toml",
-        "pgorm-sql-check/Cargo.toml",
-        "pgorm-codegen/Cargo.toml",
-        "pgorm-query/Cargo.toml",
+        "crates/pgorm-sql-check/Cargo.toml",
+        "crates/pgorm-codegen/Cargo.toml",
+        "crates/pgorm-query/Cargo.toml",
     ],
     // pgorm-codegen parses DDL with pgsql-syntax itself, so the codegen runner
     // links it where it links no prqlc.

@@ -189,7 +189,7 @@ class GeneratedIntervals(unittest.IsolatedAsyncioTestCase):
 
     async def asyncSetUp(self):
         schema = Path(__file__).resolve().parents[2] / (
-            "pgorm-codegen/tests/sql/interval/schema.sql"
+            "crates/pgorm-codegen/tests/sql/interval/schema.sql"
         )
         self.pool = p.Pool(os.environ["PGORM_TEST_DSN"], max_size=1)
         await self.pool.execute(p.RawSQL("DROP TABLE IF EXISTS interval_span"))
@@ -252,7 +252,7 @@ class GeneratedDomains(unittest.IsolatedAsyncioTestCase):
 
     async def asyncSetUp(self):
         schema = Path(__file__).resolve().parents[2] / (
-            "pgorm-codegen/tests/sql/domain/schema.sql"
+            "crates/pgorm-codegen/tests/sql/domain/schema.sql"
         )
         self.pool = p.Pool(os.environ["PGORM_TEST_DSN"], max_size=1)
         await self.drop()
