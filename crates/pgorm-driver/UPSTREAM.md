@@ -28,7 +28,7 @@ the driver with its normal test database.
 The optional experimental `turso` feature adds native execution inside this
 driver. Its engine dependencies are unmodified upstream sources from
 https://github.com/tursodatabase/turso at
-`adf3b41f99ebb6b1cdd1b60ae08b483bc45686fa` (`0.9.0-pre.6`): `turso_pg` in
+`cefc142df65f59f48ce58c97dc7f661d32855a75` (`0.9.0-pre.8`): `turso_pg` in
 `postgres/frontend` and `turso_core` in `core`. Both dependencies name the same
 revision directly so detached workspaces resolve the same engine. The native
 worker, lifecycle integration and error conversion are pgorm changes; no

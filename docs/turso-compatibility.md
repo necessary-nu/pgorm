@@ -1,7 +1,7 @@
 # Experimental native Turso compatibility
 
 The `turso` feature uses Turso's embedded API at
-`adf3b41f99ebb6b1cdd1b60ae08b483bc45686fa` (`0.9.0-pre.6`). PostgreSQL remains
+`cefc142df65f59f48ce58c97dc7f661d32855a75` (`0.9.0-pre.8`). PostgreSQL remains
 the reference implementation. Backend identity comes from the connection
 constructor; the driver does not inspect a server banner. The evidence below
 applies to this exact native revision, independently of Turso's pgwire frontend.
@@ -29,8 +29,8 @@ compatibility claim.
 | Filesystem COPY via direct native SQL | Unverified | Acceptance of a native `Command` does not establish file-copy effects, format fidelity or affected-row counts. The ORM's generic COPY guard still applies. |
 | Notifications | Engine and driver gaps | Native `LISTEN`, `NOTIFY` and `UNLISTEN` return `0A000`; `pg_notify` returns `42883`. The pool refuses listener construction and notification cache configuration locally. [Native probes](../crates/pgorm-driver/tests/native_capabilities.rs) and [public tests](../tests/turso_capability_tests.rs). |
 | MERGE | Engine gap | The tested matched-update/unmatched-insert form returns `0A000` without changing the target. [Native probe](../crates/pgorm-driver/tests/native_capabilities.rs). |
-| Selected `pg_catalog` queries | Supported values, metadata mismatch | The fixture's `pg_class(relname,relkind)`, `pg_attribute(attname,attnum)` and `pg_type(typname,typtype)` values are checked directly and through the driver. The native metadata uses TEXT/INT4 rather than PostgreSQL's name/char/int2 identities. This is not general catalog parity. [Native probes](../crates/pgorm-driver/tests/native_capabilities.rs). |
-| `information_schema.tables` / `.columns` | Engine gap | The tested qualified queries, including the migrator checksum-column query, return `42P01`. [Native probes](../crates/pgorm-driver/tests/native_capabilities.rs). |
+| Selected `pg_catalog` queries | Supported subset (with `::text` casts) | The fixture's `pg_class(relname,relkind)`, `pg_attribute(attname,attnum)` and `pg_type(typname,typtype)` expose PostgreSQL's `name` and `"char"` types natively; without driver codecs for `name`/`"char"`, explicit `::text` casts project them through the driver. This is not general catalog parity. [Native probes](../crates/pgorm-driver/tests/native_capabilities.rs). |
+| `information_schema.tables` / `.columns` | Supported subset | The tested qualified queries, including the migrator checksum-column query, succeed natively and through the driver. [Native probes](../crates/pgorm-driver/tests/native_capabilities.rs). |
 | `to_regclass` and `pg_advisory_xact_lock` | Engine gap | Tested literal and parameterized forms return `42883` during native preparation. Explicit parameter types do not repair these missing functions. [Native probes](../crates/pgorm-driver/tests/native_capabilities.rs). |
 | LOCK TABLE | Known mismatch | Inside a transaction, `LOCK TABLE missing_relation IN ACCESS SHARE MODE` succeeds even though the relation does not exist. Outside a transaction the same statement returns `22000`. Do not rely on PostgreSQL lock semantics from successful execution. [Native probe](../crates/pgorm-driver/tests/native_capabilities.rs). |
 | pgorm migrations | Engine gap | Fresh `Migrator::status` and `up` return `42883` before creating a ledger or running a migration body. Required catalog/functions and notifications are missing. [Public migration probes](../tests/turso_capability_tests.rs). |
@@ -110,12 +110,12 @@ bindings' lifecycle. Native worker destruction follows the driver lifecycle.
 | PostgreSQL parameter type | Native value | Result representation |
 | --- | --- | --- |
 | BOOL | Integer 0 or 1 | BOOL when column or compiled predicate metadata establishes it |
-| INT2 | Signed integer | INT2 for declared `smallint` columns |
-| INT4 | Signed integer | INT4 for native INTEGER columns and casts |
-| INT8 | Signed integer | INT8 for declared `bigint` columns and counts |
-| TEXT, VARCHAR, BPCHAR | UTF-8 text | TEXT, or VARCHAR for declared `varchar(n)` columns |
+| INT2 | Signed integer | INT2 for declared `smallint` columns and `::smallint` casts |
+| INT4 | Signed integer | INT4 for native INTEGER / `int4` columns and casts |
+| INT8 | Signed integer | INT8 for declared `bigint` columns, `::bigint` casts and counts |
+| TEXT, VARCHAR, BPCHAR | UTF-8 text | TEXT, VARCHAR or BPCHAR matching the declared column or cast |
 | BYTEA | Blob | BYTEA for declared `bytea`, native BLOB, and compiled BLOB casts |
-| Finite FLOAT4, FLOAT8 | 64-bit floating value | FLOAT8 for native REAL columns and casts |
+| Finite FLOAT4, FLOAT8 | 64-bit floating value | FLOAT4 for `real`/`float4` and FLOAT8 for `double precision`/`float8` |
 | A null with one of the types above | Null | Null with the prepared column's type |
 
 An unmodified parameter projection can retain its explicitly supplied type.
@@ -139,20 +139,14 @@ are not inferred from returned cells.
 
 ## Metadata differences
 
-The native compiler can erase PostgreSQL identities before exposing its
-compiled representation. REAL identifies the engine's 64-bit value, including
-columns originally declared with a floating type of another width. SMALLINT
-casts and serial aliases in table declarations become INTEGER; bare
-VARCHAR/BPCHAR declarations and
-VARCHAR/BPCHAR, UUID, JSON and JSONB casts become TEXT. Unparameterized NUMERIC
-declarations and NUMERIC casts become REAL/FLOAT8. A declared `numeric(p,s)`
-retains its unsupported custom identity and is refused by the driver.
-
-These canonical types do not establish fidelity to the original PostgreSQL
-type. A TEXT result from an erased UUID cast is not UUID codec support, and a
-Rust UUID reader must reject it. Likewise a NUMERIC expression lowered by the
-engine to REAL does not preserve decimal precision. Explicit NUMERIC, UUID and
-JSON parameter types remain unsupported regardless of nullness.
+At `0.9.0-pre.8`, Turso registers PostgreSQL scalar types (`bool`, `int2`,
+`int4`, `int8`, `float4`, `float8`, `text`, `varchar`, `bpchar`, `bytea`) as
+custom types and preserves their identities across table columns and casts.
+Unsupported PostgreSQL types (`uuid`, `json`, `jsonb`, `numeric`, `name`,
+`"char"`, etc.) also retain their custom identities and are refused during
+column description rather than lowered to `TEXT` or `FLOAT8`. Explicit
+NUMERIC, UUID and JSON parameter types remain unsupported regardless of
+nullness.
 
 Table OIDs, column attribute numbers and PostgreSQL type modifiers are not
 invented: native columns report `None`, `None` and `-1` respectively. Native
@@ -198,7 +192,7 @@ Prepared calls accept one command. `batch_execute` runs a trusted script and
 stops at failure; outside an explicit transaction, preceding completed
 statements may remain committed. It does not provide PostgreSQL's implicit
 script transaction. At the pinned revision, an empty script succeeds but a
-comment-only nonempty script produces the native syntax error, SQLSTATE 42601.
+comment-only nonempty script produces a native refusal, SQLSTATE 0A000.
 `execute` reports completed command counts, including the returned row count
 for SELECT.
 

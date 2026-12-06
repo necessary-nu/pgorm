@@ -9,7 +9,6 @@ documentation = "https://docs.rs/pgorm-case-style"
 repository = "https://github.com/necessary-nu/pgorm"
 categories = ["database"]
 keywords = ["orm", "postgres"]
-rust-version = "1.89"
 
 # An ordinary library with no proc-macro dependency, so pgorm-macros renames
 # a derive's columns at compile time and pgorm renames a model's described at

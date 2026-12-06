@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/pgorm-driver", "crates/pgorm-driver-rustls", "pgorm-case-style", "pgorm-macros", "pgorm-codegen", "pgorm-migration", "pgorm-pool", "pgorm-query", "pgorm-query/pgorm-query-attr", "pgorm-query/pgorm-query-derive", "pgorm-query/pgorm-query-derive-internals", "pgorm-sql-check", "pgorm-sql-macro", "pgorm-test-support", "pgorm-guide-support", "pgorm-bindings"]
+members = [".", "crates/pgorm-driver", "crates/pgorm-driver-rustls", "crates/pgorm-protocol", "pgorm-case-style", "pgorm-macros", "pgorm-codegen", "pgorm-migration", "pgorm-pool", "pgorm-query", "pgorm-query/pgorm-query-attr", "pgorm-query/pgorm-query-derive", "pgorm-query/pgorm-query-derive-internals", "pgorm-sql-check", "pgorm-sql-macro", "pgorm-test-support", "pgorm-guide-support", "pgorm-bindings"]
 
 [package]
 autotests = false
@@ -15,7 +15,6 @@ documentation = "https://docs.rs/pgorm"
 repository = "https://github.com/necessary-nu/pgorm"
 categories = ["database"]
 keywords = ["async", "orm", "postgres"]
-rust-version = "1.89"
 
 [package.metadata.docs.rs]
 features = ["default", "postgres-array", "tests-cfg", "metrics-fingerprint"]
@@ -35,9 +34,10 @@ path = "tests/it.rs"
 async-trait = { version = "0.1.92", default-features = false }
 deadpool = { version = "0.13.1", features = ["serde", "rt_tokio_1"] }
 serde = { version = "1.0.229", default-features = false, features = ["derive", "rc"] }
-tokio = { version = "1.53", features = ["full"] }
+tokio = { version = "1.54", features = ["full"] }
 tracing = { version = "0.1.44", default-features = false, features = ["attributes", "log"] }
 pgorm-driver = { path = "crates/pgorm-driver", version = "0.2.0", features = ["with-uuid-1", "with-jiff-1", "with-serde_json-1", "array-impls"] }
+pgorm-protocol = { path = "crates/pgorm-protocol", version = "0.2.0" }
 pgorm-query = { path = "./pgorm-query", default-features = false, features = ["derive"] }
 
 [dependencies]
@@ -61,7 +61,7 @@ pgorm-driver.workspace = true
 # surface (`TryGetable`, `IntoActiveValue`, the prelude names), not the crate.
 jiff = { version = "1.1.0", default-features = false, features = ["std"] }
 futures = { version = "0.3.34", default-features = false, features = ["std"] }
-log = { version = "0.4.34", default-features = false }
+log = { version = "0.4.35", default-features = false }
 # Required, not optional. `Value::Decimal` is an unconditional variant of
 # `pgorm-query`'s value model and the `ValueHolder` bind path is always built,
 # so `Decimal` has to be bindable in every configuration — its `numeric`
@@ -134,29 +134,29 @@ pgorm-sql-macro = { version = "0.2.0", path = "pgorm-sql-macro" }
 prqlc = { git = "https://github.com/necessary-nu/prql.git", rev = "ba66e3a36c5b64872d5624f65c25f46c4afab98a", default-features = false }
 pgorm-query.workspace = true
 strum = { version = "0.28", default-features = false }
-serde_json = { version = "1.0.151", default-features = false, optional = true }
-uuid = { version = "1.27", default-features = false, optional = true }
-url = { version = "2.5", default-features = false }
+serde_json = { version = "1.0.154", default-features = false, optional = true }
+uuid = { version = "1.29", default-features = false, optional = true }
+url = { version = "2.5.9", default-features = false }
 thiserror = { version = "2.0", default-features = false }
-bytes = "1.12"
-postgres-protocol = { version = "0.6.12", default-features = false }
+bytes = "1.12.2"
+pgorm-protocol = { workspace = true, default-features = false }
 
 [dev-dependencies]
 futures = { version = "0.3.34" }
-tokio = { version = "1.53", features = ["full"] }
+tokio = { version = "1.54", features = ["full"] }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 pgorm = { path = ".", features = ["tests-cfg", "postgres-array", "metrics-fingerprint"] }
 pretty_assertions = { version = "1.4" }
-uuid = { version = "1.27", features = ["v4"] }
+uuid = { version = "1.29", features = ["v4"] }
 arraystring = "0.3"
 dotenvy = "0.15.7"
 ipnetwork = "0.21.1"
-mac_address = "1.2.0"
+mac_address = "1.2.2"
 pgvector = { version = "0.4.2", default-features = false }
-toml = "1.1"
+toml = "1.2"
 # The compile errors a write on a connection that may only read is
 # (tests/read_only_compile_fail_tests.rs).
-trybuild = "1.0.122"
+trybuild = "1.0.126"
 # The identifier render oracle registers the migration ledger's custom table
 # name, which only the migrator renders (tests/identifier_oracle/live_capture.rs).
 pgorm-migration = { path = "pgorm-migration" }

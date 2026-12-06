@@ -132,15 +132,21 @@ def generate(root):
                 "notices": references,
             }
         )
+    def owner(name):
+        for package in packages:
+            if package["name"] == name:
+                return f"{name}@{package['version']}"
+        raise RuntimeError(f"the locked graph has no {name}")
+
     components = [
         {
-            "name": "ring native cryptography (including BoringSSL and fiat code)",
-            "owner": "ring@0.17.14",
-            "license": "see ring notices",
+            "name": "aws-lc-sys native AWS-LC cryptography",
+            "owner": owner("aws-lc-sys"),
+            "license": "see aws-lc-sys notices",
         },
         {
             "name": "pg_query bundled libpg_query, PostgreSQL, upb and utf8_range sources",
-            "owner": "pg_query@18.1.0",
+            "owner": owner("pg_query"),
             "license": "see pg_query notices",
         },
     ]

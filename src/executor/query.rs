@@ -369,7 +369,7 @@ try_getable_uuid!(uuid::fmt::Urn, uuid::Uuid::urn);
 
 /// `ipnetwork::IpNetwork` ships no `FromSql` impl and the orphan rule forbids
 /// writing one for it here, so decoding routes through a local newtype that
-/// reads the wire format with `postgres_protocol` and rebuilds the network.
+/// reads the wire format with `pgorm_protocol` and rebuilds the network.
 // [spec:pgorm:def:exec.decode.types+5]
 #[derive(Debug)]
 struct InetSql(IpNetwork);
@@ -380,7 +380,7 @@ impl<'a> FromSql<'a> for InetSql {
         _ty: &Type,
         raw: &'a [u8],
     ) -> Result<Self, Box<dyn std::error::Error + Sync + Send>> {
-        let inet = postgres_protocol::types::inet_from_sql(raw)?;
+        let inet = pgorm_protocol::types::inet_from_sql(raw)?;
         Ok(Self(IpNetwork::new(inet.addr(), inet.netmask())?))
     }
 
@@ -400,7 +400,7 @@ impl<'a> FromSql<'a> for MacAddrSql {
         _ty: &Type,
         raw: &'a [u8],
     ) -> Result<Self, Box<dyn std::error::Error + Sync + Send>> {
-        let bytes = postgres_protocol::types::macaddr_from_sql(raw)?;
+        let bytes = pgorm_protocol::types::macaddr_from_sql(raw)?;
         Ok(Self(MacAddress::new(bytes)))
     }
 

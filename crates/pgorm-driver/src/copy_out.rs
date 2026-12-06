@@ -5,8 +5,8 @@ use crate::{Error, Statement, query, slice_iter};
 use bytes::Bytes;
 use futures_util::Stream;
 use log::debug;
+use pgorm_protocol::message::backend::Message;
 use pin_project_lite::pin_project;
-use postgres_protocol::message::backend::Message;
 use std::pin::Pin;
 use std::task::{Context, Poll, ready};
 

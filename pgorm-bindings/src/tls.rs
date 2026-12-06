@@ -196,7 +196,7 @@ fn client_config(
     verify: Verify,
     client: Option<ClientCertificate>,
 ) -> Result<ClientConfig, Refusal> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let algorithms = provider.signature_verification_algorithms;
     let builder = ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()

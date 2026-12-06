@@ -32,7 +32,7 @@ fn declared_types_do_not_depend_on_rows() {
         Type::TEXT,
         Type::VARCHAR,
         Type::BYTEA,
-        Type::FLOAT8,
+        Type::FLOAT4,
     ];
     assert_eq!(
         types(&connection, "SELECT * FROM typed WHERE false", &[]),
@@ -88,10 +88,10 @@ fn erased_cast_types_use_documented_mapping() {
             &[]
         ),
         vec![
-            Type::INT4,
-            Type::TEXT,
-            Type::TEXT,
-            Type::FLOAT8,
+            Type::INT2,
+            Type::VARCHAR,
+            Type::BPCHAR,
+            Type::FLOAT4,
             Type::FLOAT8,
             Type::BYTEA,
             Type::BOOL,
@@ -101,46 +101,32 @@ fn erased_cast_types_use_documented_mapping() {
     connection.execute("CREATE TABLE typed(c bpchar)").unwrap();
     assert_eq!(
         types(&connection, "SELECT c FROM typed", &[]),
-        vec![Type::TEXT]
+        vec![Type::BPCHAR]
     );
-    // These original identities are absent from both native metadata and the
-    // compiled cast. Advertising UUID/JSON/NUMERIC here would invent fidelity.
-    assert_eq!(
-        types(
-            &connection,
-            "SELECT NULL::uuid, NULL::json, NULL::jsonb, NULL::numeric",
-            &[]
-        ),
-        vec![Type::TEXT, Type::TEXT, Type::TEXT, Type::FLOAT8],
-    );
+    // Unsupported PostgreSQL types retain their custom identities and are
+    // refused during column description rather than masquerading as TEXT/FLOAT8.
+    for sql in [
+        "SELECT NULL::uuid",
+        "SELECT NULL::json",
+        "SELECT NULL::jsonb",
+        "SELECT NULL::numeric",
+    ] {
+        let statement = connection.prepare(sql).unwrap();
+        let error = describe_columns(&statement, &[]).unwrap_err();
+        assert!(error.code().is_none(), "{sql}");
+        assert!(error.to_string().contains("result column typing"), "{sql}");
+    }
 }
 
 // [spec:pgorm:req:turso.rows/test]
 #[test]
 fn erased_uuid_cast_refuses_uuid_decoding() {
-    #[derive(Debug)]
-    struct UuidIdentity;
-    impl<'a> crate::types::FromSql<'a> for UuidIdentity {
-        fn from_sql(
-            _: &Type,
-            _: &'a [u8],
-        ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
-            panic!("a UUID decoder must not receive a TEXT result");
-        }
-        fn accepts(ty: &Type) -> bool {
-            *ty == Type::UUID
-        }
-    }
     let connection = connection();
     let native = connection.prepare("SELECT NULL::uuid").unwrap();
-    let (columns, _) = describe_columns(&native, &[]).unwrap();
-    let row = crate::Row::from_native(
-        crate::Statement::unnamed(Vec::new(), columns),
-        bytes::Bytes::new(),
-        vec![None],
-    );
-    let error = row.try_get::<_, Option<UuidIdentity>>(0).unwrap_err();
-    assert!(error.source().unwrap().is::<crate::types::WrongType>());
+    let error = describe_columns(&native, &[]).unwrap_err();
+    assert!(error.code().is_none());
+    assert!(error.to_string().contains("result column typing"));
+    assert!(error.source().unwrap().to_string().contains("uuid"));
 }
 
 // [spec:pgorm:req:turso.rows/test]

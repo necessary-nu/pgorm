@@ -6,7 +6,7 @@
 
 // What suites share, and the modules of single suites: a suite's own file
 // is not a directory module, so a module beside it is declared here.
-#[cfg(any(feature = "aws-lc-rs", feature = "ring"))]
+#[cfg(feature = "aws-lc-rs")]
 pub mod support;
 
 pub mod integration;

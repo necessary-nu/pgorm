@@ -4,7 +4,7 @@
 use std::error::Error;
 
 use fallible_iterator::FallibleIterator;
-use postgres_protocol::types::{Array, array_from_sql};
+use pgorm_protocol::types::{Array, array_from_sql};
 
 /// `raw`, an array's wire form, read; refused unless it has at most one
 /// dimension, starting at 1, since a `Value` array keeps neither another
@@ -22,7 +22,7 @@ pub fn one_dimensional(raw: &[u8]) -> Result<Array<'_>, Box<dyn Error + Send + S
 #[cfg(test)]
 mod tests {
     use bytes::BytesMut;
-    use postgres_protocol::{
+    use pgorm_protocol::{
         IsNull,
         types::{ArrayDimension, array_to_sql, int4_to_sql},
     };

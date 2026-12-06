@@ -10,7 +10,6 @@ documentation = "https://docs.rs/pgorm-macros"
 repository = "https://github.com/necessary-nu/pgorm"
 categories = [ "database" ]
 keywords = ["async", "orm", "postgres"]
-rust-version = "1.89"
 
 [lib]
 name = "pgorm_macros"
@@ -31,7 +30,7 @@ heck = { version = "0.5", default-features = false }
 # models by too.
 pgorm-case-style = { version = "0.2.0", path = "../pgorm-case-style" }
 proc-macro2 = { version = "1.0.107", default-features = false }
-unicode-ident = { version = "1.0.26" }
+unicode-ident = { version = "1.0.27" }
 # The expansion of `SqlName` and `StaticName`, which pgorm-query-derive's
 # derives of the same names share.
 pgorm-query-derive-internals = { version = "0.2.0", path = "../pgorm-query/pgorm-query-derive-internals", optional = true }
@@ -39,8 +38,8 @@ pgorm-query-derive-internals = { version = "0.2.0", path = "../pgorm-query/pgorm
 [dev-dependencies]
 pgorm = { path = "../", features = ["macros", "tests-cfg"] }
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = { version = "1.0.151" }
-trybuild = "1.0.122"
+serde_json = { version = "1.0.154" }
+trybuild = "1.0.126"
 
 [features]
 default = ["derive"]

@@ -9,7 +9,6 @@ documentation = "https://docs.rs/pgorm-query"
 repository = "https://github.com/necessary-nu/pgorm"
 categories = [ "database" ]
 keywords = ["database", "sql", "postgres"]
-rust-version = "1.89"
 
 # An ordinary library rather than a proc-macro crate: a proc-macro crate exports
 # only its macros, so the two crates defining these derives — pgorm-query-derive,

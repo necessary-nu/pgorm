@@ -438,8 +438,8 @@ async fn multirange_subtype<C: GenericClient>(client: &C, oid: Oid) -> Result<Op
 #[cfg(test)]
 mod tests {
     use bytes::BytesMut;
+    use pgorm_protocol::{IsNull, types as wire};
     use pgorm_query::Name;
-    use postgres_protocol::{IsNull, types as wire};
 
     use super::*;
 

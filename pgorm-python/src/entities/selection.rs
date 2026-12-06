@@ -16,7 +16,7 @@ use crate::{
 
 /// A relation a registered entity's `Relation` enum declares, by its
 /// variant's name, for a query to join.
-#[pyclass(name = "EntityRelation", module = "pgorm", frozen, skip_from_py_object)]
+#[pyclass(name = "EntityRelation", module = "pgorm", frozen)]
 #[derive(Clone, Debug)]
 pub struct PyEntityRelation {
     pub(crate) entity: Arc<dyn EntityBackend>,
@@ -44,12 +44,7 @@ impl PyEntityRelation {
 /// `select_only` and `columns`: its rows are records of those columns, each
 /// read through the column's `select_as`, rather than models.
 // [spec:pgorm:req:bindings.entity-reads+5]
-#[pyclass(
-    name = "EntitySelection",
-    module = "pgorm",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "EntitySelection", module = "pgorm", frozen)]
 #[derive(Clone, Debug)]
 pub struct PyEntitySelection {
     pub(crate) select: Select,

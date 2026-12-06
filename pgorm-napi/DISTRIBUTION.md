@@ -255,7 +255,7 @@ The packages have no JavaScript dependencies apart from the platform packages.
 including the optional Turso graph, build and platform-conditional dependencies, so it covers more than
 any one addon contains, with its licence and the hashes of its notice texts.
 `notices/THIRD_PARTY_NOTICES.txt` holds those texts. Both files are copied
-into every platform package. The inventory also names ring's bundled
+into every platform package. The inventory also names aws-lc-sys's bundled
 cryptography and the optional `pg_query` C parser components. The ordinary
 addon uses a Rust PostgreSQL parser:
 pgsql-syntax (MIT) and pgsql-parser with the other `pgsql-*` crates beneath them

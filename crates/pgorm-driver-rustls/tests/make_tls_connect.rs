@@ -1,5 +1,5 @@
 //! The connector through its public API, under each crypto provider.
-#![cfg(any(feature = "aws-lc-rs", feature = "ring"))]
+#![cfg(feature = "aws-lc-rs")]
 
 use std::sync::Arc;
 
@@ -20,14 +20,8 @@ fn client_config_with_provider(provider: rustls::crypto::CryptoProvider) -> rust
         .with_no_client_auth()
 }
 
-#[cfg(feature = "aws-lc-rs")]
 fn aws_lc_rs_client_config() -> rustls::ClientConfig {
     client_config_with_provider(rustls::crypto::aws_lc_rs::default_provider())
-}
-
-#[cfg(feature = "ring")]
-fn ring_client_config() -> rustls::ClientConfig {
-    client_config_with_provider(rustls::crypto::ring::default_provider())
 }
 
 #[derive(Debug)]
@@ -93,16 +87,9 @@ async fn connect_works(mut config: rustls::ClientConfig) {
     let _ = client.query(&stmt, &[]).await.expect("query");
 }
 
-#[cfg(feature = "aws-lc-rs")]
 #[tokio::test]
 async fn it_works_with_aws_lc_rs() {
     connect_works(aws_lc_rs_client_config()).await;
-}
-
-#[cfg(feature = "ring")]
-#[tokio::test]
-async fn it_works_with_ring() {
-    connect_works(ring_client_config()).await;
 }
 
 fn accepts_socket_host_before_tls(config: rustls::ClientConfig) {
@@ -116,14 +103,7 @@ fn accepts_socket_host_before_tls(config: rustls::ClientConfig) {
     assert!(tls_connect.is_ok());
 }
 
-#[cfg(feature = "aws-lc-rs")]
 #[test]
 fn socket_host_accepted_with_aws_lc_rs() {
     accepts_socket_host_before_tls(aws_lc_rs_client_config());
-}
-
-#[cfg(feature = "ring")]
-#[test]
-fn socket_host_accepted_with_ring() {
-    accepts_socket_host_before_tls(ring_client_config());
 }

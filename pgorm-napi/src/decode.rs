@@ -24,7 +24,7 @@ use pgorm_driver::{
     Row,
     types::{FromSql, Kind, Type},
 };
-use postgres_protocol::types as wire;
+use pgorm_protocol::types as wire;
 use uuid::Uuid;
 
 use crate::{
@@ -354,7 +354,7 @@ fn read_multirange(
 mod tests {
     use bytes::BytesMut;
     use pgorm::pgorm_query::tests_cfg::Variants;
-    use postgres_protocol::types::RangeBound;
+    use pgorm_protocol::types::RangeBound;
 
     use super::*;
 
@@ -379,11 +379,11 @@ mod tests {
         wire::range_to_sql(
             |out| {
                 wire::float8_to_sql(1.5, out);
-                Ok(RangeBound::Inclusive(postgres_protocol::IsNull::No))
+                Ok(RangeBound::Inclusive(pgorm_protocol::IsNull::No))
             },
             |out| {
                 wire::float8_to_sql(2.5, out);
-                Ok(RangeBound::Exclusive(postgres_protocol::IsNull::No))
+                Ok(RangeBound::Exclusive(pgorm_protocol::IsNull::No))
             },
             &mut raw,
         )?;
