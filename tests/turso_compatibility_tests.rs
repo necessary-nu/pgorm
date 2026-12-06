@@ -321,26 +321,14 @@ async fn metadata_mismatches_remain_explicit() -> Result {
         .clients(async |backend, client| {
             client
                 .batch_execute(
-                    "CREATE TABLE erased(s smallserial, b bigserial, v varchar, n numeric, r real)",
+                    "CREATE TABLE typed_parity(s smallserial, b bigserial, v varchar, r real); \
+                     CREATE TABLE numeric_only(n numeric)",
                 )
                 .await?;
-            let statement = client.prepare("SELECT * FROM erased WHERE false").await?;
-            let expected = match backend {
-                Backend::Postgres => [
-                    Type::INT2,
-                    Type::INT8,
-                    Type::VARCHAR,
-                    Type::NUMERIC,
-                    Type::FLOAT4,
-                ],
-                Backend::Memory | Backend::File => [
-                    Type::INT4,
-                    Type::INT4,
-                    Type::TEXT,
-                    Type::FLOAT8,
-                    Type::FLOAT8,
-                ],
-            };
+            let statement = client
+                .prepare("SELECT * FROM typed_parity WHERE false")
+                .await?;
+            let expected = [Type::INT2, Type::INT8, Type::VARCHAR, Type::FLOAT4];
             assert_eq!(
                 statement
                     .columns()
@@ -355,6 +343,21 @@ async fn metadata_mismatches_remain_explicit() -> Result {
                 assert_eq!(column.column_id().is_some(), backend == Backend::Postgres);
             }
             assert!(client.query(&statement, &[]).await?.is_empty());
+            match backend {
+                Backend::Postgres => {
+                    let numeric = client
+                        .prepare("SELECT n FROM numeric_only WHERE false")
+                        .await?;
+                    assert_eq!(numeric.columns()[0].type_(), &Type::NUMERIC);
+                }
+                Backend::Memory | Backend::File => {
+                    let error = client
+                        .prepare("SELECT n FROM numeric_only WHERE false")
+                        .await
+                        .expect_err("unparameterized numeric retains its unsupported identity");
+                    assert!(error.code().is_none(), "{error}");
+                }
+            }
             Ok(())
         })
         .await;

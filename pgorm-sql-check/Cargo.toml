@@ -9,7 +9,6 @@ documentation = "https://docs.rs/pgorm-sql-check"
 repository = "https://github.com/necessary-nu/pgorm"
 categories = ["database"]
 keywords = ["postgres", "sql", "prql"]
-rust-version = "1.89"
 
 # An ordinary library rather than part of the proc-macro crate: a proc-macro
 # crate exports only its macros, so pgorm-sql-macro, which checks a literal

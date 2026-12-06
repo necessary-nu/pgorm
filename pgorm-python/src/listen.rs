@@ -198,14 +198,7 @@ impl Drop for NativeListener {
 // [spec:pgorm:req:bindings.listen+3]
 /// One notification: its channel, its payload and the process id of the
 /// session that sent it.
-#[pyclass(
-    name = "Notification",
-    module = "pgorm",
-    frozen,
-    eq,
-    hash,
-    skip_from_py_object
-)]
+#[pyclass(name = "Notification", module = "pgorm", frozen, eq, hash)]
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PyNotification {
     channel: String,

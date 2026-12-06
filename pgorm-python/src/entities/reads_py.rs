@@ -107,13 +107,7 @@ pub(crate) fn stream<'py>(
 /// A registered read's pages, Rust's `Paginator`, which holds no database
 /// and no current page: each terminal takes the database it runs on.
 // [spec:pgorm:req:bindings.entity-reads+5]
-#[pyclass(
-    name = "EntityPaginator",
-    module = "pgorm",
-    frozen,
-    generic,
-    skip_from_py_object
-)]
+#[pyclass(name = "EntityPaginator", module = "pgorm", frozen, generic)]
 #[derive(Clone, Debug)]
 pub struct PyEntityPaginator {
     pub(crate) pages: Arc<Pages>,
@@ -394,7 +388,7 @@ impl CursorState {
 
 /// A registered `Select<E>`'s keyset cursor, `Select::cursor_by`.
 // [spec:pgorm:req:bindings.entity-reads+5]
-#[pyclass(name = "EntityCursor", module = "pgorm", frozen, skip_from_py_object)]
+#[pyclass(name = "EntityCursor", module = "pgorm", frozen)]
 #[derive(Clone, Debug)]
 pub struct PyEntityCursor {
     pub(crate) state: CursorState,

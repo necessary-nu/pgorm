@@ -2,7 +2,6 @@
 name = "pgorm-napi"
 version = "0.2.0"
 edition = "2024"
-rust-version = "1.89"
 description = "Asynchronous PostgreSQL access through pgorm from Node.js and Deno, over Node-API"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/necessary-nu/pgorm"
@@ -42,20 +41,17 @@ pgorm-bindings = { version = "0.2.0", path = "../pgorm-bindings" }
 # the syn, quote and prettyplease it is built with.
 pgorm-codegen = { version = "0.2.0", path = "../pgorm-codegen", default-features = false }
 neon = { version = "1.1.2", default-features = false, features = ["napi-6"] }
-tokio = { version = "1.53.2", features = ["rt-multi-thread"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread"] }
 pgorm-driver = { path = "../crates/pgorm-driver", version = "0.2.0" }
 # The value codecs, the same crates pgorm itself resolves, so the addon
 # converts exactly what pgorm's own `Value` holds.
-bytes = "1.12.1"
-# fallible-iterator stays on 0.2: postgres-protocol 0.6.12, the latest release,
-# hands its array and range iterators out through 0.2's `FallibleIterator`, and
-# 0.3's is a different trait those types do not implement.
-fallible-iterator = "0.2.0"
+bytes = "1.12.2"
+fallible-iterator = "0.3.0"
 jiff = { version = "1.1.0", default-features = false, features = ["std"] }
-postgres-protocol = "0.6.12"
+pgorm-protocol = { path = "../crates/pgorm-protocol", version = "0.2.0" }
 rust_decimal = "1.43.0"
-serde_json = { version = "1.0.151", features = ["raw_value", "float_roundtrip"] }
-uuid = "1.27.0"
+serde_json = { version = "1.0.154", features = ["raw_value", "float_roundtrip"] }
+uuid = "1.29.3"
 # Connections: the cancellation pgorm-python's runtime uses, and row streams
 # and COPY's sink.
 futures-util = { version = "0.3.34", features = ["sink"] }

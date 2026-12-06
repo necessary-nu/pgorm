@@ -10,7 +10,6 @@ documentation = "https://docs.rs/pgorm-query"
 repository = "https://github.com/necessary-nu/pgorm"
 categories = ["database"]
 keywords = ["database", "sql", "postgres"]
-rust-version = "1.89"
 
 [lib]
 proc-macro = true
@@ -28,6 +27,6 @@ heck = { version = "0.5", default-features = false }
 darling = { version = "0.24", default-features = false }
 
 [dev-dependencies]
-trybuild = "1.0.122"
+trybuild = "1.0.126"
 pgorm-query.workspace = true
 strum = { version = "0.28", features = ["derive"] }

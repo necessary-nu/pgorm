@@ -3,7 +3,6 @@ autotests = false
 name = "pgorm-python"
 version = "0.2.0"
 edition = "2024"
-rust-version = "1.89"
 description = "Native Python builders and asynchronous PostgreSQL access through pgorm"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/necessary-nu/pgorm"
@@ -43,17 +42,17 @@ pgorm-bindings = { version = "0.2.0", path = "../pgorm-bindings" }
 # ([spec:pgorm:req:bindings.models-from-sql]), without the Rust writer and
 # the syn, quote and prettyplease it is built with.
 pgorm-codegen = { version = "0.2.0", path = "../pgorm-codegen", default-features = false }
-pyo3 = { version = "0.29.3", features = ["multiple-pymethods", "rust_decimal", "uuid"] }
-serde_json = { version = "1.0.151", features = ["raw_value", "float_roundtrip"] }
+pyo3 = { version = "0.30.1", features = ["multiple-pymethods", "rust_decimal", "uuid"] }
+serde_json = { version = "1.0.154", features = ["raw_value", "float_roundtrip"] }
 jiff = { version = "1.1.0", default-features = false, features = ["std"] }
 rust_decimal = "1.43.0"
-uuid = "1.27.0"
-pyo3-async-runtimes = { version = "0.29.0", features = ["tokio-runtime"] }
-tokio = { version = "1.53.2", features = ["sync", "time", "rt-multi-thread"] }
+uuid = "1.29.3"
+pyo3-async-runtimes = { version = "0.30.0", features = ["tokio-runtime"] }
+tokio = { version = "1.54.1", features = ["sync", "time", "rt-multi-thread"] }
 pgorm-driver = { path = "../crates/pgorm-driver", version = "0.2.0" }
-bytes = "1.12.1"
+bytes = "1.12.2"
 futures-util = { version = "0.3.34", features = ["sink"] }
-postgres-protocol = "0.6.12"
+pgorm-protocol = { path = "../crates/pgorm-protocol", version = "0.2.0" }
 tokio-util = { version = "0.7.20", features = ["rt"] }
 
 [dev-dependencies]
@@ -62,7 +61,7 @@ tokio-util = { version = "0.7.20", features = ["rt"] }
 pgorm-query = { path = "../pgorm-query", default-features = false, features = ["tests-cfg"] }
 
 [build-dependencies]
-toml = "1.1"
+toml = "1.2"
 
 [lints.rust]
 unsafe_code = "forbid"

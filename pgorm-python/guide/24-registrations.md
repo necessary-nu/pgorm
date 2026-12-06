@@ -639,7 +639,7 @@ extension-module = ["pyo3/extension-module"]
 pgorm-python = { path = "../pgorm/pgorm-python", default-features = false }
 pgorm = { path = "../pgorm" }
 pgorm-guide-support = { path = "../pgorm/pgorm-guide-support" }
-pyo3 = "0.29.3"
+pyo3 = "0.30.1"
 ```
 
 The crate's version must be the Python package's, `pgorm.__version__`

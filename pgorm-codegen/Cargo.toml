@@ -10,7 +10,6 @@ documentation = "https://docs.rs/pgorm-codegen"
 repository = "https://github.com/necessary-nu/pgorm"
 categories = ["database"]
 keywords = ["sql", "postgres", "codegen"]
-rust-version = "1.89"
 
 [lib]
 name = "pgorm_codegen"
@@ -68,4 +67,4 @@ tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 # under `with_serde` needs of every field (tests/serde_values_tests.rs).
 pgorm = { path = "../", default-features = false, features = ["macros", "postgres-array", "with-jiff", "with-json"] }
 serde = { workspace = true }
-serde_json = { version = "1.0.151" }
+serde_json = { version = "1.0.154" }

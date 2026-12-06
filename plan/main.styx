@@ -23706,4 +23706,26 @@ children (
             }
         )
     }
+
+    {
+        id deps-refresh-aws-lc-rs
+        title "Remove MSRV, vendor pgorm-protocol, bump deps and Turso, and replace ring with aws-lc-rs"
+        kind @build
+        sealed true
+        log (
+            {
+                at 2026-12-06T16:19:39.509284Z
+                author "brendan@necessary.nu"
+                kind @status
+                text "Todo → Doing (nplan start)"
+            }
+
+            {
+                at 2026-12-06T17:43:45.430354Z
+                author "brendan@necessary.nu"
+                kind @status
+                text "Doing → Done (nplan complete)"
+            }
+        )
+    }
 )

@@ -368,13 +368,13 @@ async fn scripts_stop_after_partial_effects() {
     assert_eq!(rows[0].get::<_, i32>(0), 1);
     assert_eq!(rows[0].get::<_, &str>(1), "one;two");
     client.batch_execute("").await.unwrap();
-    // The pinned frontend deliberately reports a nonblank parser-empty script
-    // as native syntax failure; the driver does not invent a comment parser.
+    // The pinned frontend reports a nonblank parser-empty script as a native
+    // refusal; the driver does not invent a comment parser.
     let error = client
         .batch_execute("-- only a comment\n; /* and another ; */")
         .await
         .unwrap_err();
-    assert_eq!(error.code().unwrap().code(), "42601");
+    assert_eq!(error.code().unwrap().code(), "0A000");
     finish(client, task).await;
 }
 
@@ -509,13 +509,13 @@ async fn batch_boundaries_preserve_rows_and_counts() {
 #[tokio::test]
 async fn conversion_error_follows_emitted_rows() {
     let (client, task) = session().await;
-    for (start, visible, affected) in [
-        (2147483616_i32, 32, 35),
-        (2147483647, 0, 4),
-        (2147483615, 32, 36),
-    ] {
+    for (start, visible, affected) in [(1_i32, 32, 35), (32, 0, 4), (0, 32, 36)] {
+        // The first `visible` rows are finite floats; subsequent rows produce
+        // +Infinity, which Turso accepts as float8 while the driver refuses
+        // non-finite values during row encoding.
         let sql = format!(
-            "WITH RECURSIVE n(x) AS (SELECT {start} UNION ALL SELECT x+1 FROM n WHERE x<2147483650) SELECT x::integer FROM n"
+            "WITH RECURSIVE n(x) AS (SELECT {start} UNION ALL SELECT x+1 FROM n WHERE x<35) \
+             SELECT (CASE WHEN x <= 32 THEN x::text ELSE 'Infinity' END)::double precision FROM n"
         );
         let statement = client.prepare(&sql).await.unwrap();
         let mut rows = Box::pin(
@@ -528,7 +528,7 @@ async fn conversion_error_follows_emitted_rows() {
         let error = loop {
             match rows.try_next().await {
                 Ok(Some(row)) => {
-                    assert_eq!(row.get::<_, i32>(0), start + count);
+                    assert_eq!(row.get::<_, f64>(0), f64::from(start + count));
                     count += 1;
                 }
                 Err(error) => break error,
@@ -538,7 +538,7 @@ async fn conversion_error_follows_emitted_rows() {
         assert_eq!(count, visible, "start={start}");
         assert!(
             error.code().is_none(),
-            "this is a driver width refusal: {error}"
+            "this is a driver conversion refusal: {error}"
         );
         assert_eq!(rows.rows_affected(), None);
         assert!(rows.try_next().await.unwrap().is_none());

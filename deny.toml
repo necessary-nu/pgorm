@@ -120,6 +120,9 @@ multiple-versions = "warn"
 # visible instead of being settled here by a config edit.
 wildcards = "warn"
 allow-wildcard-paths = true
+deny = [
+    { crate = "ring", reason = "use aws-lc-rs instead of ring; rustls deprecated its ring provider for lacking post-quantum support" },
+]
 
 [sources]
 unknown-registry = "deny"

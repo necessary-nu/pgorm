@@ -10,7 +10,6 @@ documentation = "https://docs.rs/pgorm-sql-macro"
 repository = "https://github.com/necessary-nu/pgorm"
 categories = ["database"]
 keywords = ["postgres", "sql", "macro"]
-rust-version = "1.89"
 
 [lib]
 name = "pgorm_sql_macro"
@@ -34,4 +33,4 @@ syn = { version = "3", default-features = false, features = ["full", "parsing", 
 [dev-dependencies]
 pgorm = { path = ".." }
 pgorm-sql-macro = { path = "." }
-trybuild = "1.0.122"
+trybuild = "1.0.126"

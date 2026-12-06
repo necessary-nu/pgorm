@@ -1,4 +1,4 @@
-#![cfg(any(feature = "aws-lc-rs", feature = "ring"))]
+#![cfg(feature = "aws-lc-rs")]
 
 use pgorm_driver::Config;
 use pgorm_driver::config::{ChannelBinding, SslMode};
@@ -115,14 +115,8 @@ fn client_config_builder() -> rustls::ConfigBuilder<rustls::ClientConfig, rustls
         .expect("default protocol versions")
 }
 
-#[cfg(feature = "aws-lc-rs")]
 fn provider() -> rustls::crypto::CryptoProvider {
     rustls::crypto::aws_lc_rs::default_provider()
-}
-
-#[cfg(all(not(feature = "aws-lc-rs"), feature = "ring"))]
-fn provider() -> rustls::crypto::CryptoProvider {
-    rustls::crypto::ring::default_provider()
 }
 
 async fn start_postgres(test_name: &str, server_cert: &str) -> PostgresContainer {

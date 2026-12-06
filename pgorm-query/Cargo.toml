@@ -14,7 +14,6 @@ documentation = "https://docs.rs/pgorm-query"
 repository = "https://github.com/necessary-nu/pgorm"
 categories = ["database"]
 keywords = ["database", "sql", "postgres"]
-rust-version = "1.89"
 
 [package.metadata.docs.rs]
 all-features = true
@@ -34,14 +33,14 @@ path = "tests/it.rs"
 inherent = "1.0.14"
 pgorm-query-attr = { version = "0.2.0", path = "pgorm-query-attr", default-features = false, optional = true }
 pgorm-query-derive = { version = "0.2.0", path = "pgorm-query-derive", default-features = false, optional = true }
-serde_json = { version = "1.0.151", default-features = false, features = ["std"] }
+serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
 jiff = { version = "1.1.0", default-features = false, features = ["std"] }
 postgres-types = { version = "0.2.15", default-features = false }
 pgvector = { version = "0.4.2", default-features = false, features = ["postgres"] }
 rust_decimal = { version = "1.43", default-features = false }
-uuid = { version = "1.27", default-features = false }
+uuid = { version = "1.29", default-features = false }
 ipnetwork = { version = "0.21.1", default-features = false }
-mac_address = { version = "1.2.0", default-features = false }
+mac_address = { version = "1.2.2", default-features = false }
 # `Serialize` and `Deserialize` for `Interval`, `Range` and `Multirange`
 # ([spec:pgorm:def:sql.value.interval+3], [spec:pgorm:def:sql.value.range]),
 # behind the `serde` feature. A range's impls are generic over its subtype, so
@@ -60,7 +59,7 @@ pgsql-syntax = { git = "https://github.com/necessary-nu/pgsql-rs.git", rev = "9d
 # The surface tests (tests/surface) read lib.rs as a syntax tree, and hold
 # what a caller cannot name with compile-fail fixtures.
 syn = { version = "3", default-features = false, features = ["parsing", "full"] }
-trybuild = "1.0.122"
+trybuild = "1.0.126"
 
 [features]
 default = ["derive"]

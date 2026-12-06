@@ -75,12 +75,15 @@ fn native_catalog_queries_preserve_fixture_values() -> TestResult {
     for (sql, expected_columns, expected_rows) in [
         (
             CLASS,
-            vec![("relname", "TEXT"), ("relkind", "TEXT")],
-            vec![vec![Value::build_text("cap_probe"), Value::build_text("r")]],
+            vec![("relname", "name"), ("relkind", "char")],
+            vec![vec![
+                Value::build_text("cap_probe"),
+                Value::from_i64(i64::from(b'r')),
+            ]],
         ),
         (
             ATTRIBUTE,
-            vec![("attname", "TEXT"), ("attnum", "INTEGER")],
+            vec![("attname", "name"), ("attnum", "INTEGER")],
             vec![
                 vec![Value::build_text("id"), Value::from_i64(1)],
                 vec![Value::build_text("label"), Value::from_i64(2)],
@@ -88,10 +91,26 @@ fn native_catalog_queries_preserve_fixture_values() -> TestResult {
         ),
         (
             TYPES,
-            vec![("typname", "TEXT"), ("typtype", "TEXT")],
+            vec![("typname", "name"), ("typtype", "char")],
             vec![
-                vec![Value::build_text("int4"), Value::build_text("b")],
-                vec![Value::build_text("text"), Value::build_text("b")],
+                vec![Value::build_text("int4"), Value::from_i64(i64::from(b'b'))],
+                vec![Value::build_text("text"), Value::from_i64(i64::from(b'b'))],
+            ],
+        ),
+        (
+            TABLES,
+            vec![("table_schema", "TEXT"), ("table_name", "TEXT")],
+            vec![vec![
+                Value::build_text("public"),
+                Value::build_text("cap_probe"),
+            ]],
+        ),
+        (
+            COLUMNS,
+            vec![("column_name", "TEXT"), ("data_type", "TEXT")],
+            vec![
+                vec![Value::build_text("id"), Value::build_text("integer")],
+                vec![Value::build_text("label"), Value::build_text("text")],
             ],
         ),
     ] {
@@ -106,16 +125,17 @@ fn native_catalog_queries_preserve_fixture_values() -> TestResult {
                 .collect::<Vec<_>>()
         );
     }
-    for (sql, message) in [
-        (TABLES, "no such table: main.tables"),
-        (COLUMNS, "no such table: main.columns"),
-        (CHECKSUM, "no such table: main.columns"),
-    ] {
-        let error =
-            native_query(&connection, sql, &[]).expect_err("catalog gap must remain explicit");
-        assert_eq!(error.sqlstate, "42P01");
-        assert_eq!(error.to_string(), message);
-    }
+    let checksum = native_query(
+        &connection,
+        CHECKSUM,
+        &[
+            Value::Null,
+            Value::build_text("cap_probe"),
+            Value::build_text("label"),
+        ],
+    )?;
+    assert_eq!(checksum.kind, StatementResultKind::Rows);
+    assert_eq!(checksum.rows, vec![vec![Value::from_i64(1)]]);
     connection.close()?;
     Ok(())
 }
@@ -161,7 +181,7 @@ fn native_command_kinds_expose_internal_metadata() -> TestResult {
         assert_eq!(result.kind, StatementResultKind::Command);
         assert_eq!(
             result.columns,
-            [("?column?".to_owned(), Some("INTEGER".to_owned()))]
+            [("?column?".to_owned(), Some("int4".to_owned()))]
         );
         assert!(result.rows.is_empty());
     }
@@ -172,10 +192,7 @@ fn native_command_kinds_expose_internal_metadata() -> TestResult {
     connection.execute("INSERT INTO cap_probe VALUES (7)")?;
     let result = native_query(&connection, "COPY cap_probe TO STDOUT", &[])?;
     assert_eq!(result.kind, StatementResultKind::CopyOut);
-    assert_eq!(
-        result.columns,
-        [("id".to_owned(), Some("INTEGER".to_owned()))]
-    );
+    assert_eq!(result.columns, [("id".to_owned(), Some("int4".to_owned()))]);
     assert_eq!(result.rows, [vec![Value::from_i64(7)]]);
     connection.close()?;
     Ok(())
@@ -232,37 +249,58 @@ async fn driver_catalog_uses_native_type_metadata() -> TestResult {
     client
         .batch_execute("CREATE TABLE cap_probe(id INTEGER, label TEXT)")
         .await?;
-    let rows = client.query(CLASS, &[]).await?;
+    // pg_catalog exposes PostgreSQL's `name` and `"char"` types, which are
+    // outside the scalar subset; explicit `::text` casts project them through
+    // the driver, while `information_schema.tables` and `.columns` expose TEXT.
+    for sql in [CLASS, ATTRIBUTE, TYPES] {
+        let error = client
+            .query(sql, &[])
+            .await
+            .expect_err("uncast pg_catalog `name`/`char` columns are outside the scalar subset");
+        assert!(error.code().is_none(), "{sql}");
+    }
+    let rows = client
+        .query(
+            "SELECT relname::text, relkind::text FROM pg_catalog.pg_class WHERE relname = 'cap_probe'",
+            &[],
+        )
+        .await?;
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].try_get::<_, &str>(0)?, "cap_probe");
     assert_eq!(rows[0].try_get::<_, &str>(1)?, "r");
-    assert!(
-        rows[0]
-            .columns()
-            .iter()
-            .all(|column| column.type_() == &Type::TEXT)
-    );
-    let rows = client.query(ATTRIBUTE, &[]).await?;
+    let rows = client
+        .query(
+            "SELECT attname::text, attnum FROM pg_catalog.pg_attribute WHERE attrelid = (SELECT oid FROM pg_catalog.pg_class WHERE relname = 'cap_probe') AND attnum > 0 ORDER BY attnum",
+            &[],
+        )
+        .await?;
     assert_eq!(rows.len(), 2);
     for (row, (name, number)) in rows.iter().zip([("id", 1_i32), ("label", 2_i32)]) {
         assert_eq!(row.try_get::<_, &str>(0)?, name);
         assert_eq!(row.try_get::<_, i32>(1)?, number);
         assert_eq!(row.columns()[1].type_(), &Type::INT4);
     }
-    let rows = client.query(TYPES, &[]).await?;
+    let rows = client
+        .query(
+            "SELECT typname::text, typtype::text FROM pg_catalog.pg_type WHERE typname IN ('int4', 'text') ORDER BY typname",
+            &[],
+        )
+        .await?;
     assert_eq!(rows.len(), 2);
     for (row, name) in rows.iter().zip(["int4", "text"]) {
         assert_eq!(row.try_get::<_, &str>(0)?, name);
         assert_eq!(row.try_get::<_, &str>(1)?, "b");
     }
-    for sql in [TABLES, COLUMNS] {
-        let error = client
-            .query(sql, &[])
-            .await
-            .expect_err("native catalog gap");
-        assert_eq!(error.code(), Some(&SqlState::UNDEFINED_TABLE));
-        assert!(error.source().is_some());
-    }
+    let tables = client.query(TABLES, &[]).await?;
+    assert_eq!(tables.len(), 1);
+    assert_eq!(tables[0].try_get::<_, &str>(0)?, "public");
+    assert_eq!(tables[0].try_get::<_, &str>(1)?, "cap_probe");
+    let columns = client.query(COLUMNS, &[]).await?;
+    assert_eq!(columns.len(), 2);
+    assert_eq!(columns[0].try_get::<_, &str>(0)?, "id");
+    assert_eq!(columns[0].try_get::<_, &str>(1)?, "integer");
+    assert_eq!(columns[1].try_get::<_, &str>(0)?, "label");
+    assert_eq!(columns[1].try_get::<_, &str>(1)?, "text");
     drop(client);
     tokio::time::timeout(Duration::from_secs(5), task).await???;
     Ok(())
@@ -350,17 +388,6 @@ async fn typed_parameters_do_not_repair_missing_functions() -> TestResult {
                 (&missing, Type::TEXT),
             ],
         ),
-        (
-            CHECKSUM,
-            vec![
-                (
-                    &missing as &(dyn pgorm_driver::types::ToSql + Sync),
-                    Type::TEXT,
-                ),
-                (&"cap_probe", Type::TEXT),
-                (&"label", Type::TEXT),
-            ],
-        ),
     ] {
         let untyped: Vec<_> = params.iter().map(|(value, _)| *value).collect();
         for (route, result) in [
@@ -368,9 +395,7 @@ async fn typed_parameters_do_not_repair_missing_functions() -> TestResult {
             ("typed", client.query_typed(sql, &params).await),
         ] {
             let error = result.expect_err("native preparation must refuse missing objects");
-            let (code, message) = if sql == CHECKSUM {
-                (SqlState::UNDEFINED_TABLE, "no such table: main.columns")
-            } else if sql.contains("pg_notify") {
+            let (code, message) = if sql.contains("pg_notify") {
                 (SqlState::UNDEFINED_FUNCTION, "no such function: pg_notify")
             } else if sql.contains("pg_advisory_xact_lock") {
                 (
@@ -391,6 +416,23 @@ async fn typed_parameters_do_not_repair_missing_functions() -> TestResult {
             assert!(error.source().is_some());
         }
     }
+    // `information_schema.columns` is exposed by the native frontend, so typed
+    // parameters evaluate the checksum column probe directly.
+    let present = client
+        .query_typed(
+            CHECKSUM,
+            &[
+                (
+                    &missing as &(dyn pgorm_driver::types::ToSql + Sync),
+                    Type::TEXT,
+                ),
+                (&"cap_probe", Type::TEXT),
+                (&"label", Type::TEXT),
+            ],
+        )
+        .await?;
+    assert_eq!(present.len(), 1);
+    assert!(present[0].try_get::<_, bool>(0)?);
     drop(client);
     tokio::time::timeout(Duration::from_secs(5), task).await???;
     Ok(())

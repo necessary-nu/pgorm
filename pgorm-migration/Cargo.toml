@@ -5,7 +5,6 @@ version = "0.2.0"
 authors = []
 edition = "2024"
 license = "MIT OR Apache-2.0"
-rust-version = "1.89"
 publish = false
 
 # Every integration suite is a module of tests/it.rs, which links them as
@@ -27,7 +26,7 @@ pgorm-sql-macro = { version = "0.2.0", path = "../pgorm-sql-macro" }
 pgorm-sql-check = { version = "0.2.0", path = "../pgorm-sql-check" }
 # The digest a SQL-file migration reports as its checksum; already in the
 # dependency graph through pgorm-driver's SCRAM support.
-sha2 = { version = "0.11.0", default-features = false }
+sha2 = { version = "0.11.3", default-features = false }
 # pgorm-cli = { path = "../pgorm/pgorm-cli", default-features = false, optional = true }
 tracing = { version = "0.1.44", default-features = false, features = ["log"] }
 futures = { version = "0.3.34", default-features = false, features = ["std"] }

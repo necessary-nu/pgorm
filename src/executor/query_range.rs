@@ -11,8 +11,8 @@ use pgorm_driver::{
     row::RowIndex,
     types::{FromSql, Kind, Type},
 };
+use pgorm_protocol::types::{self as wire, RangeBound};
 use pgorm_query::{Multirange, Range};
-use postgres_protocol::types::{self as wire, RangeBound};
 
 use super::{QueryResult, TryGetError, TryGetable};
 

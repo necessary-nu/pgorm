@@ -89,16 +89,12 @@ impl Client {
 /// Only explicit transaction boundaries have these native instructions;
 /// ordinary DML uses Transaction. Inspect once at prepare, never parse SQL.
 pub(super) fn is_boundary(statement: &turso_pg::Statement) -> bool {
-    statement
-        .get_program()
-        .insns
-        .iter()
-        .any(|(instruction, _)| {
-            matches!(
-                instruction,
-                Insn::AutoCommit { .. } | Insn::Savepoint { .. }
-            )
-        })
+    statement.get_program().insns.iter().any(|instruction| {
+        matches!(
+            instruction,
+            Insn::AutoCommit { .. } | Insn::Savepoint { .. }
+        )
+    })
 }
 
 // [spec:pgorm:sem:turso.transactions] check native failure state and end it in one serialized command
