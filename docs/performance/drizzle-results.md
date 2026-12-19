@@ -378,6 +378,24 @@ JavaScript together. For `Decimal` and `Uuid`, where the drivers return
 strings, the cost is pgorm's alone. For `timestamptz` it matches `pg`'s own
 `Date` parsing.
 
+Since this run, a `numeric` column crosses as text written straight from the
+server's base-10000 digits. A value in the form the server writes is held to
+`ExactDecimal`'s range from those digits alone. Any other value, and any
+value outside that range, is still decoded through rust_decimal, so every
+refusal is worded as before. This was measured apart from the harness, by
+reading one column of 1,024 rows from `generate_series` and taking the
+process's CPU time per read. The runs used six interleaved rounds of 400
+reads at one-minute loads of 21 to 24, against the column-at-a-time build
+that came before:
+
+| Column | CPU per value over a bigint, before | after | p50 over `pg`'s prepared read, before | after |
+| --- | ---: | ---: | ---: | ---: |
+| `numeric(20, 6)` | 301 ns | 108 ns | 1.53× | 1.15× |
+| `numeric(38, 10)` | 578 ns | 173 ns | 1.81× | 1.15× |
+| `numeric`, integral | 219 ns | 85 ns | 1.35× | 1.07× |
+
+The bigint column itself was unchanged, at 240 µs of CPU per read.
+
 ### (d) Strings copied twice: not measurable here
 
 Reading 256 rows of text 32 B, 1 KiB and 16 KiB wide gives a cost per byte

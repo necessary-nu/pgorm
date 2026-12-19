@@ -1102,7 +1102,7 @@ derived_priorities (
     {id napi.guide-gaps.transaction-streams, priority 3, derived_at 2026-11-05T18:16:24.073881Z}
     {id napi.guide-gaps.verify, priority 3, derived_at 2026-11-05T18:16:24.073881Z}
     {id napi.lib-imports-checked, priority 0, derived_at 2026-11-06T13:17:06.285162Z}
-    {id napi.model-statement-render, priority 1, derived_at 2026-12-05T04:05:53.004865Z}
+    {id napi.model-statement-render, priority 1, derived_at 2026-12-19T16:49:56.207343Z}
     {id napi.model-statement-reuse, priority 0, derived_at 2026-11-28T02:23:08.61685Z}
     {id napi.numeric-text, priority 0, derived_at 2026-11-28T03:54:36.876339Z}
     {id napi.pool-recycle-default, priority 0, derived_at 2026-11-28T02:23:08.61685Z}
@@ -1111,7 +1111,7 @@ derived_priorities (
     {id napi.single-task-settle, priority 0, derived_at 2026-11-28T02:23:08.61685Z}
     {id napi.stream-batches, priority 0, derived_at 2026-11-28T02:23:08.61685Z}
     {id napi.stream-end, priority 0, derived_at 2026-11-28T03:54:36.876339Z}
-    {id napi.stream-pool-release, priority 1, derived_at 2026-12-05T04:05:53.004865Z}
+    {id napi.stream-pool-release, priority 1, derived_at 2026-12-19T16:49:56.207343Z}
     {id napi.temporal-columns, priority 0, derived_at 2026-11-28T03:54:36.876339Z}
     {id napi.terse-models, priority 0, derived_at 2026-11-28T03:54:36.876339Z}
     {id napi.transaction-cost, priority 0, derived_at 2026-11-28T03:54:36.876339Z}
@@ -1224,7 +1224,7 @@ derived_priorities (
     {id pool-config-secret-debug, priority 0, derived_at 2026-09-06T16:36:02.710141Z}
     {id pool-savepoint-quoted, priority 0, derived_at 2026-09-20T16:56:53.160541Z}
     {id pool-upstream-sync, priority 1, derived_at 2026-12-05T12:26:40.626573Z}
-    {id postgres-19.pgsql-rs-main, priority 0, derived_at 2026-12-05T04:05:53.004865Z}
+    {id postgres-19.pgsql-rs-main, priority 0, derived_at 2026-12-19T16:49:56.207343Z}
     {id prqlc-distinct-on-dropped-key, priority 0, derived_at 2026-10-09T14:17:42.819993Z}
     {id prqlc-git-dependency, priority 0, derived_at 2026-10-09T14:17:42.819993Z}
     {id prqlc-group-by-wildcard, priority 0, derived_at 2026-09-20T16:56:53.160541Z}
@@ -1802,6 +1802,7 @@ assertions (
     {id napi.guide-gaps.relation-loaders, kind @complete, author "brendan@necessary.nu", at 2026-11-05T20:17:43.387475Z}
     {id napi.guide-gaps.transaction-streams, kind @complete, author "brendan@necessary.nu", at 2026-11-05T23:05:25.995127Z}
     {id napi.model-statement-reuse, kind @complete, author "brendan@necessary.nu", at 2026-11-28T19:23:16.326801Z}
+    {id napi.numeric-text, kind @complete, author "brendan@necessary.nu", at 2026-12-19T17:59:52.059092Z}
     {id napi.pool-recycle-default, kind @complete, author "brendan@necessary.nu", at 2026-11-28T01:15:47.287142Z}
     {id napi.row-decode, kind @complete, author "brendan@necessary.nu", at 2026-11-28T02:49:51.902642Z}
     {id napi.row-decode-python, kind @complete, author "brendan@necessary.nu", at 2026-12-19T17:14:19.689806Z}
