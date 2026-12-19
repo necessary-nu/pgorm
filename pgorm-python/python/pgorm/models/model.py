@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal, Never, Required, TypeAlias, TypedDict, cast
 
@@ -128,6 +128,11 @@ class Model[S: Scope[Any] = Any]:
     _unique_keys: tuple[_DeclaredKey, ...]
     _hooks: Mapping[str, Callable[..., Any]]
     _scopes: p._ModelScopes | None
+    # Each selection `_selection` has read, by the fields it was given: a
+    # row's record reads its model's selection once per row.
+    _selections: dict[tuple[str, ...], tuple[str, ...]] = field(
+        init=False, repr=False, compare=False
+    )
 
     def __init__(
         self,
@@ -177,6 +182,7 @@ class Model[S: Scope[Any] = Any]:
             physical.add(column.name)
         object.__setattr__(self, "table", native)
         object.__setattr__(self, "columns", MappingProxyType(declarations))
+        object.__setattr__(self, "_selections", {})
         key = tuple(name for name, column in declarations.items() if column.primary_key)
         _check_key(declarations, key)
         object.__setattr__(self, "primary_key", key)
@@ -277,10 +283,17 @@ class Model[S: Scope[Any] = Any]:
         return casts.projected(self.columns[field], column, name, self._sql(field))
 
     def _selection(self, fields: tuple[str, ...]) -> tuple[str, ...]:
+        try:
+            known = self._selections.get(fields)
+        except TypeError:
+            known = None
+        if known is not None:
+            return known
         selected = tuple(self.columns) if not fields else fields
         names = tuple(self.col(name).field_name for name in selected)
         if len(set(names)) != len(names):
             raise p.ConstructionError("duplicate model output identity")
+        self._selections[fields] = names
         return names
 
     def select(self: Model[Never], *fields: str) -> ModelQuery:

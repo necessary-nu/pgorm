@@ -16,10 +16,10 @@ use uuid::Uuid;
 use super::codecs::{CheckedArray, EnumLabel, Inet, Mac};
 use crate::{
     errors::DecodeError,
-    values::{PyValue, TypeName},
+    values::{PyValue, TypeName, parse_json},
 };
 use pgorm::ExactDecimal;
-use pgorm_bindings::ExactJson;
+use pgorm_bindings::{ExactJson, ExactJsonText};
 
 /// Where a column's value is read from: a result row, or one field of a
 /// binary COPY's row, its bytes and the column the server describes for it.
@@ -50,7 +50,7 @@ impl Field<'_> {
     }
 }
 
-pub(super) fn read<T: for<'a> FromSql<'a>>(field: Field<'_>) -> PyResult<Option<T>> {
+pub(super) fn read<'a, T: FromSql<'a>>(field: Field<'a>) -> PyResult<Option<T>> {
     let refused = || {
         DecodeError::new_err(format!(
             "column {} cannot be decoded without loss; its PostgreSQL type or value is unsupported",
@@ -175,4 +175,64 @@ pub(crate) fn value(field: Field<'_>) -> PyResult<PyValue> {
         }
     }?;
     Ok(PyValue::from_rust(inner))
+}
+
+/// One column's value in a decoded row, as a record holds it until Python
+/// reads it.
+#[derive(Clone, Debug)]
+pub(crate) enum Cell {
+    Value(PyValue),
+    /// A `json` or `jsonb` document's text, written as serde_json writes the
+    /// value [`ExactJson`] reads, or `None` for SQL NULL: held as text so a
+    /// read into Python is one parse of it, as `json.loads` reads it, with no
+    /// serde_json value built.
+    Json(Option<Box<str>>),
+}
+
+impl Cell {
+    /// The value of `field`, refused as [`value`] refuses it.
+    // [spec:pgorm:req:bindings.values]
+    pub(crate) fn read(field: Field<'_>) -> PyResult<Self> {
+        if !matches!(*field.ty(), Type::JSON | Type::JSONB) {
+            return value(field).map(Self::Value);
+        }
+        Ok(Self::Json(read::<ExactJsonText<'_>>(field)?.map(|text| {
+            let mut written = String::new();
+            text.push_to(&mut written);
+            written.into_boxed_str()
+        })))
+    }
+
+    /// Refuse the value where making its Python form would, with the same
+    /// error, without making it.
+    pub(crate) fn representable(&self) -> PyResult<()> {
+        match self {
+            Self::Value(value) => value.representable(),
+            Self::Json(_) => Ok(()),
+        }
+    }
+
+    pub(crate) fn to_python(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        match self {
+            Self::Value(value) => value.to_python(py),
+            Self::Json(None) => Ok(py.None()),
+            Self::Json(Some(text)) => parse_json(py, text),
+        }
+    }
+
+    /// The tagged `Value` [`value`] reads: a document's text parsed back into
+    /// the serde_json value it was written from.
+    pub(crate) fn tagged(&self) -> PyResult<PyValue> {
+        match self {
+            Self::Value(value) => Ok(value.clone()),
+            Self::Json(text) => {
+                let json = text
+                    .as_deref()
+                    .map(serde_json::from_str)
+                    .transpose()
+                    .map_err(|error| DecodeError::new_err(error.to_string()))?;
+                Ok(PyValue::from_rust(Value::Json(json.map(Box::new))))
+            }
+        }
+    }
 }

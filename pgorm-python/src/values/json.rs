@@ -1,5 +1,6 @@
 use pyo3::{
     prelude::*,
+    sync::PyOnceLock,
     types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple},
 };
 use serde_json::{Map, Number, Value};
@@ -60,9 +61,21 @@ pub(super) fn from_python(value: &Bound<'_, PyAny>, depth: usize) -> PyResult<Va
     Err(ConstructionError::new_err("unsupported JSON value type"))
 }
 
-pub(super) fn to_python(py: Python<'_>, value: &Value) -> PyResult<Py<PyAny>> {
-    Ok(py
-        .import("json")?
-        .call_method1("loads", (value.to_string(),))?
-        .unbind())
+/// The Python value `json.loads` reads from `text`, one JSON document, which
+/// may have JSON whitespace around it: read by the scanner `json.loads`
+/// reads with, from the document's first character, without the checks and
+/// calls in Python that surround it there.
+// [spec:pgorm:req:python.values+7]
+pub(crate) fn parse(py: Python<'_>, text: &str) -> PyResult<Py<PyAny>> {
+    static SCAN: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+    let scan = SCAN.get_or_try_init(py, || -> PyResult<_> {
+        Ok(py
+            .import("json")?
+            .call_method0("JSONDecoder")?
+            .getattr("scan_once")?
+            .unbind())
+    })?;
+    let start = text.len() - text.trim_start_matches([' ', '\t', '\n', '\r']).len();
+    let (value, _end): (Py<PyAny>, usize) = scan.bind(py).call1((text, start))?.extract()?;
+    Ok(value)
 }

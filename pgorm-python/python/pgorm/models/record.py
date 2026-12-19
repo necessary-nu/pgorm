@@ -73,9 +73,10 @@ class ModelRecord(Mapping[str, Any]):
         for name, column in zip(fields, names):
             declared = model.columns[name]
             value = declared._decoded(native.tagged(column))
-            if declared._read_as_text:
+            as_text = declared._read_as_text
+            if as_text:
                 read[name] = value
-            if declared._read_as_text or declared.decode is not None:
+            if as_text or declared.decode is not None:
                 values[name] = casts.read(declared, value)
         object.__setattr__(self, "model", model)
         object.__setattr__(self, "native", native)
