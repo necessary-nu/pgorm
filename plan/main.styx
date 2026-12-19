@@ -14909,6 +14909,15 @@ children (
                 id napi.numeric-text
                 title "A numeric column crosses as text written straight from the server's binary form, held to ExactDecimal's range, rather than decoded to rust_decimal and formatted (napi.row-decode: numeric the slowest scalar left, 1.3 to 1.65 times pg)"
                 kind @perf
+                sealed true
+                log (
+                    {
+                        at 2026-12-19T17:59:52.059092Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
             }
 
             {
