@@ -61,11 +61,12 @@ pub(crate) fn skip_known_key(meta: &ParseNestedMeta<'_>, known: &[&str]) -> syn:
 
 /// Keys of the composite derive's container attribute: the entity's literal
 /// names, which an entity under `Entity` computes in a hand-written
-/// `EntityName` instead, the keys naming the model's columns, and `hooks`,
-/// saying the program implements `ActiveModelBehavior`. Every other derive
-/// refuses them with where they belong.
+/// `EntityName` instead, the keys naming the model's columns, `hooks`,
+/// saying the program implements `ActiveModelBehavior`, and what the table
+/// declares of personal data. Every other derive refuses them with where
+/// they belong.
 // [spec:pgorm:sem:macros.derive.entity+8]
-pub(crate) const COMPOSITE_KEYS: [&str; 8] = [
+pub(crate) const COMPOSITE_KEYS: [&str; 11] = [
     "table_name",
     "schema_name",
     "comment",
@@ -74,6 +75,9 @@ pub(crate) const COMPOSITE_KEYS: [&str; 8] = [
     "hooks",
     "unique",
     "scope",
+    "of",
+    "no_personal_data",
+    "gated",
 ];
 
 /// The field keys `PartialModel` reads that the `FromQueryResult` it writes
@@ -87,8 +91,9 @@ pub(crate) const PROJECTION_FIELD_KEYS: [&str; 2] = ["from_col", "from_expr"];
 /// and validates this vocabulary itself, so those two step over every key in
 /// it they do not read.
 // [spec:pgorm:syn:macros.derive.entity-model.attrs+10]
-pub(crate) const MODEL_FIELD_KEYS: [&str; 24] = [
+pub(crate) const MODEL_FIELD_KEYS: [&str; 29] = [
     "auto_increment",
+    "classified",
     "column_name",
     "column_type",
     "comment",
@@ -102,7 +107,11 @@ pub(crate) const MODEL_FIELD_KEYS: [&str; 24] = [
     "immutable",
     "indexed",
     "nullable",
+    "of",
+    "personal",
+    "personal_label",
     "primary_key",
+    "retain_from",
     "save_array_with",
     "scope",
     "save_as",

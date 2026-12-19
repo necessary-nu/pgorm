@@ -23,6 +23,9 @@ impl ColumnTypeExt for ColumnType {
             default: None,
             comment: None,
             immutable: false,
+            subject: None,
+            data: None,
+            retain_from: false,
         }
     }
 

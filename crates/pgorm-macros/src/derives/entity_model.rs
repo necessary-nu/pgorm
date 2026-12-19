@@ -1,6 +1,10 @@
 use super::case_style::{CaseStyle, CaseStyleHelpers, case_style_of, convert_case_str};
 use super::column::{ColumnVariant, column_impls};
 use super::iterable::impl_iterable;
+use super::personal::{
+    LinkSyntax, PersonalContainer, PersonalExpansion, PersonalField, expand_entity_personal,
+    parse_link,
+};
 use super::primary_key::expand_primary_key;
 use super::scope::{DeclaredScopes, expand_entity_scopes};
 use super::sql_type_match::unwrap_option;
@@ -65,6 +69,15 @@ struct FieldAttrs {
     /// Where this field's `immutable` key was written: the column is written
     /// by its row's insert and by no statement after.
     immutable: Option<Span>,
+    /// The category `personal = ..` (true) or `classified = ..` (false)
+    /// names, and where the key was written.
+    category: Option<(bool, Path, Span)>,
+    /// The subjects a personal field relates to, and where `of` was written.
+    of: Option<(LinkSyntax, Span)>,
+    /// What exports and the reports name a personal or classified field.
+    personal_label: Option<LitStr>,
+    /// Where `retain_from` was written: the column is its row's clock.
+    retain_from: Option<Span>,
 }
 
 /// Which of PostgreSQL's two identity forms a field declared.
@@ -339,6 +352,33 @@ fn parse_field_attrs(
                     return Err(meta.error("`immutable` is given twice"));
                 }
                 parsed.immutable = Some(meta.path.span());
+            } else if meta.path.is_ident("personal") || meta.path.is_ident("classified") {
+                // [spec:pgorm:req:personal.checks]
+                if parsed.category.is_some() {
+                    return Err(meta.error(
+                        "a field names one category, `personal = ..` or `classified = ..`, once",
+                    ));
+                }
+                let personal = meta.path.is_ident("personal");
+                let key = if personal { "personal" } else { "classified" };
+                let span = meta.path.span();
+                parsed.category = Some((personal, bare_code(&meta, key)?, span));
+            } else if meta.path.is_ident("of") {
+                if parsed.of.is_some() {
+                    return Err(meta.error("`of` is given twice"));
+                }
+                let span = meta.path.span();
+                parsed.of = Some((parse_link(&meta)?, span));
+            } else if meta.path.is_ident("personal_label") {
+                if parsed.personal_label.is_some() {
+                    return Err(meta.error("`personal_label` is given twice"));
+                }
+                parsed.personal_label = Some(meta.value()?.parse()?);
+            } else if meta.path.is_ident("retain_from") {
+                if parsed.retain_from.is_some() {
+                    return Err(meta.error("`retain_from` is given twice"));
+                }
+                parsed.retain_from = Some(meta.path.span());
             } else {
                 return Err(unknown_pgorm_key(&meta));
             }
@@ -369,6 +409,46 @@ fn check_scope(attrs: &FieldAttrs, optional: bool) -> syn::Result<()> {
         return Ok(());
     };
     Err(syn::Error::new(span, refusal))
+}
+
+/// Refuse the personal-data keys a field gives that say nothing on it: an
+/// `of` on a field that is not personal, a classified one's among them, a
+/// `personal_label` on a field of no category, and `retain_from` on a field
+/// reading no column.
+// [spec:pgorm:def:personal.field]
+// [spec:pgorm:req:personal.checks]
+fn check_personal_keys(attrs: &FieldAttrs) -> syn::Result<()> {
+    if let Some((_, span)) = &attrs.of {
+        match &attrs.category {
+            Some((true, _, _)) => {}
+            Some((false, _, _)) => {
+                return Err(syn::Error::new(
+                    *span,
+                    "a classified field relates to no subject, so it takes no `of`",
+                ));
+            }
+            None => {
+                return Err(syn::Error::new(
+                    *span,
+                    "`of` names the subjects a personal field relates to; this field is not \
+                     `personal = ..`",
+                ));
+            }
+        }
+    }
+    if let (Some(label), None) = (&attrs.personal_label, &attrs.category) {
+        return Err(syn::Error::new(
+            label.span(),
+            "`personal_label` names a personal or classified field; this field is neither",
+        ));
+    }
+    if let (Some(span), true) = (attrs.retain_from, attrs.ignore) {
+        return Err(syn::Error::new(
+            span,
+            "an `ignore`d field reads no column, so it cannot be its row's clock",
+        ));
+    }
+    Ok(())
 }
 
 /// Refuse `immutable` on a field no statement writes: one read from no
@@ -745,6 +825,7 @@ struct Container {
     rename_all: Option<CaseStyle>,
     uniques: Vec<CompositeUnique>,
     scopes: DeclaredScopes,
+    personal: PersonalContainer,
 }
 
 impl Container {
@@ -761,6 +842,7 @@ impl Container {
             rename_all: None,
             uniques: Vec::new(),
             scopes: DeclaredScopes::default(),
+            personal: PersonalContainer::default(),
         };
         for attr in attrs.iter().filter(|attr| attr.path().is_ident("pgorm")) {
             attr.parse_nested_meta(|meta| {
@@ -782,6 +864,24 @@ impl Container {
                     container.uniques.push(CompositeUnique::parse(&meta)?);
                 } else if meta.path.is_ident("scope") {
                     container.scopes.written.extend(written_scopes(&meta)?);
+                } else if meta.path.is_ident("of") {
+                    // [spec:pgorm:def:personal.field]
+                    if container.personal.of.is_some() {
+                        return Err(meta.error("`of` is given twice"));
+                    }
+                    container.personal.of = Some(parse_link(&meta)?);
+                } else if meta.path.is_ident("no_personal_data") {
+                    // [spec:pgorm:req:personal.no-personal-data]
+                    if container.personal.no_personal_data.is_some() {
+                        return Err(meta.error("`no_personal_data` is given twice"));
+                    }
+                    container.personal.no_personal_data = Some(meta.path.span());
+                } else if meta.path.is_ident("gated") {
+                    // [spec:pgorm:def:personal.gate]
+                    if container.personal.gated.is_some() {
+                        return Err(meta.error("`gated` is given twice"));
+                    }
+                    container.personal.gated = Some(meta.path.span());
                 } else {
                     return Err(unknown_pgorm_key(&meta));
                 }
@@ -830,6 +930,7 @@ pub fn expand_derive_entity_model(
         rename_all,
         uniques,
         mut scopes,
+        personal,
     } = container;
 
     let serde_rename_all = serde_rename_all(&attrs)?;
@@ -849,6 +950,11 @@ pub fn expand_derive_entity_model(
     let mut key_periods: Vec<Option<Span>> = Vec::new();
     let mut serial_key_fields: Vec<Span> = Vec::new();
     let mut virtual_columns: Vec<Ident> = Vec::new();
+    // Each column's arm of `Column::def`, by the position of its field among
+    // `personal_fields`, whose builder calls follow it once every field is
+    // read.
+    let mut arms: Vec<(usize, TokenStream)> = Vec::new();
+    let mut personal_fields: Vec<PersonalField> = Vec::new();
     if table_iden && table_name.is_some() {
         let table_field_name = Ident::new("Table", Span::call_site());
         columns_enum.push(ColumnVariant {
@@ -894,6 +1000,7 @@ pub fn expand_derive_entity_model(
                 check_generated(&attrs)?;
                 check_scope(&attrs, unwrap_option(&field.ty).is_some())?;
                 check_immutable(&attrs)?;
+                check_personal_keys(&attrs)?;
                 let FieldAttrs {
                     sql_type,
                     column_name,
@@ -915,6 +1022,10 @@ pub fn expand_derive_entity_model(
                     generated,
                     scope,
                     immutable,
+                    category,
+                    of,
+                    personal_label,
+                    retain_from,
                 } = attrs;
 
                 if let Some(variant) = variant {
@@ -922,6 +1033,34 @@ pub fn expand_derive_entity_model(
                 }
 
                 field_name = parse_derived_ident(&escape_rust_keyword(&field_name), ident)?;
+
+                // A refusal of the field's declaration is reported at the key
+                // that makes it.
+                let declared_at = category
+                    .as_ref()
+                    .map(|(_, _, span)| *span)
+                    .or(retain_from)
+                    .unwrap_or_else(|| field.span());
+                let personal_index = personal_fields.len();
+                personal_fields.push(PersonalField {
+                    field: original_field_name.clone(),
+                    column: column_name
+                        .clone()
+                        .unwrap_or_else(|| field_name.to_string().to_snake_case()),
+                    ty: field.ty.clone(),
+                    inner: unwrap_option(&field.ty).unwrap_or(&field.ty).clone(),
+                    span: declared_at,
+                    data: category.map(|(personal, path, _)| (personal, path)),
+                    of: of.map(|(link, _)| link),
+                    label: personal_label,
+                    retain_from: retain_from.is_some(),
+                    nullable: nullable || unwrap_option(&field.ty).is_some(),
+                    unique,
+                    ignored: ignore,
+                    generated: identity.is_some() || generated.is_some(),
+                    immutable: scope.is_some() || immutable.is_some(),
+                    primary_key: primary_key.is_some(),
+                });
 
                 if ignore {
                     continue;
@@ -1025,9 +1164,19 @@ pub fn expand_derive_entity_model(
                 if scope.is_some() || immutable.is_some() {
                     match_row = quote! { #match_row.immutable() };
                 }
-                columns_trait.push(match_row);
+                arms.push((personal_index, match_row));
             }
         }
+    }
+
+    let model_label = table.as_deref().unwrap_or("Model");
+    let PersonalExpansion {
+        items: entity_personal,
+        column_parts,
+    } = expand_entity_personal(model_label, &personal_fields, &personal);
+    for (index, arm) in arms {
+        let part = &column_parts[index];
+        columns_trait.push(quote! { #arm #part });
     }
 
     // Add tailing comma
@@ -1189,6 +1338,8 @@ pub fn expand_derive_entity_model(
             type EntityName = Entity;
 
             fn def(&self) -> pgorm::prelude::ColumnDef {
+                #[allow(unused_imports)]
+                use pgorm::personal::Unprobed as _;
                 match self {
                     #columns_trait
                 }
@@ -1225,6 +1376,8 @@ pub fn expand_derive_entity_model(
         #entity_def
 
         #entity_scopes
+
+        #entity_personal
 
         #primary_key
     })

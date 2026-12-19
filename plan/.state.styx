@@ -56,7 +56,7 @@ rule_versions (
     {id pgorm:def:gdpr.recipient, version 0}
     {id pgorm:def:gdpr.regime, version 0}
     {id pgorm:def:generative.program, version 0}
-    {id pgorm:def:macros.derive, version 9}
+    {id pgorm:def:macros.derive, version 10}
     {id pgorm:def:macros.sql, version 10}
     {id pgorm:def:metric.layer, version 4}
     {id pgorm:def:metric.layer.collector, version 3}
@@ -336,7 +336,7 @@ rule_versions (
     {id pgorm:req:macros.derive.code-values, version 4}
     {id pgorm:req:macros.derive.entity-model.reject, version 5}
     {id pgorm:req:macros.derive.hygiene, version 0}
-    {id pgorm:req:macros.derive.names, version 4}
+    {id pgorm:req:macros.derive.names, version 5}
     {id pgorm:req:macros.derive.one-form, version 1}
     {id pgorm:req:macros.runtime, version 2}
     {id pgorm:req:metric.layer.copy, version 2}
@@ -3635,7 +3635,49 @@ impl_evidence (
         {impl_name main, rule pgorm:def:exec.stream}
         {impl_name main, rule pgorm:sem:exec.stream.decode}
     )}
-    {id personal-data.declare}
+    {id personal-data.declare, covered_rules (
+        pgorm:def:personal.activity
+        pgorm:def:personal.as-data
+        pgorm:def:personal.category
+        pgorm:def:personal.classification
+        pgorm:def:personal.classified
+        pgorm:def:personal.field
+        pgorm:def:personal.gate
+        pgorm:def:personal.hold
+        pgorm:def:personal.recipient
+        pgorm:def:personal.subject
+        pgorm:req:personal.checks
+        pgorm:req:personal.no-personal-data
+        pgorm:req:personal.retention-clock
+    ), covered_claims (
+        {impl_name main, rule pgorm:def:personal.activity}
+        {impl_name main, rule pgorm:def:personal.as-data}
+        {impl_name main, rule pgorm:def:personal.category}
+        {impl_name main, rule pgorm:def:personal.classification}
+        {impl_name main, rule pgorm:def:personal.classified}
+        {impl_name main, rule pgorm:def:personal.field}
+        {impl_name main, rule pgorm:def:personal.gate}
+        {impl_name main, rule pgorm:def:personal.hold}
+        {impl_name main, rule pgorm:def:personal.recipient}
+        {impl_name main, rule pgorm:def:personal.subject}
+        {impl_name main, rule pgorm:req:personal.checks}
+        {impl_name main, rule pgorm:req:personal.no-personal-data}
+        {impl_name main, rule pgorm:req:personal.retention-clock}
+    ), rule_versions_seen (
+        {id pgorm:def:personal.activity, version 0}
+        {id pgorm:def:personal.as-data, version 0}
+        {id pgorm:def:personal.category, version 0}
+        {id pgorm:def:personal.classification, version 0}
+        {id pgorm:def:personal.classified, version 0}
+        {id pgorm:def:personal.field, version 0}
+        {id pgorm:def:personal.gate, version 0}
+        {id pgorm:def:personal.hold, version 0}
+        {id pgorm:def:personal.recipient, version 0}
+        {id pgorm:def:personal.subject, version 0}
+        {id pgorm:req:personal.checks, version 0}
+        {id pgorm:req:personal.no-personal-data, version 0}
+        {id pgorm:req:personal.retention-clock, version 0}
+    )}
     {id pipeline-model-read-casts, covered_rules (
         pgorm:def:exec.verify
         pgorm:sem:pipeline.terminal

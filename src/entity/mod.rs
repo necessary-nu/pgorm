@@ -85,7 +85,7 @@ pub use table_shape::*;
 /// cannot resolve; an explicit import shadows a glob's in the macro namespace
 /// alone, so these name the traits while pgorm-macros' derives, expanding to
 /// `pgorm::pgorm_query::..`, are the derives.
-// [spec:pgorm:req:macros.derive.names+4]
+// [spec:pgorm:req:macros.derive.names+5]
 // [spec:pgorm:sem:macros.derive.iden+3]
 #[cfg(feature = "macros")]
 pub use pgorm_macros::{SqlName, StaticName};

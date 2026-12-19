@@ -1,0 +1,59 @@
+error[E0080]: evaluation panicked: `unlinked.body` is personal in `nulled`, and `unlinked` holds no subject column: name the subjects it relates to with `of`
+  --> tests/personal-fail/links.rs:23:17
+   |
+23 |         #[pgorm(personal = pgorm::tests_cfg::personal::Nulled)]
+   |                 ^^^^^^^^ evaluation of `unlinked::_` failed here
+
+error[E0080]: evaluation panicked: `message.body` is personal in `nulled`, and `message` holds more than one subject column: name the one it relates to with `of`
+  --> tests/personal-fail/links.rs:42:17
+   |
+42 |         #[pgorm(personal = pgorm::tests_cfg::personal::Nulled)]
+   |                 ^^^^^^^^ evaluation of `message::_` failed here
+
+error[E0080]: evaluation panicked: `message.subject` is linked to `sent_at`, which is not a subject column of `message`
+  --> tests/personal-fail/links.rs:44:17
+   |
+44 |         #[pgorm(personal = pgorm::tests_cfg::personal::Nulled, of = sent_at)]
+   |                 ^^^^^^^^ evaluation of `message::_` failed here
+
+error[E0080]: evaluation panicked: `message.one` is linked by `any(..)` of fewer than two links: one link is `of = <link>`
+  --> tests/personal-fail/links.rs:46:17
+   |
+46 |         #[pgorm(personal = pgorm::tests_cfg::personal::Nulled, of = any(sender_id))]
+   |                 ^^^^^^^^ evaluation of `message::_` failed here
+
+error[E0080]: evaluation panicked: `message.twice` names the link `teacher_id` twice
+  --> tests/personal-fail/links.rs:48:17
+   |
+48 |         #[pgorm(personal = pgorm::tests_cfg::personal::Nulled, of = all(teacher_id, teacher_id))]
+   |                 ^^^^^^^^ evaluation of `message::_` failed here
+
+error[E0080]: evaluation panicked: `message.unrelated` is linked `via` `crate::teacher::Entity`, which `message` is not `Related` to
+  --> tests/personal-fail/links.rs:50:17
+   |
+50 |         #[pgorm(personal = pgorm::tests_cfg::personal::Nulled, of = via(crate::teacher::Entity))]
+   |                 ^^^^^^^^ evaluation of `message::_` failed here
+
+error[E0080]: evaluation panicked: `joint.not_nullable` is linked by `all(..)` to `student_id`, which is not nullable: each link of an `all` is detached to `NULL` by its own subject's erasure
+  --> tests/personal-fail/links.rs:71:17
+   |
+71 |         #[pgorm(personal = pgorm::tests_cfg::personal::Nulled, of = all(student_id, teacher_id))]
+   |                 ^^^^^^^^ evaluation of `joint::_` failed here
+
+error[E0080]: evaluation panicked: `joint.not_personal` is linked by `all(..)` to `teacher_id`, which is not personal: each link of an `all` is personal in a category erasing to `NULL`
+  --> tests/personal-fail/links.rs:73:17
+   |
+73 |         #[pgorm(personal = pgorm::tests_cfg::personal::Nulled, of = all(teacher_id, other_teacher_id))]
+   |                 ^^^^^^^^ evaluation of `joint::_` failed here
+
+error[E0080]: evaluation panicked: `joint.not_nulled` is linked by `all(..)` to `other_teacher_id`, personal in `deleted`, which erases by `delete_row`: each link of an `all` is personal in a category erasing to `NULL`
+  --> tests/personal-fail/links.rs:75:17
+   |
+75 |         #[pgorm(personal = pgorm::tests_cfg::personal::Nulled, of = all(other_teacher_id, teacher_id))]
+   |                 ^^^^^^^^ evaluation of `joint::_` failed here
+
+error[E0080]: evaluation panicked: `joint.teacher_two_id` is a subject column, whose subject is its own value, and names another with `of`
+  --> tests/personal-fail/links.rs:77:17
+   |
+77 |         #[pgorm(personal = pgorm::tests_cfg::personal::Deleted, of = student_id)]
+   |                 ^^^^^^^^ evaluation of `joint::_` failed here
