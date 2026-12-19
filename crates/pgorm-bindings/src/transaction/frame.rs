@@ -383,7 +383,6 @@ pub fn open<O: Send + Sync + 'static>(
     }
 }
 
-/// The reply in `opening`, unless it has been taken.
 fn take<T>(opening: &SyncMutex<Option<T>>) -> Option<T> {
     opening
         .lock()

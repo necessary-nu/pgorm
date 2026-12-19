@@ -201,7 +201,6 @@ impl<T: Send + 'static> Reply<T> {
         }
     }
 
-    /// A reply a future waits on.
     fn channel() -> (Self, oneshot::Receiver<Result<T, Failure>>) {
         let (sender, receiver) = oneshot::channel();
         (

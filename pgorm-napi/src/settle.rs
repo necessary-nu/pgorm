@@ -62,7 +62,7 @@ pub(crate) struct Settle {
 // [spec:pgorm:req:napi.exit]
 struct Held {
     channel: Option<Channel>,
-    runtime: tokio::runtime::Handle,
+    runtime: &'static tokio::runtime::Runtime,
 }
 
 impl Drop for Held {
@@ -80,11 +80,10 @@ impl fmt::Debug for Settle {
 }
 
 impl Settle {
-    /// A promise and what settles it.
     pub(crate) fn new<'cx>(
         cx: &mut impl Context<'cx>,
     ) -> NeonResult<(Self, Handle<'cx, JsPromise>)> {
-        let runtime = runtime(cx)?.handle().clone();
+        let runtime = runtime(cx)?;
         let held = cx.channel();
         let mut channel = held.clone();
         channel.unref(cx);
