@@ -37,15 +37,18 @@ opt-out a right this regime records the facts of and does not enforce.
 > secondary purpose `Consent` (APP 6.1(a)), `Expected(Related)` or
 > `Expected(DirectlyRelated)` (APP 6.2(a), a purpose the individual would
 > reasonably expect, related or directly related to the primary purpose),
-> `RequiredByLaw` (APP
-> 6.2(b)), `PermittedGeneralSituation` (APP 6.2(c)),
+> `AuthorisedByLaw` (APP 6.2(b), required or authorised by or under an
+> Australian law or a court or tribunal order), `PermittedGeneralSituation`
+> (APP 6.2(c)),
 > `PermittedHealthSituation` (APP 6.2(d)) and `Enforcement` (APP 6.2(e));
 > `direct_marketing`, whether it uses or discloses the data for direct
 > marketing (APP 7); `overseas = [("US", ReasonableSteps), ..]`, for each of
 > the activity's `countries` other than Australia, the ground of its
 > disclosure there: `ReasonableSteps`, the steps APP 8.1 asks, or one of the
-> exceptions APP 8.2 gives, `SimilarLaw`, `Consent`, `RequiredByLaw` and
-> `PermittedGeneralSituation`; and `automated_decisions = ["..", ..]`, the
+> exceptions APP 8.2 gives, `SimilarLaw`, `Consent`, `AuthorisedByLaw`,
+> `PermittedGeneralSituation`, and for an agency `InternationalAgreement`,
+> an international agreement relating to information sharing to which
+> Australia is a party, and `Enforcement`, an enforcement body's activities; and `automated_decisions = ["..", ..]`, the
 > kinds of decision a computer program makes, or does a thing substantially
 > and directly related to making, using the activity's data, that could
 > reasonably be expected to significantly affect an individual's rights or
@@ -67,7 +70,9 @@ opt-out a right this regime records the facts of and does not enforce.
 > collection under APP 3.3 and 3.4, `Consent` or `Exception("..")` naming
 > the exception; and `collected_from`, for a category whose source is a
 > third party, why it is not collected from the individual (APP 3.6),
-> `Consent`, `RequiredByLaw` or `Impracticable`.
+> `Consent`, `AuthorisedByLaw` (required or authorised by or under an
+> Australian law or a court or tribunal order) or `Impracticable`
+> (unreasonable or impracticable).
 
 > [spec:pgorm:def:app.hold]
 > `app::Hold` MUST take the key `reason`, the reason APP 11.2 does not ask

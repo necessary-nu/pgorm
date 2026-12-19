@@ -56,7 +56,9 @@ this regime records the facts of and does not enforce.
 > `RacialOrEthnicOrigin`, `CitizenshipOrImmigrationStatus`,
 > `ReligiousOrPhilosophicalBeliefs`, `UnionMembership`,
 > `CommunicationContents`, `Genetic`, `Neural`, `Biometric` (processed to
-> identify a consumer uniquely), `Health` and `SexLifeOrOrientation`; and
+> identify a consumer uniquely), `Health` and `SexLifeOrOrientation`, which
+> is how a category falls under subparagraph (L) of §1798.140(v)(1),
+> sensitive personal information, beside its (A) to (K) term; and
 > `retention_criteria = ".."`, the criteria by which its retention is
 > determined, for a category retained until erasure, whose length of time
 > the business cannot state (§1798.100(a)(3)). `category` is required, since
