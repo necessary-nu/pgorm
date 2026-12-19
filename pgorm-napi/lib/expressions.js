@@ -6,10 +6,11 @@
 // [spec:pgorm:req:bindings.expressions+4]
 // [spec:pgorm:req:bindings.quantifiers+4]
 
-import { arg, args, Builder, Deferred, Handle, made, trusted, TRUSTED } from "./builder.js";
+import { arg, Builder, Deferred, Handle, made, operandArg, trusted, TRUSTED } from "./builder.js";
 import { ConstructionError } from "./errors.js";
 import { native } from "./operations.js";
 import { Predicate } from "./predicates.js";
+import { Value, valueHandle } from "./values.js";
 import { Windowed } from "./windows.js";
 
 /**
@@ -131,7 +132,7 @@ export function col(name, { table, schema } = {}) {
  * @param {unknown} value
  */
 export function bind(value) {
-  return new Expr(native.exprBind(value), TRUSTED);
+  return new Expr(native.exprBind(value instanceof Value ? valueHandle(value) : value), TRUSTED);
 }
 
 // [spec:pgorm:req:bindings.operands]
@@ -152,7 +153,7 @@ export function literal(value) {
  * @param {...unknown} operands
  */
 export function call(name, ...operands) {
-  return new Expr(native.exprCall(name, args(operands)), TRUSTED);
+  return new Expr(native.exprCall(name, operands.map(operandArg)), TRUSTED);
 }
 
 /**
@@ -167,7 +168,7 @@ export function call(name, ...operands) {
  * @param {...unknown} operands
  */
 export function func(name, ...operands) {
-  return new Expr(native.exprFunc(name, args(operands)), TRUSTED);
+  return new Expr(native.exprFunc(name, operands.map(operandArg)), TRUSTED);
 }
 
 // [spec:pgorm:req:bindings.current-keywords]
@@ -203,12 +204,12 @@ export function template(strings, ...values) {
   if (!Array.isArray(strings) || !Array.isArray(/** @type {{ raw?: unknown }} */ (strings).raw) || !Object.isFrozen(strings)) {
     throw new TypeError("a template is a tagged template literal, template`..`, whose text is the program's own");
   }
-  return new Expr(native.exprTemplate([...strings], args(values)), TRUSTED);
+  return new Expr(native.exprTemplate([...strings], values.map(operandArg)), TRUSTED);
 }
 
 /** @param {...unknown} items */
 export function tuple(...items) {
-  return new Expr(native.exprTuple(args(items)), TRUSTED);
+  return new Expr(native.exprTuple(items.map(operandArg)), TRUSTED);
 }
 
 /**

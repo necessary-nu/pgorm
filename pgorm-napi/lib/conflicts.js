@@ -5,7 +5,7 @@
 // [spec:pgorm:req:bindings.writes+2]
 // [spec:pgorm:req:bindings.conflict-arbiters]
 
-import { arg, args, Builder, trusted, TRUSTED } from "./builder.js";
+import { arg, args, Builder, operandArg, trusted, TRUSTED } from "./builder.js";
 import { native } from "./operations.js";
 
 /** A completed conflict action, which `Insert.onConflict` takes. */
@@ -81,7 +81,7 @@ export class ConflictTarget extends Builder {
    * @param {unknown} value
    */
   set(column, value) {
-    return new ConflictUpdate(native.conflictSet(arg(this), column, arg(value)), TRUSTED);
+    return new ConflictUpdate(native.conflictSet(arg(this), column, operandArg(value)), TRUSTED);
   }
 }
 
@@ -106,7 +106,7 @@ export class ConflictUpdate extends Builder {
    * @param {unknown} value
    */
   set(column, value) {
-    return new ConflictUpdate(native.conflictSet(arg(this), column, arg(value)), TRUSTED);
+    return new ConflictUpdate(native.conflictSet(arg(this), column, operandArg(value)), TRUSTED);
   }
 
   /**

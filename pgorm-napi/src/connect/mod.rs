@@ -215,7 +215,7 @@ pub(crate) fn sql_and_params(
     index: usize,
 ) -> NeonResult<(String, Vec<Param>)> {
     let sql = cx.argument::<JsValue>(index)?;
-    if let Some(node) = statements::node(cx, sql) {
+    if let Ok(node) = sql.downcast::<JsBox<statements::Node>, _>(cx) {
         let (sql, values) = statements::compile(cx, &node)?;
         if sql.contains('\0') {
             return read::refuse(cx, "statement text cannot contain NUL");

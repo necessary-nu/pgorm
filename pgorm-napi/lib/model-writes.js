@@ -19,7 +19,8 @@ import { predicateOf } from "./model-clauses.js";
 import { Conflict, ConflictUpdate } from "./conflicts.js";
 import { change, NEW, OLD, picked, returned, rowsOf, upserted, versions, written } from "./model-rows.js";
 import { tryMany, tryOne } from "./model-try-inserts.js";
-import { deleteFrom, insert, update } from "./writes.js";
+import { Value } from "./values.js";
+import { deleteFrom, insert, update, withAssignments, withRows } from "./writes.js";
 
 /** Marks a construction from within the module. */
 const MADE = Symbol("pgorm-napi model write");
@@ -538,6 +539,8 @@ function unaliased(shape) {
 function appended(shape, statement, columns, rows, conflict = null) {
   unaliased(shape);
   let [current, names] = [statement, columns];
+  /** @type {unknown[][]} */
+  const values = [];
   for (const row of rows) {
     const set = assignments(shape, row, "insert");
     const sql = set.map(([field]) => field.sql);
@@ -553,8 +556,16 @@ function appended(shape, statement, columns, rows, conflict = null) {
     } else if (sql.length !== names.length || sql.some((name, index) => name !== names?.[index])) {
       throw new ConstructionError("every row of an insert sets the same fields");
     }
-    current = current.values(...set.map(([, value]) => value));
+    const rowValues = set.map(([, value]) => value);
+    values.push(rowValues);
+    // Appending a row of Values refuses nothing, so such rows wait to be
+    // appended together; a row setting an expression is appended at once,
+    // as it may be refused before the rows after it are read.
+    if (!rowValues.every((value) => value instanceof Value)) {
+      current = withRows(current, values.splice(0));
+    }
   }
+  if (current !== null && values.length > 0) current = withRows(current, values);
   return [current, names];
 }
 
@@ -598,8 +609,7 @@ export function updateSet(shape, held, values) {
   const scoped = heldOn(shape, held);
   const set = assignments(shape, values, "update");
   if (set.length === 0) throw new ConstructionError("an update sets at least one field");
-  let statement = update(shape.table);
-  for (const [field, value] of set) statement = statement.set(field.sql, value);
+  const statement = withAssignments(update(shape.table), set.map(([field]) => field.sql), set.map(([, value]) => value));
   return new ModelUpdate(shape, scoped === null ? statement : statement.where(scoped), MADE);
 }
 

@@ -6,7 +6,7 @@
 // [spec:pgorm:req:bindings.write-sources]
 // [spec:pgorm:req:bindings.write-ctes]
 
-import { arg, args, Builder, made, trusted, TRUSTED } from "./builder.js";
+import { arg, args, Builder, made, operandArg, trusted, TRUSTED } from "./builder.js";
 import { native } from "./operations.js";
 
 /**
@@ -52,7 +52,7 @@ export class Insert extends Builder {
    * @param {...unknown} row
    */
   values(...row) {
-    return new Insert(native.insertValues(arg(this), args(row)), TRUSTED);
+    return new Insert(native.insertValues(arg(this), row.map(operandArg)), TRUSTED);
   }
 
   /**
@@ -111,7 +111,7 @@ export class Update extends Builder {
    * @param {unknown} value
    */
   set(column, value) {
-    return new Update(native.updateSet(arg(this), column, arg(value)), TRUSTED);
+    return new Update(native.updateSet(arg(this), column, operandArg(value)), TRUSTED);
   }
 
   /** @param {import("./expressions.js").Expr | import("./conditions.js").Condition} predicate */
@@ -181,6 +181,31 @@ export class Delete extends Builder {
   with(clause) {
     return new Delete(native.writeWith(arg(this), arg(clause)), TRUSTED);
   }
+}
+
+/**
+ * `statement` with each of `rows` appended, as a `values(...row)` of each in
+ * turn appends it, the statement's native half copied once rather than once
+ * a row.
+ *
+ * @param {Insert} statement
+ * @param {readonly (readonly unknown[])[]} rows
+ */
+export function withRows(statement, rows) {
+  return new Insert(native.insertRows(arg(statement), rows.map((row) => row.map(operandArg))), TRUSTED);
+}
+
+/**
+ * `statement` with each of `columns` assigned the value beside it in
+ * `values`, as a `set(column, value)` of each in turn assigns it, the
+ * statement's native half copied once rather than once an assignment.
+ *
+ * @param {Update} statement
+ * @param {readonly string[]} columns
+ * @param {readonly unknown[]} values
+ */
+export function withAssignments(statement, columns, values) {
+  return new Update(native.updateSets(arg(statement), columns, values.map(operandArg)), TRUSTED);
 }
 
 /** @param {import("./select.js").Table} table */
