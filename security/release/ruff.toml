@@ -1,0 +1,4 @@
+# sbom.py runs on Python 3.11, the first release with tomllib, so a release's
+# documents can be written from a checkout with an older interpreter than CI's.
+target-version = "py311"
+line-length = 88

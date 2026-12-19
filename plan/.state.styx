@@ -94,6 +94,7 @@ rule_versions (
     {id pgorm:def:scope.every, version 0}
     {id pgorm:def:scope.written, version 1}
     {id pgorm:def:security.sqlmap, version 0}
+    {id pgorm:def:security.steward, version 0}
     {id pgorm:def:sql.ast.case, version 3}
     {id pgorm:def:sql.ast.condition, version 3}
     {id pgorm:def:sql.ast.copy, version 3}
@@ -454,8 +455,14 @@ rule_versions (
     {id pgorm:req:scope.immutable, version 1}
     {id pgorm:req:scope.raw, version 2}
     {id pgorm:req:scope.refusals, version 1}
+    {id pgorm:req:security.advisories, version 0}
+    {id pgorm:req:security.authorities, version 0}
     {id pgorm:req:security.ident-oracle, version 19}
     {id pgorm:req:security.ident-oracle.nul, version 3}
+    {id pgorm:req:security.policy, version 0}
+    {id pgorm:req:security.reporting, version 0}
+    {id pgorm:req:security.sbom, version 0}
+    {id pgorm:req:security.sbom.release, version 0}
     {id pgorm:req:security.sqlmap.acceptance, version 1}
     {id pgorm:req:security.sqlmap.adapter, version 0}
     {id pgorm:req:security.sqlmap.artifacts, version 0}
@@ -471,6 +478,7 @@ rule_versions (
     {id pgorm:req:security.sqlmap.profiles, version 4}
     {id pgorm:req:security.sqlmap.runner-tests, version 0}
     {id pgorm:req:security.sqlmap.verdict, version 0}
+    {id pgorm:req:security.support, version 0}
     {id pgorm:req:sql.ast, version 5}
     {id pgorm:req:sql.ast.build, version 3}
     {id pgorm:req:sql.ast.cast-shape, version 3}
@@ -3634,6 +3642,34 @@ impl_evidence (
     ), covered_claims (
         {impl_name main, rule pgorm:def:exec.stream}
         {impl_name main, rule pgorm:sem:exec.stream.decode}
+    )}
+    {id personal-data.component-security, covered_rules (
+        pgorm:def:security.steward
+        pgorm:req:security.advisories
+        pgorm:req:security.authorities
+        pgorm:req:security.policy
+        pgorm:req:security.reporting
+        pgorm:req:security.sbom
+        pgorm:req:security.sbom.release
+        pgorm:req:security.support
+    ), covered_claims (
+        {impl_name main, rule pgorm:def:security.steward}
+        {impl_name main, rule pgorm:req:security.advisories}
+        {impl_name main, rule pgorm:req:security.authorities}
+        {impl_name main, rule pgorm:req:security.policy}
+        {impl_name main, rule pgorm:req:security.reporting}
+        {impl_name main, rule pgorm:req:security.sbom}
+        {impl_name main, rule pgorm:req:security.sbom.release}
+        {impl_name main, rule pgorm:req:security.support}
+    ), rule_versions_seen (
+        {id pgorm:def:security.steward, version 0}
+        {id pgorm:req:security.advisories, version 0}
+        {id pgorm:req:security.authorities, version 0}
+        {id pgorm:req:security.policy, version 0}
+        {id pgorm:req:security.reporting, version 0}
+        {id pgorm:req:security.sbom, version 0}
+        {id pgorm:req:security.sbom.release, version 0}
+        {id pgorm:req:security.support, version 0}
     )}
     {id personal-data.declare}
     {id pipeline-model-read-casts, covered_rules (

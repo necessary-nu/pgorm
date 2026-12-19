@@ -23802,6 +23802,18 @@ children (
                 id personal-data.component-security
                 title "pgorm meets an open-source software steward's CRA obligations (Art. 24): a documented cybersecurity policy for its development and vulnerability handling, cooperation with market surveillance authorities, and reporting actively exploited vulnerabilities as far as it develops pgorm; and publishes an SBOM per release for the crates, wheels and npm package, a stated support period and its security advisories, for the manufacturers integrating it"
                 kind @ci
+                implements {
+                    main (
+                        [spec:pgorm:def:security.steward]
+                        [spec:pgorm:req:security.policy]
+                        [spec:pgorm:req:security.reporting]
+                        [spec:pgorm:req:security.authorities]
+                        [spec:pgorm:req:security.advisories]
+                        [spec:pgorm:req:security.support]
+                        [spec:pgorm:req:security.sbom]
+                        [spec:pgorm:req:security.sbom.release]
+                    )
+                }
                 log (
                     {
                         at 2026-12-19T12:42:03.036719Z
@@ -23815,6 +23827,13 @@ children (
                         author "brendan@necessary.nu"
                         kind @unblock
                         text "2026-12-19, operator: \"Open-source steward\". The legal question is answered, so the hold above is released and the node is rescoped to a steward's obligations, built on its own schedule, independently of the personal-data build. Verified against Art. 24's text: (1) a cybersecurity policy, documented in a verifiable manner, fostering secure development and effective vulnerability handling, voluntary reporting (Art. 15), and documenting, addressing, remediating and sharing vulnerabilities; (2) cooperation with market surveillance authorities on request, and providing that documentation on a reasoned request; (3) Art. 14(1) reporting of actively exploited vulnerabilities, to the extent the steward is involved in development. Correction to the blocker above: a steward's reporting applies from 11 December 2027 (Art. 71(2) via Art. 24), not from 11 September 2026, which is when the manufacturers' Art. 14 duty started. Art. 13(5) is the manufacturers' due-diligence duty when integrating third-party components, FOSS included. The SBOM a manufacturer must itself draw up is Annex I Part II(1), covering at least top-level dependencies. Publishing pgorm's SBOM per release serves both duties."
+                    }
+
+                    {
+                        at 2026-12-19T16:34:07.117883Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
                     }
                 )
             }
