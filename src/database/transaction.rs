@@ -114,7 +114,7 @@ pub(crate) mod sealed {
 /// `C: Transact` gets a future the compiler does not know to be
 /// `Send`: promising it would mean bounding an async closure's future, which
 /// stable Rust cannot express.
-// [spec:pgorm:req:conn.tx+6]
+// [spec:pgorm:req:conn.tx+7]
 pub trait Transact: sealed::Open {
     /// Run `f` inside a transaction, committing when it returns `Ok` and
     /// rolling back when it returns `Err`.
@@ -260,7 +260,7 @@ impl<E: Into<Error>> From<TransactionError<E>> for Error {
     }
 }
 
-// [spec:pgorm:req:conn.tx+6]    BEGIN on the pooled client
+// [spec:pgorm:req:conn.tx+7]    BEGIN on the pooled client
 impl Transact for DatabaseConnection {}
 
 impl sealed::Handle for DatabaseConnection {
@@ -273,7 +273,7 @@ impl sealed::Open for DatabaseConnection {
     }
 }
 
-// [spec:pgorm:req:conn.tx+6]    a savepoint inside a transaction
+// [spec:pgorm:req:conn.tx+7]    a savepoint inside a transaction
 impl Transact for DatabaseTransaction<'_> {}
 
 impl sealed::Handle for DatabaseTransaction<'_> {
@@ -313,7 +313,7 @@ impl sealed::Close for DatabaseTransaction<'_> {
     }
 }
 
-// [spec:pgorm:req:read-only.transactions]    BEGIN on a read-only session
+// [spec:pgorm:req:read-only.transactions+2]    BEGIN on a read-only session
 impl Transact for ReadOnlyConnection {}
 
 impl sealed::Handle for ReadOnlyConnection {
@@ -328,7 +328,7 @@ impl sealed::Open for ReadOnlyConnection {
     }
 }
 
-// [spec:pgorm:req:read-only.transactions]    a savepoint inside a read-only transaction
+// [spec:pgorm:req:read-only.transactions+2]    a savepoint inside a read-only transaction
 impl Transact for ReadOnlyTransaction<'_> {}
 
 impl sealed::Handle for ReadOnlyTransaction<'_> {

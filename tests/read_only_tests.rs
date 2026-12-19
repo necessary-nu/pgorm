@@ -180,7 +180,7 @@ async fn read_only_option_outlasts_callers_and_discard() -> Result<(), Error> {
     Ok(())
 }
 
-// [spec:pgorm:req:read-only.transactions/test]    `read_only_transaction` opens `READ ONLY` at its isolation, `snapshot` the deferrable one, each handle running reads and the server refusing a write, a savepoint inside of the same kind
+// [spec:pgorm:req:read-only.transactions+2/test]    `read_only_transaction` opens `READ ONLY` at its isolation, `snapshot` the deferrable one, each handle running reads and the server refusing a write, a savepoint inside of the same kind
 #[pgorm_macros::test]
 async fn read_only_transactions_on_a_writable_connection() -> Result<(), Error> {
     let ctx = context("read_only_transactions").await?;
@@ -227,7 +227,7 @@ async fn read_only_transactions_on_a_writable_connection() -> Result<(), Error> 
     Ok(())
 }
 
-// [spec:pgorm:req:read-only.transactions/test]    a read-only connection's transactions, plain, configured and the snapshot, are read-only
+// [spec:pgorm:req:read-only.transactions+2/test]    a read-only connection's transactions, plain, configured and the snapshot, are read-only
 #[pgorm_macros::test]
 async fn a_read_only_connection_opens_read_only_transactions() -> Result<(), Error> {
     let ctx = context("read_only_connection_tx").await?;

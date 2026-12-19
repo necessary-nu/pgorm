@@ -374,7 +374,7 @@ pub async fn transaction_commit_failure_maps_error() -> Result<(), Error> {
     Ok(())
 }
 
-// [spec:pgorm:req:read-only.transactions/test]    `read_only_transaction` emits both clauses, and the server enforces the access mode on text the types cannot see
+// [spec:pgorm:req:read-only.transactions+2/test]    `read_only_transaction` emits both clauses, and the server enforces the access mode on text the types cannot see
 #[pgorm_macros::test]
 pub async fn transaction_read_only_txconfig() -> Result<(), Error> {
     let ctx = TestContext::new("transaction_read_only_txconfig").await;
@@ -413,7 +413,7 @@ pub async fn transaction_read_only_txconfig() -> Result<(), Error> {
     Ok(())
 }
 
-// [spec:pgorm:req:conn.tx+6/test]    ReadWrite carries the isolation level, and still commits
+// [spec:pgorm:req:conn.tx+7/test]    ReadWrite carries the isolation level, and still commits
 #[pgorm_macros::test]
 pub async fn transaction_serializable_txconfig() -> Result<(), Error> {
     let ctx = TestContext::new("transaction_serializable_txconfig").await;
@@ -441,7 +441,7 @@ pub async fn transaction_serializable_txconfig() -> Result<(), Error> {
     Ok(())
 }
 
-// [spec:pgorm:req:conn.tx+6/test]    Default appends no clause, so the session default stands
+// [spec:pgorm:req:conn.tx+7/test]    Default appends no clause, so the session default stands
 #[pgorm_macros::test]
 pub async fn transaction_default_inherits_session_txconfig() -> Result<(), Error> {
     let ctx = TestContext::new("transaction_default_inherits_session_txconfig").await;
@@ -478,7 +478,7 @@ pub async fn transaction_default_inherits_session_txconfig() -> Result<(), Error
     Ok(())
 }
 
-// [spec:pgorm:req:conn.tx+6/test]    ReadWrite overrides a read-only session default
+// [spec:pgorm:req:conn.tx+7/test]    ReadWrite overrides a read-only session default
 #[pgorm_macros::test]
 pub async fn transaction_read_write_overrides_default_txconfig() -> Result<(), Error> {
     let ctx = TestContext::new("transaction_read_write_overrides_default_txconfig").await;
@@ -1134,7 +1134,7 @@ pub async fn transaction_retry_non_retryable_txclosure() -> Result<(), Error> {
     Ok(())
 }
 
-// [spec:pgorm:req:conn.tx+6/test]    a savepoint under a configured outer transaction
+// [spec:pgorm:req:conn.tx+7/test]    a savepoint under a configured outer transaction
 #[pgorm_macros::test]
 pub async fn transaction_nested_under_config_txtests() -> Result<(), Error> {
     let ctx = TestContext::new("transaction_nested_under_config_txtests").await;
@@ -1182,8 +1182,135 @@ pub async fn transaction_nested_under_config_txtests() -> Result<(), Error> {
     Ok(())
 }
 
-// [spec:pgorm:req:conn.tx+6/test]    `snapshot` carries serializable + read only, the one combination DEFERRABLE needs
-// [spec:pgorm:req:read-only.transactions/test]    the deferrable snapshot's handle reads
+/// What the server last saw from the backend `pid`: its state and its
+/// statement's text, read from another connection.
+async fn last_seen(ctx: &TestContext, pid: i32) -> Result<(String, String), Error> {
+    let row = ctx
+        .db
+        .get()
+        .await?
+        .query_one(
+            "SELECT state, query FROM pg_stat_activity WHERE pid = $1",
+            &[&pid],
+        )
+        .await?;
+    Ok((row.get(0), row.get(1)))
+}
+
+// [spec:pgorm:req:conn.tx+7/test]    ReadOnly and Snapshot open with one START TRANSACTION
+// carrying the mode, under a handle whose writes the server refuses
+// [spec:pgorm:req:read-only.transactions+2/test]    TransactionMode's read-only modes open
+// the transactions read_only_transaction and snapshot do
+#[pgorm_macros::test]
+pub async fn transaction_with_read_only_modes_txtests() -> Result<(), String> {
+    /// What a transaction opened by `transaction_with` in a mode shows from
+    /// inside: the statement the server last saw from it before any of the
+    /// closure's, its settings, and whether a write in it is refused as one
+    /// a read-only transaction refuses.
+    #[derive(Debug, PartialEq, Eq)]
+    struct Opened {
+        seen: (String, String),
+        isolation: String,
+        read_only: String,
+        deferrable: String,
+        write_refused: Option<bool>,
+    }
+
+    /// Open a transaction in `mode` on a connection of `ctx`'s, read what it
+    /// shows, and roll it back.
+    async fn opened(ctx: &TestContext, mode: TransactionMode) -> Result<Opened, String> {
+        let mut db = ctx.db.get().await.map_err(|error| error.to_string())?;
+        let pid: i32 = db
+            .query_one("SELECT pg_backend_pid()", &[])
+            .await
+            .map_err(|error| error.to_string())?
+            .get(0);
+        let mut shown = None;
+        let outcome = db
+            .transaction_with(mode, async |txn| {
+                let seen = last_seen(ctx, pid).await?;
+                let isolation = show(&txn, "transaction_isolation").await?;
+                let read_only = show(&txn, "transaction_read_only").await?;
+                let deferrable = show(&txn, "transaction_deferrable").await?;
+                let write_refused = insert_bakery(&txn, "Read Only Bakery", 10.4)
+                    .await
+                    .err()
+                    .map(|refused| refused.read_only_refusal().is_some());
+                shown = Some(Opened {
+                    seen,
+                    isolation,
+                    read_only,
+                    deferrable,
+                    write_refused,
+                });
+                roll_back::<()>()
+            })
+            .await;
+        match shown {
+            Some(shown) if outcome.is_err() => Ok(shown),
+            _ => Err(format!(
+                "the transaction was to show its settings and roll back, not end in {outcome:?}"
+            )),
+        }
+    }
+
+    /// The modes read-only `transaction_with` takes, each as it opened.
+    async fn openings(ctx: &TestContext) -> Result<Vec<Opened>, String> {
+        let mut shown = Vec::new();
+        for mode in [
+            TransactionMode::ReadOnly {
+                isolation: Some(IsolationLevel::RepeatableRead),
+            },
+            TransactionMode::ReadOnly { isolation: None },
+            TransactionMode::Snapshot,
+        ] {
+            shown.push(opened(ctx, mode).await?);
+        }
+        Ok(shown)
+    }
+
+    /// `shown` is what `ReadOnly` at `REPEATABLE READ`, `ReadOnly` under the
+    /// session's level and `Snapshot` show, in that order: each opened by its
+    /// one `START TRANSACTION`, read-only, refusing a write.
+    fn read_only_openings(shown: Result<Vec<Opened>, String>) -> Result<(), String> {
+        let shown = shown?;
+        let opened = |statement: &str, isolation: &str, deferrable: &str| Opened {
+            seen: ("idle in transaction".to_owned(), statement.to_owned()),
+            isolation: isolation.to_owned(),
+            read_only: "on".to_owned(),
+            deferrable: deferrable.to_owned(),
+            write_refused: Some(true),
+        };
+        assert_eq!(
+            shown,
+            [
+                opened(
+                    "START TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY",
+                    "repeatable read",
+                    "off",
+                ),
+                opened("START TRANSACTION READ ONLY", "read committed", "off"),
+                opened(
+                    "START TRANSACTION ISOLATION LEVEL SERIALIZABLE, READ ONLY, DEFERRABLE",
+                    "serializable",
+                    "on",
+                ),
+            ],
+        );
+        Ok(())
+    }
+
+    let ctx = TestContext::new("transaction_with_read_only_modes_txtests").await;
+    create_tables(&ctx.db)
+        .await
+        .map_err(|error| error.to_string())?;
+    read_only_openings(openings(&ctx).await)?;
+    ctx.delete().await;
+    Ok(())
+}
+
+// [spec:pgorm:req:conn.tx+7/test]    `snapshot` carries serializable + read only, the one combination DEFERRABLE needs
+// [spec:pgorm:req:read-only.transactions+2/test]    the deferrable snapshot's handle reads
 #[pgorm_macros::test]
 pub async fn transaction_deferrable_txtests() -> Result<(), Error> {
     let ctx = TestContext::new("transaction_deferrable_txtests").await;

@@ -251,7 +251,7 @@ rule_versions (
     {id pgorm:req:bindings.template, version 0}
     {id pgorm:req:bindings.tls, version 1}
     {id pgorm:req:bindings.transaction-retry, version 0}
-    {id pgorm:req:bindings.transactions, version 3}
+    {id pgorm:req:bindings.transactions, version 4}
     {id pgorm:req:bindings.value-tags, version 1}
     {id pgorm:req:bindings.values, version 0}
     {id pgorm:req:bindings.verify, version 0}
@@ -278,7 +278,7 @@ rule_versions (
     {id pgorm:req:conn.pool.no-conn-trait, version 1}
     {id pgorm:req:conn.pool.statement-cache.clear, version 2}
     {id pgorm:req:conn.pool.statement-cache.listen, version 1}
-    {id pgorm:req:conn.tx, version 6}
+    {id pgorm:req:conn.tx, version 7}
     {id pgorm:req:entity.active-model, version 5}
     {id pgorm:req:entity.active-model.from-sugar, version 1}
     {id pgorm:req:entity.active-model.hooks, version 2}
@@ -447,7 +447,7 @@ rule_versions (
     {id pgorm:req:read-only.pool, version 0}
     {id pgorm:req:read-only.refusal, version 0}
     {id pgorm:req:read-only.text, version 0}
-    {id pgorm:req:read-only.transactions, version 0}
+    {id pgorm:req:read-only.transactions, version 2}
     {id pgorm:req:read-only.turso, version 0}
     {id pgorm:req:read-only.unchecked, version 0}
     {id pgorm:req:read-only.writes, version 0}
@@ -2119,6 +2119,7 @@ assertions (
     {id view-check-dedup, kind @complete, author "brendan@necessary.nu", at 2026-10-19T13:16:21.425085Z}
     {id view-check-rule-callers, kind @complete, author "brendan@necessary.nu", at 2026-11-01T14:08:08.366707Z}
     {id window-frame-bounds, kind @complete, author "brendan@necessary.nu", at 2026-09-15T17:28:37.183269Z}
+    {id napi.read-only-start, kind @doing, author "brendan@necessary.nu", at 2026-12-19T19:14:13.909526Z}
 )
 
 impl_evidence (

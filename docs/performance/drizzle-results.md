@@ -523,6 +523,45 @@ neither fits inside the binding:
   connection's. Driving the connection from the task that makes the request
   would take out a step on the way out and another on the way back.
 
+#### A read-only transaction in one statement
+
+The binding used to open a transaction in a mode that may only read, `"readOnly"`
+or `"deferrable"`, as a plain `BEGIN` and then a `SET TRANSACTION ... READ ONLY`
+of its own. That cost one more round trip and one more task on the runtime
+than any other mode. pgorm's `TransactionMode` now has `ReadOnly` and
+`Snapshot`, and the binding opens every mode through `transaction_with`, with
+one `START TRANSACTION` that carries the mode.
+
+The probe was rerun on 2026-12-19 against main at `2a559761c`. Both builds were
+built by `build.mjs --release` and run in one Node.js 26.11.1 process with `pg`
+and Drizzle, over 20 interleaved rounds of 1,000 operations each. The workloads
+were a scalar, a default transaction of one scalar, and a `"readOnly"`
+transaction of one scalar. The one-minute load was 13 to 32 during the run,
+so the absolute numbers are again inflated.
+
+| Side | p50 µs | CPU µs per op | of it on the JavaScript thread |
+| --- | ---: | ---: | ---: |
+| pgorm before, `readOnly` transaction | 1,125.3 | 453.1 | 143.6 |
+| pgorm after, `readOnly` transaction | 868.6 | 362.4 | 122.5 |
+| pgorm before, default transaction | 832.0 | 367.1 | 130.6 |
+| pg, transaction | 810.2 | 268.2 | 254.1 |
+
+Paired round by round, a `readOnly` transaction's CPU time fell by 59.0 µs
+(lower in 18 of 20 rounds), 10.3 µs of it on the JavaScript thread, and its
+p50 by 243 µs (20 of 20). That is the round trip and the crossing it no longer
+makes. An earlier run at loads of 36 to 46, with the checks of this change
+building beside it, gave 40.2 µs of CPU (18 of 20) and 208 µs of p50 (20 of
+20). A `readOnly` transaction now costs what a default one does.
+
+The default transaction's code is unchanged, yet it measured 11.5 µs of CPU
+and 49 µs of p50 slower in the new build (lower in only 5 of 20 rounds). The
+probe always runs the new build's side right after the old one's. Run again
+with the two builds' places swapped, at loads of 20 to 40, the default
+transaction differed by 1.0 µs (10 of 20) and the `readOnly` one by 51.5 µs of
+CPU (16 of 20) and 200 µs of p50 (20 of 20) in the new build's favour. So the
+default transaction's difference came from the side's place in the order, and
+the `readOnly` transaction's saving did not.
+
 ### Other costs
 
 - **JSON**, the largest per-value cost. A small `jsonb` document adds

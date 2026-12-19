@@ -227,8 +227,7 @@ in a mode PostgreSQL acts on. `mode` is one of:
 
 `isolation` is `"readUncommitted"`, `"readCommitted"`, `"repeatableRead"` or
 `"serializable"`, and goes only with `"readWrite"` or `"readOnly"`. These are
-Rust's `TransactionMode`, its `read_only_transaction` and `snapshot`, and
-`IsolationLevel`, spelled as strings. A savepoint takes neither, so a
+Rust's `TransactionMode` and `IsolationLevel`, spelled as strings. A savepoint takes neither, so a
 transaction's own `transaction` has no such options, as Rust's
 `transaction_with` is a method of a connection alone. The JavaScript binding
 has no read-only pool yet: where Rust's `connect_read_only` lends connections

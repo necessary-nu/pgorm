@@ -201,7 +201,7 @@ export async function scoped(handle, transaction, use) {
   try {
     await native.transactionFinish(handle, true);
   } catch (error) {
-    // [spec:pgorm:req:bindings.transactions+3]    an aborted transaction's rollback leaves its connection in a known state
+    // [spec:pgorm:req:bindings.transactions+4]    an aborted transaction's rollback leaves its connection in a known state
     if (!(error instanceof DatabaseError && error.sqlstate === "25P02")) await native.transactionAbort(handle);
     throw error;
   }

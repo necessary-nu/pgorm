@@ -31,7 +31,7 @@ class Transactions(unittest.IsolatedAsyncioTestCase):
     def rows(self):
         return p.select(p.col("id")).from_(self.table).order_by(p.col("id").asc())
 
-    # [spec:pgorm:req:bindings.transactions+3/test]
+    # [spec:pgorm:req:bindings.transactions+4/test]
     async def test_block_commits_and_reserves_its_connection(self):
         async with self.pool.connection() as connection:
             async with connection.transaction() as tx:
@@ -78,7 +78,7 @@ class Transactions(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(tx.closed)
         self.assertEqual([r["id"] for r in await self.pool.query(self.rows())], [1])
 
-    # [spec:pgorm:req:bindings.transactions+3/test]
+    # [spec:pgorm:req:bindings.transactions+4/test]
     async def test_savepoints_reserve_parents_and_recover_database_errors(self):
         async with self.pool.connection() as connection:
             async with connection.transaction() as tx:
@@ -103,7 +103,7 @@ class Transactions(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(await connection.ping())
         self.assertEqual([r["id"] for r in await self.pool.query(self.rows())], [1, 3, 4])
 
-    # [spec:pgorm:req:bindings.transactions+3/test]
+    # [spec:pgorm:req:bindings.transactions+4/test]
     async def test_a_caught_failure_rolls_the_block_back(self):
         aborted = "the transaction was rolled back, not committed: a statement that failed inside it had aborted it"
         async with self.pool.connection() as connection:
@@ -130,7 +130,7 @@ class Transactions(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(await connection.ping())
         self.assertEqual([r["id"] for r in await self.pool.query(self.rows())], [2, 4])
 
-    # [spec:pgorm:req:bindings.transactions+3/test]
+    # [spec:pgorm:req:bindings.transactions+4/test]
     async def test_options_and_foreign_parent_rejection(self):
         async with self.pool.connection() as connection, self.pool.connection() as other:
             for mode, isolation in (("read_only", "repeatable_read"), ("read_write", "serializable"), ("deferrable", None)):
@@ -154,6 +154,19 @@ class Transactions(unittest.IsolatedAsyncioTestCase):
                     await tx.execute(self.insert(7))
             self.assertEqual(caught.exception.sqlstate, "25006")
             self.assertTrue(await connection.ping())
+
+    # [spec:pgorm:req:bindings.transactions+4/test]    a mode that may only read opens with one
+    # START TRANSACTION carrying it, nothing sent after it to set the mode
+    async def test_read_only_modes_open_in_one_statement(self):
+        async with self.pool.connection() as connection:
+            pid = (await connection.one(p.RawSQL("SELECT pg_backend_pid() AS pid")))["pid"]
+            seen = p.RawSQL("SELECT state, query FROM pg_stat_activity WHERE pid = $1", [pid])
+            for mode, isolation, opening in (
+                ("read_only", "repeatable_read", "START TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"),
+                ("deferrable", None, "START TRANSACTION ISOLATION LEVEL SERIALIZABLE, READ ONLY, DEFERRABLE"),
+            ):
+                async with connection.transaction(mode=mode, isolation=isolation):
+                    self.assertEqual(dict(await self.pool.one(seen)), {"state": "idle in transaction", "query": opening})
 
     # [spec:pgorm:req:python.transactions+3/test]
     async def test_failed_rollback_raises_from_exit_and_discards(self):
@@ -250,7 +263,7 @@ class Transactions(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(p.LifecycleError):
             await asyncio.wait_for(task, 2)
 
-    # [spec:pgorm:req:bindings.transactions+3/test]
+    # [spec:pgorm:req:bindings.transactions+4/test]
     async def test_abandoned_savepoint_rolls_back_and_releases_parent(self):
         async with self.pool.transaction() as tx:
             block = tx.transaction()

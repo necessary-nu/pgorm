@@ -219,3 +219,7 @@ tests-cfg = []
 name = "driver_baseline"
 harness = false
 required-features = ["macros"]
+
+[lints.rust]
+dead_code = "deny"
+unused_variables = "deny"

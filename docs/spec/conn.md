@@ -773,7 +773,7 @@ connection handles plus the `Connection` / `Transact` surface;
 
 ## Transactions
 
-> [spec:pgorm:req:conn.tx+6]
+> [spec:pgorm:req:conn.tx+7]
 > A transaction MUST be opened only by running a closure inside one:
 > `Transact::transaction(f)`, and on a `DatabaseConnection` the
 > inherent `transaction_with(mode, f)` and `transaction_with_retry`
@@ -804,10 +804,10 @@ connection handles plus the `Connection` / `Transact` surface;
 >
 > `DatabaseConnection::transaction_with(mode: TransactionMode, f)` is the
 > configured counterpart, opening the transaction through `pgorm_pool`'s
-> `TransactionBuilder`, which emits `START TRANSACTION` followed by the clauses
-> the mode selects. Its handle may write, so `TransactionMode` MUST be a closed
-> `Debug + Clone + Copy + Default` enum of exactly the two modes of a
-> transaction that may write, each one a combination PostgreSQL acts on:
+> `TransactionBuilder`, which emits one `START TRANSACTION` followed by the
+> clauses the mode selects: nothing is sent after it to set the mode.
+> `TransactionMode` MUST be a closed `Debug + Clone + Copy + Default` enum of
+> exactly four modes, each one a combination PostgreSQL acts on:
 >
 > - `Default` — the `Default::default()` variant — appends no clause. The bare
 >   `START TRANSACTION` inherits `default_transaction_isolation`,
@@ -818,15 +818,25 @@ connection handles plus the `Connection` / `Transact` surface;
 >   emitted unconditionally rather than elided as the usual server default, so
 >   the mode overrides a session running under `SET
 >   default_transaction_read_only = on` instead of inheriting it.
+> - `ReadOnly { isolation: Option<IsolationLevel> }` appends `ISOLATION LEVEL
+>   <level>` when `isolation` is `Some`, then `READ ONLY`.
+> - `Snapshot` appends `ISOLATION LEVEL SERIALIZABLE, READ ONLY, DEFERRABLE`.
 >
-> A `READ ONLY` transaction is no mode of it: its handle would offer writes the
-> server refuses. `read_only_transaction(isolation, f)` and `snapshot(f)` open
-> one, their handle a `ReadOnlyTransaction` (`read-only.transactions`).
-> `snapshot` MUST be the only shape that reaches `DEFERRABLE`, and it MUST
-> carry the isolation level and access mode itself rather than accepting
-> either from the caller. PostgreSQL honours `DEFERRABLE` only when the
-> transaction is both `SERIALIZABLE` and `READ ONLY`; in every other
-> combination the server parses the clause and ignores it. Deferrability as an
+> The closure's handle is a `DatabaseTransaction` in every mode, so under
+> `ReadOnly` and `Snapshot` it offers writes the server refuses when they are
+> sent, with SQLSTATE `25006` (`read-only.refusal`). Those two are for code
+> that serves statements it does not know until they arrive, as the language
+> bindings do (`bindings.transactions`). A program whose statements are
+> pgorm's opens the same two transactions with `read_only_transaction(isolation,
+> f)` and `snapshot(f)`, whose handle is a `ReadOnlyTransaction` that runs no
+> write (`read-only.transactions`).
+>
+> `snapshot` and `TransactionMode::Snapshot` MUST be the only shapes that
+> reach `DEFERRABLE`, and each MUST carry the isolation level and access mode
+> itself rather than accepting either from the caller. PostgreSQL honours
+> `DEFERRABLE` only when the transaction is both `SERIALIZABLE` and `READ
+> ONLY`; in every other combination the server parses the clause and ignores
+> it. Deferrability as an
 > independent flag would therefore be constructible, accepted, and a silent
 > no-op — an invalid state the type MUST NOT be able to represent. For the same
 > reason nothing offers `NOT DEFERRABLE`: it is the server default, and

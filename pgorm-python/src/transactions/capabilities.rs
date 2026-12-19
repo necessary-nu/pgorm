@@ -1,4 +1,4 @@
-// [spec:pgorm:req:bindings.transactions+3]
+// [spec:pgorm:req:bindings.transactions+4]
 pub(crate) fn operations() -> serde_json::Map<String, serde_json::Value> {
     [
         ("transaction", "DatabaseConnection::transaction_with"),

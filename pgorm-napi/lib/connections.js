@@ -7,7 +7,7 @@
 // [spec:pgorm:req:napi.lifecycle+3]
 // [spec:pgorm:req:bindings.results+3]
 // [spec:pgorm:req:napi.raw]
-// [spec:pgorm:req:bindings.transactions+3]
+// [spec:pgorm:req:bindings.transactions+4]
 // [spec:pgorm:req:napi.transactions+4]
 // [spec:pgorm:req:bindings.copy+1]
 // [spec:pgorm:req:bindings.listen+3]

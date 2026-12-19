@@ -406,19 +406,26 @@ two errors rather than only its cause.
 ## Choosing the isolation level
 
 [`transaction_with`](crate::DatabaseConnection::transaction_with) opens a
-transaction that may write in a [`TransactionMode`](crate::TransactionMode):
+transaction in a [`TransactionMode`](crate::TransactionMode), with one `START
+TRANSACTION` carrying it:
 
 | Mode | Opens |
 | --- | --- |
 | `Default` | a transaction under the session's defaults, as `transaction` does |
 | `ReadWrite { isolation }` | `READ WRITE`, at the [`IsolationLevel`](crate::IsolationLevel) given or the session's |
+| `ReadOnly { isolation }` | `READ ONLY`, at the level given or the session's |
+| `Snapshot` | `SERIALIZABLE READ ONLY DEFERRABLE` |
 
 `transaction_with` is a method of a connection alone, `DatabaseConnection`
 and the metrics layer's
 [`InstrumentedConnection`](crate::metric::InstrumentedConnection): a
-savepoint takes no isolation level or access mode. A transaction that may
-only read is not one of its modes, since its handle would offer writes the
-server then refuses; it has methods of its own, which the next section shows.
+savepoint takes no isolation level or access mode. Its closure is given a
+`DatabaseTransaction` in every mode, so under `ReadOnly` and `Snapshot` it
+offers writes that the server refuses when they are sent. Those two modes are
+for code that serves statements it does not know in advance, as the Python
+and JavaScript bindings do. A program whose statements are its own opens the
+same transactions with the methods the next section shows, whose handle runs
+no write at all.
 
 ## Read-only transactions
 
