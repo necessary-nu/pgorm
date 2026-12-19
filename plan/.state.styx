@@ -401,10 +401,12 @@ rule_versions (
     {id pgorm:req:personal.mask-values, version 0}
     {id pgorm:req:personal.no-personal-data, version 0}
     {id pgorm:req:personal.offboarding, version 0}
+    {id pgorm:req:personal.opt-out, version 0}
     {id pgorm:req:personal.processor-report, version 0}
     {id pgorm:req:personal.pseudonymise, version 0}
     {id pgorm:req:personal.purpose, version 0}
     {id pgorm:req:personal.recipients, version 0}
+    {id pgorm:req:personal.records, version 0}
     {id pgorm:req:personal.regime-checks, version 0}
     {id pgorm:req:personal.regime-sql, version 0}
     {id pgorm:req:personal.report, version 0}
@@ -1424,6 +1426,7 @@ derived_priorities (
     {id statement-interval-value, priority 0, derived_at 2026-10-09T15:41:10.180992Z}
     {id supply-chain-detached-workspaces, priority 0, derived_at 2026-10-09T14:17:42.819993Z}
     {id supply-chain-unscanned, priority 0, derived_at 2026-09-20T16:56:53.160541Z}
+    {id supply-chain.serde-yank-and-json-advisories, priority 0, derived_at 2026-12-19T14:02:19.638174Z}
     {id table-function-column-defs, priority 3, derived_at 2026-10-24T06:20:32.099314Z}
     {id table-key-distinct-columns, priority 0, derived_at 2026-10-09T14:17:42.819993Z}
     {id template-static-text, priority 0, derived_at 2026-11-05T15:00:37.202811Z}
@@ -1615,6 +1618,7 @@ assertions (
     {id count-of-expression, kind @complete, author "brendan@necessary.nu", at 2026-09-16T23:08:15.50063Z}
     {id coverage-obligations-unreached, kind @complete, author "brendan@necessary.nu", at 2026-09-17T13:16:51.406337Z}
     {id coverage-remaining-gaps, kind @complete, author "brendan@necessary.nu", at 2026-09-24T15:04:46.850667Z}
+    {id crates-directory-layout, kind @complete, author "brendan@necessary.nu", at 2026-12-06T22:18:43.110111Z}
     {id created-multiranges, kind @complete, author "brendan@necessary.nu", at 2026-10-08T12:42:49.769136Z}
     {id created-range-subtype-typmod, kind @complete, author "brendan@necessary.nu", at 2026-11-02T21:09:53.793138Z}
     {id created-range-types, kind @complete, author "brendan@necessary.nu", at 2026-10-07T17:58:19.215794Z}
@@ -1633,6 +1637,7 @@ assertions (
     {id decimal-scale-returned, kind @complete, author "brendan@necessary.nu", at 2026-09-15T01:21:22.880525Z}
     {id decoded-selector-renders, kind @complete, author "brendan@necessary.nu", at 2026-11-05T17:30:17.721767Z}
     {id deps-refresh-2026-10, kind @complete, author "brendan@necessary.nu", at 2026-10-09T14:33:12.059842Z}
+    {id deps-refresh-aws-lc-rs, kind @complete, author "brendan@necessary.nu", at 2026-12-06T17:43:45.430354Z}
     {id derives.expanded, kind @complete, author "brendan@necessary.nu", at 2026-11-02T12:46:54.155916Z}
     {id derives.into-active-model-forms, kind @complete, author "brendan@necessary.nu", at 2026-11-05T17:33:16.978693Z}
     {id derives.partial-model-from-col-read-cast, kind @complete, author "brendan@necessary.nu", at 2026-11-05T15:55:41.570966Z}
@@ -1649,6 +1654,7 @@ assertions (
     {id domain-enum-predicates, kind @complete, author "brendan@necessary.nu", at 2026-10-18T22:44:09.79938Z}
     {id domain-enum-remaining, kind @complete, author "brendan@necessary.nu", at 2026-10-19T08:40:19.506203Z}
     {id domain-unwrap-shared, kind @complete, author "brendan@necessary.nu", at 2026-10-26T17:28:37.205426Z}
+    {id driver-upstream-sync, kind @complete, author "brendan@necessary.nu", at 2026-12-05T12:37:56.603466Z}
     {id embedded-index-kinds, kind @complete, author "brendan@necessary.nu", at 2026-10-01T21:30:43.702126Z}
     {id empty-insert-batch, kind @complete, author "brendan@necessary.nu", at 2026-09-07T12:50:38.839369Z}
     {id entity-composite-unique, kind @complete, author "brendan@necessary.nu", at 2026-11-03T10:51:01.215259Z}
@@ -1725,6 +1731,7 @@ assertions (
     {id inline-window-over-named, kind @complete, author "brendan@necessary.nu", at 2026-10-18T22:59:11.487034Z}
     {id insert-returning-manual-pk, kind @complete, author "brendan@necessary.nu", at 2026-09-05T22:06:02.163452Z}
     {id instrumented-tx-conn-trait, kind @complete, author "brendan@necessary.nu", at 2026-11-05T15:52:07.355141Z}
+    {id jiff-1-1, kind @complete, author "brendan@necessary.nu", at 2026-12-05T04:05:47.49075Z}
     {id jiff-temporal, kind @complete, author "brendan@necessary.nu", at 2026-09-14T23:54:19.382561Z}
     {id joined-row-decode-errors, kind @complete, author "brendan@necessary.nu", at 2026-09-06T12:26:15.432338Z}
     {id json-server-bug-guards, kind @complete, author "brendan@necessary.nu", at 2026-10-07T10:36:54.511877Z}
@@ -1738,6 +1745,7 @@ assertions (
     {id loader-one-refuses-many, kind @complete, author "brendan@necessary.nu", at 2026-09-21T14:37:26.498014Z}
     {id loader-relation-predicates, kind @complete, author "brendan@necessary.nu", at 2026-09-07T13:09:39.175938Z}
     {id lock-of-table-names, kind @complete, author "brendan@necessary.nu", at 2026-10-19T07:44:55.74759Z}
+    {id lockfiles-yanked-deps, kind @complete, author "brendan@necessary.nu", at 2026-12-05T12:16:46.123514Z}
     {id macro-dependency-renames, kind @complete, author "brendan@necessary.nu", at 2026-09-06T00:46:06.458967Z}
     {id macro-from-query-result-skip, kind @complete, author "brendan@necessary.nu", at 2026-09-06T00:45:59.257788Z}
     {id macro-model-type-inference, kind @complete, author "brendan@necessary.nu", at 2026-09-06T00:46:03.943434Z}
@@ -1817,6 +1825,8 @@ assertions (
     {id pair-deletion, kind @complete, author "brendan@necessary.nu", at 2026-09-06T16:13:59.32051Z}
     {id parameter-wire-types, kind @complete, author "brendan@necessary.nu", at 2026-09-06T12:31:53.446847Z}
     {id perf-drizzle, kind @complete, author "brendan@necessary.nu", at 2026-11-27T22:43:18.252169Z}
+    {id personal-data.decisions-spec, kind @complete, author "brendan@necessary.nu", at 2026-12-19T13:20:50.014154Z}
+    {id personal-data.regimes-spec, kind @complete, author "brendan@necessary.nu", at 2026-12-19T12:44:09.619379Z}
     {id personal-data.spec, kind @complete, author "brendan@necessary.nu", at 2026-11-28T04:01:53.37059Z}
     {id pg-query-18, kind @complete, author "brendan@necessary.nu", at 2026-10-06T16:50:30.93194Z}
     {id pg-query-19, kind @complete, author "brendan@necessary.nu", at 2026-11-23T17:58:24.800732Z}
@@ -1868,6 +1878,7 @@ assertions (
     {id pool-config-forwarding, kind @complete, author "brendan@necessary.nu", at 2026-09-05T19:51:28.002934Z}
     {id pool-config-secret-debug, kind @complete, author "brendan@necessary.nu", at 2026-09-05T19:51:32.292134Z}
     {id pool-savepoint-quoted, kind @complete, author "brendan@necessary.nu", at 2026-09-21T17:04:49.769326Z}
+    {id pool-upstream-sync, kind @complete, author "brendan@necessary.nu", at 2026-12-05T12:48:37.259563Z}
     {id postgres-19.pgsql-rs-main, kind @complete, author "brendan@necessary.nu", at 2026-11-28T20:20:41.945169Z}
     {id prqlc-distinct-on-dropped-key, kind @complete, author "brendan@necessary.nu", at 2026-09-24T14:38:45.601834Z}
     {id prqlc-git-dependency, kind @complete, author "brendan@necessary.nu", at 2026-09-24T19:21:11.801942Z}
@@ -1889,6 +1900,7 @@ assertions (
     {id python-created-ranges, kind @complete, author "brendan@necessary.nu", at 2026-10-08T16:45:27.273279Z}
     {id python-datatype-export, kind @complete, author "brendan@necessary.nu", at 2026-10-19T12:56:06.241222Z}
     {id python-ddl-factories, kind @complete, author "brendan@necessary.nu", at 2026-10-31T22:52:13.77853Z}
+    {id python-dist-blacksmith-runner, kind @complete, author "brendan@necessary.nu", at 2026-12-05T14:07:45.924871Z}
     {id python-dist-shared-deps, kind @complete, author "brendan@necessary.nu", at 2026-11-26T03:41:57.040908Z}
     {id python-expr-collate, kind @complete, author "brendan@necessary.nu", at 2026-11-01T14:52:19.069641Z}
     {id python-hook-refusal-class, kind @complete, author "brendan@necessary.nu", at 2026-11-01T03:02:51.173922Z}
@@ -2018,6 +2030,7 @@ assertions (
     {id stale-default-test-evidence, kind @complete, author "brendan@necessary.nu", at 2026-10-26T16:12:09.117063Z}
     {id supply-chain-detached-workspaces, kind @complete, author "brendan@necessary.nu", at 2026-10-09T13:39:40.322092Z}
     {id supply-chain-unscanned, kind @complete, author "brendan@necessary.nu", at 2026-09-21T18:22:29.034891Z}
+    {id supply-chain.serde-yank-and-json-advisories, kind @complete, author "brendan@necessary.nu", at 2026-12-19T14:02:29.433367Z}
     {id table-key-distinct-columns, kind @complete, author "brendan@necessary.nu", at 2026-10-08T17:00:43.03556Z}
     {id template-static-text, kind @complete, author "brendan@necessary.nu", at 2026-11-05T17:23:29.336124Z}
     {id test-run-isolation, kind @complete, author "brendan@necessary.nu", at 2026-10-23T22:25:20.936686Z}
@@ -2088,15 +2101,6 @@ assertions (
     {id view-check-dedup, kind @complete, author "brendan@necessary.nu", at 2026-10-19T13:16:21.425085Z}
     {id view-check-rule-callers, kind @complete, author "brendan@necessary.nu", at 2026-11-01T14:08:08.366707Z}
     {id window-frame-bounds, kind @complete, author "brendan@necessary.nu", at 2026-09-15T17:28:37.183269Z}
-    {id jiff-1-1, kind @complete, author "brendan@necessary.nu", at 2026-12-05T04:05:47.49075Z}
-    {id lockfiles-yanked-deps, kind @complete, author "brendan@necessary.nu", at 2026-12-05T12:16:46.123514Z}
-    {id driver-upstream-sync, kind @complete, author "brendan@necessary.nu", at 2026-12-05T12:37:56.603466Z}
-    {id pool-upstream-sync, kind @complete, author "brendan@necessary.nu", at 2026-12-05T12:48:37.259563Z}
-    {id python-dist-blacksmith-runner, kind @complete, author "brendan@necessary.nu", at 2026-12-05T14:07:45.924871Z}
-    {id deps-refresh-aws-lc-rs, kind @complete, author "brendan@necessary.nu", at 2026-12-06T17:43:45.430354Z}
-    {id crates-directory-layout, kind @complete, author "brendan@necessary.nu", at 2026-12-06T22:18:43.110111Z}
-    {id personal-data.regimes-spec, kind @complete, author "brendan@necessary.nu", at 2026-12-19T12:44:09.619379Z}
-    {id personal-data.decisions-spec, kind @complete, author "brendan@necessary.nu", at 2026-12-19T13:20:50.014154Z}
 )
 
 impl_evidence (
@@ -2154,6 +2158,7 @@ impl_evidence (
     )}
     {id binding-spec-consolidation, covered_rules (
         pgorm:def:bindings.api
+        pgorm:def:python.api
         pgorm:req:bindings.argument-errors
         pgorm:req:bindings.cancellation
         pgorm:req:bindings.case
@@ -2237,7 +2242,6 @@ impl_evidence (
         pgorm:req:napi.transactions
         pgorm:req:napi.typing
         pgorm:req:napi.values
-        pgorm:def:python.api
         pgorm:req:python.cancellation
         pgorm:req:python.capabilities
         pgorm:req:python.codegen
@@ -2338,6 +2342,7 @@ impl_evidence (
         {impl_name main, rule pgorm:req:bindings.pipeline}
         {impl_name main, rule pgorm:req:bindings.pipeline-expressions}
         {impl_name python, rule pgorm:def:bindings.api}
+        {impl_name python, rule pgorm:def:python.api}
         {impl_name python, rule pgorm:req:bindings.cancellation}
         {impl_name python, rule pgorm:req:bindings.codegen}
         {impl_name python, rule pgorm:req:bindings.collations}
@@ -2377,7 +2382,6 @@ impl_evidence (
         {impl_name python, rule pgorm:req:bindings.value-tags}
         {impl_name python, rule pgorm:req:bindings.values}
         {impl_name python, rule pgorm:req:bindings.windows}
-        {impl_name python, rule pgorm:def:python.api}
         {impl_name python, rule pgorm:req:python.cancellation}
         {impl_name python, rule pgorm:req:python.capabilities}
         {impl_name python, rule pgorm:req:python.codegen}
@@ -2427,18 +2431,19 @@ impl_evidence (
     {id codegen.generate, covered_rules (
         pgorm:def:codegen.entity
         pgorm:def:codegen.entity.compact
+        pgorm:def:codegen.entity.serde
+        pgorm:req:codegen.entity.files
+        pgorm:req:codegen.entity.types.unsupported
         pgorm:sem:codegen.entity.compact.attrs
         pgorm:sem:codegen.entity.compact.model
         pgorm:sem:codegen.entity.context
         pgorm:sem:codegen.entity.enums
-        pgorm:req:codegen.entity.files
         pgorm:sem:codegen.entity.imports
         pgorm:sem:codegen.entity.keywords
         pgorm:sem:codegen.entity.pk
         pgorm:sem:codegen.entity.relations
         pgorm:sem:codegen.entity.relations.related
         pgorm:sem:codegen.entity.relations.via
-        pgorm:def:codegen.entity.serde
         pgorm:sem:codegen.entity.serde.derives
         pgorm:sem:codegen.entity.serde.skip
         pgorm:sem:codegen.entity.transform
@@ -2446,22 +2451,22 @@ impl_evidence (
         pgorm:sem:codegen.entity.transform.inverse
         pgorm:sem:codegen.entity.types
         pgorm:sem:codegen.entity.types.datetime
-        pgorm:req:codegen.entity.types.unsupported
     ), covered_claims (
         {impl_name main, rule pgorm:def:codegen.entity}
         {impl_name main, rule pgorm:def:codegen.entity.compact}
+        {impl_name main, rule pgorm:def:codegen.entity.serde}
+        {impl_name main, rule pgorm:req:codegen.entity.files}
+        {impl_name main, rule pgorm:req:codegen.entity.types.unsupported}
         {impl_name main, rule pgorm:sem:codegen.entity.compact.attrs}
         {impl_name main, rule pgorm:sem:codegen.entity.compact.model}
         {impl_name main, rule pgorm:sem:codegen.entity.context}
         {impl_name main, rule pgorm:sem:codegen.entity.enums}
-        {impl_name main, rule pgorm:req:codegen.entity.files}
         {impl_name main, rule pgorm:sem:codegen.entity.imports}
         {impl_name main, rule pgorm:sem:codegen.entity.keywords}
         {impl_name main, rule pgorm:sem:codegen.entity.pk}
         {impl_name main, rule pgorm:sem:codegen.entity.relations}
         {impl_name main, rule pgorm:sem:codegen.entity.relations.related}
         {impl_name main, rule pgorm:sem:codegen.entity.relations.via}
-        {impl_name main, rule pgorm:def:codegen.entity.serde}
         {impl_name main, rule pgorm:sem:codegen.entity.serde.derives}
         {impl_name main, rule pgorm:sem:codegen.entity.serde.skip}
         {impl_name main, rule pgorm:sem:codegen.entity.transform}
@@ -2469,21 +2474,18 @@ impl_evidence (
         {impl_name main, rule pgorm:sem:codegen.entity.transform.inverse}
         {impl_name main, rule pgorm:sem:codegen.entity.types}
         {impl_name main, rule pgorm:sem:codegen.entity.types.datetime}
-        {impl_name main, rule pgorm:req:codegen.entity.types.unsupported}
     )}
     {id codegen.macros, covered_rules (
         pgorm:def:macros.derive
-        pgorm:syn:macros.derive.active-enum
+        pgorm:req:macros.derive.entity-model.reject
         pgorm:sem:macros.derive.active-enum.expansion
         pgorm:sem:macros.derive.active-model
         pgorm:sem:macros.derive.column
         pgorm:sem:macros.derive.entity
         pgorm:sem:macros.derive.entity-model
-        pgorm:syn:macros.derive.entity-model.attrs
         pgorm:sem:macros.derive.entity-model.casing
         pgorm:sem:macros.derive.entity-model.column-def
         pgorm:sem:macros.derive.entity-model.primary-key
-        pgorm:req:macros.derive.entity-model.reject
         pgorm:sem:macros.derive.enum-def
         pgorm:sem:macros.derive.enum-iter
         pgorm:sem:macros.derive.from-query-result
@@ -2491,22 +2493,22 @@ impl_evidence (
         pgorm:sem:macros.derive.iden.query
         pgorm:sem:macros.derive.model
         pgorm:sem:macros.derive.partial-model
-        pgorm:syn:macros.derive.relation
         pgorm:sem:macros.derive.test-attr
         pgorm:sem:macros.derive.value-type
+        pgorm:syn:macros.derive.active-enum
+        pgorm:syn:macros.derive.entity-model.attrs
+        pgorm:syn:macros.derive.relation
     ), covered_claims (
         {impl_name main, rule pgorm:def:macros.derive}
-        {impl_name main, rule pgorm:syn:macros.derive.active-enum}
+        {impl_name main, rule pgorm:req:macros.derive.entity-model.reject}
         {impl_name main, rule pgorm:sem:macros.derive.active-enum.expansion}
         {impl_name main, rule pgorm:sem:macros.derive.active-model}
         {impl_name main, rule pgorm:sem:macros.derive.column}
         {impl_name main, rule pgorm:sem:macros.derive.entity}
         {impl_name main, rule pgorm:sem:macros.derive.entity-model}
-        {impl_name main, rule pgorm:syn:macros.derive.entity-model.attrs}
         {impl_name main, rule pgorm:sem:macros.derive.entity-model.casing}
         {impl_name main, rule pgorm:sem:macros.derive.entity-model.column-def}
         {impl_name main, rule pgorm:sem:macros.derive.entity-model.primary-key}
-        {impl_name main, rule pgorm:req:macros.derive.entity-model.reject}
         {impl_name main, rule pgorm:sem:macros.derive.enum-def}
         {impl_name main, rule pgorm:sem:macros.derive.enum-iter}
         {impl_name main, rule pgorm:sem:macros.derive.from-query-result}
@@ -2514,19 +2516,21 @@ impl_evidence (
         {impl_name main, rule pgorm:sem:macros.derive.iden.query}
         {impl_name main, rule pgorm:sem:macros.derive.model}
         {impl_name main, rule pgorm:sem:macros.derive.partial-model}
-        {impl_name main, rule pgorm:syn:macros.derive.relation}
         {impl_name main, rule pgorm:sem:macros.derive.test-attr}
         {impl_name main, rule pgorm:sem:macros.derive.value-type}
+        {impl_name main, rule pgorm:syn:macros.derive.active-enum}
+        {impl_name main, rule pgorm:syn:macros.derive.entity-model.attrs}
+        {impl_name main, rule pgorm:syn:macros.derive.relation}
     )}
     {id conn-copy, covered_rules (
+        pgorm:def:sql.ast.copy
         pgorm:req:conn.copy
         pgorm:req:metric.layer.copy
-        pgorm:def:sql.ast.copy
         pgorm:req:sql.render.copy
     ), covered_claims (
+        {impl_name main, rule pgorm:def:sql.ast.copy}
         {impl_name main, rule pgorm:req:conn.copy}
         {impl_name main, rule pgorm:req:metric.layer.copy}
-        {impl_name main, rule pgorm:def:sql.ast.copy}
         {impl_name main, rule pgorm:req:sql.render.copy}
     )}
     {id conn-listen, covered_rules (
@@ -2537,11 +2541,11 @@ impl_evidence (
         {id pgorm:req:conn.listen, version 0}
     )}
     {id copy-binary-rows, covered_rules (
-        pgorm:req:conn.copy.rows
         pgorm:def:sql.ast.copy.parts
+        pgorm:req:conn.copy.rows
     ), covered_claims (
-        {impl_name main, rule pgorm:req:conn.copy.rows}
         {impl_name main, rule pgorm:def:sql.ast.copy.parts}
+        {impl_name main, rule pgorm:req:conn.copy.rows}
     )}
     {id core, covered_rules (
         pgorm:def:query.graph
@@ -2564,15 +2568,15 @@ impl_evidence (
         {impl_name main, rule pgorm:sem:query.graph.cursor}
     )}
     {id decide.migration, covered_rules (
-        pgorm:sem:migration.name
         pgorm:def:migration.runner
-        pgorm:sem:migration.up
         pgorm:req:migration.up-only
+        pgorm:sem:migration.name
+        pgorm:sem:migration.up
     ), covered_claims (
-        {impl_name main, rule pgorm:sem:migration.name}
         {impl_name main, rule pgorm:def:migration.runner}
-        {impl_name main, rule pgorm:sem:migration.up}
         {impl_name main, rule pgorm:req:migration.up-only}
+        {impl_name main, rule pgorm:sem:migration.name}
+        {impl_name main, rule pgorm:sem:migration.up}
     )}
     {id derives.boilerplate, covered_rules (
         pgorm:sem:macros.derive.boilerplate
@@ -2626,21 +2630,21 @@ impl_evidence (
         {id pgorm:req:bindings.disjoint-unkinded, version 0}
     )}
     {id disjoint.change-replays, covered_rules (
-        pgorm:req:bindings.migration-file
-        pgorm:sem:disjoint.evolve.frozen
         pgorm:def:migration.frozen
+        pgorm:req:bindings.migration-file
         pgorm:req:migration.sql-file.commits-after
+        pgorm:sem:disjoint.evolve.frozen
     ), covered_claims (
         {impl_name javascript, rule pgorm:req:bindings.migration-file}
-        {impl_name main, rule pgorm:sem:disjoint.evolve.frozen}
         {impl_name main, rule pgorm:def:migration.frozen}
         {impl_name main, rule pgorm:req:migration.sql-file.commits-after}
+        {impl_name main, rule pgorm:sem:disjoint.evolve.frozen}
         {impl_name python, rule pgorm:req:bindings.migration-file}
     ), rule_versions_seen (
-        {id pgorm:req:bindings.migration-file, version 1}
-        {id pgorm:sem:disjoint.evolve.frozen, version 0}
         {id pgorm:def:migration.frozen, version 0}
+        {id pgorm:req:bindings.migration-file, version 1}
         {id pgorm:req:migration.sql-file.commits-after, version 0}
+        {id pgorm:sem:disjoint.evolve.frozen, version 0}
     )}
     {id disjoint.codegen, covered_rules (
         pgorm:sem:codegen.entity.disjoint
@@ -2660,11 +2664,11 @@ impl_evidence (
         {impl_name main, rule pgorm:def:disjoint.declare}
     )}
     {id disjoint.evolve, covered_rules (
-        pgorm:sem:disjoint.evolve
         pgorm:req:migration.commit-after
+        pgorm:sem:disjoint.evolve
     ), covered_claims (
-        {impl_name main, rule pgorm:sem:disjoint.evolve}
         {impl_name main, rule pgorm:req:migration.commit-after}
+        {impl_name main, rule pgorm:sem:disjoint.evolve}
     )}
     {id disjoint.one-of, covered_rules (
         pgorm:def:disjoint.one-of
@@ -2769,17 +2773,17 @@ impl_evidence (
         {id pgorm:req:generative.oracles, version 0}
     )}
     {id generative.program, covered_rules (
+        pgorm:def:generative.program
         pgorm:req:generative.format
         pgorm:req:generative.matrix
-        pgorm:def:generative.program
     ), covered_claims (
+        {impl_name main, rule pgorm:def:generative.program}
         {impl_name main, rule pgorm:req:generative.format}
         {impl_name main, rule pgorm:req:generative.matrix}
-        {impl_name main, rule pgorm:def:generative.program}
     ), rule_versions_seen (
+        {id pgorm:def:generative.program, version 0}
         {id pgorm:req:generative.format, version 0}
         {id pgorm:req:generative.matrix, version 0}
-        {id pgorm:def:generative.program, version 0}
     )}
     {id generative.replay, covered_rules (
         pgorm:req:generative.replay
@@ -2888,8 +2892,8 @@ impl_evidence (
         {impl_name python, rule pgorm:req:bindings.metrics}
     )}
     {id guide.python-gaps.migrations, covered_rules (
-        pgorm:req:bindings.migrations
         pgorm:def:migration.runtime
+        pgorm:req:bindings.migrations
         pgorm:req:migration.sql-file.read
     ), covered_claims (
         {impl_name main, rule pgorm:def:migration.runtime}
@@ -2905,40 +2909,40 @@ impl_evidence (
         {id pgorm:req:bindings.model-array-casts, version 0}
     )}
     {id guide.python-gaps.model-codegen, covered_rules (
+        pgorm:def:codegen.models
         pgorm:req:bindings.current-keywords
         pgorm:req:bindings.models-from-sql
         pgorm:req:codegen.features
-        pgorm:def:codegen.models
+        pgorm:req:codegen.models.layout
+        pgorm:req:codegen.models.refused
         pgorm:sem:codegen.models.columns
         pgorm:sem:codegen.models.disjoint
-        pgorm:req:codegen.models.layout
         pgorm:sem:codegen.models.names
         pgorm:sem:codegen.models.one-of
-        pgorm:req:codegen.models.refused
         pgorm:sem:codegen.models.relations
     ), covered_claims (
-        {impl_name main, rule pgorm:req:codegen.features}
         {impl_name main, rule pgorm:def:codegen.models}
+        {impl_name main, rule pgorm:req:codegen.features}
+        {impl_name main, rule pgorm:req:codegen.models.layout}
+        {impl_name main, rule pgorm:req:codegen.models.refused}
         {impl_name main, rule pgorm:sem:codegen.models.columns}
         {impl_name main, rule pgorm:sem:codegen.models.disjoint}
-        {impl_name main, rule pgorm:req:codegen.models.layout}
         {impl_name main, rule pgorm:sem:codegen.models.names}
         {impl_name main, rule pgorm:sem:codegen.models.one-of}
-        {impl_name main, rule pgorm:req:codegen.models.refused}
         {impl_name main, rule pgorm:sem:codegen.models.relations}
         {impl_name python, rule pgorm:req:bindings.current-keywords}
         {impl_name python, rule pgorm:req:bindings.models-from-sql}
     ), rule_versions_seen (
+        {id pgorm:def:codegen.models, version 0}
         {id pgorm:req:bindings.current-keywords, version 0}
         {id pgorm:req:bindings.models-from-sql, version 0}
         {id pgorm:req:codegen.features, version 0}
-        {id pgorm:def:codegen.models, version 0}
+        {id pgorm:req:codegen.models.layout, version 0}
+        {id pgorm:req:codegen.models.refused, version 0}
         {id pgorm:sem:codegen.models.columns, version 0}
         {id pgorm:sem:codegen.models.disjoint, version 0}
-        {id pgorm:req:codegen.models.layout, version 0}
         {id pgorm:sem:codegen.models.names, version 0}
         {id pgorm:sem:codegen.models.one-of, version 0}
-        {id pgorm:req:codegen.models.refused, version 0}
         {id pgorm:sem:codegen.models.relations, version 0}
     )}
     {id guide.python-gaps.model-ddl, covered_rules (
@@ -3012,20 +3016,20 @@ impl_evidence (
         {id pgorm:sem:pipeline.described, version 1}
     )}
     {id guide.python-gaps.pool-config, covered_rules (
+        pgorm:def:conn.pool.hook-connection
         pgorm:req:bindings.multi-pool
         pgorm:req:bindings.pool-hooks
         pgorm:req:bindings.tls
-        pgorm:def:conn.pool.hook-connection
     ), covered_claims (
         {impl_name main, rule pgorm:def:conn.pool.hook-connection}
         {impl_name python, rule pgorm:req:bindings.multi-pool}
         {impl_name python, rule pgorm:req:bindings.pool-hooks}
         {impl_name python, rule pgorm:req:bindings.tls}
     ), rule_versions_seen (
+        {id pgorm:def:conn.pool.hook-connection, version 0}
         {id pgorm:req:bindings.multi-pool, version 0}
         {id pgorm:req:bindings.pool-hooks, version 0}
         {id pgorm:req:bindings.tls, version 0}
-        {id pgorm:def:conn.pool.hook-connection, version 0}
     )}
     {id guide.python-gaps.raw-param-count-error, covered_rules (
         pgorm:sem:error.model.parameter-count
@@ -3037,13 +3041,13 @@ impl_evidence (
         {id pgorm:sem:error.model.parameter-count, version 0}
     )}
     {id guide.python-gaps.raw-sql, covered_rules (
+        pgorm:def:exec.verify.describe
         pgorm:req:bindings.batch-execute
         pgorm:req:bindings.prql-text
         pgorm:req:bindings.raw-models
         pgorm:req:bindings.raw-pages
         pgorm:req:bindings.sql-check
         pgorm:req:bindings.verify
-        pgorm:def:exec.verify.describe
         pgorm:req:macros.runtime
     ), covered_claims (
         {impl_name main, rule pgorm:def:exec.verify.describe}
@@ -3111,28 +3115,28 @@ impl_evidence (
         {id pgorm:req:guide.features, version 0}
     )}
     {id infra.conn, covered_rules (
-        pgorm:req:conn.pool
         pgorm:def:conn.pool.conn-trait
         pgorm:def:conn.pool.generic-client
+        pgorm:req:conn.pool
+        pgorm:req:conn.pool.no-conn-trait
+        pgorm:req:conn.tx
         pgorm:sem:conn.pool.get
         pgorm:sem:conn.pool.lifecycle
         pgorm:sem:conn.pool.multi
-        pgorm:req:conn.pool.no-conn-trait
         pgorm:sem:conn.pool.recycle
         pgorm:sem:conn.pool.statement-cache
-        pgorm:req:conn.tx
         pgorm:sem:conn.tx.guard
     ), covered_claims (
-        {impl_name main, rule pgorm:req:conn.pool}
         {impl_name main, rule pgorm:def:conn.pool.conn-trait}
         {impl_name main, rule pgorm:def:conn.pool.generic-client}
+        {impl_name main, rule pgorm:req:conn.pool}
+        {impl_name main, rule pgorm:req:conn.pool.no-conn-trait}
+        {impl_name main, rule pgorm:req:conn.tx}
         {impl_name main, rule pgorm:sem:conn.pool.get}
         {impl_name main, rule pgorm:sem:conn.pool.lifecycle}
         {impl_name main, rule pgorm:sem:conn.pool.multi}
-        {impl_name main, rule pgorm:req:conn.pool.no-conn-trait}
         {impl_name main, rule pgorm:sem:conn.pool.recycle}
         {impl_name main, rule pgorm:sem:conn.pool.statement-cache}
-        {impl_name main, rule pgorm:req:conn.tx}
         {impl_name main, rule pgorm:sem:conn.tx.guard}
     )}
     {id infra.error, covered_rules (
@@ -3449,9 +3453,15 @@ impl_evidence (
         {impl_name main, rule pgorm:req:sql.render.cast-param-type}
     )}
     {id orm.entity, covered_rules (
-        pgorm:req:entity.active-model
         pgorm:def:entity.active-model.active-value
-        pgorm:sem:entity.active-model.active-value.ops
+        pgorm:def:entity.relation.def
+        pgorm:def:entity.traits
+        pgorm:def:entity.traits.active-enum
+        pgorm:def:entity.traits.column
+        pgorm:def:entity.traits.from-query-result
+        pgorm:def:entity.traits.model
+        pgorm:def:entity.traits.primary-key
+        pgorm:req:entity.active-model
         pgorm:req:entity.active-model.from-sugar
         pgorm:req:entity.active-model.hooks
         pgorm:req:entity.active-model.into
@@ -3460,24 +3470,24 @@ impl_evidence (
         pgorm:req:entity.active-model.save
         pgorm:req:entity.relation
         pgorm:req:entity.relation.builder
-        pgorm:def:entity.relation.def
         pgorm:req:entity.relation.fk
         pgorm:req:entity.relation.linked
-        pgorm:def:entity.traits
-        pgorm:def:entity.traits.active-enum
         pgorm:req:entity.traits.active-enum.limits
-        pgorm:def:entity.traits.column
         pgorm:req:entity.traits.column-def
-        pgorm:sem:entity.traits.column.enum-cast
         pgorm:req:entity.traits.crud
         pgorm:req:entity.traits.entity-name
-        pgorm:def:entity.traits.from-query-result
-        pgorm:def:entity.traits.model
-        pgorm:def:entity.traits.primary-key
+        pgorm:sem:entity.active-model.active-value.ops
+        pgorm:sem:entity.traits.column.enum-cast
     ), covered_claims (
-        {impl_name main, rule pgorm:req:entity.active-model}
         {impl_name main, rule pgorm:def:entity.active-model.active-value}
-        {impl_name main, rule pgorm:sem:entity.active-model.active-value.ops}
+        {impl_name main, rule pgorm:def:entity.relation.def}
+        {impl_name main, rule pgorm:def:entity.traits}
+        {impl_name main, rule pgorm:def:entity.traits.active-enum}
+        {impl_name main, rule pgorm:def:entity.traits.column}
+        {impl_name main, rule pgorm:def:entity.traits.from-query-result}
+        {impl_name main, rule pgorm:def:entity.traits.model}
+        {impl_name main, rule pgorm:def:entity.traits.primary-key}
+        {impl_name main, rule pgorm:req:entity.active-model}
         {impl_name main, rule pgorm:req:entity.active-model.from-sugar}
         {impl_name main, rule pgorm:req:entity.active-model.hooks}
         {impl_name main, rule pgorm:req:entity.active-model.into}
@@ -3486,24 +3496,24 @@ impl_evidence (
         {impl_name main, rule pgorm:req:entity.active-model.save}
         {impl_name main, rule pgorm:req:entity.relation}
         {impl_name main, rule pgorm:req:entity.relation.builder}
-        {impl_name main, rule pgorm:def:entity.relation.def}
         {impl_name main, rule pgorm:req:entity.relation.fk}
         {impl_name main, rule pgorm:req:entity.relation.linked}
-        {impl_name main, rule pgorm:def:entity.traits}
-        {impl_name main, rule pgorm:def:entity.traits.active-enum}
         {impl_name main, rule pgorm:req:entity.traits.active-enum.limits}
-        {impl_name main, rule pgorm:def:entity.traits.column}
         {impl_name main, rule pgorm:req:entity.traits.column-def}
-        {impl_name main, rule pgorm:sem:entity.traits.column.enum-cast}
         {impl_name main, rule pgorm:req:entity.traits.crud}
         {impl_name main, rule pgorm:req:entity.traits.entity-name}
-        {impl_name main, rule pgorm:def:entity.traits.from-query-result}
-        {impl_name main, rule pgorm:def:entity.traits.model}
-        {impl_name main, rule pgorm:def:entity.traits.primary-key}
+        {impl_name main, rule pgorm:sem:entity.active-model.active-value.ops}
+        {impl_name main, rule pgorm:sem:entity.traits.column.enum-cast}
     ), rule_versions_seen (
-        {id pgorm:req:entity.active-model, version 4}
         {id pgorm:def:entity.active-model.active-value, version 1}
-        {id pgorm:sem:entity.active-model.active-value.ops, version 0}
+        {id pgorm:def:entity.relation.def, version 12}
+        {id pgorm:def:entity.traits, version 4}
+        {id pgorm:def:entity.traits.active-enum, version 2}
+        {id pgorm:def:entity.traits.column, version 9}
+        {id pgorm:def:entity.traits.from-query-result, version 5}
+        {id pgorm:def:entity.traits.model, version 3}
+        {id pgorm:def:entity.traits.primary-key, version 8}
+        {id pgorm:req:entity.active-model, version 4}
         {id pgorm:req:entity.active-model.from-sugar, version 1}
         {id pgorm:req:entity.active-model.hooks, version 1}
         {id pgorm:req:entity.active-model.into, version 3}
@@ -3512,119 +3522,113 @@ impl_evidence (
         {id pgorm:req:entity.active-model.save, version 1}
         {id pgorm:req:entity.relation, version 1}
         {id pgorm:req:entity.relation.builder, version 1}
-        {id pgorm:def:entity.relation.def, version 12}
         {id pgorm:req:entity.relation.fk, version 6}
         {id pgorm:req:entity.relation.linked, version 4}
-        {id pgorm:def:entity.traits, version 4}
-        {id pgorm:def:entity.traits.active-enum, version 2}
         {id pgorm:req:entity.traits.active-enum.limits, version 3}
-        {id pgorm:def:entity.traits.column, version 9}
         {id pgorm:req:entity.traits.column-def, version 2}
-        {id pgorm:sem:entity.traits.column.enum-cast, version 17}
         {id pgorm:req:entity.traits.crud, version 5}
         {id pgorm:req:entity.traits.entity-name, version 6}
-        {id pgorm:def:entity.traits.from-query-result, version 5}
-        {id pgorm:def:entity.traits.model, version 3}
-        {id pgorm:def:entity.traits.primary-key, version 8}
+        {id pgorm:sem:entity.active-model.active-value.ops, version 0}
+        {id pgorm:sem:entity.traits.column.enum-cast, version 17}
     )}
     {id orm.exec, covered_rules (
         pgorm:def:exec.crud
-        pgorm:sem:exec.crud.delete
         pgorm:def:exec.crud.exec-result
+        pgorm:def:exec.decode
+        pgorm:def:exec.decode.array
+        pgorm:def:exec.decode.json
+        pgorm:def:exec.decode.many
+        pgorm:def:exec.decode.types
+        pgorm:req:exec.decode.many-arity
+        pgorm:sem:exec.crud.delete
         pgorm:sem:exec.crud.insert
         pgorm:sem:exec.crud.insert-returning
         pgorm:sem:exec.crud.select
         pgorm:sem:exec.crud.try-insert
         pgorm:sem:exec.crud.update
-        pgorm:def:exec.decode
-        pgorm:def:exec.decode.array
-        pgorm:def:exec.decode.json
-        pgorm:def:exec.decode.many
-        pgorm:req:exec.decode.many-arity
         pgorm:sem:exec.decode.null
         pgorm:sem:exec.decode.null-context
-        pgorm:def:exec.decode.types
         pgorm:sem:exec.decode.u32-oid
     ), covered_claims (
         {impl_name main, rule pgorm:def:exec.crud}
-        {impl_name main, rule pgorm:sem:exec.crud.delete}
         {impl_name main, rule pgorm:def:exec.crud.exec-result}
+        {impl_name main, rule pgorm:def:exec.decode}
+        {impl_name main, rule pgorm:def:exec.decode.array}
+        {impl_name main, rule pgorm:def:exec.decode.json}
+        {impl_name main, rule pgorm:def:exec.decode.many}
+        {impl_name main, rule pgorm:def:exec.decode.types}
+        {impl_name main, rule pgorm:req:exec.decode.many-arity}
+        {impl_name main, rule pgorm:sem:exec.crud.delete}
         {impl_name main, rule pgorm:sem:exec.crud.insert}
         {impl_name main, rule pgorm:sem:exec.crud.insert-returning}
         {impl_name main, rule pgorm:sem:exec.crud.select}
         {impl_name main, rule pgorm:sem:exec.crud.try-insert}
         {impl_name main, rule pgorm:sem:exec.crud.update}
-        {impl_name main, rule pgorm:def:exec.decode}
-        {impl_name main, rule pgorm:def:exec.decode.array}
-        {impl_name main, rule pgorm:def:exec.decode.json}
-        {impl_name main, rule pgorm:def:exec.decode.many}
-        {impl_name main, rule pgorm:req:exec.decode.many-arity}
         {impl_name main, rule pgorm:sem:exec.decode.null}
         {impl_name main, rule pgorm:sem:exec.decode.null-context}
-        {impl_name main, rule pgorm:def:exec.decode.types}
         {impl_name main, rule pgorm:sem:exec.decode.u32-oid}
     )}
     {id orm.paginate, covered_rules (
         pgorm:def:exec.cursor
         pgorm:def:exec.cursor.binding
+        pgorm:def:exec.paginator
         pgorm:req:exec.cursor.binding-gaps
+        pgorm:req:exec.paginator.page-size
         pgorm:sem:exec.cursor.keyset
         pgorm:sem:exec.cursor.order
         pgorm:sem:exec.cursor.window
-        pgorm:def:exec.paginator
         pgorm:sem:exec.paginator.count
         pgorm:sem:exec.paginator.fetch
         pgorm:sem:exec.paginator.iterate
-        pgorm:req:exec.paginator.page-size
         pgorm:sem:exec.paginator.raw
     ), covered_claims (
         {impl_name main, rule pgorm:def:exec.cursor}
         {impl_name main, rule pgorm:def:exec.cursor.binding}
+        {impl_name main, rule pgorm:def:exec.paginator}
         {impl_name main, rule pgorm:req:exec.cursor.binding-gaps}
+        {impl_name main, rule pgorm:req:exec.paginator.page-size}
         {impl_name main, rule pgorm:sem:exec.cursor.keyset}
         {impl_name main, rule pgorm:sem:exec.cursor.order}
         {impl_name main, rule pgorm:sem:exec.cursor.window}
-        {impl_name main, rule pgorm:def:exec.paginator}
         {impl_name main, rule pgorm:sem:exec.paginator.count}
         {impl_name main, rule pgorm:sem:exec.paginator.fetch}
         {impl_name main, rule pgorm:sem:exec.paginator.iterate}
-        {impl_name main, rule pgorm:req:exec.paginator.page-size}
         {impl_name main, rule pgorm:sem:exec.paginator.raw}
     )}
     {id orm.query, covered_rules (
+        pgorm:def:query.build.query-trait
         pgorm:req:query.build
+        pgorm:req:query.build.insert.uniform-columns
+        pgorm:req:query.loader
+        pgorm:req:query.loader.table-ref-limitation
         pgorm:sem:query.build.delete
         pgorm:sem:query.build.filter
         pgorm:sem:query.build.insert
         pgorm:sem:query.build.insert.empty-failsafe
-        pgorm:req:query.build.insert.uniform-columns
         pgorm:sem:query.build.join
         pgorm:sem:query.build.modifiers
-        pgorm:def:query.build.query-trait
         pgorm:sem:query.build.select-defaults
         pgorm:sem:query.build.update
-        pgorm:req:query.loader
         pgorm:sem:query.loader.batching
         pgorm:sem:query.loader.many-to-many
         pgorm:sem:query.loader.regroup
-        pgorm:req:query.loader.table-ref-limitation
     ), covered_claims (
+        {impl_name main, rule pgorm:def:query.build.query-trait}
         {impl_name main, rule pgorm:req:query.build}
+        {impl_name main, rule pgorm:req:query.build.insert.uniform-columns}
+        {impl_name main, rule pgorm:req:query.loader}
+        {impl_name main, rule pgorm:req:query.loader.table-ref-limitation}
         {impl_name main, rule pgorm:sem:query.build.delete}
         {impl_name main, rule pgorm:sem:query.build.filter}
         {impl_name main, rule pgorm:sem:query.build.insert}
         {impl_name main, rule pgorm:sem:query.build.insert.empty-failsafe}
-        {impl_name main, rule pgorm:req:query.build.insert.uniform-columns}
         {impl_name main, rule pgorm:sem:query.build.join}
         {impl_name main, rule pgorm:sem:query.build.modifiers}
-        {impl_name main, rule pgorm:def:query.build.query-trait}
         {impl_name main, rule pgorm:sem:query.build.select-defaults}
         {impl_name main, rule pgorm:sem:query.build.update}
-        {impl_name main, rule pgorm:req:query.loader}
         {impl_name main, rule pgorm:sem:query.loader.batching}
         {impl_name main, rule pgorm:sem:query.loader.many-to-many}
         {impl_name main, rule pgorm:sem:query.loader.regroup}
-        {impl_name main, rule pgorm:req:query.loader.table-ref-limitation}
     )}
     {id orm.stream, covered_rules (
         pgorm:def:exec.stream
@@ -3802,56 +3806,56 @@ impl_evidence (
         {impl_name main, rule pgorm:req:sql.scope}
     )}
     {id raw-entry-points-one-shape, covered_rules (
-        pgorm:sem:exec.crud.selector-entry
         pgorm:def:macros.sql
+        pgorm:sem:exec.crud.selector-entry
     ), covered_claims (
-        {impl_name main, rule pgorm:sem:exec.crud.selector-entry}
         {impl_name main, rule pgorm:def:macros.sql}
+        {impl_name main, rule pgorm:sem:exec.crud.selector-entry}
     )}
     {id read-only.rust, covered_rules (
         pgorm:def:read-only.classify
+        pgorm:def:read-only.kinds
+        pgorm:def:read-only.sql-macro
+        pgorm:def:read-only.traits
         pgorm:req:read-only.copy
         pgorm:req:read-only.diagnostics
         pgorm:req:read-only.downgrade
-        pgorm:def:read-only.kinds
         pgorm:req:read-only.metrics
         pgorm:req:read-only.pool
         pgorm:req:read-only.refusal
-        pgorm:def:read-only.sql-macro
         pgorm:req:read-only.text
-        pgorm:def:read-only.traits
         pgorm:req:read-only.transactions
         pgorm:req:read-only.turso
         pgorm:req:read-only.unchecked
         pgorm:req:read-only.writes
     ), covered_claims (
         {impl_name main, rule pgorm:def:read-only.classify}
+        {impl_name main, rule pgorm:def:read-only.kinds}
+        {impl_name main, rule pgorm:def:read-only.sql-macro}
+        {impl_name main, rule pgorm:def:read-only.traits}
         {impl_name main, rule pgorm:req:read-only.copy}
         {impl_name main, rule pgorm:req:read-only.diagnostics}
         {impl_name main, rule pgorm:req:read-only.downgrade}
-        {impl_name main, rule pgorm:def:read-only.kinds}
         {impl_name main, rule pgorm:req:read-only.metrics}
         {impl_name main, rule pgorm:req:read-only.pool}
         {impl_name main, rule pgorm:req:read-only.refusal}
-        {impl_name main, rule pgorm:def:read-only.sql-macro}
         {impl_name main, rule pgorm:req:read-only.text}
-        {impl_name main, rule pgorm:def:read-only.traits}
         {impl_name main, rule pgorm:req:read-only.transactions}
         {impl_name main, rule pgorm:req:read-only.turso}
         {impl_name main, rule pgorm:req:read-only.unchecked}
         {impl_name main, rule pgorm:req:read-only.writes}
     ), rule_versions_seen (
         {id pgorm:def:read-only.classify, version 0}
+        {id pgorm:def:read-only.kinds, version 0}
+        {id pgorm:def:read-only.sql-macro, version 0}
+        {id pgorm:def:read-only.traits, version 0}
         {id pgorm:req:read-only.copy, version 0}
         {id pgorm:req:read-only.diagnostics, version 0}
         {id pgorm:req:read-only.downgrade, version 0}
-        {id pgorm:def:read-only.kinds, version 0}
         {id pgorm:req:read-only.metrics, version 0}
         {id pgorm:req:read-only.pool, version 0}
         {id pgorm:req:read-only.refusal, version 0}
-        {id pgorm:def:read-only.sql-macro, version 0}
         {id pgorm:req:read-only.text, version 0}
-        {id pgorm:def:read-only.traits, version 0}
         {id pgorm:req:read-only.transactions, version 0}
         {id pgorm:req:read-only.turso, version 0}
         {id pgorm:req:read-only.unchecked, version 0}
@@ -3904,31 +3908,31 @@ impl_evidence (
         {id pgorm:req:python.scopes, version 0}
     )}
     {id scopes.rust, covered_rules (
-        pgorm:req:scope.compile
         pgorm:def:scope.context
         pgorm:def:scope.declare
         pgorm:def:scope.every
+        pgorm:def:scope.written
+        pgorm:req:scope.compile
         pgorm:req:scope.immutable
+        pgorm:req:scope.raw
+        pgorm:req:scope.refusals
         pgorm:sem:scope.insert
         pgorm:sem:scope.join
-        pgorm:req:scope.raw
         pgorm:sem:scope.read
-        pgorm:req:scope.refusals
         pgorm:sem:scope.write
-        pgorm:def:scope.written
     ), covered_claims (
-        {impl_name main, rule pgorm:req:scope.compile}
         {impl_name main, rule pgorm:def:scope.context}
         {impl_name main, rule pgorm:def:scope.declare}
         {impl_name main, rule pgorm:def:scope.every}
+        {impl_name main, rule pgorm:def:scope.written}
+        {impl_name main, rule pgorm:req:scope.compile}
         {impl_name main, rule pgorm:req:scope.immutable}
+        {impl_name main, rule pgorm:req:scope.raw}
+        {impl_name main, rule pgorm:req:scope.refusals}
         {impl_name main, rule pgorm:sem:scope.insert}
         {impl_name main, rule pgorm:sem:scope.join}
-        {impl_name main, rule pgorm:req:scope.raw}
         {impl_name main, rule pgorm:sem:scope.read}
-        {impl_name main, rule pgorm:req:scope.refusals}
         {impl_name main, rule pgorm:sem:scope.write}
-        {impl_name main, rule pgorm:def:scope.written}
     )}
     {id signature-types-reexported, covered_rules (
         pgorm:req:conn.driver-types
@@ -3992,59 +3996,59 @@ impl_evidence (
         {impl_name main, rule pgorm:req:sql.ddl.view}
     )}
     {id sql.ast, covered_rules (
-        pgorm:req:sql.ast
-        pgorm:req:sql.ast.build
         pgorm:def:sql.ast.case
         pgorm:def:sql.ast.condition
-        pgorm:sem:sql.ast.condition.flattening
-        pgorm:req:sql.ast.condition.holder
         pgorm:def:sql.ast.delete
         pgorm:def:sql.ast.expr
-        pgorm:req:sql.ast.expr.in
-        pgorm:req:sql.ast.expr.operators
         pgorm:def:sql.ast.func
         pgorm:def:sql.ast.insert
-        pgorm:req:sql.ast.insert.arity
         pgorm:def:sql.ast.keywords
-        pgorm:req:sql.ast.on-conflict
-        pgorm:req:sql.ast.order
         pgorm:def:sql.ast.returning
         pgorm:def:sql.ast.select
+        pgorm:def:sql.ast.window-statement
+        pgorm:def:sql.ast.with
+        pgorm:req:sql.ast
+        pgorm:req:sql.ast.build
+        pgorm:req:sql.ast.condition.holder
+        pgorm:req:sql.ast.expr.in
+        pgorm:req:sql.ast.expr.operators
+        pgorm:req:sql.ast.insert.arity
+        pgorm:req:sql.ast.on-conflict
+        pgorm:req:sql.ast.order
         pgorm:req:sql.ast.select.from
         pgorm:req:sql.ast.select.join
         pgorm:req:sql.ast.select.projection
-        pgorm:sem:sql.ast.select.union
         pgorm:req:sql.ast.update
-        pgorm:def:sql.ast.window-statement
-        pgorm:def:sql.ast.with
         pgorm:req:sql.ast.with.recursive
+        pgorm:sem:sql.ast.condition.flattening
+        pgorm:sem:sql.ast.select.union
     ), covered_claims (
-        {impl_name main, rule pgorm:req:sql.ast}
-        {impl_name main, rule pgorm:req:sql.ast.build}
         {impl_name main, rule pgorm:def:sql.ast.case}
         {impl_name main, rule pgorm:def:sql.ast.condition}
-        {impl_name main, rule pgorm:sem:sql.ast.condition.flattening}
-        {impl_name main, rule pgorm:req:sql.ast.condition.holder}
         {impl_name main, rule pgorm:def:sql.ast.delete}
         {impl_name main, rule pgorm:def:sql.ast.expr}
-        {impl_name main, rule pgorm:req:sql.ast.expr.in}
-        {impl_name main, rule pgorm:req:sql.ast.expr.operators}
         {impl_name main, rule pgorm:def:sql.ast.func}
         {impl_name main, rule pgorm:def:sql.ast.insert}
-        {impl_name main, rule pgorm:req:sql.ast.insert.arity}
         {impl_name main, rule pgorm:def:sql.ast.keywords}
-        {impl_name main, rule pgorm:req:sql.ast.on-conflict}
-        {impl_name main, rule pgorm:req:sql.ast.order}
         {impl_name main, rule pgorm:def:sql.ast.returning}
         {impl_name main, rule pgorm:def:sql.ast.select}
+        {impl_name main, rule pgorm:def:sql.ast.window-statement}
+        {impl_name main, rule pgorm:def:sql.ast.with}
+        {impl_name main, rule pgorm:req:sql.ast}
+        {impl_name main, rule pgorm:req:sql.ast.build}
+        {impl_name main, rule pgorm:req:sql.ast.condition.holder}
+        {impl_name main, rule pgorm:req:sql.ast.expr.in}
+        {impl_name main, rule pgorm:req:sql.ast.expr.operators}
+        {impl_name main, rule pgorm:req:sql.ast.insert.arity}
+        {impl_name main, rule pgorm:req:sql.ast.on-conflict}
+        {impl_name main, rule pgorm:req:sql.ast.order}
         {impl_name main, rule pgorm:req:sql.ast.select.from}
         {impl_name main, rule pgorm:req:sql.ast.select.join}
         {impl_name main, rule pgorm:req:sql.ast.select.projection}
-        {impl_name main, rule pgorm:sem:sql.ast.select.union}
         {impl_name main, rule pgorm:req:sql.ast.update}
-        {impl_name main, rule pgorm:def:sql.ast.window-statement}
-        {impl_name main, rule pgorm:def:sql.ast.with}
         {impl_name main, rule pgorm:req:sql.ast.with.recursive}
+        {impl_name main, rule pgorm:sem:sql.ast.condition.flattening}
+        {impl_name main, rule pgorm:sem:sql.ast.select.union}
     )}
     {id sql.ddl, covered_rules (
         pgorm:req:sql.ddl
@@ -4057,9 +4061,9 @@ impl_evidence (
         pgorm:req:sql.ddl.foreign-key
         pgorm:req:sql.ddl.index-create
         pgorm:req:sql.ddl.index-drop
-        pgorm:sem:sql.ddl.panics
         pgorm:req:sql.ddl.type-alter-drop
         pgorm:req:sql.ddl.type-enum
+        pgorm:sem:sql.ddl.panics
     ), covered_claims (
         {impl_name main, rule pgorm:req:sql.ddl}
         {impl_name main, rule pgorm:req:sql.ddl.alter-table}
@@ -4071,85 +4075,85 @@ impl_evidence (
         {impl_name main, rule pgorm:req:sql.ddl.foreign-key}
         {impl_name main, rule pgorm:req:sql.ddl.index-create}
         {impl_name main, rule pgorm:req:sql.ddl.index-drop}
-        {impl_name main, rule pgorm:sem:sql.ddl.panics}
         {impl_name main, rule pgorm:req:sql.ddl.type-alter-drop}
         {impl_name main, rule pgorm:req:sql.ddl.type-enum}
+        {impl_name main, rule pgorm:sem:sql.ddl.panics}
     )}
     {id sql.render, covered_rules (
         pgorm:def:sql.render
+        pgorm:def:sql.render.ddl.types
+        pgorm:def:sql.render.operators
+        pgorm:def:sql.render.precedence
+        pgorm:def:sql.render.value-literals
+        pgorm:def:sql.render.writer
         pgorm:req:sql.render.condition-chain
         pgorm:req:sql.render.cte
         pgorm:req:sql.render.custom-expr
         pgorm:req:sql.render.ddl.enum-type
-        pgorm:sem:sql.render.ddl.extension
-        pgorm:def:sql.render.ddl.types
-        pgorm:sem:sql.render.empty-in
         pgorm:req:sql.render.ident-quoting
-        pgorm:sem:sql.render.inject
         pgorm:req:sql.render.insert
         pgorm:req:sql.render.joins
-        pgorm:sem:sql.render.locking
         pgorm:req:sql.render.on-conflict
-        pgorm:def:sql.render.operators
         pgorm:req:sql.render.param-vs-inline
         pgorm:req:sql.render.parens
         pgorm:req:sql.render.placeholders
-        pgorm:def:sql.render.precedence
         pgorm:req:sql.render.returning
         pgorm:req:sql.render.select-order
         pgorm:req:sql.render.string-escape
         pgorm:req:sql.render.subquery
         pgorm:req:sql.render.update-delete
-        pgorm:def:sql.render.value-literals
         pgorm:req:sql.render.window
-        pgorm:def:sql.render.writer
+        pgorm:sem:sql.render.ddl.extension
+        pgorm:sem:sql.render.empty-in
+        pgorm:sem:sql.render.inject
+        pgorm:sem:sql.render.locking
     ), covered_claims (
         {impl_name main, rule pgorm:def:sql.render}
+        {impl_name main, rule pgorm:def:sql.render.ddl.types}
+        {impl_name main, rule pgorm:def:sql.render.operators}
+        {impl_name main, rule pgorm:def:sql.render.precedence}
+        {impl_name main, rule pgorm:def:sql.render.value-literals}
+        {impl_name main, rule pgorm:def:sql.render.writer}
         {impl_name main, rule pgorm:req:sql.render.condition-chain}
         {impl_name main, rule pgorm:req:sql.render.cte}
         {impl_name main, rule pgorm:req:sql.render.custom-expr}
         {impl_name main, rule pgorm:req:sql.render.ddl.enum-type}
-        {impl_name main, rule pgorm:sem:sql.render.ddl.extension}
-        {impl_name main, rule pgorm:def:sql.render.ddl.types}
-        {impl_name main, rule pgorm:sem:sql.render.empty-in}
         {impl_name main, rule pgorm:req:sql.render.ident-quoting}
-        {impl_name main, rule pgorm:sem:sql.render.inject}
         {impl_name main, rule pgorm:req:sql.render.insert}
         {impl_name main, rule pgorm:req:sql.render.joins}
-        {impl_name main, rule pgorm:sem:sql.render.locking}
         {impl_name main, rule pgorm:req:sql.render.on-conflict}
-        {impl_name main, rule pgorm:def:sql.render.operators}
         {impl_name main, rule pgorm:req:sql.render.param-vs-inline}
         {impl_name main, rule pgorm:req:sql.render.parens}
         {impl_name main, rule pgorm:req:sql.render.placeholders}
-        {impl_name main, rule pgorm:def:sql.render.precedence}
         {impl_name main, rule pgorm:req:sql.render.returning}
         {impl_name main, rule pgorm:req:sql.render.select-order}
         {impl_name main, rule pgorm:req:sql.render.string-escape}
         {impl_name main, rule pgorm:req:sql.render.subquery}
         {impl_name main, rule pgorm:req:sql.render.update-delete}
-        {impl_name main, rule pgorm:def:sql.render.value-literals}
         {impl_name main, rule pgorm:req:sql.render.window}
-        {impl_name main, rule pgorm:def:sql.render.writer}
+        {impl_name main, rule pgorm:sem:sql.render.ddl.extension}
+        {impl_name main, rule pgorm:sem:sql.render.empty-in}
+        {impl_name main, rule pgorm:sem:sql.render.inject}
+        {impl_name main, rule pgorm:sem:sql.render.locking}
     )}
     {id sql.token, covered_rules (
         pgorm:def:sql.token
-        pgorm:sem:sql.token.limits
         pgorm:req:sql.token.quoted
-        pgorm:thm:sql.token.roundtrip
         pgorm:req:sql.token.scan
         pgorm:req:sql.token.space
-        pgorm:sem:sql.token.unquote
         pgorm:req:sql.token.word
+        pgorm:sem:sql.token.limits
+        pgorm:sem:sql.token.unquote
+        pgorm:thm:sql.token.roundtrip
     ), covered_claims (
         {impl_name main, rule pgorm:def:sql.token}
-        {impl_name main, rule pgorm:sem:sql.token.limits}
         {impl_name main, rule pgorm:req:sql.token.quoted}
-        {impl_name main, rule pgorm:thm:sql.token.roundtrip}
         {impl_name main, rule pgorm:req:sql.token.scan}
         {impl_name main, rule pgorm:req:sql.token.space}
-        {impl_name main, rule pgorm:sem:sql.token.unquote}
         {impl_name main, rule pgorm:req:sql.token.word}
+        {impl_name main, rule pgorm:sem:sql.token.limits}
+        {impl_name main, rule pgorm:sem:sql.token.unquote}
+        {impl_name main, rule pgorm:thm:sql.token.roundtrip}
     )}
     {id sql.value, covered_rules (
         pgorm:def:sql.types
@@ -4158,12 +4162,12 @@ impl_evidence (
         pgorm:def:sql.types.opers
         pgorm:def:sql.types.table-ref
         pgorm:def:sql.value
-        pgorm:sem:sql.value.accessor-panics
         pgorm:def:sql.value.array
         pgorm:def:sql.value.conversions
-        pgorm:sem:sql.value.render
         pgorm:def:sql.value.tuple
         pgorm:def:sql.value.value-type
+        pgorm:sem:sql.value.accessor-panics
+        pgorm:sem:sql.value.render
     ), covered_claims (
         {impl_name main, rule pgorm:def:sql.types}
         {impl_name main, rule pgorm:def:sql.types.column-ref}
@@ -4171,12 +4175,12 @@ impl_evidence (
         {impl_name main, rule pgorm:def:sql.types.opers}
         {impl_name main, rule pgorm:def:sql.types.table-ref}
         {impl_name main, rule pgorm:def:sql.value}
-        {impl_name main, rule pgorm:sem:sql.value.accessor-panics}
         {impl_name main, rule pgorm:def:sql.value.array}
         {impl_name main, rule pgorm:def:sql.value.conversions}
-        {impl_name main, rule pgorm:sem:sql.value.render}
         {impl_name main, rule pgorm:def:sql.value.tuple}
         {impl_name main, rule pgorm:def:sql.value.value-type}
+        {impl_name main, rule pgorm:sem:sql.value.accessor-panics}
+        {impl_name main, rule pgorm:sem:sql.value.render}
     )}
     {id sqlmap.acceptance, covered_rules (
         pgorm:req:security.sqlmap.acceptance
@@ -4256,14 +4260,14 @@ impl_evidence (
         {id pgorm:req:conn.pool.statement-cache.listen, version 1}
     )}
     {id statement-interval-value, covered_rules (
+        pgorm:def:sql.value.interval
         pgorm:req:exec.cursor.binding-interval
         pgorm:req:exec.decode.interval
-        pgorm:def:sql.value.interval
         pgorm:sem:sql.value.interval-text
     ), covered_claims (
+        {impl_name main, rule pgorm:def:sql.value.interval}
         {impl_name main, rule pgorm:req:exec.cursor.binding-interval}
         {impl_name main, rule pgorm:req:exec.decode.interval}
-        {impl_name main, rule pgorm:def:sql.value.interval}
         {impl_name main, rule pgorm:sem:sql.value.interval-text}
     )}
     {id table-function-column-defs, covered_rules (
@@ -4303,16 +4307,16 @@ impl_evidence (
         {impl_name main, rule pgorm:req:turso.documentation}
     )}
     {id turso.execution, covered_rules (
-        pgorm:sem:turso.execution
         pgorm:req:turso.parameters
+        pgorm:sem:turso.execution
         pgorm:sem:turso.streaming
     ), covered_claims (
-        {impl_name main, rule pgorm:sem:turso.execution}
         {impl_name main, rule pgorm:req:turso.parameters}
+        {impl_name main, rule pgorm:sem:turso.execution}
         {impl_name main, rule pgorm:sem:turso.streaming}
     ), rule_versions_seen (
-        {id pgorm:sem:turso.execution, version 0}
         {id pgorm:req:turso.parameters, version 0}
+        {id pgorm:sem:turso.execution, version 0}
         {id pgorm:sem:turso.streaming, version 0}
     )}
     {id turso.javascript, covered_rules (

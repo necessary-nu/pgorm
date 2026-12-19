@@ -37,8 +37,8 @@ pgorm-query-derive-internals = { version = "0.2.0", path = "../pgorm-query-deriv
 
 [dev-dependencies]
 pgorm = { path = "../..", features = ["macros", "tests-cfg"] }
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = { version = "1.0.154" }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157" }
 trybuild = "1.0.126"
 
 [features]

@@ -52,7 +52,7 @@ path = "tests/it.rs"
 [workspace.dependencies]
 async-trait = { version = "0.1.92", default-features = false }
 deadpool = { version = "0.13.1", features = ["serde", "rt_tokio_1"] }
-serde = { version = "1.0.229", default-features = false, features = ["derive", "rc"] }
+serde = { version = "1.0.230", default-features = false, features = ["derive", "rc"] }
 tokio = { version = "1.54", features = ["full"] }
 tracing = { version = "0.1.44", default-features = false, features = ["attributes", "log"] }
 pgorm-driver = { path = "crates/pgorm-driver", version = "0.2.0", features = ["with-uuid-1", "with-jiff-1", "with-serde_json-1", "array-impls"] }
@@ -153,7 +153,7 @@ pgorm-sql-macro = { version = "0.2.0", path = "crates/pgorm-sql-macro" }
 prqlc = { git = "https://github.com/necessary-nu/prql.git", rev = "ba66e3a36c5b64872d5624f65c25f46c4afab98a", default-features = false }
 pgorm-query.workspace = true
 strum = { version = "0.28", default-features = false }
-serde_json = { version = "1.0.154", default-features = false, optional = true }
+serde_json = { version = "1.0.157", default-features = false, optional = true }
 uuid = { version = "1.29", default-features = false, optional = true }
 url = { version = "2.5.9", default-features = false }
 thiserror = { version = "2.0", default-features = false }

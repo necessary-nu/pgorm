@@ -50,7 +50,7 @@ fallible-iterator = "0.3.0"
 jiff = { version = "1.1.0", default-features = false, features = ["std"] }
 pgorm-protocol = { path = "../crates/pgorm-protocol", version = "0.2.0" }
 rust_decimal = "1.43.0"
-serde_json = { version = "1.0.154", features = ["raw_value", "float_roundtrip"] }
+serde_json = { version = "1.0.157", features = ["raw_value", "float_roundtrip"] }
 uuid = "1.29.3"
 # Connections: the cancellation pgorm-python's runtime uses, and row streams
 # and COPY's sink.
