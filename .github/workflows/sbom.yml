@@ -1,0 +1,90 @@
+name: software bill of materials
+
+# Each release attaches a CycloneDX document for each thing it distributes:
+# the Rust crates, the Python wheels and the npm packages (SECURITY.md,
+# docs/spec/security.md). A pull request or a push that changes what the
+# documents are generated from writes and validates them too, so a release
+# never finds the generator broken; those runs keep the documents as an
+# artifact and publish nothing.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '**/Cargo.toml'
+      - '**/Cargo.lock'
+      - 'deny.toml'
+      - 'pgorm-python/pyproject.toml'
+      - 'pgorm-python/support.json'
+      - 'pgorm-python/python/pgorm/DEPENDENCIES.json'
+      - 'pgorm-napi/package.json'
+      - 'pgorm-napi/support.json'
+      - 'pgorm-napi/notices/DEPENDENCIES.json'
+      - 'security/release/**'
+      - 'SECURITY.md'
+      - '.github/workflows/sbom.yml'
+  pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sbom-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'release' }}
+
+jobs:
+  generate:
+    name: Software bill of materials
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CARGO_TERM_COLOR: never
+    steps:
+      # On a release this is the commit the release's tag names.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.14'
+      - name: Prepare Rust and uv
+        run: |
+          python -m pip install 'uv'
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Test the generator, the policy and this workflow
+        run: env PYTHONPATH=security/release python -m unittest discover -s security/release/tests -v
+      - name: Write the documents and validate them against CycloneDX 1.6
+        run: |
+          uv run --no-project --with 'cyclonedx-python-lib[json-validation]' \
+            python security/release/sbom.py write target/sbom --schema
+      - name: Retain the documents
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-${{ github.run_id }}
+          path: target/sbom/
+          if-no-files-found: error
+          retention-days: 14
+
+  attach:
+    name: Attach to the release
+    if: github.event_name == 'release'
+    needs: generate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # to add the documents to the release's assets
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sbom-${{ github.run_id }}
+          path: sbom
+      - name: Upload the documents as the release's assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" sbom/*.cdx.json --clobber
