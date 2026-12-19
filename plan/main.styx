@@ -23424,7 +23424,7 @@ children (
 
             {
                 id personal-data.declare
-                title "Subjects, processing activities and categories of personal data are declared once as types (Subject, Activity, PersonalData), a field names its category with #[pgorm(personal = ..)], its subject found by its row's subject column or by of, and what the declarations cannot mean does not compile"
+                title "Subjects, processing activities, holds, a classification scheme and personal and classified categories are declared once as types (Subject, Activity, Hold, Classification, PersonalData, ClassifiedData), a field names its category with #[pgorm(personal = ..)] or #[pgorm(classified = ..)], its subject found by its row's subject column or by of, and what the declarations cannot mean does not compile"
                 kind @feat
                 implements {
                     main (
@@ -23436,15 +23436,25 @@ children (
                         [spec:pgorm:req:personal.opt-out]
                         [spec:pgorm:req:personal.checks]
                         [spec:pgorm:def:personal.as-data]
+                        [spec:pgorm:def:personal.hold]
+                        [spec:pgorm:def:personal.classification]
+                        [spec:pgorm:def:personal.classified]
                     )
                 }
-                deps (personal-data.spec)
+                deps (personal-data.spec personal-data.regimes-spec)
                 log (
                     {
                         at 2026-11-28T03:58:39.72226Z
                         author "brendan@necessary.nu"
                         kind @blocker
                         text "Held for the operator's go-ahead. 2026-11-26, operator: \"I would say wbs and spec up the personal-data item, but we're not going to build it right away.\" Every other personal-data build node depends on this one, so this blocker holds the chain. Clear it with an unblock note only when the operator says to build. Open before then: whether the generated functions are SECURITY DEFINER only or also offer SECURITY INVOKER; whether export and erase refuse when the database's layer differs from the code (PersonalError::Drift, as specified) or run anyway; whether `of` may name two subjects for data relating to both people; and endorsing python-class-models, which personal-data.python-classes depends on."
+                    }
+
+                    {
+                        at 2026-12-19T12:42:27.493029Z
+                        author "brendan@necessary.nu"
+                        kind @note
+                        text "2026-12-19: the spec was rewritten under personal-data.regimes-spec as a core no law shapes plus regimes. The blocker above still holds, and nothing builds until the operator says so. Open questions as they now stand: (1) generated functions SECURITY DEFINER only, or a SECURITY INVOKER option; (2) export/erase refusing on drift (PersonalError::Drift, as specified) or running anyway; (3) whether `of` may name two subjects for data relating to both people; (4) endorsing python-class-models, which personal-data.python-classes depends on; (5) whether opt-outs and restrictions (personal-data.opt-outs) come into the first build or follow it; (6) for personal-data.component-security, whether necessary-nu is a CRA manufacturer or steward of pgorm."
                     }
                 )
             }
@@ -23461,7 +23471,7 @@ children (
 
             {
                 id personal-data.database
-                title "The inventory generates its database layer, a catalog, classified column comments and SECURITY DEFINER export and erase functions pseudonymising by a key they are passed, frozen into a migration file whose digest the drift test holds to the declarations"
+                title "The inventory generates its database layer, a catalog holding each regime's facts as data, classified column comments and SECURITY DEFINER export and erase functions pseudonymising by a key they are passed, no regime writing SQL, frozen into a migration file whose digest the drift test holds to the declarations"
                 kind @feat
                 implements {
                     main (
@@ -23473,9 +23483,10 @@ children (
                         [spec:pgorm:req:personal.function-security]
                         [spec:pgorm:req:personal.frozen]
                         [spec:pgorm:req:personal.drift]
+                        [spec:pgorm:req:personal.regime-sql]
                     )
                 }
-                deps (personal-data.inventory)
+                deps (personal-data.regimes)
             }
 
             {
@@ -23497,7 +23508,7 @@ children (
 
             {
                 id personal-data.masking
-                title "A personal field keeps its type and is masked as <personal> only in text pgorm writes: the Model's and ActiveModel's Debug, Values and statements through redact's Value::Redacted, scrubbed errors, and pgorm's logs and metrics"
+                title "A personal or classified field keeps its type and is masked as <personal> or <classified> only in text pgorm writes: the Model's and ActiveModel's Debug, Values and statements through redact's Value::Redacted, scrubbed errors, and pgorm's logs and metrics"
                 kind @feat
                 implements {
                     main (
@@ -23513,17 +23524,17 @@ children (
 
             {
                 id personal-data.retention
-                title "The generated sweep erases each timed category's fields once its period from the row's clock has passed, a batch at a time, and Inventory::records writes the database's share of the Art. 30 record from the activities and categories"
+                title "The generated sweep erases each timed category's fields, personal and classified, once its period from the row's clock has passed, a batch at a time, and Inventory::report writes the inventory as data no law shapes, the evidence a regime's reports are computed from"
                 kind @feat
                 implements {
-                    main ([spec:pgorm:sem:personal.sweep] [spec:pgorm:req:personal.records])
+                    main ([spec:pgorm:sem:personal.sweep] [spec:pgorm:req:personal.report])
                 }
                 deps (personal-data.api)
             }
 
             {
                 id personal-data.anonymizer
-                title "Inventory::anonymizer_file writes PostgreSQL Anonymizer security labels for personal columns into an optional migration file of its own, held to the declarations by check_frozen_anonymizer"
+                title "Inventory::anonymizer_file writes PostgreSQL Anonymizer security labels for personal and classified columns into an optional migration file of its own, held to the declarations by check_frozen_anonymizer"
                 kind @feat
                 implements {
                     main ([spec:pgorm:req:personal.anonymizer])
@@ -23533,22 +23544,31 @@ children (
 
             {
                 id personal-data.bindings
-                title "pgorm-bindings declares subjects, activities and categories, lowers a declared model's personal columns into its TableShape, offers Rust's inventory over declared models and registered entities, and masks personal fields in a record's text, once for both bindings"
+                title "pgorm-bindings declares subjects, activities, holds, schemes and personal and classified categories with each regime's facts, compiles pgorm's regimes in and takes regimes written in the host language, lowers a declared model's columns into its TableShape, offers Rust's inventory over declared models and registered entities, and masks those fields in a record's text, once for both bindings"
                 kind @feat
                 implements {
-                    main ([spec:pgorm:req:bindings.personal-data] [spec:pgorm:req:bindings.personal-inventory] [spec:pgorm:req:bindings.personal-masking])
+                    main (
+                        [spec:pgorm:req:bindings.personal-data]
+                        [spec:pgorm:req:bindings.personal-inventory]
+                        [spec:pgorm:req:bindings.personal-masking]
+                        [spec:pgorm:req:bindings.personal-regimes]
+                    )
                 }
                 deps (
                     personal-data.api
                     personal-data.masking
                     personal-data.retention
                     personal-data.anonymizer
+                    personal-data.access-record
+                    personal-data.gdpr
+                    personal-data.ccpa
+                    personal-data.app
                 )
             }
 
             {
                 id personal-data.python
-                title "Python declares personal data in today's object form (pgorm.Subject[T] subclasses, pgorm.Activity, pgorm.PersonalData, Column(subject=.., personal=..)) and runs pgorm.personal.Inventory, a record's repr masking its personal fields"
+                title "Python declares personal and classified data in today's object form (pgorm.Subject[T] subclasses, pgorm.Classification, pgorm.Activity, pgorm.Hold, pgorm.PersonalData, pgorm.ClassifiedData, each regime's facts by its keyword, Column(subject=.., personal=.., classified=..)) and runs pgorm.personal.Inventory under its regimes, a record's repr masking those fields"
                 kind @feat
                 implements {
                     python ([spec:pgorm:req:python.personal-data])
@@ -23558,7 +23578,7 @@ children (
 
             {
                 id personal-data.napi
-                title "JavaScript declares personal data in today's object form (subject(), activity(), personalData(), column(kind, { subject, personal })) and runs personal.inventory, typed by TypeScript, a record's inspection masking its personal fields"
+                title "JavaScript declares personal and classified data in today's object form (subject(), classification(), activity(), hold(), personalData(), classifiedData(), each regime's facts by its property, column(kind, { subject, personal, classified })) and runs personal.inventory under its regimes, typed by TypeScript, a record's inspection masking those fields"
                 kind @feat
                 implements {
                     javascript ([spec:pgorm:req:napi.personal-data])
@@ -23585,6 +23605,127 @@ children (
                 }
                 deps (personal-data.napi napi.terse-models)
             }
+
+            {
+                id personal-data.regimes-spec
+                title "docs/spec/personal-data.md is rewritten as a core no law shapes, with classified data, holds, a program's classification scheme, a neutral inventory report, the access record and the regime interface, and personal-gdpr.md, personal-ccpa.md and personal-app.md specify pgorm's first-party regimes, the bindings' rules following"
+                kind @docs
+                deps (personal-data.spec)
+                log (
+                    {
+                        at 2026-12-19T12:42:27.302295Z
+                        author "brendan@necessary.nu"
+                        kind @decision
+                        text "Choices made while rewriting the spec, each with why. (1) The core keeps what every law reads alike: subjects, activities (purposes, recipients, and countries as ISO 3166-1 codes, since which country is a transfer depends on the law), categories, retention, erasure, export, sweep, masking, catalog, drift and Anonymizer. Each law's vocabulary moves to its regime: lawful basis, special/sensitive kinds, hold grounds, transfer safeguards, Records. (2) A hold is now a declared type (#[derive(Hold)]), a reason plus the category's period. Each regime adds its ground or exception on it, so one hold maps to Art. 17(3), §1798.105(d) and APP 11.2 at once. (3) Classified data: #[derive(ClassifiedData)] + #[pgorm(classified = ..)] for data with no subject. It gets the sweep, masking (<classified>), the catalog, comments, the access record and Anonymizer, but no export, no erasure and no regime facts. The program declares its own classification scheme as a #[derive(Classification)] enum ranked in order (ISO 27001 5.12), and comments carry the level (5.13). A level is optional, but completeness() reports a gap when some categories are levelled and others are not. (4) Regime facts: Under<R> gives JSON. *Def holds a regime-name → JSON map. The catalog holds one facts jsonb per declaration, keyed by regime, for the inventory's regimes only. Regimes never write SQL (personal.regime-sql), so DEFINER functions are the same under every regime. (5) Inventory::<(Gdpr, Ccpa)> bounds entity::<E>() over tuples of categories, activities, holds and regimes. Probed in a throwaway example: it compiles, collects facts at run time, and a missing Under<Ccpa> reports \"`Teaching` declares no facts of the regime `Ccpa`\" via on_unimplemented on the leaf. That only works if no impl on the path is #[diagnostic::do_not_recommend]; with one, rustc stops at the tuple. Regimes carry facts on activities, personal categories and holds only; subjects and classified categories carry none (orphan rules forbid a regime's blanket impl for \"no facts needed\"). (6) Every regime derive given no keys still declares facts, so a gdpr::Category with neither special nor criminal is the record that it was reviewed. GDPR adds Art. 10 criminal data. UkGdpr reads #[uk_gdpr] over #[gdpr], adding Art. 6(1)(ea) recognised legitimate interests (in force 5 February 2026) and UK transfer tools (IDTA, Addendum). (7) portable (Art. 20) moved out of the core export into gdpr::portable. The core export carries each declaration's facts for regimes to read. (8) Access record: pgAudit object audit with column-level SELECT/INSERT/UPDATE grants plus table DELETE to a non-login role, in an optional frozen file. verify reports a missing extension, a wrong pgaudit.role, a login-capable role, and log_parameter on. Server-side because only the server sees every read. Triggers see none. pgAudit's README confirms column-level narrowing for SELECT and UPDATE; INSERT is unconfirmed and the spec requires a live test. (9) Bindings: first-party regimes compile in through pgorm-bindings. A host-language regime is an object of name, readFacts and check over the report, and its facts are plain JSON. (10) personal.records was removed and personal.report replaces it on personal-data.retention."
+                    }
+
+                    {
+                        at 2026-12-19T12:42:48.378291Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
+            }
+
+            {
+                id personal-data.regimes
+                title "A regime is a crate adding its facts to activities, personal categories and holds through Under<R>, carried as JSON in the declarations' data form, and Inventory::<(Gdpr, Ccpa)> refuses at compile time an entity reaching a declaration without a regime's facts, each regime's own checks run at build, several applying independently"
+                kind @feat
+                implements {
+                    main (
+                        [spec:pgorm:def:personal.regime]
+                        [spec:pgorm:def:personal.regime-facts]
+                        [spec:pgorm:req:personal.regime-checks]
+                        [spec:pgorm:def:personal.regime-reports]
+                        [spec:pgorm:sem:personal.regimes-several]
+                    )
+                }
+                deps (personal-data.inventory)
+            }
+
+            {
+                id personal-data.access-record
+                title "Inventory::access_record_file grants a non-login role pgAudit's object-audit privileges on exactly the personal and classified columns in an optional frozen migration of its own, and verify reports pgAudit missing, the role misconfigured or parameter logging on, a live test proving what is and is not recorded"
+                kind @feat
+                implements {
+                    main ([spec:pgorm:req:personal.access-record])
+                }
+                deps (personal-data.api)
+            }
+
+            {
+                id personal-data.gdpr
+                title "pgorm-gdpr's Gdpr and UkGdpr regimes declare lawful bases, Art. 9 and Art. 10 data and their conditions, Art. 17(3) grounds and Chapter V transfers, refuse what those cannot mean at compile time, and write the Art. 30(1) record and an export's portable fields"
+                kind @feat
+                implements {
+                    main (
+                        [spec:pgorm:def:gdpr.regime]
+                        [spec:pgorm:def:gdpr.activity]
+                        [spec:pgorm:def:gdpr.category]
+                        [spec:pgorm:def:gdpr.hold]
+                        [spec:pgorm:req:gdpr.checks]
+                        [spec:pgorm:req:gdpr.records]
+                        [spec:pgorm:req:gdpr.portable]
+                    )
+                }
+                deps (personal-data.regimes personal-data.api personal-data.retention)
+            }
+
+            {
+                id personal-data.ccpa
+                title "pgorm-ccpa's Ccpa regime declares business and commercial purposes, sale and sharing, recipients' kinds, §1798.140 categories and sensitive personal information and §1798.105(d) exceptions, refuses what those cannot mean at compile time, and writes the disclosures with each category's retention"
+                kind @feat
+                implements {
+                    main (
+                        [spec:pgorm:def:ccpa.regime]
+                        [spec:pgorm:def:ccpa.activity]
+                        [spec:pgorm:def:ccpa.category]
+                        [spec:pgorm:def:ccpa.hold]
+                        [spec:pgorm:req:ccpa.checks]
+                        [spec:pgorm:req:ccpa.disclosures]
+                    )
+                }
+                deps (personal-data.regimes personal-data.api personal-data.retention)
+            }
+
+            {
+                id personal-data.app
+                title "pgorm-app's Apps regime declares APP 6 purposes, direct marketing, APP 8 overseas disclosure, automated decisions, s 6(1) sensitive information and its collection, and APP 11.2 retention reasons, refuses what those cannot mean at compile time, and writes the APP 1 privacy policy's facts"
+                kind @feat
+                implements {
+                    main (
+                        [spec:pgorm:def:app.regime]
+                        [spec:pgorm:def:app.activity]
+                        [spec:pgorm:def:app.category]
+                        [spec:pgorm:def:app.hold]
+                        [spec:pgorm:req:app.checks]
+                        [spec:pgorm:req:app.policy]
+                    )
+                }
+                deps (personal-data.regimes personal-data.api personal-data.retention)
+            }
+
+            {
+                id personal-data.opt-outs
+                title "Opt-outs and restrictions of processing are specified and built: a statement names the activity it runs for, and a subject who opted out of it or restricted it (CCPA's opt-out of sale and sharing and limit on sensitive data's use, APP 7's direct-marketing opt-out, GDPR Art. 18 and 21) is filtered or refused, likely on the scopes machinery"
+                kind @feat
+                deps (personal-data.regimes personal-data.api)
+            }
+
+            {
+                id personal-data.component-security
+                title "pgorm as a component meets what the CRA and ISO/IEC 27001 supplier assessments ask of it: an SBOM generated in CI for the crates, the wheel and the npm package, a vulnerability-handling policy, a stated support period, and a secure-development statement pointing at the sqlmap and generative campaigns and cargo-deny"
+                kind @ci
+                log (
+                    {
+                        at 2026-12-19T12:42:03.036719Z
+                        author "brendan@necessary.nu"
+                        kind @blocker
+                        text "Held for the operator's go-ahead, filed with the personal-data regimes rewrite (2026-12-19) and not to start before the operator says so. Open: whether necessary-nu is a CRA manufacturer of pgorm (it distributes the wheel and the npm package) or an open-source software steward, or neither, which is the operator's legal call and decides which CRA obligations apply. CRA reporting obligations (Art. 14) have applied since 11 September 2026, the rest from 11 December 2027. SECURITY.md exists; no SBOM is generated in CI today."
+                    }
+                )
+            }
         )
         log (
             {
@@ -23592,6 +23733,13 @@ children (
                 author "brendan@necessary.nu"
                 kind @decision
                 text "2026-11-26, operator, in order: \"how can we mark a column as PII for GDPR compliance?\"; \"We need a more detailed answer for GDPR compliance. An attempt in Drizzle looks like this (and I hate it)\" (every column tagged, NOT_PII included, subject, retention and purposes repeated as strings per column); of a row-level policy, \"Declaring it on a model isn't necessary useful; often it's just an individual field\"; \"okay but can we achieve this at a database level, or can this only be in pgorm\" (answered: both, the code the source of truth and pgorm generating the database side into frozen migrations); \"your js proposals are good; but still don't quite answer the gdpr pile\" (answered: subjects, activities and categories declared once in one privacy module, the field naming only its category); then \"I would say wbs and spec up the personal-data item, but we're not going to build it right away.\" So this container is planned and specified only; no build node starts without the operator's go-ahead."
+            }
+
+            {
+                at 2026-12-19T12:42:27.03055Z
+                author "brendan@necessary.nu"
+                kind @decision
+                text "2026-12-19, operator, asked where the GDPR work stood: \"Well before we do that, let's consider SOC2, CRA, etc. Or CCPA or the Australian Privacy Principles; we may want to make this pluggable with external crates?\" They were proposed: a core that no law shapes; regimes as crates adding facts, checks and reports but never SQL; GDPR (with the UK GDPR), CCPA and the APPs as first-party regimes; SOC 2 and the CRA widening the core with classified data and an access record; the CRA component work as its own item. The operator answered \"sounds good, and also is ISO 27001 and/or 9001 relevant\". Answered: ISO 27001 is relevant as SOC 2 is, with Annex A 5.12/5.13 classification and labelling (a classification scheme the program declares, its levels its own), 8.10 deletion, 8.11 masking, 8.15 logging and 8.33 test data, and ISO/IEC 27701:2025 as a standalone privacy standard the neutral report serves; ISO 9001 is not relevant. Delivered by personal-data.regimes-spec. The build stays held."
             }
         )
     }
