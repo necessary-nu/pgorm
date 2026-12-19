@@ -163,8 +163,8 @@ pub enum Stock {
     Empty,
 }
 
-// [spec:pgorm:def:macros.derive+9/test]    every derive in the catalogue is reachable and wired up
-// [spec:pgorm:req:macros.derive.names+4/test]    each derive by its name through the prelude, glob-imported by both its paths and beside the crate root's glob
+// [spec:pgorm:def:macros.derive+10/test]    every derive in the catalogue is reachable and wired up
+// [spec:pgorm:req:macros.derive.names+5/test]    each derive by its name through the prelude, glob-imported by both its paths and beside the crate root's glob
 #[test]
 fn the_whole_derive_catalogue_is_exposed() {
     // Entity-side derives: the composite, and `Entity` on a hand-written

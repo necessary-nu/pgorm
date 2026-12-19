@@ -128,7 +128,8 @@ pub struct UniqueKey {
 // [spec:pgorm:def:entity.traits+5]
 // [spec:pgorm:req:entity.traits.crud+6]
 // [spec:pgorm:req:scope.compile+1]
-pub trait Entity: EntityName + EntityScopes {
+// [spec:pgorm:def:personal.as-data]
+pub trait Entity: EntityName + EntityScopes + crate::personal::EntityPersonal {
     #[allow(missing_docs)]
     type Model: Model<Entity = Self> + FromQueryResult;
 

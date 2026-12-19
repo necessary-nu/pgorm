@@ -19,7 +19,7 @@ use super::{
 };
 use crate::{
     Column, ColumnDef, DisjointTable, Entity, Error, Iterable, PrimaryKey, PrimaryKeyToColumn,
-    Relation, RelationDef, executor::result_name::derived_name,
+    Relation, RelationDef, executor::result_name::derived_name, personal::EntityPersonal,
 };
 
 /// One column of a [`TableShape`]: its name and its definition, which says
@@ -242,6 +242,11 @@ pub struct TableShape {
     pub(crate) without_overlaps: bool,
     pub(crate) unique_keys: Vec<ShapeKey>,
     pub(crate) relations: Vec<ShapeRelation>,
+    /// Whether the table says it holds nothing personal beyond its links to
+    /// subjects.
+    pub(crate) no_personal_data: bool,
+    /// Whether the table says it is gated.
+    pub(crate) gated: bool,
 }
 
 impl fmt::Debug for TableShape {
@@ -256,6 +261,8 @@ impl fmt::Debug for TableShape {
             .field("without_overlaps", &self.without_overlaps)
             .field("unique_keys", &self.unique_keys)
             .field("relations", &relations)
+            .field("no_personal_data", &self.no_personal_data)
+            .field("gated", &self.gated)
             .finish()
     }
 }
@@ -286,14 +293,18 @@ impl TableShape {
             without_overlaps: false,
             unique_keys: Vec::new(),
             relations: Vec::new(),
+            no_personal_data: false,
+            gated: false,
         })
     }
 
     /// `E`'s table: its columns, primary key, unique keys, the belongs-to
     /// relations of `E::Relation` and its comment, as
     /// [`create_table_from_entity`](crate::Schema::create_table_from_entity)
-    /// reads them.
+    /// reads them, and what it declares of personal data: each column's
+    /// part, and whether it says `no_personal_data` or `gated`.
     // [spec:pgorm:sem:schema.from-shape]
+    // [spec:pgorm:def:personal.as-data]
     pub fn of<E: Entity>() -> Self {
         Self::of_entity(E::default())
     }
@@ -343,6 +354,8 @@ impl TableShape {
             without_overlaps: E::PrimaryKey::without_overlaps(),
             unique_keys,
             relations,
+            no_personal_data: <E as EntityPersonal>::NO_PERSONAL_DATA,
+            gated: <E as EntityPersonal>::GATED,
         }
     }
 
@@ -441,6 +454,38 @@ impl TableShape {
         Ok(self)
     }
 
+    /// The table, saying it links a subject and holds nothing personal
+    /// beyond the link: an entity's `#[pgorm(no_personal_data)]`.
+    #[must_use]
+    // [spec:pgorm:def:personal.as-data]
+    // [spec:pgorm:req:personal.no-personal-data]
+    pub fn no_personal_data(mut self) -> Self {
+        self.no_personal_data = true;
+        self
+    }
+
+    /// The table, gated though none of its categories' activities is: an
+    /// entity's `#[pgorm(gated)]`.
+    #[must_use]
+    // [spec:pgorm:def:personal.as-data]
+    // [spec:pgorm:def:personal.gate]
+    pub fn gated(mut self) -> Self {
+        self.gated = true;
+        self
+    }
+
+    /// Whether the table says it holds no personal data, as
+    /// [`no_personal_data`](Self::no_personal_data) says it.
+    pub fn declares_no_personal_data(&self) -> bool {
+        self.no_personal_data
+    }
+
+    /// Whether the table says it is gated, as [`gated`](Self::gated) says
+    /// it.
+    pub fn declares_gated(&self) -> bool {
+        self.gated
+    }
+
     /// The table with a comment of its own, which
     /// `create_comments_from_shape` writes first.
     #[must_use]
@@ -510,6 +555,8 @@ impl TableShape {
             without_overlaps: table.without_overlaps,
             unique_keys: table.unique_keys.clone(),
             relations: Vec::new(),
+            no_personal_data: false,
+            gated: false,
         }
     }
 

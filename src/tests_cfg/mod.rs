@@ -18,6 +18,7 @@ pub mod indexes;
 pub mod listing;
 pub mod loan_exhibit;
 pub mod lunch_set;
+pub mod personal;
 pub mod photo;
 pub mod post;
 pub mod rust_keyword;

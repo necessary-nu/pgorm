@@ -49,6 +49,12 @@ path = "src/lib.rs"
 name = "it"
 path = "tests/it.rs"
 
+# Code nothing reaches fails the build, the tests' included, so a test
+# cannot compute a value and leave it unread.
+[lints.rust]
+dead_code = "deny"
+unused_variables = "deny"
+
 [workspace.dependencies]
 async-trait = { version = "0.1.92", default-features = false }
 deadpool = { version = "0.13.1", features = ["serde", "rt_tokio_1"] }

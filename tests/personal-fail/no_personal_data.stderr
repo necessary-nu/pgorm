@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: `login` says `no_personal_data` and holds `address`, personal in `nulled`
+  --> tests/personal-fail/no_personal_data.rs:12:17
+   |
+12 |         #[pgorm(personal = pgorm::tests_cfg::personal::Nulled)]
+   |                 ^^^^^^^^ evaluation of `login::_` failed here

@@ -90,6 +90,7 @@ mod executor;
 pub mod guide;
 /// Holds types and methods to perform metric collection
 pub mod metric;
+pub mod personal;
 // The module documents itself. A second doc comment here would not merely
 // duplicate the first line of it: an outer attribute on the `mod` item makes
 // rustdoc resolve the whole merged doc in *this* scope, where none of the
@@ -117,7 +118,7 @@ pub use pgorm_driver::row::RowIndex;
 /// trait live in different namespaces, and one `use` brings both.
 /// `SqlName` and `StaticName` arrive through that glob too, `entity` pairing
 /// the traits with pgorm-macros' derives.
-// [spec:pgorm:req:macros.derive.names+4]
+// [spec:pgorm:req:macros.derive.names+5]
 // [spec:pgorm:def:disjoint.declare+5]
 // [spec:pgorm:def:disjoint.one-of+4]
 #[cfg(feature = "macros")]

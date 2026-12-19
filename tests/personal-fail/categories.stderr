@@ -1,0 +1,23 @@
+error[E0080]: evaluation panicked: `note.body` is personal in `pgorm::tests_cfg::personal::NotACategory`, which is not a `PersonalData` category: derive `PersonalData` on it
+  --> tests/personal-fail/categories.rs:10:17
+   |
+10 |         #[pgorm(personal = pgorm::tests_cfg::personal::NotACategory)]
+   |                 ^^^^^^^^ evaluation of `note::_` failed here
+
+error[E0080]: evaluation panicked: `note.token` is personal in `token`, a classified category: a personal field names a `PersonalData` category, and a classified one is `classified = ..`
+  --> tests/personal-fail/categories.rs:12:17
+   |
+12 |         #[pgorm(personal = pgorm::tests_cfg::personal::Token)]
+   |                 ^^^^^^^^ evaluation of `note::_` failed here
+
+error[E0080]: evaluation panicked: `note.secret` is classified in `nulled`, a `PersonalData` category: a classified field names a `ClassifiedData` category, and a personal one is `personal = ..`
+  --> tests/personal-fail/categories.rs:14:17
+   |
+14 |         #[pgorm(classified = pgorm::tests_cfg::personal::Nulled)]
+   |                 ^^^^^^^^^^ evaluation of `note::_` failed here
+
+error[E0080]: evaluation panicked: `note.hash` is classified in `pgorm::tests_cfg::personal::NotACategory`, which is not a `ClassifiedData` category: derive `ClassifiedData` on it
+  --> tests/personal-fail/categories.rs:16:17
+   |
+16 |         #[pgorm(classified = pgorm::tests_cfg::personal::NotACategory)]
+   |                 ^^^^^^^^^^ evaluation of `note::_` failed here

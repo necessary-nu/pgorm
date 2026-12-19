@@ -23,7 +23,7 @@ use proc_macro::TokenStream;
 #[cfg(feature = "derive")]
 use syn::{DeriveInput, Error, parse_macro_input};
 
-// [spec:pgorm:def:macros.derive+9]
+// [spec:pgorm:def:macros.derive+10]
 #[cfg(feature = "derive")]
 mod derives;
 
@@ -183,10 +183,10 @@ mod derives;
 ///
 /// On a struct named neither `Model` nor `Entity` the derive is a compile
 /// error naming both.
-// [spec:pgorm:def:macros.derive+9]
+// [spec:pgorm:def:macros.derive+10]
 // [spec:pgorm:sem:macros.derive.entity-model+10]
 // [spec:pgorm:req:macros.derive.entity-model.reject+5]
-// [spec:pgorm:req:macros.derive.names+4]
+// [spec:pgorm:req:macros.derive.names+5]
 // [spec:pgorm:sem:macros.derive.entity+8]
 #[cfg(feature = "derive")]
 #[doc(alias("DeriveEntityModel", "DeriveEntity"))]
@@ -381,7 +381,7 @@ pub fn derive_into_active_model(input: TokenStream) -> TokenStream {
 ///
 /// assert!(matches!(Tea::db_type().get_column_type(), ColumnType::Enum { .. }));
 /// ```
-// [spec:pgorm:req:macros.derive.names+4]
+// [spec:pgorm:req:macros.derive.names+5]
 #[cfg(feature = "derive")]
 #[doc(alias = "DeriveActiveEnum", alias = "DeriveDisplay")]
 #[proc_macro_derive(ActiveEnum, attributes(pgorm))]
@@ -499,7 +499,7 @@ pub fn derive_active_enum(input: TokenStream) -> TokenStream {
 /// ```
 // [spec:pgorm:def:disjoint.declare+5]
 // [spec:pgorm:sem:disjoint.unkinded+1]
-// [spec:pgorm:req:macros.derive.names+4]
+// [spec:pgorm:req:macros.derive.names+5]
 #[cfg(feature = "derive")]
 #[proc_macro_derive(Disjoint, attributes(pgorm))]
 pub fn derive_disjoint(input: TokenStream) -> TokenStream {
@@ -591,7 +591,7 @@ pub fn derive_disjoint(input: TokenStream) -> TokenStream {
 /// # }
 /// ```
 // [spec:pgorm:def:disjoint.one-of+4]
-// [spec:pgorm:req:macros.derive.names+4]
+// [spec:pgorm:req:macros.derive.names+5]
 #[cfg(feature = "derive")]
 #[proc_macro_derive(OneOf, attributes(pgorm))]
 pub fn derive_one_of(input: TokenStream) -> TokenStream {
@@ -714,7 +714,7 @@ pub fn derive_relation(input: TokenStream) -> TokenStream {
 /// (`use my_migration as pgorm_migration;`) in the module holding the migration or at
 /// the crate root, exactly as `pgorm` itself does. There is no `#[pgorm(crate = ...)]`
 /// override.
-// [spec:pgorm:def:macros.derive+9]
+// [spec:pgorm:def:macros.derive+10]
 #[cfg(feature = "derive")]
 #[doc(alias = "DeriveMigrationName")]
 #[proc_macro_derive(MigrationName)]
@@ -739,7 +739,7 @@ pub fn derive_migration_name(input: TokenStream) -> TokenStream {
 /// a value that was never null: a confusing constraint violation against a `NOT NULL`
 /// column, and silent data loss against a nullable one. The panic message names the
 /// type and carries serde's own error.
-// [spec:pgorm:req:macros.derive.names+4]
+// [spec:pgorm:req:macros.derive.names+5]
 #[cfg(feature = "derive")]
 #[doc(alias = "FromJsonQueryResult")]
 #[proc_macro_derive(JsonValueType)]
@@ -959,6 +959,208 @@ pub fn derive_scope_context(input: TokenStream) -> TokenStream {
         .into()
 }
 
+/// Make a `ValueType` newtype a kind of data subject: each of its values
+/// identifies one person, and a model's field of the type, or an `Option`
+/// of it, is a subject column linking its row to that person, with nothing
+/// written on the field.
+///
+/// `#[pgorm(subject(name = "..", label = "..", layer = ".."))]` names it, by
+/// default the type's name in snake_case, of lowercase letters, digits and
+/// `_` and at most 52 bytes; labels it, by default its name; and names the
+/// schema its generated layer lives in, `pgorm_personal` by default.
+/// `ValueType`'s keys are passed over, as `ValueType` passes over
+/// `subject(..)`.
+///
+/// ```
+/// use pgorm::entity::prelude::*;
+/// use pgorm::personal::Subject;
+///
+/// #[derive(Clone, Copy, Debug, PartialEq, ValueType, Subject)]
+/// #[pgorm(subject(name = "educator", label = "Educators"))]
+/// pub struct EducatorId(pub i64);
+///
+/// assert_eq!(<EducatorId as Subject>::def().label(), "Educators");
+/// ```
+// [spec:pgorm:def:personal.subject]
+#[cfg(feature = "derive")]
+#[proc_macro_derive(Subject, attributes(pgorm))]
+pub fn derive_subject(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    derives::expand_derive_subject(input)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
+/// Make a unit struct a recipient, or a category of recipients, the data is
+/// disclosed to: `kind` is `Processor`, `Controller` or `ThirdParty`, and
+/// `countries` lists the ISO 3166-1 alpha-2 code of each country it
+/// receives or holds the data in, both required; `name` and `label` are
+/// optional.
+///
+/// ```
+/// use pgorm::personal::Recipient;
+///
+/// #[derive(Recipient)]
+/// #[pgorm(kind = Processor, countries = ["AU", "IE"], label = "Cloud hosting")]
+/// pub struct Hosting;
+///
+/// assert_eq!(<Hosting as Recipient>::def().countries(), ["AU", "IE"]);
+/// ```
+// [spec:pgorm:def:personal.recipient]
+#[cfg(feature = "derive")]
+#[proc_macro_derive(Recipient, attributes(pgorm))]
+pub fn derive_recipient(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    derives::expand_derive_recipient(input)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
+/// Make a unit struct a processing activity, and a scope context holding it
+/// and no scope. `purposes`, at least one, `gate`, `opt_out`, `opt_in` or
+/// `none`, and `automated_decisions`, `[]` for none, are required;
+/// `recipients = (A, B)` names the recipients it discloses to,
+/// `when_restricted = continue` keeps it processing a restricted subject's
+/// data, and `processor` says it is performed on a customer's behalf.
+///
+/// ```
+/// use pgorm::personal::{Activity, Gate, Recipient};
+///
+/// #[derive(Recipient)]
+/// #[pgorm(kind = Processor, countries = ["AU"])]
+/// pub struct Mailer;
+///
+/// #[derive(Activity)]
+/// #[pgorm(purposes = ["newsletters"], recipients = (Mailer,), gate = opt_in, automated_decisions = [])]
+/// pub struct Marketing;
+///
+/// assert_eq!(<Marketing as Activity>::GATE, Gate::OptIn);
+/// assert_eq!(<Marketing as Activity>::def().recipients()[0].name(), "mailer");
+/// ```
+// [spec:pgorm:def:personal.activity]
+#[cfg(feature = "derive")]
+#[proc_macro_derive(Activity, attributes(pgorm))]
+pub fn derive_activity(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    derives::expand_derive_activity(input)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
+/// Make a unit struct a hold: a reason a category's fields are kept past a
+/// subject's erasure until their period ends. It takes `name` and `label`.
+///
+/// ```
+/// use pgorm::personal::Hold;
+///
+/// #[derive(Hold)]
+/// #[pgorm(label = "Tax records")]
+/// pub struct TaxRecords;
+///
+/// assert_eq!(<TaxRecords as Hold>::NAME, "tax_records");
+/// ```
+// [spec:pgorm:def:personal.hold]
+#[cfg(feature = "derive")]
+#[proc_macro_derive(Hold, attributes(pgorm))]
+pub fn derive_hold(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    derives::expand_derive_hold(input)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
+/// Make a fieldless enum the program's classification scheme, each variant
+/// a level, ranked in the order written, lowest first. The enum takes
+/// `name`, and each variant `name` and `label`.
+///
+/// ```
+/// use pgorm::personal::Classification;
+///
+/// #[derive(Clone, Copy, Debug, Classification)]
+/// pub enum Level {
+///     Public,
+///     Internal,
+///     #[pgorm(label = "Restricted data")]
+///     Restricted,
+/// }
+///
+/// assert_eq!(Level::Restricted.rank(), 2);
+/// assert_eq!(Level::def().levels()[2].label(), "Restricted data");
+/// ```
+// [spec:pgorm:def:personal.classification]
+#[cfg(feature = "derive")]
+#[proc_macro_derive(Classification, attributes(pgorm))]
+pub fn derive_classification(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    derives::expand_derive_classification(input)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
+/// Make a unit struct a category of personal data, each field naming it
+/// relating to a subject. `activity`, the activity processing it or a
+/// parenthesised list of several, `retain`, `until_erasure` or
+/// `retain(for = years(6), from = <column>)`, and `erase`, `null`,
+/// `replace(<literal>)`, `pseudonymise` or `delete_row`, are required;
+/// `name`, `label`, `hold`, `level` (written `Level::Restricted`), `source`
+/// (`subject`, `derived` or `third_party("..")`) and `anon` are optional.
+///
+/// ```
+/// use pgorm::personal::{Activity, DataCategory, Hold, PersonalData};
+///
+/// #[derive(Activity)]
+/// #[pgorm(purposes = ["billing"], gate = none, automated_decisions = [])]
+/// pub struct Billing;
+///
+/// #[derive(Hold)]
+/// pub struct TaxRecords;
+///
+/// #[derive(PersonalData)]
+/// #[pgorm(
+///     activity = Billing,
+///     retain(for = years(7), from = issued_at),
+///     erase = null,
+///     hold = TaxRecords,
+/// )]
+/// pub struct Invoice;
+///
+/// assert_eq!(<Invoice as DataCategory>::def().hold().map(|h| h.name()), Some("tax_records"));
+/// ```
+// [spec:pgorm:def:personal.category]
+#[cfg(feature = "derive")]
+#[proc_macro_derive(PersonalData, attributes(pgorm))]
+pub fn derive_personal_data(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    derives::expand_derive_category(input, true)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
+/// Make a unit struct a category of classified data, relating to no
+/// subject: a credential's hash, a card number, a contract's price. It
+/// implements `DataCategory` alone. `retain`, `until_deleted` or
+/// `retain(for = <period>, from = <column>)`, and `erase` are required;
+/// `name`, `label`, `level` and `anon` are optional.
+///
+/// ```
+/// use pgorm::personal::{ClassifiedData, DataCategory};
+///
+/// #[derive(ClassifiedData)]
+/// #[pgorm(retain = until_deleted, erase = null)]
+/// pub struct ApiToken;
+///
+/// assert!(!<ApiToken as DataCategory>::def().is_personal());
+/// ```
+// [spec:pgorm:def:personal.classified]
+#[cfg(feature = "derive")]
+#[proc_macro_derive(ClassifiedData, attributes(pgorm))]
+pub fn derive_classified_data(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    derives::expand_derive_category(input, false)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
 /// Derive the traits a newtype needs to stand for a type `CREATE TYPE ... AS
 /// RANGE` makes: over a [`Range<T>`] for the range type, or over a
 /// `Multirange<T>` for the multirange PostgreSQL creates beside it. It
@@ -1035,7 +1237,7 @@ pub fn derive_created_range(input: TokenStream) -> TokenStream {
 /// assert_eq!(MyOther.to_string(), "my_other");
 /// ```
 // [spec:pgorm:sem:macros.derive.iden+3]
-// [spec:pgorm:req:macros.derive.names+4]
+// [spec:pgorm:req:macros.derive.names+5]
 #[cfg(feature = "derive")]
 #[doc(alias = "DeriveSqlName", alias = "DeriveIden", alias = "Iden")]
 #[proc_macro_derive(SqlName, attributes(iden, method))]
@@ -1065,7 +1267,7 @@ pub fn derive_sql_name(input: TokenStream) -> TokenStream {
 /// assert_eq!(Shelf::Top.as_str(), "top_shelf");
 /// ```
 // [spec:pgorm:sem:macros.derive.iden+3]
-// [spec:pgorm:req:macros.derive.names+4]
+// [spec:pgorm:req:macros.derive.names+5]
 #[cfg(feature = "derive")]
 #[proc_macro_derive(StaticName, attributes(iden, method))]
 pub fn derive_static_name(input: TokenStream) -> TokenStream {

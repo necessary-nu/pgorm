@@ -23602,6 +23602,20 @@ children (
                         kind @unblock
                         text "2026-12-19: the go-ahead the 2026-11-26 hold was waiting for was given, so the personal-data chain builds now, starting here."
                     }
+
+                    {
+                        at 2026-12-19T16:33:19.269805Z
+                        author "brendan@necessary.nu"
+                        kind @unblock
+                        text "2026-12-19, operator: \"build things\". This is the go-ahead the 2026-11-26 hold was waiting for, so the personal-data chain builds now, starting here."
+                    }
+
+                    {
+                        at 2026-12-19T16:34:06.373619Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
                 )
             }
 

@@ -14,6 +14,7 @@ mod migration;
 mod model;
 mod one_of;
 mod partial_model;
+mod personal;
 mod primary_key;
 mod relation;
 mod scope;
@@ -35,6 +36,10 @@ pub use migration::*;
 pub use model::*;
 pub use one_of::*;
 pub use partial_model::*;
+pub use personal::{
+    expand_derive_activity, expand_derive_category, expand_derive_classification,
+    expand_derive_hold, expand_derive_recipient, expand_derive_subject,
+};
 pub use relation::*;
 pub use scope::{expand_derive_scope, expand_derive_scope_context};
 pub use value_type::*;

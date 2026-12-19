@@ -61,7 +61,7 @@ pub use std::sync::Arc;
 /// `IntoActiveModel`, `Model`, `OneOf`, `PartialModel`, `Relation`, `Scope`,
 /// `ScopeContext`, `SqlName` and `StaticName` — arrive with the trait of
 /// their name, one import bringing both.
-// [spec:pgorm:req:macros.derive.names+4]
+// [spec:pgorm:req:macros.derive.names+5]
 #[cfg(feature = "macros")]
 pub use crate::{JsonValueType, ValueType};
 
