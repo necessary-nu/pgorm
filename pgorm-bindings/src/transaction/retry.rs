@@ -16,11 +16,11 @@
 use std::{fmt, sync::Arc};
 
 use pgorm::{RetryableError, TransactionError};
-use tokio::sync::{Mutex, mpsc, oneshot};
+use tokio::sync::{Mutex, mpsc};
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    Attempted, Finished, Mode, Root, State, Tx,
+    Attempted, Finished, Mode, Reply, Root, State, Tx,
     frame::{Exit, Frame, Halt, UNREPRESENTED},
 };
 use crate::{
@@ -62,7 +62,7 @@ impl<O: Send + Sync + 'static> Attempts<O> {
     async fn serve(&mut self, mode: Mode, tx: Tx<'_, '_>) -> Result<(), Again> {
         if let Some(previous) = self.last.take() {
             previous.state.released.cancel();
-            if previous.reply.send(Ok(true)).is_err() {
+            if !previous.reply.send(Ok(true)) {
                 return Err(Again(false));
             }
         }
@@ -72,7 +72,7 @@ impl<O: Send + Sync + 'static> Attempts<O> {
         }
         let (state, receiver) =
             State::rooted(self.connection.clone(), None, self.root.clone(), false);
-        let (opened, _open) = oneshot::channel();
+        let opened = Reply::new(|_| true);
         if self.sender.send(Ok(state.clone())).is_err() {
             return Err(Again(false));
         }
@@ -205,10 +205,10 @@ impl<O: Send + Sync + 'static> Retrying<O> {
                 drop(operation);
             }
             if let Some(last) = last {
-                if let Some(answer) = answer {
-                    let _ = last.reply.send(answer);
-                }
                 last.state.released.cancel();
+                if let Some(answer) = answer {
+                    last.reply.send(answer);
+                }
             }
         });
         Arc::new(Self {

@@ -6,9 +6,8 @@
 use std::{future::Future, sync::Arc};
 
 use pgorm::DatabaseTransaction;
-use tokio::sync::oneshot;
 
-use super::{State, Tx, frame::Frame};
+use super::{Reply, State, Tx, frame::Frame};
 use crate::connection::{ConnectionState, PoolState};
 
 /// How a lent transaction's work ended.
@@ -37,10 +36,7 @@ where
 {
     let (state, receiver) =
         State::rooted(ConnectionState::unheld(pool), None, Arc::default(), true);
-    // Held until the frame has answered it, as an opening transaction's
-    // caller holds its own.
-    let (opened, _opening) = oneshot::channel();
-    let mut frame = Frame::new(state.clone(), receiver, opened);
+    let mut frame = Frame::new(state.clone(), receiver, Reply::new(|_| true));
     let running = work(state.clone());
     let halt = frame.halt.clone();
     let served = halt.run(frame.serve(Tx::Plain(tx)));
