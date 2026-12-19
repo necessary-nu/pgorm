@@ -1062,9 +1062,12 @@ derived_priorities (
     {id napi-statements, priority 3, derived_at 2026-10-09T14:17:42.819993Z}
     {id napi-values, priority 1, derived_at 2026-10-09T14:17:42.819993Z}
     {id napi.abort-race-all, priority 1, derived_at 2026-11-05T02:15:29.773078Z}
+    {id napi.commit-tag, priority 1, derived_at 2026-12-19T19:11:26.000195Z}
+    {id napi.crossing-hand-offs, priority 1, derived_at 2026-12-19T19:11:26.000195Z}
     {id napi.decimal-literal, priority 0, derived_at 2026-11-26T13:58:23.693594Z}
     {id napi.drizzle-rerun, priority 0, derived_at 2026-11-28T03:54:36.876339Z}
     {id napi.entity-busy-race, priority 3, derived_at 2026-11-05T14:14:15.598156Z}
+    {id napi.exact-decimal-wide-exponent, priority 1, derived_at 2026-12-19T19:11:26.000195Z}
     {id napi.guide-gaps.batch-execute, priority 3, derived_at 2026-11-05T18:16:24.073881Z}
     {id napi.guide-gaps.binding-refusals, priority 3, derived_at 2026-11-05T18:16:24.073881Z}
     {id napi.guide-gaps.connection-discard, priority 3, derived_at 2026-11-05T18:16:24.073881Z}
@@ -1105,7 +1108,10 @@ derived_priorities (
     {id napi.model-statement-render, priority 1, derived_at 2026-12-19T16:49:56.207343Z}
     {id napi.model-statement-reuse, priority 0, derived_at 2026-11-28T02:23:08.61685Z}
     {id napi.numeric-text, priority 0, derived_at 2026-11-28T03:54:36.876339Z}
+    {id napi.pool-connection-close, priority 2, derived_at 2026-12-19T19:11:26.000195Z}
     {id napi.pool-recycle-default, priority 0, derived_at 2026-11-28T02:23:08.61685Z}
+    {id napi.python-pool-ops-close, priority 2, derived_at 2026-12-19T19:11:26.000195Z}
+    {id napi.read-only-start, priority 1, derived_at 2026-12-19T19:11:26.000195Z}
     {id napi.row-decode, priority 0, derived_at 2026-11-28T02:23:08.61685Z}
     {id napi.row-decode-python, priority 0, derived_at 2026-11-28T03:54:36.876339Z}
     {id napi.single-task-settle, priority 0, derived_at 2026-11-28T02:23:08.61685Z}
@@ -1114,6 +1120,7 @@ derived_priorities (
     {id napi.stream-pool-release, priority 1, derived_at 2026-12-19T16:49:56.207343Z}
     {id napi.temporal-columns, priority 0, derived_at 2026-11-28T03:54:36.876339Z}
     {id napi.terse-models, priority 0, derived_at 2026-11-28T03:54:36.876339Z}
+    {id napi.transaction-begin-pipelined, priority 1, derived_at 2026-12-19T19:11:26.000195Z}
     {id napi.transaction-cost, priority 0, derived_at 2026-11-28T03:54:36.876339Z}
     {id nested-source-from-entry, priority 0, derived_at 2026-09-20T16:56:53.160541Z}
     {id nopanic.codegen-gate, priority 0, derived_at 2026-09-02T14:40:48.714779Z}

@@ -15001,6 +15001,55 @@ children (
                     }
                 )
             }
+
+            {
+                id napi.transaction-begin-pipelined
+                title "A transaction's BEGIN goes out with its first statement, saving a call into the addon and a round trip, while the closure is still never run when BEGIN fails (napi.transaction-cost: the gap to Drizzle is three calls, each a statement's crossing)"
+                kind @perf
+                deps (napi.transaction-cost)
+            }
+
+            {
+                id napi.crossing-hand-offs
+                title "A request is driven from the task that receives it rather than handed on to a separate connection task, so each call into the addon takes fewer hand-offs (napi.transaction-cost: four per request, 188 µs of a transaction spent on the runtime's threads)"
+                kind @perf
+                deps (napi.transaction-cost)
+            }
+
+            {
+                id napi.commit-tag
+                title "A commit learns that its transaction was aborted from COMMIT's own command tag, ROLLBACK, pgorm-driver exposing the tag, so it sends COMMIT alone rather than SELECT; COMMIT"
+                kind @perf
+                deps (napi.transaction-cost)
+            }
+
+            {
+                id napi.read-only-start
+                title "A read-only transaction opens with one START TRANSACTION READ ONLY rather than BEGIN and then SET TRANSACTION, saving a round trip, TransactionMode carrying read-only for a writable handle"
+                kind @perf
+                deps (napi.transaction-cost)
+            }
+
+            {
+                id napi.exact-decimal-wide-exponent
+                title "A numeric past rust_decimal's range by its exponent, 1e32 among them, is refused by ExactDecimal as a decode error rather than panicking inside rust_decimal, so the bindings raise a DecodeError and not an InternalError"
+                kind @fix
+                deps (napi.numeric-text)
+            }
+
+            {
+                id napi.python-pool-ops-close
+                title "A Python pool's execute, query, one, optional, ping, notify, copy_in and connection() exit return without awaiting the idle connection's close, as its streams now do (napi.stream-pool-release: about 60 µs each)"
+                kind @perf
+                deps (napi.stream-pool-release)
+            }
+
+            {
+                id napi.pool-connection-close
+                title "JavaScript's Pool.connection(callback) returns without awaiting its connection's close, as a pool's stream now does (napi.stream-pool-release: about 15 µs)"
+                kind @perf
+                deps (napi.stream-pool-release)
+            }
         )
         log (
             {
