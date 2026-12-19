@@ -15028,12 +15028,20 @@ children (
                 title "A read-only transaction opens with one START TRANSACTION READ ONLY rather than BEGIN and then SET TRANSACTION, saving a round trip, TransactionMode carrying read-only for a writable handle"
                 kind @perf
                 deps (napi.transaction-cost)
+                sealed true
                 log (
                     {
                         at 2026-12-19T19:14:13.909526Z
                         author "brendan@necessary.nu"
                         kind @status
                         text "Todo → Doing (nplan worktree)"
+                    }
+
+                    {
+                        at 2026-12-19T21:44:01.387187Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
                     }
                 )
             }
