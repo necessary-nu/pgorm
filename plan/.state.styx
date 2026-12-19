@@ -2072,7 +2072,7 @@ assertions (
     {id python-dist-blacksmith-runner, kind @complete, author "brendan@necessary.nu", at 2026-12-05T14:07:45.924871Z}
     {id deps-refresh-aws-lc-rs, kind @complete, author "brendan@necessary.nu", at 2026-12-06T17:43:45.430354Z}
     {id crates-directory-layout, kind @complete, author "brendan@necessary.nu", at 2026-12-06T22:18:43.110111Z}
-    {id personal-data.regimes-spec, kind @doing, author "brendan@necessary.nu", at 2026-12-19T12:42:48.378291Z}
+    {id personal-data.regimes-spec, kind @complete, author "brendan@necessary.nu", at 2026-12-19T12:44:09.619379Z}
 )
 
 impl_evidence (

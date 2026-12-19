@@ -23611,6 +23611,7 @@ children (
                 title "docs/spec/personal-data.md is rewritten as a core no law shapes, with classified data, holds, a program's classification scheme, a neutral inventory report, the access record and the regime interface, and personal-gdpr.md, personal-ccpa.md and personal-app.md specify pgorm's first-party regimes, the bindings' rules following"
                 kind @docs
                 deps (personal-data.spec)
+                sealed true
                 log (
                     {
                         at 2026-12-19T12:42:27.302295Z
@@ -23624,6 +23625,13 @@ children (
                         author "brendan@necessary.nu"
                         kind @status
                         text "Todo → Doing (nplan start)"
+                    }
+
+                    {
+                        at 2026-12-19T12:44:09.619379Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
                     }
                 )
             }
