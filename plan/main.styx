@@ -14903,12 +14903,30 @@ children (
                 id napi.transaction-cost
                 title "A transaction costs no more than Drizzle's over node-postgres, its gap attributed first (perf-drizzle: 217 µs against Drizzle's 193, pg 181 and postgres.js 187)"
                 kind @perf
+                sealed true
+                log (
+                    {
+                        at 2026-12-19T18:00:02.197663Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
             }
 
             {
                 id napi.numeric-text
                 title "A numeric column crosses as text written straight from the server's binary form, held to ExactDecimal's range, rather than decoded to rust_decimal and formatted (napi.row-decode: numeric the slowest scalar left, 1.3 to 1.65 times pg)"
                 kind @perf
+                sealed true
+                log (
+                    {
+                        at 2026-12-19T17:59:52.059092Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
             }
 
             {
@@ -14927,6 +14945,15 @@ children (
                 id napi.row-decode-python
                 title "pgorm-python's rows cross as napi.row-decode's do: a column at a time, and a json or jsonb document passed as the server's text to one parse rather than rebuilt value by value"
                 kind @perf
+                sealed true
+                log (
+                    {
+                        at 2026-12-19T17:14:19.689806Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
             }
 
             {
@@ -14948,6 +14975,15 @@ children (
                 title "A model statement renders without cloning its statement node, and a value bound into a builder is not read back into JavaScript through the codec's describe callback (napi.model-statement-reuse: about 2 µs of rendering and 0.6 µs per bound value remain, most of a model write's per-field cost)"
                 kind @perf
                 deps (napi.model-statement-reuse)
+                sealed true
+                log (
+                    {
+                        at 2026-12-19T17:52:38.554326Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
             }
 
             {
@@ -14955,6 +14991,64 @@ children (
                 title "A pool's stream reports its end without waiting on its lent connection's return to the pool (napi.stream-end: the async close is about 20 µs of a JavaScript pool stream's end and 80 to 130 µs of a Python one's)"
                 kind @perf
                 deps (napi.stream-end)
+                sealed true
+                log (
+                    {
+                        at 2026-12-19T17:25:00.906563Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
+            }
+
+            {
+                id napi.transaction-begin-pipelined
+                title "A transaction's BEGIN goes out with its first statement, saving a call into the addon and a round trip, while the closure is still never run when BEGIN fails (napi.transaction-cost: the gap to Drizzle is three calls, each a statement's crossing)"
+                kind @perf
+                deps (napi.transaction-cost)
+            }
+
+            {
+                id napi.crossing-hand-offs
+                title "A request is driven from the task that receives it rather than handed on to a separate connection task, so each call into the addon takes fewer hand-offs (napi.transaction-cost: four per request, 188 µs of a transaction spent on the runtime's threads)"
+                kind @perf
+                deps (napi.transaction-cost)
+            }
+
+            {
+                id napi.commit-tag
+                title "A commit learns that its transaction was aborted from COMMIT's own command tag, ROLLBACK, pgorm-driver exposing the tag, so it sends COMMIT alone rather than SELECT; COMMIT"
+                kind @perf
+                deps (napi.transaction-cost)
+            }
+
+            {
+                id napi.read-only-start
+                title "A read-only transaction opens with one START TRANSACTION READ ONLY rather than BEGIN and then SET TRANSACTION, saving a round trip, TransactionMode carrying read-only for a writable handle"
+                kind @perf
+                deps (napi.transaction-cost)
+            }
+
+            {
+                id napi.exact-decimal-wide-exponent
+                title "A numeric past rust_decimal's range by its exponent, 1e32 among them, is refused by ExactDecimal as a decode error rather than panicking inside rust_decimal, so the bindings raise a DecodeError and not an InternalError"
+                kind @fix
+                deps (napi.numeric-text)
+            }
+
+            {
+                id napi.python-pool-ops-close
+                title "A Python pool's execute, query, one, optional, ping, notify, copy_in and connection() exit return without awaiting the idle connection's close, as its streams now do (napi.stream-pool-release: about 60 µs each)"
+                kind @perf
+                deps (napi.stream-pool-release)
+            }
+
+            {
+                id napi.pool-connection-close
+                title "JavaScript's Pool.connection(callback) returns without awaiting its connection's close, as a pool's stream now does (napi.stream-pool-release: about 15 µs)"
+                kind @perf
+                deps (napi.stream-pool-release)
             }
         )
         log (
@@ -23501,6 +23595,27 @@ children (
                         kind @note
                         text "2026-12-19: the operator answered all six open questions, folded in under personal-data.decisions-spec. The blocker above still stands until the operator says to build, since the answers decide what to build, not when."
                     }
+
+                    {
+                        at 2026-12-19T16:33:19.269805Z
+                        author "brendan@necessary.nu"
+                        kind @unblock
+                        text "2026-12-19: the go-ahead the 2026-11-26 hold was waiting for was given, so the personal-data chain builds now, starting here."
+                    }
+
+                    {
+                        at 2026-12-19T16:33:19.269805Z
+                        author "brendan@necessary.nu"
+                        kind @unblock
+                        text "2026-12-19, operator: \"build things\". This is the go-ahead the 2026-11-26 hold was waiting for, so the personal-data chain builds now, starting here."
+                    }
+
+                    {
+                        at 2026-12-19T16:34:06.373619Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
                 )
             }
 
@@ -23795,6 +23910,18 @@ children (
                 id personal-data.component-security
                 title "pgorm meets an open-source software steward's CRA obligations (Art. 24): a documented cybersecurity policy for its development and vulnerability handling, cooperation with market surveillance authorities, and reporting actively exploited vulnerabilities as far as it develops pgorm; and publishes an SBOM per release for the crates, wheels and npm package, a stated support period and its security advisories, for the manufacturers integrating it"
                 kind @ci
+                implements {
+                    main (
+                        [spec:pgorm:def:security.steward]
+                        [spec:pgorm:req:security.policy]
+                        [spec:pgorm:req:security.reporting]
+                        [spec:pgorm:req:security.authorities]
+                        [spec:pgorm:req:security.advisories]
+                        [spec:pgorm:req:security.support]
+                        [spec:pgorm:req:security.sbom]
+                        [spec:pgorm:req:security.sbom.release]
+                    )
+                }
                 log (
                     {
                         at 2026-12-19T12:42:03.036719Z
@@ -23808,6 +23935,13 @@ children (
                         author "brendan@necessary.nu"
                         kind @unblock
                         text "2026-12-19, operator: \"Open-source steward\". The legal question is answered, so the hold above is released and the node is rescoped to a steward's obligations, built on its own schedule, independently of the personal-data build. Verified against Art. 24's text: (1) a cybersecurity policy, documented in a verifiable manner, fostering secure development and effective vulnerability handling, voluntary reporting (Art. 15), and documenting, addressing, remediating and sharing vulnerabilities; (2) cooperation with market surveillance authorities on request, and providing that documentation on a reasoned request; (3) Art. 14(1) reporting of actively exploited vulnerabilities, to the extent the steward is involved in development. Correction to the blocker above: a steward's reporting applies from 11 December 2027 (Art. 71(2) via Art. 24), not from 11 September 2026, which is when the manufacturers' Art. 14 duty started. Art. 13(5) is the manufacturers' due-diligence duty when integrating third-party components, FOSS included. The SBOM a manufacturer must itself draw up is Annex I Part II(1), covering at least top-level dependencies. Publishing pgorm's SBOM per release serves both duties."
+                    }
+
+                    {
+                        at 2026-12-19T16:34:07.117883Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
                     }
                 )
             }

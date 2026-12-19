@@ -5,7 +5,7 @@
 // reads it.
 // [spec:pgorm:req:bindings.model-columns+2]
 
-import { arg, TRUSTED } from "./builder.js";
+import { arg, operandArg, TRUSTED } from "./builder.js";
 import { ConstructionError, DecodeError } from "./errors.js";
 import { Expr, Quantified, all, any, bind, listedValues } from "./expressions.js";
 import { native } from "./operations.js";
@@ -412,7 +412,7 @@ export function saved(column, value) {
   }
   const casts = castsOf(column);
   if (casts !== null && (column.saveAs !== null || column.columnType !== null)) {
-    return new Expr(native.modelCastSave(casts, arg(value)), TRUSTED);
+    return new Expr(native.modelCastSave(casts, operandArg(value)), TRUSTED);
   }
   return value;
 }
@@ -430,7 +430,7 @@ export function compared(column, value) {
   if (value instanceof Expr) return value;
   const casts = castsOf(column);
   if (column.saveWith === null && casts !== null && (column.saveAs !== null || column.columnType !== null)) {
-    return new Expr(native.modelCastComparedValue(casts, arg(value)), TRUSTED);
+    return new Expr(native.modelCastComparedValue(casts, operandArg(value)), TRUSTED);
   }
   return saved(column, value);
 }
@@ -454,7 +454,7 @@ export function comparedArray(column, array) {
   }
   const casts = castsOf(column);
   if (casts !== null && (column.saveAs !== null || column.columnType !== null)) {
-    return new Expr(native.modelCastComparedArray(casts, arg(array)), TRUSTED);
+    return new Expr(native.modelCastComparedArray(casts, operandArg(array)), TRUSTED);
   }
   return array;
 }
@@ -541,7 +541,7 @@ export function columnValue(column, field, input) {
   }
   if (input === undefined) throw new ConstructionError(`${field} is undefined: leave it out, or pass null`);
   if (input instanceof Value) {
-    const key = native.modelValueKey(input);
+    const key = native.modelValueKey(operandArg(input));
     if (key !== keyOf(column)) {
       throw new ConstructionError(`${field} is ${keyOf(column)}, and the Value given is ${key}`);
     }

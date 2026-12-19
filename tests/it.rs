@@ -121,6 +121,8 @@ pub mod one_of_tests;
 pub mod paginator_tests;
 pub mod parallel_tests;
 pub mod partial_model_tests;
+pub mod personal_compile_fail_tests;
+pub mod personal_declare_tests;
 pub mod pi_tests;
 pub mod pipeline_live_tests;
 pub mod pool_config_tests;

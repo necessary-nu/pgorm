@@ -9,6 +9,7 @@
 
 import { native } from "./operations.js";
 import { Held } from "./raw-sql.js";
+import { Value, valueHandle } from "./values.js";
 
 /** Marks a construction from a native half the addon made. */
 export const TRUSTED = Symbol("pgorm-napi builder state");
@@ -85,6 +86,19 @@ export function arg(value) {
  */
 export function args(values) {
   return Array.from(values, arg);
+}
+
+/**
+ * {@link arg} of an operand, an expression or a value to bind, which hands a
+ * `Value` over as its native half: the addon reads that as it reads the
+ * `Value`, without calling back into JavaScript to have it described.
+ *
+ * @param {unknown} value
+ * @returns {unknown}
+ */
+export function operandArg(value) {
+  if (value instanceof Handle) return handleOf(value);
+  return value instanceof Value ? valueHandle(value) : value;
 }
 
 /**

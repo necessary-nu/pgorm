@@ -22,7 +22,7 @@ use super::{
     copy::{self, CopyInHandle, CopyOutHandle, InState, OutState, Release, Settle},
     job::taken,
 };
-use crate::{settle, statements::copy_at};
+use crate::{runtime::runtime, settle, statements::copy_at};
 
 pub(super) fn export(cx: &mut ModuleContext) -> NeonResult<()> {
     cx.export_function("connectionBegin", connection_begin)?;
@@ -109,10 +109,12 @@ fn connection_begin(mut cx: FunctionContext) -> JsResult<JsPromise> {
         Ok(operation) => operation,
         Err(failure) => return settle::rejected(&mut cx, failure),
     };
-    let work = async move { transaction::begin(operation, mode, abort.token()).await };
-    settle::promise(&mut cx, work, |cx, state| {
-        Ok(cx.boxed(TransactionHandle(state)).upcast())
-    })
+    let _entered = runtime(&mut cx)?.enter();
+    settle::replied(
+        &mut cx,
+        |reply| transaction::open(operation, mode, abort.token().clone(), reply),
+        |cx, state| Ok(cx.boxed(TransactionHandle(state)).upcast()),
+    )
 }
 
 /// `transactionRun(transaction, terminal, sql, params, tagged, abort)`.
@@ -125,16 +127,18 @@ fn transaction_run(mut cx: FunctionContext) -> JsResult<JsPromise> {
         Err(failure) => return settle::rejected(&mut cx, failure),
     };
     let secrets = state.connection().pool.secrets.clone();
-    let work = async move {
-        state
-            .request(
+    settle::replied(
+        &mut cx,
+        |reply| {
+            state.submit(
                 lock,
                 move |db| Box::pin(async move { statement.run(&db, &secrets).await }),
-                abort.token(),
-            )
-            .await
-    };
-    settle::promise(&mut cx, work, |cx, outcome| outcome.into_js(cx))
+                abort.token().clone(),
+                reply,
+            );
+        },
+        |cx, outcome| outcome.into_js(cx),
+    )
 }
 
 /// `transactionBegin(transaction, abort)`: a savepoint.
@@ -161,8 +165,11 @@ fn transaction_finish(mut cx: FunctionContext) -> JsResult<JsPromise> {
         Ok(lock) => lock,
         Err(failure) => return settle::rejected(&mut cx, failure),
     };
-    let work = async move { state.finish(lock, commit).await };
-    settle::promise(&mut cx, work, |cx, ()| Ok(cx.undefined().upcast()))
+    settle::replied(
+        &mut cx,
+        |reply| state.finish_with(lock, commit, false, reply),
+        |cx, _| Ok(cx.undefined().upcast()),
+    )
 }
 
 /// `transactionAbort(transaction)`: end the whole transaction now,
@@ -209,16 +216,18 @@ fn transaction_job(mut cx: FunctionContext) -> JsResult<JsPromise> {
         Err(failure) => return settle::rejected(&mut cx, failure),
     };
     let secrets = state.connection().pool.secrets.clone();
-    let work = async move {
-        state
-            .request(
+    settle::replied(
+        &mut cx,
+        |reply| {
+            state.submit(
                 lock,
                 move |db| Box::pin(async move { job(db, &secrets).await }),
-                abort.token(),
-            )
-            .await
-    };
-    settle::promise(&mut cx, work, |cx, output| output.into_js(cx))
+                abort.token().clone(),
+                reply,
+            );
+        },
+        |cx, output| output.into_js(cx),
+    )
 }
 
 /// `transactionCopyColumns(transaction, copy, abort)`: a COPY's columns,
@@ -349,6 +358,9 @@ fn transaction_finish_attempt(mut cx: FunctionContext) -> JsResult<JsPromise> {
         Ok(lock) => lock,
         Err(failure) => return settle::rejected(&mut cx, failure),
     };
-    let work = async move { state.finish_attempt(lock, commit, retryable).await };
-    settle::promise(&mut cx, work, |cx, again| Ok(cx.boolean(again).upcast()))
+    settle::replied(
+        &mut cx,
+        |reply| state.finish_with(lock, commit, retryable, reply),
+        |cx, again| Ok(cx.boolean(again).upcast()),
+    )
 }

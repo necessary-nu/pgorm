@@ -10,15 +10,10 @@
 //! column. A column of JSON crosses as the text of one array, which a single
 //! `JSON.parse` reads.
 
-use std::fmt::Write as _;
-
 use jiff::Timestamp;
 use neon::{prelude::*, types::JsBigInt};
-use pgorm::{
-    ExactDecimal,
-    pgorm_query::{ArrayType, base_type},
-};
-use pgorm_bindings::ExactJsonText;
+use pgorm::pgorm_query::{ArrayType, base_type};
+use pgorm_bindings::{ExactDecimalText, ExactJsonText};
 use pgorm_driver::{
     Row,
     types::{FromSql, Type},
@@ -151,7 +146,7 @@ impl Column {
                 match built {
                     Built::String => text.push_str(<&str>::from_sql(base, raw)?),
                     Built::Label => text.push_str(decode::label(raw)?),
-                    Built::Decimal => write!(text, "{}", ExactDecimal::from_sql(base, raw)?.0)?,
+                    Built::Decimal => ExactDecimalText::from_sql(base, raw)?.push_to(text),
                     Built::Uuid => text.push_str(
                         Uuid::from_sql(base, raw)?
                             .hyphenated()

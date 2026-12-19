@@ -53,6 +53,7 @@ pub(crate) fn export(cx: &mut ModuleContext) -> NeonResult<()> {
     cx.export_function("connectionRun", connection_run)?;
     cx.export_function("connectionPing", connection_ping)?;
     cx.export_function("connectionClose", connection_close)?;
+    cx.export_function("connectionCloseNow", connection_close_now)?;
     cx.export_function("connectionDiscard", connection_discard)?;
     cx.export_function("connectionClosed", connection_closed)?;
     hooks::export(cx)?;
@@ -214,7 +215,7 @@ pub(crate) fn sql_and_params(
     index: usize,
 ) -> NeonResult<(String, Vec<Param>)> {
     let sql = cx.argument::<JsValue>(index)?;
-    if let Some(node) = statements::node(cx, sql) {
+    if let Ok(node) = sql.downcast::<JsBox<statements::Node>, _>(cx) {
         let (sql, values) = statements::compile(cx, &node)?;
         if sql.contains('\0') {
             return read::refuse(cx, "statement text cannot contain NUL");
@@ -470,6 +471,15 @@ fn connection_close(mut cx: FunctionContext) -> JsResult<JsPromise> {
         },
         |cx, ()| Ok(cx.undefined().upcast()),
     )
+}
+
+/// `connectionCloseNow(connection)`: close the connection, returning it to
+/// its pool on this thread if no operation holds it, and say whether it did;
+/// `connectionClose` waits for one an operation holds.
+// [spec:pgorm:req:bindings.streams+3]
+fn connection_close_now(mut cx: FunctionContext) -> JsResult<JsBoolean> {
+    let released = connection(&mut cx)?.close_now();
+    Ok(cx.boolean(released))
 }
 
 /// `connectionDiscard(connection)`: close the connection and discard it, as

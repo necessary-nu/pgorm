@@ -1,0 +1,95 @@
+error[E0080]: evaluation panicked: the subject name `a_subject_whose_name_runs_past_the_fifty_two_bytes_pgorm_takes` is not one pgorm takes: a subject's name is lowercase letters, digits and `_`, 1 to 52 bytes, so that `unrestrict_<name>` fits PostgreSQL's 63-byte identifiers
+ --> tests/personal-fail/declarations.rs:5:24
+  |
+5 | #[pgorm(subject(name = "a_subject_whose_name_runs_past_the_fifty_two_bytes_pgorm_takes"))]
+  |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the subject name `Student` is not one pgorm takes: a subject's name is lowercase letters, digits and `_`, 1 to 52 bytes, so that `unrestrict_<name>` fits PostgreSQL's 63-byte identifiers
+ --> tests/personal-fail/declarations.rs:9:24
+  |
+9 | #[pgorm(subject(name = "Student", layer = ""))]
+  |                        ^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the subject `Student`'s layer `` names no schema: a layer is 1 to 63 bytes, PostgreSQL's identifier limit
+ --> tests/personal-fail/declarations.rs:9:43
+  |
+9 | #[pgorm(subject(name = "Student", layer = ""))]
+  |                                           ^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the recipient `hosting` names `ZZ`, which is no country's ISO 3166-1 alpha-2 code
+  --> tests/personal-fail/declarations.rs:13:46
+   |
+13 | #[pgorm(kind = Processor, countries = ["AU", "ZZ"])]
+   |                                              ^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the recipient name `Mailer` is not one pgorm takes: a recipient's name is lowercase letters, digits and `_`, 1 to 63 bytes
+  --> tests/personal-fail/declarations.rs:17:16
+   |
+17 | #[pgorm(name = "Mailer", kind = ThirdParty, countries = [])]
+   |                ^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the recipient `Mailer` names no country: `countries` lists each country it receives or holds the data in
+  --> tests/personal-fail/declarations.rs:18:12
+   |
+18 | pub struct Mailer;
+   |            ^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `profiling` names no purpose: `purposes` lists at least one
+  --> tests/personal-fail/declarations.rs:22:12
+   |
+22 | pub struct Profiling;
+   |            ^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the hold name `tax-records` is not one pgorm takes: a hold's name is lowercase letters, digits and `_`, 1 to 63 bytes
+  --> tests/personal-fail/declarations.rs:25:16
+   |
+25 | #[pgorm(name = "tax-records")]
+   |                ^^^^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the classification scheme name `Sensitivity` is not one pgorm takes: a classification scheme's name is lowercase letters, digits and `_`, 1 to 63 bytes
+  --> tests/personal-fail/declarations.rs:29:16
+   |
+29 | #[pgorm(name = "Sensitivity")]
+   |                ^^^^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the level name `public data` is not one pgorm takes: a level's name is lowercase letters, digits and `_`, 1 to 63 bytes
+  --> tests/personal-fail/declarations.rs:31:20
+   |
+31 |     #[pgorm(name = "public data")]
+   |                    ^^^^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the category `untimed` names a hold and no period: a hold keeps its fields until their period ends, so a held category is kept `retain(for = <period>, from = <field>)`
+  --> tests/personal-fail/declarations.rs:41:76
+   |
+41 | #[pgorm(activity = Profiling, retain = until_erasure, erase = null, hold = TaxRecords)]
+   |                                                                            ^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the category `instant` is kept for a period of 0: a period is `days(n)`, `months(n)` or `years(n)` with `n` positive
+  --> tests/personal-fail/declarations.rs:45:50
+   |
+45 | #[pgorm(activity = Profiling, retain(for = years(0), from = created_at), erase = null)]
+   |                                                  ^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the category `unlevelled` is classified at `NotAScheme::High`, and `NotAScheme` is not a `Classification`: derive `Classification` on it
+  --> tests/personal-fail/declarations.rs:49:77
+   |
+49 | #[pgorm(activity = Profiling, retain = until_erasure, erase = null, level = NotAScheme::High)]
+   |                                                                             ^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the category `unprocessed` names no activity: `activity` names the activity processing it, or a parenthesised list of several
+  --> tests/personal-fail/declarations.rs:54:12
+   |
+54 | pub struct Unprocessed;
+   |            ^^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the category name `card number` is not one pgorm takes: a category's name is lowercase letters, digits and `_`, 1 to 63 bytes
+  --> tests/personal-fail/declarations.rs:57:16
+   |
+57 | #[pgorm(name = "card number", retain = until_deleted, erase = null, level = Level::Secret)]
+   |                ^^^^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the category `card number` is classified at `Level::Secret`, and `Secret` is not a level of `Level`
+  --> tests/personal-fail/declarations.rs:57:77
+   |
+57 | #[pgorm(name = "card number", retain = until_deleted, erase = null, level = Level::Secret)]
+   |                                                                             ^^^^^ evaluation of `_` failed here

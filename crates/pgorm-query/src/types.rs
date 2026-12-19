@@ -1093,6 +1093,20 @@ impl FromItem {
 
 // [spec:pgorm:def:sql.types+9]
 impl SqlName for RuntimeName {
+    /// The default's quoting, written straight from the text: every run-time
+    /// name renders through here, and the default allocates twice a name.
+    // [spec:pgorm:req:sql.render.ident-quoting+7]
+    fn prepare(&self, s: &mut dyn fmt::Write) {
+        s.write_char('"').unwrap();
+        for (at, part) in self.0.split('"').enumerate() {
+            if at > 0 {
+                s.write_str("\"\"").unwrap();
+            }
+            s.write_str(part).unwrap();
+        }
+        s.write_char('"').unwrap();
+    }
+
     fn unquoted(&self, s: &mut dyn fmt::Write) {
         write!(s, "{}", self.0).unwrap();
     }
@@ -1147,6 +1161,16 @@ mod tests {
             .to_owned();
 
         assert_eq!(query.to_string(), r#"SELECT "hel""""lo""#);
+    }
+
+    #[test]
+    fn runtime_name_quotes_as_the_default_does() {
+        for text in ["", "\"", "\"\"", "\"lead", "trail\"", "mid\"dle", "plain"] {
+            let name = Name::runtime(text);
+            let mut written = String::new();
+            name.prepare(&mut written);
+            assert_eq!(written, format!("\"{}\"", name.quoted()), "{text:?}");
+        }
     }
 
     // [spec:pgorm:def:sql.types+9/test]

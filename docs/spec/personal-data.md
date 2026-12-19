@@ -530,8 +530,10 @@ database.
 > `pgcrypto_schema(name)` the schema pgcrypto's functions are called in,
 > `public` by default, `restrictable()` the restriction of processing
 > (`personal.restriction`), and `access_record(role)` the role the access
-> record grants to (`personal.access-record`). `pgorm::personal` is compiled
-> with the `with-json` feature, which is on by default.
+> record grants to (`personal.access-record`). The declarations are compiled
+> in every build, since the `Entity` derive asks of every field whether it is
+> personal; the inventory is compiled with the `with-json` feature, which is
+> on by default.
 
 > [spec:pgorm:req:personal.completeness]
 > `Inventory::completeness()` MUST list, as `Gap`s, what the inventory holds

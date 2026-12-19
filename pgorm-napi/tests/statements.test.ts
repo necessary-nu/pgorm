@@ -16,9 +16,11 @@ import {
   caseWhen,
   col,
   Condition,
+  Conflict,
   ConstructionError,
   DatabaseError,
   exists,
+  func,
   insert,
   Interval,
   LikeExpr,
@@ -28,8 +30,10 @@ import {
   scalar,
   select,
   Table,
+  template,
   tuple,
   TypeName,
+  update,
   Value,
   With,
 } from "../lib/index.js";
@@ -576,6 +580,22 @@ test("inspect gives the SQL and each bound value with its kind, expressions and 
   assert.equal(col("x").add(1).inspect().sql, 'SELECT "x" + $1::int4');
   assert.equal(Condition.any().inspect().sql, "SELECT TRUE WHERE FALSE");
   assert.equal(Condition.all().inspect().sql, "SELECT TRUE WHERE TRUE");
+});
+
+// [spec:pgorm:req:bindings.statements/test]
+test("a Value binds as its declared kind wherever a builder takes a value, and stays usable after", () => {
+  const small = new Value(7, "i16");
+  const t = new Table("t");
+  const kinds = (built: { inspect(): { values: readonly Value[] } }) => built.inspect().values.map((value) => value.kind);
+  assert.deepStrictEqual(kinds(col("x").eq(small)), ["i16"]);
+  assert.deepStrictEqual(kinds(template`${small} + 1`), ["i16"]);
+  assert.deepStrictEqual(kinds(func("abs", small)), ["i16"]);
+  assert.deepStrictEqual(kinds(tuple(small, new Value(8n, "u32"))), ["i16", "u32"]);
+  assert.deepStrictEqual(kinds(insert(t).columns("x", "y").values(small, 1).values(2, small)), ["i16", "i64", "i64", "i16"]);
+  assert.deepStrictEqual(kinds(update(t).set("x", small).set("y", small).allRows()), ["i16", "i16"]);
+  const upsert = insert(t).columns("x").values(1).onConflict(Conflict.on("x").set("x", small));
+  assert.deepStrictEqual(kinds(upsert), ["i64", "i16"]);
+  assert.deepStrictEqual([small.kind, small.value], ["i16", 7]);
 });
 
 // [spec:pgorm:req:bindings.statements/test]

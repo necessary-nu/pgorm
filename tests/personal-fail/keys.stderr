@@ -1,0 +1,119 @@
+error: an activity names its `purposes`, at least one: each is a choice about the data, and a default would be a choice the program did not make
+ --> tests/personal-fail/keys.rs:4:12
+  |
+4 | pub struct Unpurposed;
+  |            ^^^^^^^^^^
+
+error: an activity names its `gate`, `opt_out`, `opt_in` or `none`: each is a choice about the data, and a default would be a choice the program did not make
+ --> tests/personal-fail/keys.rs:8:12
+  |
+8 | pub struct Ungated;
+  |            ^^^^^^^
+
+error: an activity names its `automated_decisions`, the kinds of decision it makes or substantially informs that could significantly affect a person, `[]` for none: each is a choice about the data, and a default would be a choice the program did not make
+  --> tests/personal-fail/keys.rs:12:12
+   |
+12 | pub struct Undecided;
+   |            ^^^^^^^^^
+
+error: an activity's `gate` is `opt_out`, `opt_in` or `none`
+  --> tests/personal-fail/keys.rs:15:41
+   |
+15 | #[pgorm(purposes = ["teaching"], gate = sometimes, automated_decisions = [])]
+   |                                         ^^^^^^^^^
+
+error: a recipient names its `kind`: `Processor`, `Controller` or `ThirdParty`
+  --> tests/personal-fail/keys.rs:20:12
+   |
+20 | pub struct Kindless;
+   |            ^^^^^^^^
+
+error: a recipient names its `countries`, each the ISO 3166-1 alpha-2 code of a country it receives or holds the data in: `countries = ["AU"]`
+  --> tests/personal-fail/keys.rs:24:12
+   |
+24 | pub struct Nowhere;
+   |            ^^^^^^^
+
+error: a category names the `activity` processing it: each is a choice about the data, and a default would be a choice the program did not make
+  --> tests/personal-fail/keys.rs:28:12
+   |
+28 | pub struct Unprocessed;
+   |            ^^^^^^^^^^^
+
+error: a category names how long it is kept, `retain = until_erasure` or `retain(for = .., from = ..)`: each is a choice about the data, and a default would be a choice the program did not make
+  --> tests/personal-fail/keys.rs:32:12
+   |
+32 | pub struct Unretained;
+   |            ^^^^^^^^^^
+
+error: a category names what erasing one of its fields does, `erase = null`, `replace(..)`, `pseudonymise` or `delete_row`: each is a choice about the data, and a default would be a choice the program did not make
+  --> tests/personal-fail/keys.rs:36:12
+   |
+36 | pub struct Unerased;
+   |            ^^^^^^^^
+
+error: a personal category is kept `until_erasure` or for a period; `until_deleted` is a classified category's
+  --> tests/personal-fail/keys.rs:39:32
+   |
+39 | #[pgorm(activity = Unpurposed, retain = until_deleted, erase = null)]
+   |                                ^^^^^^
+
+error: a classified category relates to no subject, so it is kept `until_deleted` or for a period, not `until_erasure`
+  --> tests/personal-fail/keys.rs:43:9
+   |
+43 | #[pgorm(retain = until_erasure, erase = null)]
+   |         ^^^^^^
+
+error: a category's `level` is written as its path, the scheme and the level: `Level::Restricted`
+  --> tests/personal-fail/keys.rs:47:78
+   |
+47 | #[pgorm(activity = Unpurposed, retain = until_erasure, erase = null, level = Restricted)]
+   |                                                                              ^^^^^^^^^^
+
+error: unknown `ClassifiedData` key: a classified category takes `name`, `label`, `retain`, `erase`, `level` and `anon`
+  --> tests/personal-fail/keys.rs:51:47
+   |
+51 | #[pgorm(retain = until_deleted, erase = null, activity = Unpurposed)]
+   |                                               ^^^^^^^^
+
+error: a field names one category, `personal = ..` or `classified = ..`, once
+  --> tests/personal-fail/keys.rs:62:34
+   |
+62 |         #[pgorm(personal = Body, classified = Token)]
+   |                                  ^^^^^^^^^^
+
+error: a classified field relates to no subject, so it takes no `of`
+  --> tests/personal-fail/keys.rs:75:37
+   |
+75 |         #[pgorm(classified = Token, of = id)]
+   |                                     ^^
+
+error: `of` names the subjects a personal field relates to; this field is not `personal = ..`
+  --> tests/personal-fail/keys.rs:88:17
+   |
+88 |         #[pgorm(of = id)]
+   |                 ^^
+
+error: an `all` takes subject columns of its own row: a `via` link's subject is detached on another row, by another table's erasure, in an order this row's does not control
+   --> tests/personal-fail/keys.rs:101:47
+    |
+101 |         #[pgorm(personal = Body, of = all(id, via(super::twice::Entity)))]
+    |                                               ^^^
+
+error: `of` is Rust code, written bare: remove the quotes
+   --> tests/personal-fail/keys.rs:114:39
+    |
+114 |         #[pgorm(personal = Body, of = "id")]
+    |                                       ^^^^
+
+error: `personal_label` names a personal or classified field; this field is neither
+   --> tests/personal-fail/keys.rs:127:34
+    |
+127 |         #[pgorm(personal_label = "Note")]
+    |                                  ^^^^^^
+
+error: an `ignore`d field reads no column, so it cannot be its row's clock
+   --> tests/personal-fail/keys.rs:140:25
+    |
+140 |         #[pgorm(ignore, retain_from)]
+    |                         ^^^^^^^^^^^

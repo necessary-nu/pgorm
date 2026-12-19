@@ -473,8 +473,13 @@ export class Multirange {
   }
 }
 
-/** @type {(value: Value) => unknown} */
-let unwrap;
+/**
+ * The native half of a `Value`, which the addon reads as it reads the
+ * `Value` itself.
+ *
+ * @type {(value: Value) => unknown}
+ */
+export let valueHandle;
 
 /**
  * A value with its kind declared: the kinds plain JavaScript cannot tell
@@ -498,7 +503,7 @@ export class Value {
   }
 
   static {
-    unwrap = (value) => value.#native;
+    valueHandle = (value) => value.#native;
   }
 
   /**
@@ -593,7 +598,7 @@ export class Value {
  * @returns {unknown[] | undefined}
  */
 function describe(value) {
-  if (value instanceof Value) return ["value", unwrap(value)];
+  if (value instanceof Value) return ["value", valueHandle(value)];
   if (value instanceof Decimal) return ["decimal", value.toString()];
   if (value instanceof Uuid) return ["uuid", value.toString()];
   if (value instanceof Interval) return ["interval", value.months, value.days, value.microseconds];

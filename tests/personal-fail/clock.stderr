@@ -1,0 +1,29 @@
+error[E0080]: evaluation panicked: `invoice.number` is personal in `timed`, kept for a period with no clock to count it from: `timed` names no `from`, and `invoice` has no `#[pgorm(retain_from)]` field
+  --> tests/personal-fail/clock.rs:10:17
+   |
+10 |         #[pgorm(personal = pgorm::tests_cfg::personal::Timed)]
+   |                 ^^^^^^^^ evaluation of `invoice::_` failed here
+
+error[E0080]: evaluation panicked: `invoice.total` is personal in `dated`, kept for a period from `created_at`, which `invoice` does not hold as a date or a timestamp: give `invoice` a `#[pgorm(retain_from)]` field
+  --> tests/personal-fail/clock.rs:12:17
+   |
+12 |         #[pgorm(personal = pgorm::tests_cfg::personal::Dated)]
+   |                 ^^^^^^^^ evaluation of `invoice::_` failed here
+
+error[E0080]: evaluation panicked: `receipt.total` is personal in `dated`, kept for a period from `created_at`, which `receipt` does not hold as a date or a timestamp: give `receipt` a `#[pgorm(retain_from)]` field
+  --> tests/personal-fail/clock.rs:30:17
+   |
+30 |         #[pgorm(personal = pgorm::tests_cfg::personal::Dated)]
+   |                 ^^^^^^^^ evaluation of `receipt::_` failed here
+
+error[E0080]: evaluation panicked: `contract.ended_on` is `retain_from`, and a clock is a date, a timestamp or a timestamp with time zone, or an `Option` of one
+  --> tests/personal-fail/clock.rs:47:17
+   |
+47 |         #[pgorm(retain_from)]
+   |                 ^^^^^^^^^^^ evaluation of `contract::_` failed here
+
+error[E0080]: evaluation panicked: `contract.closed_at` is a second `retain_from` clock: a row has one clock, which every timed category on it counts from
+  --> tests/personal-fail/clock.rs:49:17
+   |
+49 |         #[pgorm(retain_from)]
+   |                 ^^^^^^^^^^^ evaluation of `contract::_` failed here

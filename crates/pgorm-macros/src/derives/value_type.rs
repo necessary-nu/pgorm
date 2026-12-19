@@ -45,6 +45,9 @@ pub fn expand_derive_value_type(input: syn::DeriveInput) -> syn::Result<TokenStr
                 col_type = Some(bare_code(&meta, "column_type")?);
             } else if meta.path.is_ident("array_type") {
                 arr_type = Some(bare_code(&meta, "array_type")?);
+            } else if meta.path.is_ident("subject") {
+                // [spec:pgorm:def:personal.subject]    the `Subject` derive's key
+                let _: TokenStream = meta.input.parse::<proc_macro2::Group>()?.stream();
             } else {
                 return Err(meta.error("Invalid attribute: expected `column_type` or `array_type`"));
             }

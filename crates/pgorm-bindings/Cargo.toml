@@ -41,6 +41,8 @@ pgorm-query = { path = "../pgorm-query", default-features = false, features = ["
 
 [lints.rust]
 unsafe_code = "forbid"
+dead_code = "deny"
+unused_variables = "deny"
 missing_debug_implementations = "deny"
 missing_docs = "warn"
 

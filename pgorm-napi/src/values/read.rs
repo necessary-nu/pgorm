@@ -758,6 +758,12 @@ pub(crate) fn infer<'cx>(
     if data.is_a::<JsUndefined, _>(cx) {
         return refuse(cx, "undefined is no SQL value: pass null for NULL");
     }
+    // A builder is handed a `Value`'s native half in place of the `Value`
+    // (`lib/builder.js`'s `operandArg`), so it is read here, with no call
+    // into JavaScript to describe it.
+    if let Ok(native) = data.downcast::<JsBox<Tagged>, _>(cx) {
+        return Ok(Some((**native).clone()));
+    }
     let value = if let Ok(number) = data.downcast::<JsNumber, _>(cx) {
         infer_number(number.value(cx))
     } else if let Ok(flag) = data.downcast::<JsBoolean, _>(cx) {

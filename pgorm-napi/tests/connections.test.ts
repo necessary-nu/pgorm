@@ -12,7 +12,9 @@ import {
   ConstructionError,
   DatabaseError,
   DecodeError,
+  InstrumentedPool,
   LifecycleError,
+  NoOpMetrics,
   Pool,
   type Queryable,
   type RowStream,
@@ -786,6 +788,77 @@ test("a connection's stream holds the connection, freeing it at the end and disc
   await early.close();
   assert.equal(connection.closed, true);
   await connection.close();
+});
+
+/** The hooks a collector is called with, in order. */
+class Hooks extends NoOpMetrics {
+  hooks: string[] = [];
+
+  override recordQuerySuccess() {
+    this.hooks.push("ok");
+  }
+
+  override recordConnectionAcquired() {
+    this.hooks.push("acquired");
+  }
+}
+
+/** How many of the addon's connection closes, each a wait on the runtime, `use` makes. */
+async function closes(use: () => Promise<void>): Promise<number> {
+  let calls = 0;
+  const { connectionClose } = native;
+  native.connectionClose = (...args: unknown[]) => {
+    calls += 1;
+    return connectionClose(...args);
+  };
+  try {
+    await use();
+  } finally {
+    Object.assign(native, { connectionClose });
+  }
+  return calls;
+}
+
+// [spec:pgorm:req:bindings.streams+3/test]
+test("the pull that reports a pool's stream's end has returned its connection, waiting on nothing", async () => {
+  const pid = "SELECT pg_backend_pid() AS pid";
+  for (const instrumented of [false, true]) {
+    const plain = new Pool(scratch(), { maxSize: 1, acquireTimeout: 1000 });
+    const hooks = new Hooks();
+    const single = instrumented ? new InstrumentedPool(plain, hooks) : plain;
+    try {
+      let streamed: unknown;
+      const waited = await closes(async () => {
+        const stream = single.stream(pid);
+        streamed = (await stream.next()).value?.pid;
+        assert.deepEqual(single.status(), { maxSize: 1, size: 1, available: 0, waiting: 0 });
+        assert.deepEqual(await stream.next(), { done: true, value: undefined });
+        assert.deepEqual(single.status(), { maxSize: 1, size: 1, available: 1, waiting: 0 });
+      });
+      assert.equal(waited, 0);
+      await single.connection(async (connection) => assert.equal((await connection.one(pid)).pid, streamed));
+
+      const early = single.stream(`${pid} FROM generate_series(1, 100000)`);
+      const discarded = (await early.next()).value?.pid;
+      await early.close();
+      assert.notEqual((await single.one(pid)).pid, discarded);
+
+      const last = single.stream(pid);
+      const closing = (await last.next()).value?.pid as number;
+      assert.deepEqual(await last.next(), { done: true, value: undefined });
+      await within(single.close());
+      assert.deepEqual(single.status(), { maxSize: 0, size: 0, available: 0, waiting: 0 });
+      for (let attempt = 0; ; attempt += 1) {
+        const live = await pool().one("SELECT count(*)::int4 AS live FROM pg_stat_activity WHERE pid = $1::int4", [closing]);
+        if (live.live === 0) break;
+        assert.ok(attempt < 150, "the closed pool's connection is still open");
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      if (instrumented) assert.deepEqual(hooks.hooks, Array.from({ length: 5 }, () => ["acquired", "ok"]).flat());
+    } finally {
+      await plain.close();
+    }
+  }
 });
 
 interface Crossings {

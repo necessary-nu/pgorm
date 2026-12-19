@@ -340,12 +340,16 @@ impl<O: Send + Sync + 'static> ConnectionState<O> {
     }
 
     /// Close, returning an idle connection to the pool; one an operation
-    /// holds is discarded when that operation sees the close.
-    pub fn close_now(&self) {
+    /// holds is discarded when that operation sees the close. Whether the
+    /// connection was idle, and so is released already; [`Self::released`]
+    /// waits for one an operation holds.
+    pub fn close_now(&self) -> bool {
         self.closed.cancel();
-        if let Ok(mut slot) = self.slot.try_lock() {
-            drop(slot.take());
-        }
+        let Ok(mut slot) = self.slot.try_lock() else {
+            return false;
+        };
+        drop(slot.take());
+        true
     }
 
     /// Close, discarding the connection rather than returning it: one an

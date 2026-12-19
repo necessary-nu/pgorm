@@ -24,6 +24,7 @@ pub use classes::{PyMultirange, PyRange};
 pub(crate) use created::{CreatedKind, CreatedKindPy, extract as created_kind};
 pub use created::{PyCreatedMultirange, PyCreatedRange};
 pub use interval::PyInterval;
+pub(crate) use json::parse as parse_json;
 pub(crate) use ranges::kind_names as range_kind_names;
 pub use types::PyTypeName;
 pub(crate) use types::{Tag, TagPy, TypeName, unrepresented};
@@ -91,6 +92,24 @@ impl PyValue {
                 Ok(pyo3::types::PyList::new(py, items)?.into_any().unbind())
             }
             _ => convert::to_python(py, &self.inner),
+        }
+    }
+
+    /// Refuse the value where [`Self::to_python`] would, with the same
+    /// error, without making its Python form: a row is held to this as it
+    /// is decoded on the runtime, and its values made into Python ones only
+    /// as Python reads them.
+    pub(crate) fn representable(&self) -> PyResult<()> {
+        match (&self.tag, &self.inner) {
+            (Tag::Created(kind), Value::String(Some(text))) => kind.representable(text),
+            (Tag::Array(element), Value::Array(_, Some(items))) => match element.as_ref() {
+                Tag::Created(kind) => items.iter().try_for_each(|item| match item {
+                    Value::String(Some(text)) => kind.representable(text),
+                    item => convert::representable(item),
+                }),
+                _ => convert::representable(&self.inner),
+            },
+            _ => convert::representable(&self.inner),
         }
     }
 
@@ -329,7 +348,7 @@ impl PyValue {
 
     /// JSON-compatible, lossless inspection data. Float payloads use IEEE bits.
     fn snapshot(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        json::to_python(py, &snapshot::encode(self)?)
+        json::parse(py, &snapshot::encode(self)?.to_string())
     }
 
     fn __repr__(&self) -> String {

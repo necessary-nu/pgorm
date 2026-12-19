@@ -125,6 +125,25 @@ fn check_time(time: Time) -> PyResult<()> {
     Ok(())
 }
 
+/// Refuse `value` where [`to_python`] would, with the same error, without
+/// making its Python form.
+pub(super) fn representable(value: &Value) -> PyResult<()> {
+    match value {
+        Value::Date(value) => value.as_deref().map_or(Ok(()), |date| check_date(*date)),
+        Value::Time(value) => value.as_deref().map_or(Ok(()), |time| check_time(*time)),
+        Value::DateTime(value) => value.as_deref().map_or(Ok(()), |date| {
+            check_date(date.date())?;
+            check_time(date.time())
+        }),
+        Value::DateTimeWithTimeZone(value) => value.as_deref().map_or(Ok(()), |instant| {
+            let civil = Offset::UTC.to_datetime(*instant);
+            check_date(civil.date())?;
+            check_time(civil.time())
+        }),
+        _ => Err(DecodeError::new_err("not a temporal Rust value")),
+    }
+}
+
 fn write_date(py: Python<'_>, date: Date) -> PyResult<Py<PyAny>> {
     check_date(date)?;
     let month = u8::try_from(date.month())

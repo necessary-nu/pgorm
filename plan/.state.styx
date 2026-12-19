@@ -56,7 +56,7 @@ rule_versions (
     {id pgorm:def:gdpr.recipient, version 0}
     {id pgorm:def:gdpr.regime, version 0}
     {id pgorm:def:generative.program, version 0}
-    {id pgorm:def:macros.derive, version 9}
+    {id pgorm:def:macros.derive, version 10}
     {id pgorm:def:macros.sql, version 10}
     {id pgorm:def:metric.layer, version 4}
     {id pgorm:def:metric.layer.collector, version 3}
@@ -94,6 +94,7 @@ rule_versions (
     {id pgorm:def:scope.every, version 0}
     {id pgorm:def:scope.written, version 1}
     {id pgorm:def:security.sqlmap, version 0}
+    {id pgorm:def:security.steward, version 0}
     {id pgorm:def:sql.ast.case, version 3}
     {id pgorm:def:sql.ast.condition, version 3}
     {id pgorm:def:sql.ast.copy, version 3}
@@ -336,7 +337,7 @@ rule_versions (
     {id pgorm:req:macros.derive.code-values, version 4}
     {id pgorm:req:macros.derive.entity-model.reject, version 5}
     {id pgorm:req:macros.derive.hygiene, version 0}
-    {id pgorm:req:macros.derive.names, version 4}
+    {id pgorm:req:macros.derive.names, version 5}
     {id pgorm:req:macros.derive.one-form, version 1}
     {id pgorm:req:macros.runtime, version 2}
     {id pgorm:req:metric.layer.copy, version 2}
@@ -401,12 +402,10 @@ rule_versions (
     {id pgorm:req:personal.mask-values, version 0}
     {id pgorm:req:personal.no-personal-data, version 0}
     {id pgorm:req:personal.offboarding, version 0}
-    {id pgorm:req:personal.opt-out, version 0}
     {id pgorm:req:personal.processor-report, version 0}
     {id pgorm:req:personal.pseudonymise, version 0}
     {id pgorm:req:personal.purpose, version 0}
     {id pgorm:req:personal.recipients, version 0}
-    {id pgorm:req:personal.records, version 0}
     {id pgorm:req:personal.regime-checks, version 0}
     {id pgorm:req:personal.regime-sql, version 0}
     {id pgorm:req:personal.report, version 0}
@@ -456,8 +455,14 @@ rule_versions (
     {id pgorm:req:scope.immutable, version 1}
     {id pgorm:req:scope.raw, version 2}
     {id pgorm:req:scope.refusals, version 1}
+    {id pgorm:req:security.advisories, version 0}
+    {id pgorm:req:security.authorities, version 0}
     {id pgorm:req:security.ident-oracle, version 19}
     {id pgorm:req:security.ident-oracle.nul, version 3}
+    {id pgorm:req:security.policy, version 0}
+    {id pgorm:req:security.reporting, version 0}
+    {id pgorm:req:security.sbom, version 0}
+    {id pgorm:req:security.sbom.release, version 0}
     {id pgorm:req:security.sqlmap.acceptance, version 1}
     {id pgorm:req:security.sqlmap.adapter, version 0}
     {id pgorm:req:security.sqlmap.artifacts, version 0}
@@ -473,6 +478,7 @@ rule_versions (
     {id pgorm:req:security.sqlmap.profiles, version 4}
     {id pgorm:req:security.sqlmap.runner-tests, version 0}
     {id pgorm:req:security.sqlmap.verdict, version 0}
+    {id pgorm:req:security.support, version 0}
     {id pgorm:req:sql.ast, version 5}
     {id pgorm:req:sql.ast.build, version 3}
     {id pgorm:req:sql.ast.cast-shape, version 3}
@@ -1056,9 +1062,12 @@ derived_priorities (
     {id napi-statements, priority 3, derived_at 2026-10-09T14:17:42.819993Z}
     {id napi-values, priority 1, derived_at 2026-10-09T14:17:42.819993Z}
     {id napi.abort-race-all, priority 1, derived_at 2026-11-05T02:15:29.773078Z}
+    {id napi.commit-tag, priority 1, derived_at 2026-12-19T19:11:26.000195Z}
+    {id napi.crossing-hand-offs, priority 1, derived_at 2026-12-19T19:11:26.000195Z}
     {id napi.decimal-literal, priority 0, derived_at 2026-11-26T13:58:23.693594Z}
     {id napi.drizzle-rerun, priority 0, derived_at 2026-11-28T03:54:36.876339Z}
     {id napi.entity-busy-race, priority 3, derived_at 2026-11-05T14:14:15.598156Z}
+    {id napi.exact-decimal-wide-exponent, priority 1, derived_at 2026-12-19T19:11:26.000195Z}
     {id napi.guide-gaps.batch-execute, priority 3, derived_at 2026-11-05T18:16:24.073881Z}
     {id napi.guide-gaps.binding-refusals, priority 3, derived_at 2026-11-05T18:16:24.073881Z}
     {id napi.guide-gaps.connection-discard, priority 3, derived_at 2026-11-05T18:16:24.073881Z}
@@ -1096,18 +1105,22 @@ derived_priorities (
     {id napi.guide-gaps.transaction-streams, priority 3, derived_at 2026-11-05T18:16:24.073881Z}
     {id napi.guide-gaps.verify, priority 3, derived_at 2026-11-05T18:16:24.073881Z}
     {id napi.lib-imports-checked, priority 0, derived_at 2026-11-06T13:17:06.285162Z}
-    {id napi.model-statement-render, priority 1, derived_at 2026-12-05T04:05:53.004865Z}
+    {id napi.model-statement-render, priority 1, derived_at 2026-12-19T16:49:56.207343Z}
     {id napi.model-statement-reuse, priority 0, derived_at 2026-11-28T02:23:08.61685Z}
     {id napi.numeric-text, priority 0, derived_at 2026-11-28T03:54:36.876339Z}
+    {id napi.pool-connection-close, priority 2, derived_at 2026-12-19T19:11:26.000195Z}
     {id napi.pool-recycle-default, priority 0, derived_at 2026-11-28T02:23:08.61685Z}
+    {id napi.python-pool-ops-close, priority 2, derived_at 2026-12-19T19:11:26.000195Z}
+    {id napi.read-only-start, priority 1, derived_at 2026-12-19T19:11:26.000195Z}
     {id napi.row-decode, priority 0, derived_at 2026-11-28T02:23:08.61685Z}
     {id napi.row-decode-python, priority 0, derived_at 2026-11-28T03:54:36.876339Z}
     {id napi.single-task-settle, priority 0, derived_at 2026-11-28T02:23:08.61685Z}
     {id napi.stream-batches, priority 0, derived_at 2026-11-28T02:23:08.61685Z}
     {id napi.stream-end, priority 0, derived_at 2026-11-28T03:54:36.876339Z}
-    {id napi.stream-pool-release, priority 1, derived_at 2026-12-05T04:05:53.004865Z}
+    {id napi.stream-pool-release, priority 1, derived_at 2026-12-19T16:49:56.207343Z}
     {id napi.temporal-columns, priority 0, derived_at 2026-11-28T03:54:36.876339Z}
     {id napi.terse-models, priority 0, derived_at 2026-11-28T03:54:36.876339Z}
+    {id napi.transaction-begin-pipelined, priority 1, derived_at 2026-12-19T19:11:26.000195Z}
     {id napi.transaction-cost, priority 0, derived_at 2026-11-28T03:54:36.876339Z}
     {id nested-source-from-entry, priority 0, derived_at 2026-09-20T16:56:53.160541Z}
     {id nopanic.codegen-gate, priority 0, derived_at 2026-09-02T14:40:48.714779Z}
@@ -1218,7 +1231,7 @@ derived_priorities (
     {id pool-config-secret-debug, priority 0, derived_at 2026-09-06T16:36:02.710141Z}
     {id pool-savepoint-quoted, priority 0, derived_at 2026-09-20T16:56:53.160541Z}
     {id pool-upstream-sync, priority 1, derived_at 2026-12-05T12:26:40.626573Z}
-    {id postgres-19.pgsql-rs-main, priority 0, derived_at 2026-12-05T04:05:53.004865Z}
+    {id postgres-19.pgsql-rs-main, priority 0, derived_at 2026-12-19T16:49:56.207343Z}
     {id prqlc-distinct-on-dropped-key, priority 0, derived_at 2026-10-09T14:17:42.819993Z}
     {id prqlc-git-dependency, priority 0, derived_at 2026-10-09T14:17:42.819993Z}
     {id prqlc-group-by-wildcard, priority 0, derived_at 2026-09-20T16:56:53.160541Z}
@@ -1795,12 +1808,17 @@ assertions (
     {id napi.guide-gaps.models-cli-test-portable, kind @complete, author "brendan@necessary.nu", at 2026-11-09T15:17:39.744422Z}
     {id napi.guide-gaps.relation-loaders, kind @complete, author "brendan@necessary.nu", at 2026-11-05T20:17:43.387475Z}
     {id napi.guide-gaps.transaction-streams, kind @complete, author "brendan@necessary.nu", at 2026-11-05T23:05:25.995127Z}
+    {id napi.model-statement-render, kind @complete, author "brendan@necessary.nu", at 2026-12-19T17:52:38.554326Z}
     {id napi.model-statement-reuse, kind @complete, author "brendan@necessary.nu", at 2026-11-28T19:23:16.326801Z}
+    {id napi.numeric-text, kind @complete, author "brendan@necessary.nu", at 2026-12-19T17:59:52.059092Z}
     {id napi.pool-recycle-default, kind @complete, author "brendan@necessary.nu", at 2026-11-28T01:15:47.287142Z}
     {id napi.row-decode, kind @complete, author "brendan@necessary.nu", at 2026-11-28T02:49:51.902642Z}
+    {id napi.row-decode-python, kind @complete, author "brendan@necessary.nu", at 2026-12-19T17:14:19.689806Z}
     {id napi.single-task-settle, kind @complete, author "brendan@necessary.nu", at 2026-11-27T16:29:08.015658Z}
     {id napi.stream-batches, kind @complete, author "brendan@necessary.nu", at 2026-11-28T03:16:58.256994Z}
     {id napi.stream-end, kind @complete, author "brendan@necessary.nu", at 2026-11-28T19:39:53.966772Z}
+    {id napi.stream-pool-release, kind @complete, author "brendan@necessary.nu", at 2026-12-19T17:25:00.906563Z}
+    {id napi.transaction-cost, kind @complete, author "brendan@necessary.nu", at 2026-12-19T18:00:02.197663Z}
     {id nested-source-from-entry, kind @complete, author "brendan@necessary.nu", at 2026-09-15T12:40:14.356897Z}
     {id nopanic.codegen-gate, kind @complete, author "brendan@necessary.nu", at 2026-09-02T16:09:12.032584Z}
     {id nopanic.connect-builders, kind @complete, author "brendan@necessary.nu", at 2026-09-02T15:44:54.028454Z}
@@ -3637,7 +3655,77 @@ impl_evidence (
         {impl_name main, rule pgorm:def:exec.stream}
         {impl_name main, rule pgorm:sem:exec.stream.decode}
     )}
-    {id personal-data.declare}
+    {id personal-data.component-security, covered_rules (
+        pgorm:def:security.steward
+        pgorm:req:security.advisories
+        pgorm:req:security.authorities
+        pgorm:req:security.policy
+        pgorm:req:security.reporting
+        pgorm:req:security.sbom
+        pgorm:req:security.sbom.release
+        pgorm:req:security.support
+    ), covered_claims (
+        {impl_name main, rule pgorm:def:security.steward}
+        {impl_name main, rule pgorm:req:security.advisories}
+        {impl_name main, rule pgorm:req:security.authorities}
+        {impl_name main, rule pgorm:req:security.policy}
+        {impl_name main, rule pgorm:req:security.reporting}
+        {impl_name main, rule pgorm:req:security.sbom}
+        {impl_name main, rule pgorm:req:security.sbom.release}
+        {impl_name main, rule pgorm:req:security.support}
+    ), rule_versions_seen (
+        {id pgorm:def:security.steward, version 0}
+        {id pgorm:req:security.advisories, version 0}
+        {id pgorm:req:security.authorities, version 0}
+        {id pgorm:req:security.policy, version 0}
+        {id pgorm:req:security.reporting, version 0}
+        {id pgorm:req:security.sbom, version 0}
+        {id pgorm:req:security.sbom.release, version 0}
+        {id pgorm:req:security.support, version 0}
+    )}
+    {id personal-data.declare, covered_rules (
+        pgorm:def:personal.activity
+        pgorm:def:personal.as-data
+        pgorm:def:personal.category
+        pgorm:def:personal.classification
+        pgorm:def:personal.classified
+        pgorm:def:personal.field
+        pgorm:def:personal.gate
+        pgorm:def:personal.hold
+        pgorm:def:personal.recipient
+        pgorm:def:personal.subject
+        pgorm:req:personal.checks
+        pgorm:req:personal.no-personal-data
+        pgorm:req:personal.retention-clock
+    ), covered_claims (
+        {impl_name main, rule pgorm:def:personal.activity}
+        {impl_name main, rule pgorm:def:personal.as-data}
+        {impl_name main, rule pgorm:def:personal.category}
+        {impl_name main, rule pgorm:def:personal.classification}
+        {impl_name main, rule pgorm:def:personal.classified}
+        {impl_name main, rule pgorm:def:personal.field}
+        {impl_name main, rule pgorm:def:personal.gate}
+        {impl_name main, rule pgorm:def:personal.hold}
+        {impl_name main, rule pgorm:def:personal.recipient}
+        {impl_name main, rule pgorm:def:personal.subject}
+        {impl_name main, rule pgorm:req:personal.checks}
+        {impl_name main, rule pgorm:req:personal.no-personal-data}
+        {impl_name main, rule pgorm:req:personal.retention-clock}
+    ), rule_versions_seen (
+        {id pgorm:def:personal.activity, version 0}
+        {id pgorm:def:personal.as-data, version 0}
+        {id pgorm:def:personal.category, version 0}
+        {id pgorm:def:personal.classification, version 0}
+        {id pgorm:def:personal.classified, version 0}
+        {id pgorm:def:personal.field, version 0}
+        {id pgorm:def:personal.gate, version 0}
+        {id pgorm:def:personal.hold, version 0}
+        {id pgorm:def:personal.recipient, version 0}
+        {id pgorm:def:personal.subject, version 0}
+        {id pgorm:req:personal.checks, version 0}
+        {id pgorm:req:personal.no-personal-data, version 0}
+        {id pgorm:req:personal.retention-clock, version 0}
+    )}
     {id pipeline-model-read-casts, covered_rules (
         pgorm:def:exec.verify
         pgorm:sem:pipeline.terminal

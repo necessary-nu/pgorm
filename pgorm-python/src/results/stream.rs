@@ -1,11 +1,14 @@
-use std::{fmt, sync::Arc};
+use std::{
+    fmt,
+    sync::{Arc, OnceLock},
+};
 
 use crate::panics::future_into_py;
 use pgorm::ValueHolder;
 use pyo3::prelude::*;
 use tokio_util::sync::CancellationToken;
 
-use super::PyRecord;
+use super::{PyRecord, record::Layout};
 use crate::{
     errors::Raise,
     runtime::{ConnectionState, Loop, Operation, Owned},
@@ -23,6 +26,8 @@ pub(crate) type RowDecode = Arc<dyn Fn(pgorm_driver::Row) -> PyResult<Py<PyAny>>
 pub(crate) struct NativeStream {
     state: Arc<pgorm_bindings::StreamState<Loop, PyErr>>,
     decode: Option<RowDecode>,
+    /// The layout of the statement's rows, made from the first.
+    layout: Arc<OnceLock<Arc<Layout>>>,
 }
 
 /// One pulled row: a `Record`, made into its Python object with the batch's
@@ -47,12 +52,14 @@ impl NativeStream {
     /// the end.
     fn next<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         self.state.connection().pool.check_owner(py)?;
-        let (state, decode) = (self.state.clone(), self.decode.clone());
+        let (state, decode, layout) =
+            (self.state.clone(), self.decode.clone(), self.layout.clone());
         future_into_py(py, async move {
             let pulled = state
                 .next(&CancellationToken::new(), |row| match &decode {
                     Some(decode) => decode(row).map(Pulled::Decoded),
-                    None => PyRecord::decode(&row).map(Pulled::Record),
+                    None => PyRecord::decode(layout.get_or_init(|| Layout::of(&row)), &row)
+                        .map(Pulled::Record),
                 })
                 .await
                 .py()?;
@@ -182,6 +189,10 @@ pub(crate) fn open<'py>(
             }
         }
         .py()?;
-        Ok(NativeStream { state, decode })
+        Ok(NativeStream {
+            state,
+            decode,
+            layout: Arc::default(),
+        })
     })
 }

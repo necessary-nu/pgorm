@@ -65,6 +65,14 @@ pub trait ScopeContext {
     /// How this context holds the scope whose [`TypeId`] is `scope`, or
     /// `None` when it does not hold it.
     fn held(&self, scope: TypeId) -> Option<Held<'_, dyn Any>>;
+
+    /// The processing activity this context holds, which a statement under
+    /// it runs for: an [`Activity`](trait@crate::personal::Activity) holds
+    /// itself, and a context holding none answers `None`.
+    // [spec:pgorm:def:personal.activity]
+    fn activity(&self) -> Option<crate::personal::ActivityDef> {
+        None
+    }
 }
 
 /// A [`ScopeContext`] that holds the scope `S`: what the bounds of a scoped

@@ -97,6 +97,29 @@ platforms (
         }
     }
     {
+        // Each release's software bills of materials (security.sbom), and the
+        // policy and workflow they are published under. The suite and the
+        // schema check resolve the three Cargo graphs, the root's included,
+        // so they read the registry index.
+        platform "release-security"
+        files (SECURITY.md security/release/** .github/workflows/sbom.yml deny.toml Cargo.toml crates/*/Cargo.toml pgorm-python/Cargo.toml pgorm-python/Cargo.lock pgorm-python/pyproject.toml pgorm-python/support.json pgorm-python/python/pgorm/DEPENDENCIES.json pgorm-napi/Cargo.toml pgorm-napi/Cargo.lock pgorm-napi/package.json pgorm-napi/support.json pgorm-napi/notices/DEPENDENCIES.json)
+        checks {
+            format {
+                cmd "uv tool run ruff@latest format --check security/release"
+                fix "uv tool run ruff@latest format security/release"
+            }
+            lint {
+                cmd "uv tool run ruff@latest check security/release"
+            }
+            unit {
+                cmd "env PYTHONPATH=security/release python3 -m unittest discover -s security/release/tests"
+            }
+            schema {
+                cmd "uv run --no-project --with cyclonedx-python-lib[json-validation] python security/release/sbom.py check --schema"
+            }
+        }
+    }
+    {
         platform "python-distribution"
         files (pgorm-python/Cargo.toml pgorm-python/Cargo.lock Cargo.toml crates/*/Cargo.toml pgorm-python/checks/notices.py pgorm-python/licenses/** pgorm-python/python/pgorm/DEPENDENCIES.json pgorm-python/python/pgorm/THIRD_PARTY_NOTICES.txt)
         checks {

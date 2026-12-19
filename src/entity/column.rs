@@ -23,6 +23,13 @@ pub struct ColumnDef {
     pub(crate) default: Option<ColumnDefault>,
     pub(crate) comment: Option<String>,
     pub(crate) immutable: bool,
+    /// The subject whose identifier the column holds, for a subject column.
+    pub(crate) subject: Option<std::sync::Arc<crate::personal::SubjectDef>>,
+    /// The column's category, personal with the link its subjects are
+    /// found by, or classified.
+    pub(crate) data: Option<crate::personal::ColumnData>,
+    /// Whether the column is its row's clock, `#[pgorm(retain_from)]`.
+    pub(crate) retain_from: bool,
 }
 
 macro_rules! bind_oper {

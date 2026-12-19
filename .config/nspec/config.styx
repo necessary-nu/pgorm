@@ -37,6 +37,9 @@ specs ({
                 security/generative/replay/src/**/*.rs
                 security/generative/compile/src/**/*.rs
                 .github/workflows/generative*.yml
+                SECURITY.md
+                security/release/*.py
+                .github/workflows/sbom.yml
             ),
             test_include (
                 crates/pgorm-driver/tests/**/*.rs
@@ -56,6 +59,7 @@ specs ({
                 security/sqlmap/adapter/tests/**/*.rs
                 security/generative/tests/**/*.py
                 security/generative/bridge/tests/**/*.rs
+                security/release/tests/**/*.py
             ),
             exclude (
                 target/**

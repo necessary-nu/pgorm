@@ -27,7 +27,7 @@ use pgorm::{
 use tokio::sync::{Mutex, OwnedMutexGuard, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
-pub use frame::begin;
+pub use frame::{begin, open};
 pub(crate) use lend::{Lent, lend};
 pub use retry::Retrying;
 
@@ -156,12 +156,115 @@ pub enum Flow {
 /// transaction, on the runtime. It answers its caller itself.
 pub type Job = Box<dyn for<'b> FnOnce(&'b mut Tx<'_, '_>) -> BoxFuture<'b, Flow> + Send>;
 
+/// Where the outcome of a request a frame serves goes, once: a future of the
+/// caller's waits on it, or the frame calls a function with it on the
+/// runtime. A binding that waits on no future of its own, JavaScript's,
+/// settles its promise in that function, so the outcome crosses from the
+/// frame's task straight to the language rather than through a task of the
+/// caller's.
+pub struct Reply<T> {
+    answer: Option<Answer<T>>,
+    held: Option<Held>,
+}
+
+enum Answer<T> {
+    Waited(oneshot::Sender<Result<T, Failure>>),
+    /// Says whether the caller was still there to take the outcome. Dropped
+    /// unanswered, its frame gone, it is answered that the transaction has
+    /// ended, as a wait whose sender is dropped is.
+    Called(Box<dyn FnOnce(Result<T, Failure>) -> bool + Send>),
+}
+
+/// What a request no future waits on holds until it is answered, as a waiting
+/// caller does: the frame's lock, and the request, pending, so that one never
+/// answered ends the whole transaction.
+struct Held {
+    pending: Pending,
+    _lock: OwnedMutexGuard<()>,
+}
+
+impl<T> fmt::Debug for Reply<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Reply")
+            .field("answered", &self.answer.is_none())
+            .finish_non_exhaustive()
+    }
+}
+
+impl<T: Send + 'static> Reply<T> {
+    /// A reply that calls `answer` with the outcome, which says whether the
+    /// caller took it.
+    pub fn new(answer: impl FnOnce(Result<T, Failure>) -> bool + Send + 'static) -> Self {
+        Self {
+            answer: Some(Answer::Called(Box::new(answer))),
+            held: None,
+        }
+    }
+
+    fn channel() -> (Self, oneshot::Receiver<Result<T, Failure>>) {
+        let (sender, receiver) = oneshot::channel();
+        (
+            Self {
+                answer: Some(Answer::Waited(sender)),
+                held: None,
+            },
+            receiver,
+        )
+    }
+
+    fn holding(mut self, lock: OwnedMutexGuard<()>, pending: Pending) -> Self {
+        self.held = Some(Held {
+            pending,
+            _lock: lock,
+        });
+        self
+    }
+
+    /// Answer with `outcome`, the request complete: whether its caller took
+    /// it.
+    fn send(mut self, outcome: Result<T, Failure>) -> bool {
+        if let Some(mut held) = self.held.take() {
+            held.pending.complete();
+        }
+        self.answer
+            .take()
+            .is_some_and(|answer| answer.send(outcome))
+    }
+
+    /// Answer that the request was cancelled, its outcome unknown, so its
+    /// transaction ends first.
+    fn cancelled(mut self) -> bool {
+        drop(self.held.take());
+        self.answer
+            .take()
+            .is_some_and(|answer| answer.send(Err(Failure::Cancelled)))
+    }
+}
+
+impl<T> Answer<T> {
+    fn send(self, outcome: Result<T, Failure>) -> bool {
+        match self {
+            Self::Waited(sender) => sender.send(outcome).is_ok(),
+            Self::Called(answer) => answer(outcome),
+        }
+    }
+}
+
+impl<T> Drop for Reply<T> {
+    fn drop(&mut self) {
+        drop(self.held.take());
+        if let Some(Answer::Called(answer)) = self.answer.take() {
+            answer(Err(Failure::Lifecycle(ENDED.to_owned())));
+        }
+    }
+}
+
 /// The reply a frame's end waits on: `true` once pgorm has opened the next
 /// attempt of a retrying transaction, `false` once the transaction has ended.
-type Attempted = oneshot::Sender<Result<bool, Failure>>;
+type Attempted = Reply<bool>;
 
 /// The wait for a frame to open.
-type Opened = oneshot::Sender<Result<(), Failure>>;
+type Opened = Reply<()>;
 
 enum Command<O> {
     Work(Job),
@@ -426,6 +529,43 @@ impl<O: Send + Sync + 'static> State<O> {
         outcome
     }
 
+    /// [`State::request`] answered through `reply` rather than waited on:
+    /// the frame calls it with the outcome as the request ends, the lock
+    /// released first. `cancel` firing first ends the whole transaction, and
+    /// the frame gives its connection up, as a request whose waiting caller
+    /// is cancelled does.
+    // [spec:pgorm:req:bindings.cancellation]
+    pub fn submit<T, F>(
+        &self,
+        lock: OwnedMutexGuard<()>,
+        run: F,
+        cancel: CancellationToken,
+        reply: Reply<T>,
+    ) where
+        T: Send + 'static,
+        F: for<'a> FnOnce(Database<'a>) -> BoxFuture<'a, Result<T, Failure>> + Send + 'static,
+    {
+        let reply = reply.holding(lock, self.pending());
+        let _ = self.send_job(Box::new(move |tx| {
+            Box::pin(async move {
+                tokio::select! {
+                    biased;
+                    () = cancel.cancelled() => {
+                        reply.cancelled();
+                        Flow::Lost
+                    }
+                    outcome = run(tx.database()) => {
+                        if reply.send(outcome) {
+                            Flow::Kept
+                        } else {
+                            Flow::Lost
+                        }
+                    }
+                }
+            })
+        }));
+    }
+
     /// Run `run` on the frame's transaction and wait for what it gives, which
     /// comes with the request still pending: until the caller completes it,
     /// the transaction is discarded if the caller is dropped.
@@ -485,7 +625,7 @@ impl<O: Send + Sync + 'static> State<O> {
         commit: bool,
         retryable: bool,
     ) -> Result<bool, Failure> {
-        let (reply, receive) = oneshot::channel();
+        let (reply, receive) = Reply::channel();
         let mut pending = self.pending();
         self.send(Command::Finish {
             commit,
@@ -503,6 +643,24 @@ impl<O: Send + Sync + 'static> State<O> {
         Ok(again)
     }
 
+    /// [`State::finish_attempt`] answered through `reply` rather than waited
+    /// on: `true` once pgorm has opened the next attempt, `false` once the
+    /// transaction has ended and released its parent.
+    // [spec:pgorm:req:bindings.transaction-retry]
+    pub fn finish_with(
+        &self,
+        lock: OwnedMutexGuard<()>,
+        commit: bool,
+        retryable: bool,
+        reply: Reply<bool>,
+    ) {
+        let _ = self.send(Command::Finish {
+            commit,
+            retryable,
+            reply: reply.holding(lock, self.pending()),
+        });
+    }
+
     /// A savepoint, which holds this frame's lock until it finishes.
     pub async fn begin(
         self: &Arc<Self>,
@@ -510,7 +668,7 @@ impl<O: Send + Sync + 'static> State<O> {
         cancel: &CancellationToken,
     ) -> Result<Arc<Self>, Failure> {
         let (child, receiver) = Self::channel(self.connection.clone(), Some(self));
-        let (opened, receive) = oneshot::channel();
+        let (opened, receive) = Reply::channel();
         let mut pending = self.pending();
         self.send(Command::Begin {
             child: child.clone(),

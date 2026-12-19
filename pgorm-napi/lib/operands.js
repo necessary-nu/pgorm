@@ -7,7 +7,7 @@
 // [spec:pgorm:req:bindings.expressions+4]
 // [spec:pgorm:req:bindings.quantifiers+4]
 
-import { arg, Builder, made } from "./builder.js";
+import { arg, Builder, made, operandArg } from "./builder.js";
 import { native } from "./operations.js";
 
 /**
@@ -16,7 +16,7 @@ import { native } from "./operations.js";
  * @param {unknown} other
  */
 function binary(expr, operator, other) {
-  return made.expr(native.exprBinary(arg(expr), operator, arg(other)));
+  return made.expr(native.exprBinary(arg(expr), operator, operandArg(other)));
 }
 
 /** What every expression is: the operators. Every method returns a new expression. */

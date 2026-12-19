@@ -1,0 +1,314 @@
+//! Personal and classified data, declared once as types.
+//!
+//! A program declares, in a privacy module of its own: its **subjects**,
+//! whose data it is, each a [`ValueType`](crate::ValueType) newtype of the
+//! identifier its values are ([`Subject`](trait@Subject)); its **recipients**, to whom the
+//! data goes ([`Recipient`](trait@Recipient)); its **processing activities**, why it
+//! processes the data, shared with whom, and whether a subject's choice
+//! gates it ([`Activity`](trait@Activity)); the **holds** that keep data past a subject's
+//! erasure ([`Hold`](trait@Hold)); the **classification scheme** its categories are
+//! levelled by ([`Classification`](trait@Classification)); and its **categories**, personal
+//! ([`PersonalData`](trait@PersonalData)) or classified data relating to no subject
+//! ([`ClassifiedData`](macro@ClassifiedData)), each naming the activity
+//! serving it, how long it is kept and what erasing it means.
+//!
+//! A field holding personal or classified data names its category and
+//! nothing else, `#[pgorm(personal = CvAnswer)]` or
+//! `#[pgorm(classified = ApiToken)]`, and a column holding a subject's
+//! identifier says whose its row is by its type: nothing is written on it.
+//! A personal field's subjects are its row's one subject column, or what
+//! its `of` names: a subject column, `via(E)` an entity the model is related
+//! to, `any(..)` or `all(..)` of several. What the declarations cannot mean
+//! does not compile, each refusal in pgorm's words naming the model, the
+//! field and the category.
+//!
+//! ```
+//! mod privacy {
+//!     use pgorm::personal::*;
+//!     use pgorm::ValueType;
+//!
+//!     #[derive(Clone, Copy, Debug, PartialEq, ValueType, Subject)]
+//!     #[pgorm(subject(name = "educator", label = "Educators"))]
+//!     pub struct EducatorId(pub i64);
+//!
+//!     #[derive(Recipient)]
+//!     #[pgorm(kind = Processor, countries = ["AU"])]
+//!     pub struct Hosting;
+//!
+//!     #[derive(Activity)]
+//!     #[pgorm(
+//!         purposes = ["matching educators with schools"],
+//!         recipients = (Hosting,),
+//!         gate = none,
+//!         automated_decisions = [],
+//!     )]
+//!     pub struct Placement;
+//!
+//!     #[derive(PersonalData)]
+//!     #[pgorm(label = "CV answer", activity = Placement, retain = until_erasure, erase = delete_row)]
+//!     pub struct CvAnswer;
+//! }
+//!
+//! mod cv_answer {
+//!     use pgorm::entity::prelude::*;
+//!
+//!     #[derive(Clone, Debug, PartialEq, Entity)]
+//!     #[pgorm(table_name = "cv_answer")]
+//!     pub struct Model {
+//!         #[pgorm(primary_key)]
+//!         pub id: i32,
+//!         pub educator_id: super::privacy::EducatorId,
+//!         #[pgorm(personal = super::privacy::CvAnswer, personal_label = "CV answer: qualifications")]
+//!         pub qualifications: String,
+//!     }
+//!
+//!     #[derive(Copy, Clone, Debug, Relation)]
+//!     pub enum Relation {}
+//! }
+//!
+//! use pgorm::{Column, personal::Link};
+//!
+//! # fn main() {
+//! let def = cv_answer::Column::Qualifications.def();
+//! let (category, link) = def.get_personal().expect("a personal column");
+//! assert_eq!(category.name(), "cv_answer");
+//! assert_eq!(link, &Link::Column("educator_id".to_owned()));
+//! assert_eq!(
+//!     cv_answer::Column::EducatorId.def().get_subject().map(|s| s.name()),
+//!     Some("educator"),
+//! );
+//! # }
+//! ```
+//!
+//! Every declaration is also data a program can build as it runs
+//! ([`SubjectDef`], [`RecipientDef`], [`ActivityDef`], [`HoldDef`],
+//! [`ClassificationDef`], [`CategoryDef`]), each derive's trait giving its
+//! own, and a column's part is its [`ColumnDef`](crate::ColumnDef)'s, so an
+//! entity and a [`TableShape`](crate::TableShape) built as the program runs
+//! reach an inventory by one path, and
+//! [`TableShape::check_personal`](crate::TableShape::check_personal) refuses
+//! a shape for what the compile-time checks refuse an entity for, in the
+//! same words.
+
+mod activity;
+mod category;
+#[doc(hidden)]
+pub mod check;
+mod classification;
+mod column;
+mod countries;
+mod facts;
+mod hold;
+mod link;
+mod probe;
+mod recipient;
+mod shape;
+mod subject;
+
+use std::sync::Arc;
+
+use pgorm_query::ValueType;
+
+use crate::{ScopeContext, Value};
+
+pub use activity::*;
+pub use category::*;
+pub use classification::*;
+pub use facts::*;
+pub use hold::*;
+pub use link::*;
+pub use probe::SubjectColumn;
+#[doc(hidden)]
+pub use probe::{ClassificationFacts, Clock, ErasureInto, Probe, Probe2, Text, Unprobed};
+pub use recipient::*;
+pub use subject::*;
+
+/// The derives of this module's traits, each sharing its trait's name, and
+/// `ClassifiedData`, which implements [`DataCategory`] alone.
+#[cfg(feature = "macros")]
+pub use pgorm_macros::{
+    Activity, Classification, ClassifiedData, Hold, PersonalData, Recipient, Subject,
+};
+
+/// A kind of data subject: the type of the identifier its values are, each
+/// value identifying one person, or one household where a regime counts a
+/// household's data personal. `#[derive(Subject)]` on a
+/// [`ValueType`](crate::ValueType) newtype implements it, and a model's
+/// field of the type, or an `Option` of it, is a subject column.
+// [spec:pgorm:def:personal.subject]
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a subject",
+    note = "a subject is a `ValueType` newtype of its identifier deriving `Subject`"
+)]
+pub trait Subject: ValueType + Into<Value> + Clone + 'static {
+    /// The subject's name: lowercase letters, digits and `_`, at most 52
+    /// bytes.
+    const NAME: &'static str;
+
+    /// The declaration as data, as a program building it as it runs would
+    /// write it.
+    fn def() -> SubjectDef;
+
+    /// The subject as data, shared: what a subject column's
+    /// [`ColumnDef`](crate::ColumnDef) holds.
+    #[doc(hidden)]
+    fn shared() -> Arc<SubjectDef> {
+        Arc::new(Self::def())
+    }
+}
+
+/// A recipient, or a category of recipients, the data is disclosed to.
+/// `#[derive(Recipient)]` on a unit struct implements it.
+// [spec:pgorm:def:personal.recipient]
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a recipient",
+    note = "a recipient is a unit struct deriving `Recipient`, naming its `kind` and `countries`"
+)]
+pub trait Recipient: 'static {
+    /// The name the catalog, the reports and a refusal name it by.
+    const NAME: &'static str;
+
+    /// The declaration as data, as a program building it as it runs would
+    /// write it.
+    fn def() -> RecipientDef;
+}
+
+/// A processing activity: one entry of a record of processing.
+/// `#[derive(Activity)]` on a unit struct implements it, and implements
+/// [`ScopeContext`] for it, a context holding the activity and no scope.
+// [spec:pgorm:def:personal.activity]
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a processing activity",
+    note = "an activity is a unit struct deriving `Activity`, naming its `purposes`, `gate` and \
+            `automated_decisions`"
+)]
+pub trait Activity: ScopeContext + 'static {
+    /// The name the catalog, the reports and a refusal name it by.
+    const NAME: &'static str;
+
+    /// Which subjects' data it processes, by their choices.
+    const GATE: Gate;
+
+    /// The recipients it discloses the data to, as a tuple of their types.
+    type Recipients;
+
+    /// The declaration as data, as a program building it as it runs would
+    /// write it.
+    fn def() -> ActivityDef;
+}
+
+/// A reason a category's fields are kept past a subject's erasure until
+/// their period ends. `#[derive(Hold)]` on a unit struct implements it.
+// [spec:pgorm:def:personal.hold]
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a hold",
+    note = "a hold is a unit struct deriving `Hold`"
+)]
+pub trait Hold: 'static {
+    /// The name the catalog, the reports and a refusal name it by.
+    const NAME: &'static str;
+
+    /// The declaration as data, as a program building it as it runs would
+    /// write it.
+    fn def() -> HoldDef;
+}
+
+/// The program's classification scheme, each variant of the enum one of its
+/// levels, ranked in the order they are written, lowest first.
+/// `#[derive(Classification)]` on a fieldless enum implements it.
+// [spec:pgorm:def:personal.classification]
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a classification scheme",
+    note = "a classification scheme is a fieldless enum deriving `Classification`"
+)]
+pub trait Classification: 'static {
+    /// The scheme's name, by which an inventory tells categories levelled
+    /// by two schemes apart.
+    const NAME: &'static str;
+
+    /// The variants, as written, lowest first.
+    #[doc(hidden)]
+    const VARIANTS: &'static [&'static str];
+
+    /// The level's rank, `0` the lowest.
+    fn rank(&self) -> usize;
+
+    /// The declaration as data, as a program building it as it runs would
+    /// write it.
+    fn def() -> ClassificationDef;
+
+    /// The level as data, `None` only where `rank` passes the scheme's
+    /// levels.
+    fn level(&self) -> Option<Level> {
+        Self::def().level_at(self.rank())
+    }
+}
+
+/// A category of personal or classified data, shared by every field naming
+/// it. `#[derive(PersonalData)]` and `#[derive(ClassifiedData)]` on a unit
+/// struct implement it.
+// [spec:pgorm:def:personal.category]
+// [spec:pgorm:def:personal.classified]
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a category of personal or classified data",
+    note = "a category is a unit struct deriving `PersonalData` or `ClassifiedData`"
+)]
+pub trait DataCategory: 'static {
+    /// The name the catalog, the reports and a refusal name it by.
+    const NAME: &'static str;
+
+    /// What a model's checks read of the category.
+    #[doc(hidden)]
+    const FACTS: check::CategoryFacts<'static>;
+
+    /// The declaration as data, as a program building it as it runs would
+    /// write it.
+    fn def() -> CategoryDef;
+
+    /// The category as data, shared: what a personal or classified column's
+    /// [`ColumnDef`](crate::ColumnDef) holds.
+    #[doc(hidden)]
+    fn shared() -> Arc<CategoryDef> {
+        Arc::new(Self::def())
+    }
+}
+
+/// A category of personal data, each of its fields relating to a subject.
+/// `#[derive(PersonalData)]` on a unit struct implements it.
+// [spec:pgorm:def:personal.category]
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a category of personal data",
+    note = "a personal category is a unit struct deriving `PersonalData`"
+)]
+pub trait PersonalData: DataCategory {
+    /// The activities processing it, as a tuple of their types.
+    type Activities;
+
+    /// The hold its fields are kept past a subject's erasure for, or `()`.
+    type Hold;
+}
+
+/// What an entity's container declares of personal data:
+/// `#[pgorm(no_personal_data)]` and `#[pgorm(gated)]`. The `Entity` derive
+/// implements it for every entity.
+// [spec:pgorm:req:personal.no-personal-data]
+// [spec:pgorm:def:personal.gate]
+pub trait EntityPersonal {
+    /// The table links a subject and holds nothing personal beyond the link:
+    /// the program reviewed it.
+    const NO_PERSONAL_DATA: bool = false;
+
+    /// The table is gated though none of its categories' activities is.
+    const GATED: bool = false;
+}
+
+/// Why declarations of personal or classified data were refused.
+#[derive(thiserror::Error, Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PersonalError {
+    /// Declarations that cannot mean anything, each refusal in the words the
+    /// compile-time check of a derived declaration gives it.
+    // [spec:pgorm:def:personal.as-data]
+    #[error("{}", .0.join("; "))]
+    Declaration(Vec<String>),
+}
