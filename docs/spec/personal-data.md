@@ -1153,8 +1153,9 @@ not offer it, so the grants are a file of their own.
 > columns and no others. A closing comment MUST state the configuration the
 > record needs and pgorm does not set: `shared_preload_libraries` holding
 > `pgaudit` and the extension created, `pgaudit.role` set to the role by a
-> superuser, and `pgaudit.log_parameter` left `off`.
-> `Inventory::check_frozen_access_record(dir)` MUST hold the file to the
+> superuser, and `pgaudit.log_parameter` left `off`; and that object audit
+> logging leaves `TRUNCATE` out, which only session logging's `write` class
+> records. `Inventory::check_frozen_access_record(dir)` MUST hold the file to the
 > declarations as `check_frozen` holds the layer (`personal.drift`). The
 > role MUST be one that cannot log in, since it holds read grants on every
 > classified column; pgorm creates no role.
@@ -1168,7 +1169,8 @@ not offer it, so the grants are a file of their own.
 > holds beside, a statement's text as its client sent it, values a client
 > inlined among it, and who may read the server's log, is the server's
 > (`personal.boundary`). A live test MUST show a select, insert, update and
-> delete touching a classified column recorded, and one touching none of
+> delete touching a classified column recorded, a table-form `COPY` to and
+> from such a column recorded as `COPY`, and a statement touching none of
 > them not, a call of a generated function recorded by the statements
 > inside it.
 
