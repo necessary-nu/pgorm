@@ -33,6 +33,9 @@ The attribution runs locate those costs:
   largest per-value cost found.
 - (d) The double string copy is not measurable: pgorm's cost per byte equals
   `pg`'s.
+- A transaction's 36 µs over `pg`'s is its three calls into the addon, each
+  costing what a statement's call does. That time is spent on the runtime's
+  threads, not on the JavaScript thread.
 
 The native crossing itself also costs 0.17 µs per value before any of
 these: more per row than `pg`'s whole path.
@@ -407,6 +410,119 @@ and UTF-8 decoding.
 What text costs pgorm is per value, not per byte. A 15-byte label adds
 57 ns per value over a bigint, where `pg`'s adds nothing.
 
+### A transaction: three calls, each a statement's crossing
+
+In the run above, pgorm's `transaction` takes 36 µs longer than `pg`'s
+(217 µs against 181 µs) and 22 µs longer than Drizzle's over `pg` (195 µs).
+Every side sends the same three statements, each its own round trip: BEGIN,
+the scalar, and the commit. pgorm makes each of them a call into the addon,
+and its scalar alone takes 12 µs longer than `pg`'s. Three such calls are the
+36 µs.
+
+A probe outside the harness measured where that time goes. It ran on
+2026-12-19 against the same server, with the addon at main's `c726f3118`
+("before") and with this change ("after"), each built by
+`build.mjs --release`. Every side ran in one Node.js 26.11.1 process: `pg`
+(the named scalar), Drizzle over `pg`, and both builds of the addon. A side
+ran 1,000 timed operations after 200 warmup ones, and the sides took turns,
+their order rotated each round, over 30 rounds.
+
+The probe took CPU time from `process.cpuUsage()`, which counts every
+thread, the addon's Tokio runtime included. It took the JavaScript thread's
+share from `process.threadCpuUsage()`. It timed each phase from the moment
+the call that starts it is made: `BEGIN`, the statement, then the commit to
+the transaction's end. For pgorm it read those moments through synchronous
+wrappers around `connectionBegin`, `transactionRun` and `transactionFinish`.
+The phases are the medians of 250 more transactions per round, timed with
+the wrappers in place, so they do not add up to the p50.
+
+The machine was not idle. Other sessions were building, at one-minute
+loads of 20 to 35, so every latency is about three times what the harness
+measured. The comparisons between sides measured together are what to read.
+The absolute numbers are not.
+
+| Side | p50 µs | BEGIN µs | statement µs | commit µs | CPU µs per op | of it on the JavaScript thread |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| pg, transaction | 579.5 | 174.3 | 196.3 | 176.1 | 161.9 | 155.8 |
+| pg, transaction with `SELECT; COMMIT` | 563.8 | | | | 162.3 | 150.8 |
+| drizzle-pg, transaction | 633.7 | | | | 213.4 | 193.2 |
+| pgorm before, transaction | 704.5 | 211.0 | 222.9 | 217.2 | 287.0 | 86.3 |
+| pgorm after, transaction | 692.2 | 216.9 | 224.0 | 226.1 | 275.1 | 87.2 |
+| pgorm after, the addon's three calls alone | 674.6 | | | | 267.4 | 76.3 |
+| pgorm after, an empty transaction | 451.9 | | | | 180.0 | 53.3 |
+| pg, scalar | 195.4 | | | | 70.9 | 60.9 |
+| pgorm after, scalar | 239.5 | | | | 102.0 | 33.2 |
+
+- **Nothing is left that belongs to the transaction itself.** Each of
+  pgorm's phases is 28 to 50 µs longer than `pg`'s at this load, as its
+  scalar is 44 µs longer than `pg`'s. In CPU time, a whole transaction costs
+  less than three scalars (275 µs against 3 × 102 µs). The task that serves
+  the transaction, its lock and its pending request add nothing measurable
+  beyond the three calls.
+- **The cost is on the runtime's threads, not the JavaScript thread.** pgorm
+  spends 87 µs of a transaction on the JavaScript thread, against `pg`'s
+  156 µs and Drizzle's 193 µs, so less than either. On the runtime's threads
+  it spends 188 µs, 63 µs per call, which outweighs the 69 µs it saves on
+  the JavaScript thread: 113 µs more than `pg` in all. A call hands its
+  request on four times, and each hand-off can wake a parked thread:
+  - from the JavaScript thread to a Tokio worker;
+  - from the worker to the driver's connection task, which writes the
+    socket;
+  - from the socket's readiness back through the connection task to the
+    worker;
+  - from the worker to the JavaScript thread again, through the
+    threadsafe function that settles the promise.
+
+  `pg` does the whole statement on the JavaScript thread. With 2 Tokio
+  workers instead of the default 18 (`TOKIO_WORKER_THREADS=2`), a
+  transaction's CPU time moved by less than 10%, inside the noise between
+  runs. The number of workers is not what costs.
+- **The JavaScript around the calls is minor.** `transaction`, the
+  `Transaction` it lends, and the row object cost 8 µs of CPU per
+  transaction, and 11 µs on the JavaScript thread, over the addon's three
+  calls made directly.
+- **The commit's check costs nothing measurable.** `pg` sending
+  `SELECT; COMMIT` instead of `COMMIT`, the one round trip pgorm uses to learn
+  whether the transaction had aborted, measured the same: 162.3 µs against
+  161.9 µs of CPU, and a p50 within the noise.
+
+What this change removed: each of a transaction's calls used to spawn a task
+of its own on the runtime. That task sent the request to the transaction's
+task, waited on a reply channel, and only then settled the call's promise.
+Now the transaction's task settles the promise itself, through
+`pgorm_bindings::transaction::Reply`. The Python binding, which awaits each
+call, receives the same reply as a future. Each promise also used to cost
+Neon two closures across the threadsafe function: one to settle it, and one,
+sent as the referenced channel dropped on the runtime, to release the event
+loop. Now the settling closure releases the event loop itself.
+
+Paired round by round, the change cut a transaction's CPU time by 8.4 µs
+(lower in 21 of 30 rounds), all of it on the runtime's threads, and its p50
+by 20 µs (19 of 30). The addon's three calls alone fell by 8.6 µs of CPU
+(23 of 30), and an empty transaction by 4.0 µs (24 of 30). A shorter run at
+loads of 47 falling to 25 gave 4.1 µs off a transaction (14 of 20 rounds).
+A scalar did not change: −0.2 µs of CPU, lower in 16 of 30 rounds. The
+second closure therefore costs the JavaScript thread nothing measurable;
+Neon notes that Node-API usually delivers both closures in one tick. The
+saving is the forwarding task. It is about 3% of a transaction's CPU time,
+and it does not close the gap.
+
+What is left of the gap is three crossings, one per call. A transaction
+reaches Drizzle's cost only with fewer calls or a cheaper crossing, and
+neither fits inside the binding:
+
+- **BEGIN sent with the first statement.** The binding could resolve
+  `transaction`'s opening without a round trip and send `BEGIN` in the same
+  write as the transaction's first statement. That saves one call and one
+  round trip per transaction, which no other side here saves. pgorm's
+  `transaction` runs its closure only after `BEGIN` has succeeded, though, so
+  `use` would run before `BEGIN`'s outcome is known. That needs a change to
+  pgorm's core and to the transaction rules.
+- **A crossing with fewer steps.** The driver's connection runs as a task of
+  its own, so a statement passes between the request's task and the
+  connection's. Driving the connection from the task that makes the request
+  would take out a step on the way out and another on the way back.
+
 ### Other costs
 
 - **JSON**, the largest per-value cost. A small `jsonb` document adds
@@ -434,7 +550,10 @@ What text costs pgorm is per value, not per byte. A 15-byte label adds
   - pgorm's scalar takes 12 µs longer than `pg`'s prepared one (76 µs against
     64 µs), and a transaction 36 µs longer (217 µs against 181 µs). A
     transaction makes three calls into the addon: BEGIN, the statement, and
-    the commit, whose `SELECT; COMMIT` check is one round trip.
+    the commit, whose `SELECT; COMMIT` check is one round trip. The
+    transaction's gap is those three calls' crossings, as
+    [A transaction: three calls, each a statement's crossing](#a-transaction-three-calls-each-a-statements-crossing)
+    attributes it.
   - The model path builds and renders its statement through the addon on
     every call. That costs 13 µs over the raw path for a lookup and for a
     one-row read.

@@ -1,14 +1,18 @@
 //! The task that serves a transaction's frames, inside the closures pgorm
 //! opens them around.
 
-use std::{future::Future, sync::Arc, time::Duration};
+use std::{
+    future::Future,
+    sync::{Arc, Mutex as SyncMutex, PoisonError},
+    time::Duration,
+};
 
 use futures_util::future::BoxFuture;
 use pgorm::{Transact, TransactionError};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-use super::{Attempted, Command, ENDED, Finished, Flow, Mode, Opened, State, Tx};
+use super::{Attempted, Command, ENDED, Finished, Flow, Mode, Opened, Reply, State, Tx};
 use crate::{
     Failure,
     connection::{Held, Operation},
@@ -94,7 +98,7 @@ impl Completion {
 
     pub(super) fn respond(self) {
         if let Some(reply) = self.reply {
-            let _ = reply.send(self.result.map(|()| false));
+            reply.send(self.result.map(|()| false));
         }
     }
 }
@@ -164,7 +168,7 @@ impl<O: Send + Sync + 'static> Frame<O> {
             if self
                 .opened
                 .take()
-                .is_some_and(|opened| opened.send(Ok(())).is_err())
+                .is_some_and(|opened| !opened.send(Ok(())))
             {
                 return self.halt.discard().await;
             }
@@ -225,7 +229,7 @@ impl<O: Send + Sync + 'static> Frame<O> {
                         let completion = match frame.end(ended) {
                             Ended::Ran(completion) => completion,
                             Ended::Refused(opened, error) => {
-                                if opened.send(Err(self.failure(&error))).is_err() {
+                                if !opened.send(Err(self.failure(&error))) {
                                     return self.halt.discard().await;
                                 }
                                 continue;
@@ -234,8 +238,8 @@ impl<O: Send + Sync + 'static> Frame<O> {
                         drop(frame);
                         let healthy = completion.healthy;
                         drop(parent_lock);
-                        completion.respond();
                         child.released.cancel();
+                        completion.respond();
                         if !healthy {
                             return self.halt.discard().await;
                         }
@@ -319,29 +323,106 @@ impl<O: Send + Sync + 'static> Frame<O> {
 /// the transaction from inside the closure pgorm opens it around.
 // [spec:pgorm:req:bindings.transactions+3]
 pub async fn begin<O: Send + Sync + 'static>(
-    mut operation: Operation<O>,
+    operation: Operation<O>,
     mode: Mode,
     cancel: &CancellationToken,
 ) -> Result<Arc<State<O>>, Failure> {
+    let (opened, receive) = Reply::channel();
+    let state = spawn(operation, mode, |_| opened, |_| std::future::pending())?;
+    let mut pending = state.pending();
+    tokio::select! {
+        biased;
+        () = cancel.cancelled() => return Err(Failure::Cancelled),
+        opened = receive => opened.map_err(|_| Failure::Lifecycle(ENDED.to_owned()))??,
+    }
+    pending.complete();
+    Ok(state)
+}
+
+/// [`begin`] answered through `reply` rather than waited on, with the
+/// transaction once it has opened: the task serving it calls `reply` itself.
+/// `cancel` firing before then ends the transaction, its connection
+/// discarded, as a cancelled `begin` does; firing after, it does nothing.
+/// Called from outside the runtime, it needs the runtime entered.
+// [spec:pgorm:req:bindings.transactions+3]
+// [spec:pgorm:req:bindings.cancellation]
+pub fn open<O: Send + Sync + 'static>(
+    operation: Operation<O>,
+    mode: Mode,
+    cancel: CancellationToken,
+    reply: Reply<Arc<State<O>>>,
+) {
+    let opening = Arc::new(SyncMutex::new(Some(reply)));
+    let waiting = opening.clone();
+    let opened = move |state: &Arc<State<O>>| {
+        let state = state.clone();
+        Reply::new(move |outcome: Result<(), Failure>| {
+            take(&waiting).is_some_and(|reply| reply.send(outcome.map(|()| state)))
+        })
+    };
+    let cancelled = {
+        let opening = opening.clone();
+        move |state: &Arc<State<O>>| {
+            let state = state.clone();
+            async move {
+                cancel.cancelled().await;
+                match take(&opening) {
+                    Some(reply) => {
+                        state.abort();
+                        reply.cancelled();
+                    }
+                    None => std::future::pending().await,
+                }
+            }
+        }
+    };
+    if let Err(refused) = spawn(operation, mode, opened, cancelled)
+        && let Some(reply) = take(&opening)
+    {
+        reply.send(Err(refused));
+    }
+}
+
+fn take<T>(opening: &SyncMutex<Option<T>>) -> Option<T> {
+    opening
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take()
+}
+
+/// Spawn the task that serves a transaction on the connection `operation`
+/// took, its frame answering `opened` once it opens, and ending it, its
+/// connection discarded, once `cancelled` finishes.
+fn spawn<O, C>(
+    mut operation: Operation<O>,
+    mode: Mode,
+    opened: impl FnOnce(&Arc<State<O>>) -> Opened,
+    cancelled: impl FnOnce(&Arc<State<O>>) -> C,
+) -> Result<Arc<State<O>>, Failure>
+where
+    O: Send + Sync + 'static,
+    C: Future<Output = ()> + Send + 'static,
+{
     let connection = operation.state.clone();
     if let Err(refused) = connection.pool.refuse_native_access(mode) {
         drop(operation);
         return Err(refused);
     }
     let (state, receiver) = State::channel(connection, None);
-    let (opened, receive) = oneshot::channel::<Result<(), Failure>>();
-    let mut pending = state.pending();
+    let opened = opened(&state);
+    let cancelled = cancelled(&state);
     let owner = state.clone();
     tokio::spawn(async move {
         let _finished = Finished(owner.root.finished.clone());
         let served = tokio::select! {
             () = owner.root.aborted.cancelled() => None,
             () = owner.connection.closing() => None,
+            () = cancelled => None,
             served = async {
                 let db = match operation.connection_mut() {
                     Ok(db) => db,
                     Err(error) => {
-                        let _ = opened.send(Err(error));
+                        opened.send(Err(error));
                         return None;
                     }
                 };
@@ -362,7 +443,7 @@ pub async fn begin<O: Send + Sync + 'static>(
                 match frame.end(ended) {
                     Ended::Ran(completion) => Some(completion),
                     Ended::Refused(opened, error) => {
-                        let _ = opened.send(Err(frame.failure(&error)));
+                        opened.send(Err(frame.failure(&error)));
                         None
                     }
                 }
@@ -375,17 +456,11 @@ pub async fn begin<O: Send + Sync + 'static>(
                 } else {
                     drop(operation);
                 }
-                completion.respond();
                 owner.released.cancel();
+                completion.respond();
             }
             None => drop(operation),
         }
     });
-    tokio::select! {
-        biased;
-        () = cancel.cancelled() => return Err(Failure::Cancelled),
-        opened = receive => opened.map_err(|_| Failure::Lifecycle(ENDED.to_owned()))??,
-    }
-    pending.complete();
     Ok(state)
 }
