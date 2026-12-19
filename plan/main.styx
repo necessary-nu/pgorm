@@ -14903,6 +14903,15 @@ children (
                 id napi.transaction-cost
                 title "A transaction costs no more than Drizzle's over node-postgres, its gap attributed first (perf-drizzle: 217 µs against Drizzle's 193, pg 181 and postgres.js 187)"
                 kind @perf
+                sealed true
+                log (
+                    {
+                        at 2026-12-19T18:00:02.197663Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
             }
 
             {
