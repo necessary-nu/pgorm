@@ -4,7 +4,7 @@
   "optional_features": [
     "turso"
   ],
-  "cargo_lock_sha256": "ecda45d7e594a25179957c940f91a5188bde0195fd9bb862615608e48885f27b",
+  "cargo_lock_sha256": "4a23a80b93a499c98711622bf72ac7a6c4a97a6ddf97246d43a2564a54346e58",
   "python_runtime_dependencies": [],
   "packages": [
     {
@@ -5337,7 +5337,7 @@
     },
     {
       "name": "serde",
-      "version": "1.0.229",
+      "version": "1.0.230",
       "license": "MIT OR Apache-2.0",
       "repository": "https://github.com/serde-rs/serde",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -5354,7 +5354,7 @@
     },
     {
       "name": "serde_core",
-      "version": "1.0.229",
+      "version": "1.0.230",
       "license": "MIT OR Apache-2.0",
       "repository": "https://github.com/serde-rs/serde",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -5371,7 +5371,7 @@
     },
     {
       "name": "serde_derive",
-      "version": "1.0.229",
+      "version": "1.0.230",
       "license": "MIT OR Apache-2.0",
       "repository": "https://github.com/serde-rs/serde",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -5405,7 +5405,7 @@
     },
     {
       "name": "serde_json",
-      "version": "1.0.154",
+      "version": "1.0.157",
       "license": "MIT OR Apache-2.0",
       "repository": "https://github.com/serde-rs/json",
       "source": "registry+https://github.com/rust-lang/crates.io-index",

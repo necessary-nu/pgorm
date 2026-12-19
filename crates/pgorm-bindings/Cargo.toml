@@ -22,7 +22,7 @@ pgorm-migration = { version = "0.2.0", path = "../pgorm-migration" }
 futures-util = "0.3.34"
 fallible-iterator = "0.3.0"
 pgorm-protocol = { path = "../pgorm-protocol", version = "0.2.0" }
-serde_json = { version = "1.0.154", features = ["raw_value", "float_roundtrip"] }
+serde_json = { version = "1.0.157", features = ["raw_value", "float_roundtrip"] }
 tokio = { version = "1.54", features = ["sync", "time", "rt", "macros"] }
 tokio-util = "0.7.20"
 pgorm-driver.workspace = true

@@ -21961,6 +21961,35 @@ children (
                     }
                 )
             }
+
+            {
+                id supply-chain.serde-yank-and-json-advisories
+                title "Every committed lockfile moves off yanked serde 1.0.229 and serde_json 1.0.154 (RUSTSEC-2026-0649, -0650, -0659), so the supply-chain check and the generative smoke's offline batch lock pass again"
+                kind @build
+                sealed true
+                log (
+                    {
+                        at 2026-12-19T13:29:42.021355Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+
+                    {
+                        at 2026-12-19T13:30:02.125723Z
+                        author "brendan@necessary.nu"
+                        kind @note
+                        text "Both required checks went red with no change on main: supply-chain passed on the push of fd24abde2 (2026-12-06) and failed on the 2026-12-09 schedule at the same commit; generative passed 2026-12-08 and failed 2026-12-15, same commit. Cause: serde/serde_core/serde_derive 1.0.229 were yanked, and serde_json 1.0.154 picked up RUSTSEC-2026-0649, -0650 and -0659 (fixed in 1.0.157). All 16 committed lockfiles pinned both; the root passes only because CI resolves it fresh. The generative smoke's batch lock (`cargo generate-lockfile --offline`, compile_runner.lock) resolves against only what the bridge's lockfile fetched, so once 1.0.229 was yanked nothing satisfied pgorm's `serde = \"^1.0.229\"` (\"version 1.0.229 is yanked\"). cargo-deny's `bug[unresolved-workspace-dependency]` on `pgorm-query.workspace = true` is cargo-deny's own non-fatal bug (bans.rs looks up the workspace span by the depending crate's id, not the dependency's); deny.toml deliberately leaves the version-less path dependency open, so it is untouched."
+                    }
+
+                    {
+                        at 2026-12-19T14:02:29.433367Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
+            }
         )
     }
 
