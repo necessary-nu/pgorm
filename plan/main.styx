@@ -23788,6 +23788,7 @@ children (
                 title "The personal-data spec takes the operator's answers and ISO/IEC 27701:2025's controls: required Definer or Invoker functions held to a context's scopes, of = any(..) and all(..), recipients as declarations, gates with a choice history, gated and purpose-limited statements, restriction, disclosure records, a processor's report and a scope's export and disposal"
                 kind @docs
                 deps (personal-data.regimes-spec)
+                sealed true
                 log (
                     {
                         at 2026-12-19T13:19:43.266518Z
@@ -23801,6 +23802,13 @@ children (
                         author "brendan@necessary.nu"
                         kind @status
                         text "Todo → Doing (nplan start)"
+                    }
+
+                    {
+                        at 2026-12-19T13:20:50.014154Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
                     }
                 )
             }
