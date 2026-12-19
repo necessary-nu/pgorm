@@ -14927,6 +14927,15 @@ children (
                 id napi.row-decode-python
                 title "pgorm-python's rows cross as napi.row-decode's do: a column at a time, and a json or jsonb document passed as the server's text to one parse rather than rebuilt value by value"
                 kind @perf
+                sealed true
+                log (
+                    {
+                        at 2026-12-19T17:14:19.689806Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
             }
 
             {
