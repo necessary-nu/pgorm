@@ -122,8 +122,8 @@ failed write. The matrix gives the transaction and cleanup boundaries.
 
 ## Provenance and upgrades
 
-The native dependencies are unmodified Turso `0.9.0-pre.6` sources pinned to
-[`adf3b41f99ebb6b1cdd1b60ae08b483bc45686fa`](https://github.com/tursodatabase/turso/tree/adf3b41f99ebb6b1cdd1b60ae08b483bc45686fa):
+The native dependencies are unmodified Turso `0.9.0-pre.8` sources pinned to
+[`cefc142df65f59f48ce58c97dc7f661d32855a75`](https://github.com/tursodatabase/turso/tree/cefc142df65f59f48ce58c97dc7f661d32855a75):
 `turso_pg` in `postgres/frontend` and `turso_core` in `core`, both declaring MIT.
 The driver is a maintained fork of tokio-postgres; its separate upstream
 revision and update procedure are in [UPSTREAM.md](../crates/pgorm-driver/UPSTREAM.md).

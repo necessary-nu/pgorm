@@ -48,7 +48,7 @@ pub(super) struct Inet(pub IpNetwork);
 
 impl<'a> FromSql<'a> for Inet {
     fn from_sql(_: &Type, raw: &'a [u8]) -> Result<Self, CodecError> {
-        let inet = postgres_protocol::types::inet_from_sql(raw)?;
+        let inet = pgorm_protocol::types::inet_from_sql(raw)?;
         Ok(Self(IpNetwork::new(inet.addr(), inet.netmask())?))
     }
 
@@ -63,7 +63,7 @@ pub(super) struct Mac(pub MacAddress);
 impl<'a> FromSql<'a> for Mac {
     fn from_sql(_: &Type, raw: &'a [u8]) -> Result<Self, CodecError> {
         Ok(Self(MacAddress::new(
-            postgres_protocol::types::macaddr_from_sql(raw)?,
+            pgorm_protocol::types::macaddr_from_sql(raw)?,
         )))
     }
 

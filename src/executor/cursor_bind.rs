@@ -116,7 +116,7 @@ fn bind_civil_datetime(
         Some(_) if !is_timestamp(base_type(ty)) => Err(mismatch("DateTime", ty)),
         Some(value) => match civil_micros_since_pg_epoch(value) {
             Some(micros) => {
-                postgres_protocol::types::timestamp_to_sql(micros, out);
+                pgorm_protocol::types::timestamp_to_sql(micros, out);
                 Ok(IsNull::No)
             }
             None => Err(out_of_range(value, ty)),
@@ -393,7 +393,7 @@ impl ToSql for ValueHolder {
                     Err(mismatch("IpNetwork", ty))
                 }
                 Some(x) => {
-                    postgres_protocol::types::inet_to_sql(x.ip(), x.prefix(), out);
+                    pgorm_protocol::types::inet_to_sql(x.ip(), x.prefix(), out);
                     Ok(IsNull::No)
                 }
             },
@@ -401,7 +401,7 @@ impl ToSql for ValueHolder {
                 None => Ok(IsNull::Yes),
                 Some(_) if *base_type(ty) != Type::MACADDR => Err(mismatch("MacAddress", ty)),
                 Some(x) => {
-                    postgres_protocol::types::macaddr_to_sql(x.bytes(), out);
+                    pgorm_protocol::types::macaddr_to_sql(x.bytes(), out);
                     Ok(IsNull::No)
                 }
             },

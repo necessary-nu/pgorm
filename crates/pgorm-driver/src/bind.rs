@@ -3,8 +3,8 @@ use crate::codec::FrontendMessage;
 use crate::connection::RequestMessages;
 use crate::types::BorrowToSql;
 use crate::{Error, Portal, Statement, query};
-use postgres_protocol::message::backend::Message;
-use postgres_protocol::message::frontend;
+use pgorm_protocol::message::backend::Message;
+use pgorm_protocol::message::frontend;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 

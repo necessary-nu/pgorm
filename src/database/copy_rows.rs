@@ -26,11 +26,11 @@ use jiff::{
 };
 use pgorm_driver::types::{FromSql, IsNull, Kind, ToSql, Type};
 use pgorm_pool::GenericClient;
+use pgorm_protocol::types as wire;
 use pgorm_query::{
     ArrayType, Asterisk, CopyFormat, CopyFromStatement, CopyToStatement, Interval, IpNetwork,
     MacAddress, Multirange, Query, Range, RangeType, StaticName, Value, Vector, base_type,
 };
-use postgres_protocol::types as wire;
 
 use crate::{
     ActiveModel, CopyInSink, CopyOutStream, Entity, Error, ExactDecimal, Iterable, Model,

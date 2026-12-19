@@ -35,7 +35,7 @@ jobs:
             os: macos-15
             machine: arm64
           - name: linux-x86_64
-            os: ubuntu-24.04
+            os: blacksmith-8vcpu-ubuntu-2404
             machine: x86_64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90

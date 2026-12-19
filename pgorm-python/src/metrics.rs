@@ -150,7 +150,7 @@ impl Answer {
 /// `pgorm::metric::QueryContext`, owned, so that it outlives the hook call it
 /// is made for and its fingerprint is computed only when Python asks.
 // [spec:pgorm:req:bindings.metrics+2]
-#[pyclass(name = "QueryContext", module = "pgorm", frozen, skip_from_py_object)]
+#[pyclass(name = "QueryContext", module = "pgorm", frozen)]
 #[derive(Debug, Clone)]
 pub(crate) struct Context {
     operation: String,
@@ -195,14 +195,7 @@ impl Context {
 /// `pgorm::metric::QueryFingerprint`: its 16 hex digits as its `str`, the
 /// same number as `value`.
 // [spec:pgorm:req:bindings.metrics+2]
-#[pyclass(
-    name = "QueryFingerprint",
-    module = "pgorm",
-    frozen,
-    eq,
-    hash,
-    skip_from_py_object
-)]
+#[pyclass(name = "QueryFingerprint", module = "pgorm", frozen, eq, hash)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct Fingerprint(QueryFingerprint);
 

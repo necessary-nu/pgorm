@@ -36,7 +36,7 @@ assert requires("pgorm") is None
 A wheel is built from a checkout of pgorm's repository with
 [maturin](https://www.maturin.rs), as [Getting
 started](01-getting-started.md) does. The build needs a Rust toolchain, a C
-compiler for ring's cryptography, and CPython 3.14 with maturin 1.15 or later
+compiler and CMake for aws-lc-sys cryptography, and CPython 3.14 with maturin 1.15 or later
 below 2. PostgreSQL's parser is pgsql-syntax, a Rust port of PostgreSQL 19's
 own scanner and parser, so no LLVM, libclang or bindgen takes part.
 `--locked` builds the dependency versions the committed lockfile holds.
@@ -177,7 +177,7 @@ notices inside the package:
   licence metadata also names;
 - `pgorm/DEPENDENCIES.json`, an inventory of every package in the locked
   Cargo graph, with its version, licence, source and the notices it ships,
-  and the native components compiled in: ring's bundled cryptography, and,
+  and the native components compiled in: aws-lc-sys's bundled cryptography, and,
   under the optional `turso` feature, pg_query's bundled libpg_query and
   PostgreSQL sources, which Turso's engine parses with.
 
@@ -204,7 +204,7 @@ inventory = json.loads(package.joinpath("DEPENDENCIES.json").read_text())
 assert inventory["python_runtime_dependencies"] == []
 assert inventory["optional_features"] == ["turso"]
 assert {component["owner"].split("@")[0] for component in inventory["bundled_native_components"]} == {
-    "ring",
+    "aws-lc-sys",
     "pg_query",
 }
 

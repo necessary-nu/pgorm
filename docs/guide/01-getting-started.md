@@ -29,7 +29,7 @@ pgorm = { git = "https://github.com/necessary-nu/pgorm" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
-pgorm needs Rust 1.89 or later. Its features are:
+Its features are:
 
 | Feature | Default | What it gives |
 | --- | --- | --- |

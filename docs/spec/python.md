@@ -208,24 +208,53 @@ HTTP adapter, an external sqlmap scan or `sqlmap.acceptance`.
 > [spec:pgorm:req:python.personal-data]
 > Python MUST spell a subject as a subclass of `pgorm.Subject[T]`, as a
 > scope is (`python.scopes`), named by its class or its class keyword
-> `name`, labelled by `label`, and `T` its values' type, a subject value
-> being an instance, `EducatorId(id)`, frozen and equal to another of its
-> class and value; an activity as `pgorm.Activity(name, purposes=[..],
-> basis=pgorm.LawfulBasis.Contract, ..)`; and a category as
+> `name`, labelled by `label`, its layer by `layer`, and `T` its values'
+> type, a subject value being an instance, `EducatorId(id)`, frozen and equal
+> to another of its class and value; a classification scheme as a subclass
+> of `pgorm.Classification`, an `enum.Enum` whose members are its levels in
+> rank order; a recipient as `pgorm.Recipient(name,
+> kind=pgorm.RecipientKind.Processor, countries=[..])`; an activity as
+> `pgorm.Activity(name, purposes=[..], recipients=[..],
+> gate=pgorm.Gate.OptIn, automated_decisions=[..], ..)`; a hold as
+> `pgorm.Hold(name, label=..)`; a personal category as
 > `pgorm.PersonalData(name, activity=.., retain=pgorm.Retain.UntilErasure,
-> erase=pgorm.Erase.DeleteRow, ..)`, `pgorm.retain_for(years=6,
-> from_="created_at")` and `pgorm.replace("[erased]")` taking a value, the
-> closed choices the classes `pgorm.LawfulBasis`, `pgorm.SpecialCondition`,
-> `pgorm.Special`, `pgorm.Hold`, `pgorm.Source`, `pgorm.Retain` and
-> `pgorm.Erase` (`bindings.personal-data`). In the object form a column
-> holds a subject as `Column("uuid", subject=EducatorId)`, names its
-> category as `Column("text", personal=MessageBody, of="sender_id")`, is a
+> erase=pgorm.Erase.DeleteRow, level=Level.RESTRICTED, ..)`; and a
+> classified category as `pgorm.ClassifiedData(name,
+> retain=pgorm.Retain.UntilDeleted, erase=pgorm.Erase.Null, ..)`,
+> `pgorm.retain_for(years=6, from_="created_at")` and
+> `pgorm.replace("[erased]")` taking a value, the closed choices the classes
+> `pgorm.RecipientKind`, `pgorm.Gate`, `pgorm.Source`, `pgorm.Retain` and
+> `pgorm.Erase` (`bindings.personal-data`). A regime's facts are a keyword
+> of its name taking the regime module's record, `pgorm.Activity(..,
+> gdpr=pgorm.gdpr.Activity(basis=pgorm.gdpr.Basis.Contract,
+> direct_marketing=False), ccpa=pgorm.ccpa.Activity(..))`, its closed
+> choices that module's classes, and a regime written in Python is a
+> subclass of `pgorm.personal.Regime` (`bindings.personal-regimes`), whose
+> facts a declaration takes as `facts={"lgpd": {..}}`. In the object form a
+> column holds a subject as `Column("uuid", subject=EducatorId)`, names its
+> category as `Column("text", personal=MessageBody, of="sender_id")`,
+> `of=pgorm.any_of("student_id", "teacher_id")`, `of=pgorm.all_of(..)` or
+> `of=pgorm.via(Thread)`, or as `Column("text", classified=ApiToken)`, is a
 > clock as `Column("timestamptz", retain_from=True)`, and a model says
-> `no_personal_data=True`. The inventory is
-> `pgorm.personal.Inventory([..])` of models and registrations, its key
-> `pgorm.personal.PseudonymKey(data)`, its calls awaited as a statement is,
-> and its export, reports and record frozen dataclasses typed for strict
-> mypy. A record's `repr` prints a personal field as `<personal>`
+> `no_personal_data=True` or `gated=True`; `any_of` and `all_of` are named
+> so as not to shadow the builtins a program imports beside them. An
+> activity is a context holding itself, and a `pgorm.ScopeContext` subclass
+> holds one as a field beside its scopes, so `find_for(Marketing, ..)` and
+> `find_for(Campaign(company=CompanyId(7), activity=Marketing), ..)` name the
+> activity a gated model's statement runs for (`bindings.personal-gates`).
+> The inventory is `pgorm.personal.Inventory([..], regimes=[pgorm.gdpr.GDPR,
+> ..], context=Tenant, functions=pgorm.personal.Functions.Invoker,
+> evidence=pgorm.personal.evidence(years=6, hold=Accountability))` of models
+> and registrations, `functions` and `evidence` keyword-only and required,
+> its key `pgorm.personal.PseudonymKey(data)`, a disclosure
+> `pgorm.personal.Disclosure(activity, recipient, categories, source=..,
+> authority=..)` and a customer `pgorm.personal.Customer(name, contact,
+> context)`, its calls awaited as a statement is and each `_for` form
+> spelled so, and its export and reports frozen dataclasses typed for strict
+> mypy, the regimes' `pgorm.gdpr.records(inventory)`,
+> `pgorm.ccpa.disclosures(inventory)` and
+> `pgorm.app.policy_facts(inventory)` among them. A record's `repr` prints a
+> personal field as `<personal>` and a classified one as `<classified>`
 > (`bindings.personal-masking`). The Python guide's `personal-data` chapter
 > MUST teach it in this form.
 
@@ -233,10 +262,11 @@ HTTP adapter, an external sqlmap scan or `sqlmap.acceptance`.
 > Where a model is declared as a class of annotated fields
 > (`python-class-models`), a subject column MUST be found by its
 > annotation, `educator_id: EducatorId`, as Rust finds one by its type; a
-> personal field MUST name its category in its `Annotated`, `qualifications:
-> Annotated[str, CvAnswer]`, with `pgorm.of("sender_id")` or
-> `pgorm.of(pgorm.via(CvAnswerModel))` and `pgorm.retain_from` beside it as
-> its options; and the class keyword `no_personal_data=True` MUST opt a
+> personal or classified field MUST name its category in its `Annotated`,
+> `qualifications: Annotated[str, CvAnswer]`, with
+> `pgorm.of("sender_id")`, `pgorm.of(pgorm.via(CvAnswerModel))`,
+> `pgorm.of(pgorm.any_of(..))` or `pgorm.of(pgorm.all_of(..))` and
+> `pgorm.retain_from` beside it as its options; and the class keyword `no_personal_data=True` MUST opt a
 > table out. The declarations lower as the object form's do, to the same
 > shape and the same refusals, and the guide's chapter teaches this form
 > beside the object form.

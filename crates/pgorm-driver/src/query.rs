@@ -8,9 +8,9 @@ use bytes::{Bytes, BytesMut};
 use fallible_iterator::FallibleIterator;
 use futures_util::Stream;
 use log::{Level, debug, log_enabled};
+use pgorm_protocol::message::backend::{CommandCompleteBody, Message};
+use pgorm_protocol::message::frontend;
 use pin_project_lite::pin_project;
-use postgres_protocol::message::backend::{CommandCompleteBody, Message};
-use postgres_protocol::message::frontend;
 use postgres_types::Type;
 use std::fmt;
 use std::pin::Pin;
@@ -348,8 +348,8 @@ where
         param_formats,
         params.into_iter().enumerate(),
         |(idx, (param, ty)), buf| match param.borrow_to_sql().to_sql_checked(&ty, buf) {
-            Ok(IsNull::No) => Ok(postgres_protocol::IsNull::No),
-            Ok(IsNull::Yes) => Ok(postgres_protocol::IsNull::Yes),
+            Ok(IsNull::No) => Ok(pgorm_protocol::IsNull::No),
+            Ok(IsNull::Yes) => Ok(pgorm_protocol::IsNull::Yes),
             Err(e) => {
                 error_idx = idx;
                 Err(e)

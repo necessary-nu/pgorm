@@ -1,5 +1,24 @@
 [workspace]
-members = [".", "crates/pgorm-driver", "crates/pgorm-driver-rustls", "pgorm-case-style", "pgorm-macros", "pgorm-codegen", "pgorm-migration", "pgorm-pool", "pgorm-query", "pgorm-query/pgorm-query-attr", "pgorm-query/pgorm-query-derive", "pgorm-query/pgorm-query-derive-internals", "pgorm-sql-check", "pgorm-sql-macro", "pgorm-test-support", "pgorm-guide-support", "pgorm-bindings"]
+members = [
+  ".",
+  "crates/pgorm-bindings",
+  "crates/pgorm-case-style",
+  "crates/pgorm-codegen",
+  "crates/pgorm-driver",
+  "crates/pgorm-driver-rustls",
+  "crates/pgorm-guide-support",
+  "crates/pgorm-macros",
+  "crates/pgorm-migration",
+  "crates/pgorm-pool",
+  "crates/pgorm-protocol",
+  "crates/pgorm-query",
+  "crates/pgorm-query-attr",
+  "crates/pgorm-query-derive",
+  "crates/pgorm-query-derive-internals",
+  "crates/pgorm-sql-check",
+  "crates/pgorm-sql-macro",
+  "crates/pgorm-test-support",
+]
 
 [package]
 autotests = false
@@ -15,7 +34,6 @@ documentation = "https://docs.rs/pgorm"
 repository = "https://github.com/necessary-nu/pgorm"
 categories = ["database"]
 keywords = ["async", "orm", "postgres"]
-rust-version = "1.89"
 
 [package.metadata.docs.rs]
 features = ["default", "postgres-array", "tests-cfg", "metrics-fingerprint"]
@@ -34,17 +52,18 @@ path = "tests/it.rs"
 [workspace.dependencies]
 async-trait = { version = "0.1.92", default-features = false }
 deadpool = { version = "0.13.1", features = ["serde", "rt_tokio_1"] }
-serde = { version = "1.0.229", default-features = false, features = ["derive", "rc"] }
-tokio = { version = "1.53", features = ["full"] }
+serde = { version = "1.0.230", default-features = false, features = ["derive", "rc"] }
+tokio = { version = "1.54", features = ["full"] }
 tracing = { version = "0.1.44", default-features = false, features = ["attributes", "log"] }
-pgorm-driver = { path = "crates/pgorm-driver", version = "0.2.0", features = ["with-uuid-1", "with-jiff-0_2", "with-serde_json-1", "array-impls"] }
-pgorm-query = { path = "./pgorm-query", default-features = false, features = ["derive"] }
+pgorm-driver = { path = "crates/pgorm-driver", version = "0.2.0", features = ["with-uuid-1", "with-jiff-1", "with-serde_json-1", "array-impls"] }
+pgorm-protocol = { path = "crates/pgorm-protocol", version = "0.2.0" }
+pgorm-query = { path = "crates/pgorm-query", default-features = false, features = ["derive"] }
 
 [dependencies]
-pgorm-pool = { path = "./pgorm-pool" }
+pgorm-pool = { path = "crates/pgorm-pool" }
 # The case styles a run-time model's `rename_all` renames its columns by, the
 # ones the derives rename an entity's by.
-pgorm-case-style = { version = "0.2.0", path = "./pgorm-case-style" }
+pgorm-case-style = { version = "0.2.0", path = "crates/pgorm-case-style" }
 async-stream = { version = "0.3.6", default-features = false }
 async-trait.workspace = true
 deadpool.workspace = true
@@ -57,11 +76,11 @@ pgorm-driver.workspace = true
 # `pgorm-query`'s value model, and the always-built bind path encodes a naive
 # datetime itself, naming jiff's civil types to do it. jiff is compiled in
 # every configuration anyway — `pgorm-query` and pgorm-driver's
-# `with-jiff-0_2` both depend on it — so `with-jiff` gates the conversion
+# `with-jiff-1` both depend on it — so `with-jiff` gates the conversion
 # surface (`TryGetable`, `IntoActiveValue`, the prelude names), not the crate.
-jiff = { version = "0.2.38", default-features = false, features = ["std"] }
+jiff = { version = "1.1.0", default-features = false, features = ["std"] }
 futures = { version = "0.3.34", default-features = false, features = ["std"] }
-log = { version = "0.4.34", default-features = false }
+log = { version = "0.4.35", default-features = false }
 # Required, not optional. `Value::Decimal` is an unconditional variant of
 # `pgorm-query`'s value model and the `ValueHolder` bind path is always built,
 # so `Decimal` has to be bindable in every configuration — its `numeric`
@@ -85,9 +104,9 @@ rust_decimal = { version = "1.43", features = ["db-tokio-postgres"], default-fea
 # pgorm-query's oracle name the same commit, and tests/fork_pin_tests.rs holds
 # every declaration and every committed lockfile to it.
 pgsql-syntax = { git = "https://github.com/necessary-nu/pgsql-rs.git", rev = "9d05b5aea0abf5e6ed1f9b4b594c85db09065316" }
-pgorm-macros = { version = "0.2.0", path = "pgorm-macros", default-features = false }
-pgorm-sql-check = { version = "0.2.0", path = "pgorm-sql-check" }
-pgorm-sql-macro = { version = "0.2.0", path = "pgorm-sql-macro" }
+pgorm-macros = { version = "0.2.0", path = "crates/pgorm-macros", default-features = false }
+pgorm-sql-check = { version = "0.2.0", path = "crates/pgorm-sql-check" }
+pgorm-sql-macro = { version = "0.2.0", path = "crates/pgorm-sql-macro" }
 # The PRQL compiler behind pgorm::pipeline. Pure Rust but a heavyweight
 # compile; a permanent dependency by decision, like pgsql-syntax above. The pin
 # is exact: the PL AST is not a stable API, and the adapter module is
@@ -134,42 +153,42 @@ pgorm-sql-macro = { version = "0.2.0", path = "pgorm-sql-macro" }
 prqlc = { git = "https://github.com/necessary-nu/prql.git", rev = "ba66e3a36c5b64872d5624f65c25f46c4afab98a", default-features = false }
 pgorm-query.workspace = true
 strum = { version = "0.28", default-features = false }
-serde_json = { version = "1.0.151", default-features = false, optional = true }
-uuid = { version = "1.27", default-features = false, optional = true }
-url = { version = "2.5", default-features = false }
+serde_json = { version = "1.0.157", default-features = false, optional = true }
+uuid = { version = "1.29", default-features = false, optional = true }
+url = { version = "2.5.9", default-features = false }
 thiserror = { version = "2.0", default-features = false }
-bytes = "1.12"
-postgres-protocol = { version = "0.6.12", default-features = false }
+bytes = "1.12.2"
+pgorm-protocol = { workspace = true, default-features = false }
 
 [dev-dependencies]
 futures = { version = "0.3.34" }
-tokio = { version = "1.53", features = ["full"] }
+tokio = { version = "1.54", features = ["full"] }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 pgorm = { path = ".", features = ["tests-cfg", "postgres-array", "metrics-fingerprint"] }
 pretty_assertions = { version = "1.4" }
-uuid = { version = "1.27", features = ["v4"] }
+uuid = { version = "1.29", features = ["v4"] }
 arraystring = "0.3"
 dotenvy = "0.15.7"
 ipnetwork = "0.21.1"
-mac_address = "1.2.0"
+mac_address = "1.2.2"
 pgvector = { version = "0.4.2", default-features = false }
-toml = "1.1"
+toml = "1.2"
 # The compile errors a write on a connection that may only read is
 # (tests/read_only_compile_fail_tests.rs).
-trybuild = "1.0.122"
+trybuild = "1.0.126"
 # The identifier render oracle registers the migration ledger's custom table
 # name, which only the migrator renders (tests/identifier_oracle/live_capture.rs).
-pgorm-migration = { path = "pgorm-migration" }
+pgorm-migration = { path = "crates/pgorm-migration" }
 # The same oracle captures tokio-postgres's statement log, which reaches it
 # through the bridge from `log` to `tracing` (tests/identifier_oracle/live_capture.rs).
 tracing-log = "0.2"
 # Run-scoped names for the databases and roles the live tests create, and the
 # sweep of crashed runs' leftovers (tests/common/setup).
-pgorm-test-support = { path = "pgorm-test-support" }
+pgorm-test-support = { path = "crates/pgorm-test-support" }
 # The bakery schema and scratch databases the user guide's examples run in
 # (docs/guide), and the crates whose chapters run their own examples.
-pgorm-guide-support = { path = "pgorm-guide-support" }
-pgorm-codegen = { path = "pgorm-codegen" }
+pgorm-guide-support = { path = "crates/pgorm-guide-support" }
+pgorm-codegen = { path = "crates/pgorm-codegen" }
 
 [features]
 # Experimental native execution in the existing driver and pool.

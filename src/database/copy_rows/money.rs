@@ -7,8 +7,8 @@
 use bytes::{BufMut, BytesMut};
 use pgorm_driver::types::{FromSql, IsNull, Kind, ToSql, Type};
 use pgorm_pool::GenericClient;
+use pgorm_protocol::types::{self as wire, ArrayDimension};
 use pgorm_query::{ArrayType, Value, base_type};
-use postgres_protocol::types::{self as wire, ArrayDimension};
 use rust_decimal::{Decimal, RoundingStrategy, prelude::ToPrimitive};
 
 use super::{Element, WireError};
@@ -83,9 +83,9 @@ pub(super) fn money_to_sql<T: ToSql>(
         |unit, out| match unit {
             Some(unit) => {
                 out.put_i64(unit);
-                Ok(postgres_protocol::IsNull::No)
+                Ok(pgorm_protocol::IsNull::No)
             }
-            None => Ok(postgres_protocol::IsNull::Yes),
+            None => Ok(pgorm_protocol::IsNull::Yes),
         },
         out,
     )?;

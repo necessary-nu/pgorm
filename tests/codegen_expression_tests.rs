@@ -17,14 +17,14 @@ use pretty_assertions::assert_eq;
 /// The entities pgorm-codegen generates from its expressions schema: the
 /// files its own tests hold the writer's output to, so what is run here is
 /// what the generator writes.
-#[path = "../pgorm-codegen/tests/sql/expressions/formula.rs"]
+#[path = "../crates/pgorm-codegen/tests/sql/expressions/formula.rs"]
 mod formula;
-#[path = "../pgorm-codegen/tests/sql/expressions/stock_code.rs"]
+#[path = "../crates/pgorm-codegen/tests/sql/expressions/stock_code.rs"]
 mod stock_code;
-#[path = "../pgorm-codegen/tests/sql/expressions/stock_item.rs"]
+#[path = "../crates/pgorm-codegen/tests/sql/expressions/stock_item.rs"]
 mod stock_item;
 
-const SCHEMA: &str = include_str!("../pgorm-codegen/tests/sql/expressions/schema.sql");
+const SCHEMA: &str = include_str!("../crates/pgorm-codegen/tests/sql/expressions/schema.sql");
 
 /// Each column of `table` with the kind of generated column it is (`s`, `v`
 /// or nothing) and its `DEFAULT` or generation expression as the server

@@ -8,7 +8,7 @@ use crate::{Error, Statement};
 #[cfg(feature = "turso")]
 use bytes::Bytes;
 use fallible_iterator::FallibleIterator;
-use postgres_protocol::message::backend::DataRowBody;
+use pgorm_protocol::message::backend::DataRowBody;
 use std::fmt;
 use std::io;
 use std::ops::Range;
@@ -338,7 +338,7 @@ impl SimpleQueryRow {
 #[cfg(test)]
 mod test {
     use bytes::BytesMut;
-    use postgres_protocol::message::backend::{DataRowBody, Message};
+    use pgorm_protocol::message::backend::{DataRowBody, Message};
 
     use super::*;
 

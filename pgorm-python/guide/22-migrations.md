@@ -821,7 +821,7 @@ several replicas start at once.
 
 A program whose migrations are written in Rust keeps them in a crate of
 their own instead, with a small binary that runs them. A starter crate lives
-in pgorm's repository at `pgorm-migration/template/migration/`. Its
+in pgorm's repository at `crates/pgorm-migration/template/migration/`. Its
 `src/lib.rs` holds the migrator, one file per migration beside it, and its
 `src/main.rs` reads `DATABASE_URL` and runs `up`, `up <n>` or `status`:
 

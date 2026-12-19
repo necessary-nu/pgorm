@@ -68,6 +68,54 @@
       "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
     }
   ],
+  "anodized@0.5.1": [
+    {
+      "file": "anodized-MIT.txt",
+      "source": "https://raw.githubusercontent.com/anodized-rs/anodized/02cb1b2becec92946104e4e5685cc817f0709ea2/LICENSE-MIT",
+      "sha256": "bbf5b3f928236c6f4ad95758193df22dcbe2b5719fd532e54ef0bf67d6ab85e4"
+    },
+    {
+      "file": "anodized-APACHE.txt",
+      "source": "https://raw.githubusercontent.com/anodized-rs/anodized/02cb1b2becec92946104e4e5685cc817f0709ea2/LICENSE-APACHE",
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    }
+  ],
+  "anodized-core@0.5.1": [
+    {
+      "file": "anodized-MIT.txt",
+      "source": "https://raw.githubusercontent.com/anodized-rs/anodized/02cb1b2becec92946104e4e5685cc817f0709ea2/LICENSE-MIT",
+      "sha256": "bbf5b3f928236c6f4ad95758193df22dcbe2b5719fd532e54ef0bf67d6ab85e4"
+    },
+    {
+      "file": "anodized-APACHE.txt",
+      "source": "https://raw.githubusercontent.com/anodized-rs/anodized/02cb1b2becec92946104e4e5685cc817f0709ea2/LICENSE-APACHE",
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    }
+  ],
+  "anodized-logic@0.5.1": [
+    {
+      "file": "anodized-MIT.txt",
+      "source": "https://raw.githubusercontent.com/anodized-rs/anodized/02cb1b2becec92946104e4e5685cc817f0709ea2/LICENSE-MIT",
+      "sha256": "bbf5b3f928236c6f4ad95758193df22dcbe2b5719fd532e54ef0bf67d6ab85e4"
+    },
+    {
+      "file": "anodized-APACHE.txt",
+      "source": "https://raw.githubusercontent.com/anodized-rs/anodized/02cb1b2becec92946104e4e5685cc817f0709ea2/LICENSE-APACHE",
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    }
+  ],
+  "anodized-macros@0.5.1": [
+    {
+      "file": "anodized-MIT.txt",
+      "source": "https://raw.githubusercontent.com/anodized-rs/anodized/02cb1b2becec92946104e4e5685cc817f0709ea2/LICENSE-MIT",
+      "sha256": "bbf5b3f928236c6f4ad95758193df22dcbe2b5719fd532e54ef0bf67d6ab85e4"
+    },
+    {
+      "file": "anodized-APACHE.txt",
+      "source": "https://raw.githubusercontent.com/anodized-rs/anodized/02cb1b2becec92946104e4e5685cc817f0709ea2/LICENSE-APACHE",
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    }
+  ],
   "antithesis_sdk@0.3.0": [
     {
       "file": "antithesis-sdk-MIT.txt",
