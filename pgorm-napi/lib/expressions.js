@@ -10,6 +10,7 @@ import { arg, args, Builder, Deferred, Handle, made, trusted, TRUSTED } from "./
 import { ConstructionError } from "./errors.js";
 import { native } from "./operations.js";
 import { Predicate } from "./predicates.js";
+import { Value, valueHandle } from "./values.js";
 import { Windowed } from "./windows.js";
 
 /**
@@ -131,7 +132,7 @@ export function col(name, { table, schema } = {}) {
  * @param {unknown} value
  */
 export function bind(value) {
-  return new Expr(native.exprBind(value), TRUSTED);
+  return new Expr(native.exprBind(value instanceof Value ? valueHandle(value) : value), TRUSTED);
 }
 
 // [spec:pgorm:req:bindings.operands]

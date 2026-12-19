@@ -84,11 +84,21 @@ pub(crate) fn sql<'cx>(cx: &mut Cx<'cx>, data: Handle<'cx, JsValue>) -> NeonResu
     Ok(text)
 }
 
+/// What `data` is, as `describe` says. A `Value`'s native half, which a
+/// builder is handed in place of the `Value` itself (`lib/builder.js`'s
+/// `operandArg`), is described as its `Value` is, without the call into
+/// JavaScript.
 fn describe<'cx>(
     cx: &mut Cx<'cx>,
     codec: Codec<'cx>,
     data: Handle<'cx, JsValue>,
 ) -> NeonResult<Option<Description<'cx>>> {
+    if data.is_a::<JsBox<Tagged>, _>(cx) {
+        return Ok(Some(Description {
+            tag: "value".to_owned(),
+            fields: vec![data],
+        }));
+    }
     if data.is_a::<JsObject, _>(cx) && !data.is_a::<JsFunction, _>(cx) {
         codec.describe(cx, data)
     } else {

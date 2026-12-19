@@ -13,8 +13,7 @@ use pgorm::pgorm_query::{
 use super::{
     Node,
     args::{
-        arg, choice, list, name, name_at, operand, operands_at, predicate_at, refuse, select_at,
-        this,
+        arg, choice, items, list, name, operand, predicate_at, refuse, select_at, this,
     },
     returning, table, with,
 };
@@ -23,12 +22,14 @@ pub(super) const EXPORTS: &[(&str, super::Build)] = &[
     ("insertNew", insert_new),
     ("insertColumns", insert_columns),
     ("insertValues", insert_values),
+    ("insertRows", insert_rows),
     ("insertSelect", insert_select),
     ("insertDefaults", insert_defaults),
     ("insertOverriding", insert_overriding),
     ("insertOnConflict", insert_on_conflict),
     ("updateNew", update_new),
     ("updateSet", update_set),
+    ("updateSets", update_sets),
     ("deleteNew", delete_new),
     ("writeWhere", write_where),
     ("writeAllRows", write_all_rows),
@@ -162,18 +163,42 @@ fn insert_columns(cx: &mut FunctionContext) -> NeonResult<Node> {
 
 /// `insertValues(insert, row)`: one row, as many operands as columns.
 fn insert_values(cx: &mut FunctionContext) -> NeonResult<Node> {
-    let mut insert = insert_receiver(cx)?;
-    if insert.columns.is_empty() || matches!(insert.rows, Rows::Select | Rows::Defaults) {
-        return refuse(
-            cx,
-            "values(..) follows columns(..), and mixes with neither select(..) nor defaultValues()",
-        );
+    let insert = insert_receiver(cx)?;
+    let row = arg(cx, 1);
+    appended(cx, insert, &[row])
+}
+
+/// `insertRows(insert, rows)`: `insertValues` of each row in turn, refused
+/// as it would refuse each, the statement copied once rather than once a
+/// row. A model's batch appends its rows through it.
+fn insert_rows(cx: &mut FunctionContext) -> NeonResult<Node> {
+    let insert = insert_receiver(cx)?;
+    let rows = list(cx, 1)?;
+    appended(cx, insert, &rows)
+}
+
+/// `insert` with each of `rows`, an array of as many operands as columns.
+fn appended<'cx>(
+    cx: &mut FunctionContext<'cx>,
+    mut insert: Insert,
+    rows: &[Handle<'cx, JsValue>],
+) -> NeonResult<Node> {
+    for &row in rows {
+        if insert.columns.is_empty() || matches!(insert.rows, Rows::Select | Rows::Defaults) {
+            return refuse(
+                cx,
+                "values(..) follows columns(..), and mixes with neither select(..) nor defaultValues()",
+            );
+        }
+        let row = items(cx, row)?
+            .into_iter()
+            .map(|value| operand(cx, value))
+            .collect::<NeonResult<Vec<_>>>()?;
+        if let Err(error) = insert.inner.values(row) {
+            return refuse(cx, error.to_string());
+        }
+        insert.rows = Rows::Values;
     }
-    let row = operands_at(cx, 1)?;
-    if let Err(error) = insert.inner.values(row) {
-        return refuse(cx, error.to_string());
-    }
-    insert.rows = Rows::Values;
     Ok(Node::Insert(insert))
 }
 
@@ -241,22 +266,55 @@ fn update_new(cx: &mut FunctionContext) -> NeonResult<Node> {
 
 /// `updateSet(update, column, value)`: one assignment, each column once.
 fn update_set(cx: &mut FunctionContext) -> NeonResult<Node> {
-    let Node::Update(mut update) = this(cx, 0)? else {
-        return cx.throw_type_error("expected an UPDATE");
-    };
-    let column = name_at(cx, 1)?;
+    let update = update_receiver(cx)?;
+    let column = arg(cx, 1);
     let value = arg(cx, 2);
-    let value = operand(cx, value)?;
-    let text = column.to_string();
-    if update
-        .inner
-        .get_values()
-        .iter()
-        .any(|(assigned, _)| assigned.to_string() == text)
-    {
-        return refuse(cx, format!("{text:?} is assigned twice"));
+    assigned(cx, update, &[(column, value)])
+}
+
+/// `updateSets(update, columns, values)`: `updateSet` of each column and
+/// the value beside it in turn, refused as it would refuse each, the
+/// statement copied once rather than once an assignment. A model's update
+/// assigns its fields through it.
+fn update_sets(cx: &mut FunctionContext) -> NeonResult<Node> {
+    let update = update_receiver(cx)?;
+    let columns = list(cx, 1)?;
+    let values = list(cx, 2)?;
+    if columns.len() != values.len() {
+        return cx.throw_type_error("an assignment pairs each column with one value");
     }
-    update.inner.value(column, value);
+    let pairs: Vec<_> = columns.into_iter().zip(values).collect();
+    assigned(cx, update, &pairs)
+}
+
+fn update_receiver<'cx>(cx: &mut FunctionContext<'cx>) -> NeonResult<Update> {
+    match this(cx, 0)? {
+        Node::Update(update) => Ok(update),
+        _ => cx.throw_type_error("expected an UPDATE"),
+    }
+}
+
+/// `update` with each `(column, value)` of `pairs` assigned, each column
+/// once.
+fn assigned<'cx>(
+    cx: &mut FunctionContext<'cx>,
+    mut update: Update,
+    pairs: &[(Handle<'cx, JsValue>, Handle<'cx, JsValue>)],
+) -> NeonResult<Node> {
+    for &(column, value) in pairs {
+        let column = name(cx, column)?;
+        let value = operand(cx, value)?;
+        let text = column.to_string();
+        if update
+            .inner
+            .get_values()
+            .iter()
+            .any(|(assigned, _)| assigned.to_string() == text)
+        {
+            return refuse(cx, format!("{text:?} is assigned twice"));
+        }
+        update.inner.value(column, value);
+    }
     Ok(Node::Update(update))
 }
 
