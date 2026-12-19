@@ -23501,6 +23501,13 @@ children (
                         kind @note
                         text "2026-12-19: the operator answered all six open questions, folded in under personal-data.decisions-spec. The blocker above still stands until the operator says to build, since the answers decide what to build, not when."
                     }
+
+                    {
+                        at 2026-12-19T16:33:19.269805Z
+                        author "brendan@necessary.nu"
+                        kind @unblock
+                        text "2026-12-19, operator: \"build things\". This is the go-ahead the 2026-11-26 hold was waiting for, so the personal-data chain builds now, starting here."
+                    }
                 )
             }
 
