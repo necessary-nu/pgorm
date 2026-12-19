@@ -6,11 +6,11 @@
 use std::ops::Bound;
 
 use bytes::{BufMut, BytesMut};
-use pgorm_query::{Multirange, Range};
-use postgres_protocol::{
+use pgorm_protocol::{
     IsNull as WireNull,
     types::{RangeBound, empty_range_to_sql, range_to_sql},
 };
+use pgorm_query::{Multirange, Range};
 
 use super::*;
 use crate::executor::created_range::{created_multirange_ranges, created_range_bounds};

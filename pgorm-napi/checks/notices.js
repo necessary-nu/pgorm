@@ -188,9 +188,9 @@ export function generate() {
   };
   const components = [
     {
-      name: "ring native cryptography (including BoringSSL and fiat code)",
-      owner: owner("ring"),
-      license: "see ring notices",
+      name: "aws-lc-sys native AWS-LC cryptography",
+      owner: owner("aws-lc-sys"),
+      license: "see aws-lc-sys notices",
     },
     {
       name: "pg_query libpg_query (PostgreSQL parser, upb and utf8_range)",

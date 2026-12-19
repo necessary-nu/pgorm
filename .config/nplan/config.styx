@@ -98,7 +98,7 @@ platforms (
     }
     {
         platform "python-distribution"
-        files (pgorm-python/Cargo.toml pgorm-python/Cargo.lock Cargo.toml pgorm-*/Cargo.toml pgorm-query/pgorm-query-derive/Cargo.toml pgorm-query/pgorm-query-derive-internals/Cargo.toml pgorm-python/checks/notices.py pgorm-python/licenses/** pgorm-python/python/pgorm/DEPENDENCIES.json pgorm-python/python/pgorm/THIRD_PARTY_NOTICES.txt)
+        files (pgorm-python/Cargo.toml pgorm-python/Cargo.lock Cargo.toml crates/*/Cargo.toml pgorm-python/checks/notices.py pgorm-python/licenses/** pgorm-python/python/pgorm/DEPENDENCIES.json pgorm-python/python/pgorm/THIRD_PARTY_NOTICES.txt)
         checks {
             notices {
                 cmd "python3 pgorm-python/checks/notices.py"
@@ -165,7 +165,7 @@ platforms (
     }
     {
         platform "python-codegen"
-        files (pgorm-python/tests/codegen-entities/** pgorm-python/tests/application-binding/src/account.rs pgorm-python/tests/application-binding/src/note.rs pgorm-codegen/tests/sql/interval/interval_span.rs pgorm-codegen/tests/sql/domain/*.rs)
+        files (pgorm-python/tests/codegen-entities/** pgorm-python/tests/application-binding/src/account.rs pgorm-python/tests/application-binding/src/note.rs crates/pgorm-codegen/tests/sql/interval/interval_span.rs crates/pgorm-codegen/tests/sql/domain/*.rs)
         checks {
             format {
                 cmd "cargo fmt --manifest-path pgorm-python/tests/codegen-entities/Cargo.toml --all -- --check"
@@ -178,7 +178,7 @@ platforms (
     }
     {
         platform "python-application"
-        files (pgorm-python/**/*.rs pgorm-python/Cargo.toml pgorm-python/Cargo.lock pgorm-python/tests/application-binding/Cargo.toml pgorm-python/tests/application-binding/Cargo.lock pgorm-bindings/**/*.rs pgorm-bindings/Cargo.toml)
+        files (pgorm-python/**/*.rs pgorm-python/Cargo.toml pgorm-python/Cargo.lock pgorm-python/tests/application-binding/Cargo.toml pgorm-python/tests/application-binding/Cargo.lock crates/pgorm-bindings/**/*.rs crates/pgorm-bindings/Cargo.toml)
         checks {
             format {
                 cmd "cargo fmt --manifest-path pgorm-python/tests/application-binding/Cargo.toml --all -- --check"
@@ -191,7 +191,7 @@ platforms (
     }
     {
         platform "python-native"
-        files (pgorm-python/**/*.rs pgorm-python/Cargo.toml pgorm-python/Cargo.lock pgorm-python/checks/unit.py pgorm-bindings/**/*.rs pgorm-bindings/Cargo.toml)
+        files (pgorm-python/**/*.rs pgorm-python/Cargo.toml pgorm-python/Cargo.lock pgorm-python/checks/unit.py crates/pgorm-bindings/**/*.rs crates/pgorm-bindings/Cargo.toml)
         checks {
             format {
                 cmd "cargo fmt --manifest-path pgorm-python/Cargo.toml --all -- --check"
@@ -218,7 +218,7 @@ platforms (
         // (bindings.shared-runtime): a block of identical tokens the two
         // bindings' production sources share past the scan's bound fails.
         platform "bindings-duplication"
-        files (pgorm-python/src/**/*.rs pgorm-napi/src/**/*.rs pgorm-bindings/tests/duplication.rs)
+        files (pgorm-python/src/**/*.rs pgorm-napi/src/**/*.rs crates/pgorm-bindings/tests/duplication.rs)
         checks {
             scan {
                 cmd "cargo test -p pgorm-bindings --test duplication"
@@ -227,7 +227,7 @@ platforms (
     }
     {
         platform "napi-application"
-        files (pgorm-napi/**/*.rs pgorm-napi/Cargo.toml pgorm-napi/Cargo.lock pgorm-napi/tests/application-binding/Cargo.toml pgorm-napi/tests/application-binding/Cargo.lock pgorm-bindings/**/*.rs pgorm-bindings/Cargo.toml)
+        files (pgorm-napi/**/*.rs pgorm-napi/Cargo.toml pgorm-napi/Cargo.lock pgorm-napi/tests/application-binding/Cargo.toml pgorm-napi/tests/application-binding/Cargo.lock crates/pgorm-bindings/**/*.rs crates/pgorm-bindings/Cargo.toml)
         checks {
             format {
                 cmd "cargo fmt --manifest-path pgorm-napi/tests/application-binding/Cargo.toml --all -- --check"
@@ -253,7 +253,7 @@ platforms (
     }
     {
         platform "napi-native"
-        files (pgorm-napi/**/*.rs pgorm-napi/Cargo.toml pgorm-napi/Cargo.lock pgorm-bindings/**/*.rs pgorm-bindings/Cargo.toml)
+        files (pgorm-napi/**/*.rs pgorm-napi/Cargo.toml pgorm-napi/Cargo.lock crates/pgorm-bindings/**/*.rs crates/pgorm-bindings/Cargo.toml)
         checks {
             format {
                 cmd "cargo fmt --manifest-path pgorm-napi/Cargo.toml --all -- --check"
@@ -307,7 +307,7 @@ platforms (
     }
     {
         platform "napi-distribution"
-        files (pgorm-napi/Cargo.toml pgorm-napi/Cargo.lock Cargo.toml pgorm-*/Cargo.toml pgorm-query/pgorm-query-attr/Cargo.toml pgorm-query/pgorm-query-derive/Cargo.toml pgorm-query/pgorm-query-derive-internals/Cargo.toml pgorm-napi/package.json pgorm-napi/support.json pgorm-napi/checks/notices.js pgorm-napi/checks/package.js pgorm-napi/licenses/** pgorm-napi/notices/**)
+        files (pgorm-napi/Cargo.toml pgorm-napi/Cargo.lock Cargo.toml crates/*/Cargo.toml pgorm-napi/package.json pgorm-napi/support.json pgorm-napi/checks/notices.js pgorm-napi/checks/package.js pgorm-napi/licenses/** pgorm-napi/notices/**)
         checks {
             // The packages' notices against the lockfile, and the npm
             // version, the crate's and support.json against each other.
@@ -321,7 +321,7 @@ platforms (
     }
     {
         platform "rust"
-        files (benches/**/*.rs crates/**/*.rs crates/**/Cargo.toml src/**/*.rs pgorm-case-style/**/*.rs pgorm-macros/**/*.rs pgorm-codegen/**/*.rs pgorm-migration/**/*.rs pgorm-pool/**/*.rs pgorm-query/**/*.rs pgorm-sql-check/**/*.rs pgorm-sql-macro/**/*.rs pgorm-test-support/**/*.rs pgorm-guide-support/**/*.rs pgorm-bindings/**/*.rs tests/**/*.rs)
+        files (benches/**/*.rs crates/**/*.rs crates/**/Cargo.toml src/**/*.rs tests/**/*.rs)
         checks {
             format {
                 cmd "cargo fmt --all -- --check"
@@ -345,7 +345,7 @@ platforms (
         // manifests are in scope because a feature edge moving is as likely a
         // cause as a source change.
         platform "rust-features"
-        files (Cargo.toml Cargo.lock crates/**/Cargo.toml crates/**/src/**/*.rs src/**/*.rs pgorm-case-style/Cargo.toml pgorm-case-style/src/**/*.rs pgorm-macros/Cargo.toml pgorm-macros/src/**/*.rs pgorm-pool/Cargo.toml pgorm-pool/src/**/*.rs pgorm-query/Cargo.toml pgorm-query/src/**/*.rs pgorm-query/pgorm-query-attr/Cargo.toml pgorm-query/pgorm-query-attr/src/**/*.rs pgorm-query/pgorm-query-derive/Cargo.toml pgorm-query/pgorm-query-derive/src/**/*.rs pgorm-query/pgorm-query-derive-internals/Cargo.toml pgorm-query/pgorm-query-derive-internals/src/**/*.rs pgorm-sql-check/Cargo.toml pgorm-sql-check/src/**/*.rs pgorm-sql-macro/Cargo.toml pgorm-sql-macro/src/**/*.rs)
+        files (Cargo.toml Cargo.lock crates/**/Cargo.toml crates/**/src/**/*.rs src/**/*.rs)
         checks {
             minimal {
                 cmd "cargo check -p pgorm --lib --no-default-features"
@@ -360,7 +360,7 @@ platforms (
     }
     {
         platform "rust-turso"
-        files (Cargo.toml Cargo.lock crates/pgorm-driver/Cargo.toml crates/pgorm-driver/src/**/*.rs crates/pgorm-driver/tests/native*.rs crates/pgorm-driver/tests/config_paths.rs src/**/*.rs pgorm-pool/Cargo.toml pgorm-pool/src/**/*.rs pgorm-bindings/Cargo.toml pgorm-python/Cargo.toml pgorm-napi/Cargo.toml tests/turso*.rs)
+        files (Cargo.toml Cargo.lock crates/pgorm-driver/Cargo.toml crates/pgorm-driver/src/**/*.rs crates/pgorm-driver/tests/native*.rs crates/pgorm-driver/tests/config_paths.rs src/**/*.rs crates/pgorm-pool/Cargo.toml crates/pgorm-pool/src/**/*.rs crates/pgorm-bindings/Cargo.toml pgorm-python/Cargo.toml pgorm-napi/Cargo.toml tests/turso*.rs)
         checks {
             minimal {
                 cmd "cargo check -p pgorm-driver --lib --no-default-features --features turso"
@@ -417,7 +417,7 @@ annotations {
 quality {
     // scaffold templates are starting shapes for downstream
     // crates, not code any structural gate can judge
-    exempt-paths (pgorm-migration/template/**)
+    exempt-paths (crates/pgorm-migration/template/**)
     duplication {
         // the entity derives are exercised by declaring a whole
         // throwaway entity per case — model struct, empty Relation,

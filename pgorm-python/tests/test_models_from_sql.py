@@ -20,7 +20,7 @@ import pgorm as p
 from pgorm.codegen import models_from_sql
 
 ROOT = Path(__file__).resolve().parents[2]
-SCHEMA = (ROOT / "pgorm-codegen/tests/models/schema.sql").read_text()
+SCHEMA = (ROOT / "crates/pgorm-codegen/tests/models/schema.sql").read_text()
 COMMITTED = Path(__file__).resolve().parent / "models_from_sql" / "models.py"
 
 
@@ -84,7 +84,7 @@ class ModelsFromSql(unittest.TestCase):
             output = Path(directory) / "models.py"
             subprocess.run(
                 [sys.executable, "-m", "pgorm.codegen", "models",
-                 ROOT / "pgorm-codegen/tests/models/schema.sql", "--output", output],
+                 ROOT / "crates/pgorm-codegen/tests/models/schema.sql", "--output", output],
                 check=True, capture_output=True,
             )
             self.assertEqual(output.read_text(), COMMITTED.read_text())

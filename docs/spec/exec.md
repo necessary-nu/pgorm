@@ -97,7 +97,7 @@ These rules capture what the code does today, including known gaps.
 > every entity model reads it, so the second arises only for a projection
 > that leaves the key out.
 
-> [spec:pgorm:def:exec.decode.types+4]
+> [spec:pgorm:def:exec.decode.types+5]
 > The scalar Rust types implementing `TryGetable` by direct delegation to
 > `Row::try_get` (and therefore accepting exactly the Postgres types
 > pgorm-driver's `FromSql` accepts for them) are: `bool`, `i8`, `i16`,
@@ -134,7 +134,7 @@ These rules capture what the code does today, including known gaps.
 > (`[spec:pgorm:req:exec.cursor.binding-gaps]`), so it names jiff's civil
 > types in every configuration; an optional edge left a build without
 > `with-jiff` unable to compile. The crate is compiled in any case,
-> `pgorm-query` and pgorm-driver's `with-jiff-0_2` both depending on it, so
+> `pgorm-query` and pgorm-driver's `with-jiff-1` both depending on it, so
 > `with-jiff` turning off removes the conversion surface and nothing else.
 >
 > A workspace build cannot show any of this, because feature unification

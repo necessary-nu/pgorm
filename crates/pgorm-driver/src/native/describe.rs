@@ -1,17 +1,18 @@
 //! Native preparation metadata, independent of result values and aliases.
 //!
-//! The pinned compiler erases some PostgreSQL identities: REAL is FLOAT8;
-//! rewritten SMALLINT casts become INTEGER (INT4), and VARCHAR/BPCHAR casts
-//! become TEXT. UUID/JSON/JSONB casts also become TEXT, and NUMERIC casts become
-//! REAL; these do not retain UUID, JSON or decimal identity. Declared
-//! SMALLINT/BIGINT and length-qualified VARCHAR table columns keep their types.
+//! Turso registers PostgreSQL scalar types (`bool`, `int2`, `int4`, `int8`,
+//! `float4`, `float8`, `text`, `varchar`, `bpchar`, `bytea`) as custom core
+//! types; unsupported PostgreSQL types (`uuid`, `json`, `jsonb`, `numeric`,
+//! `name`, `char`, etc.) retain their custom identities and are refused here.
 //! Missing information is never recovered from an output name or a first row.
 
 use super::codecs::ScalarCodec;
 use crate::types::Type;
 use crate::{Column, Error};
 use std::fmt;
-use turso_core::ast::{Expr, LikeOperator, Literal, Operator, SubqueryType, UnaryOperator};
+use turso_core::ast::{
+    Expr, LikeOperator, Literal, Operator, ParameterKind, SubqueryType, UnaryOperator,
+};
 use turso_core::{ColumnTypeInfo, ColumnTypeKind};
 
 #[derive(Debug)]
@@ -50,7 +51,9 @@ pub(crate) fn describe_columns(
     let mut codecs = Vec::with_capacity(native.num_columns());
     for index in 0..native.num_columns() {
         let name = native.get_column_name(index).into_owned();
-        let info = native.get_column_type_info(index).map_err(Error::turso)?;
+        let info = native
+            .get_column_type_info(index)
+            .map_err(|error| Error::turso(error.into()))?;
         let expr = native
             .get_program()
             .result_columns
@@ -95,14 +98,18 @@ fn resolve_type(
             resolve_type(Some(&expressions[0]), info, parameter_types)
         }
         Expr::Collate(inner, _) => resolve_type(Some(inner), info, parameter_types),
-        Expr::Variable(variable) => parameter_types
-            .get(
-                usize::try_from(variable.index.get() - 1)
-                    .map_err(|_| "native parameter index is too large")?,
-            )
-            .cloned()
-            .filter(|ty| ScalarCodec::for_type(ty).is_some())
-            .ok_or("native result parameter needs an explicit supported parameter type"),
+        Expr::Parameter(parameter)
+            if !matches!(parameter.kind, ParameterKind::CallerColumn { .. }) =>
+        {
+            parameter_types
+                .get(
+                    usize::try_from(parameter.index.get() - 1)
+                        .map_err(|_| "native parameter index is too large")?,
+                )
+                .cloned()
+                .filter(|ty| ScalarCodec::for_type(ty).is_some())
+                .ok_or("native result parameter needs an explicit supported parameter type")
+        }
         Expr::Column { .. } => declared_type(info.ok_or("native column type is unavailable")?),
         Expr::Cast {
             type_name: Some(ty),
@@ -201,12 +208,20 @@ fn declared_type(info: &ColumnTypeInfo) -> Result<Type, &'static str> {
         ColumnTypeKind::Custom => {
             // Turso registers these PostgreSQL builtins as custom core types.
             // Do not flatten arbitrary user-defined types via their base type.
-            if name.eq_ignore_ascii_case("smallint") {
+            if name.eq_ignore_ascii_case("int2") || name.eq_ignore_ascii_case("smallint") {
                 Ok(Type::INT2)
-            } else if name.eq_ignore_ascii_case("bigint") {
+            } else if name.eq_ignore_ascii_case("int4") || name.eq_ignore_ascii_case("integer") {
+                Ok(Type::INT4)
+            } else if name.eq_ignore_ascii_case("int8") || name.eq_ignore_ascii_case("bigint") {
                 Ok(Type::INT8)
+            } else if name.eq_ignore_ascii_case("float4") {
+                Ok(Type::FLOAT4)
+            } else if name.eq_ignore_ascii_case("float8") {
+                Ok(Type::FLOAT8)
             } else if name.eq_ignore_ascii_case("boolean") || name.eq_ignore_ascii_case("bool") {
                 Ok(Type::BOOL)
+            } else if name.eq_ignore_ascii_case("text") {
+                Ok(Type::TEXT)
             } else if name.eq_ignore_ascii_case("varchar") {
                 Ok(Type::VARCHAR)
             } else if name.eq_ignore_ascii_case("bpchar") {

@@ -1,0 +1,32 @@
+[package]
+autotests = false
+name = "pgorm-query-attr"
+version = "0.2.0"
+authors = ["Pedro Henrique <hello@exst.fun>"]
+edition = "2024"
+description = "Proc macros for pgorm-query"
+license = "MIT OR Apache-2.0"
+documentation = "https://docs.rs/pgorm-query"
+repository = "https://github.com/necessary-nu/pgorm"
+categories = ["database"]
+keywords = ["database", "sql", "postgres"]
+
+[lib]
+proc-macro = true
+
+# Every integration suite is a module of tests/it.rs, which links them as
+# one binary; cargo would link each file under tests/ as a binary of its own.
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+[dependencies]
+syn = { version = "3", default-features = false }
+quote = { version = "1.0.47", default-features = false }
+heck = { version = "0.5", default-features = false }
+darling = { version = "0.24", default-features = false }
+
+[dev-dependencies]
+trybuild = "1.0.126"
+pgorm-query.workspace = true
+strum = { version = "0.28", features = ["derive"] }

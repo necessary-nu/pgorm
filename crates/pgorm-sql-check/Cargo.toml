@@ -1,0 +1,26 @@
+[package]
+name = "pgorm-sql-check"
+version = "0.2.0"
+authors = []
+edition = "2024"
+description = "PostgreSQL grammar checks of raw SQL and PRQL compilation, shared by pgorm's sql!/prql! macros and its run-time checks"
+license = "MIT OR Apache-2.0"
+documentation = "https://docs.rs/pgorm-sql-check"
+repository = "https://github.com/necessary-nu/pgorm"
+categories = ["database"]
+keywords = ["postgres", "sql", "prql"]
+
+# An ordinary library rather than part of the proc-macro crate: a proc-macro
+# crate exports only its macros, so pgorm-sql-macro, which checks a literal
+# while its caller compiles, and pgorm, which checks text at run time for the
+# language bindings, share one implementation through this crate.
+[dependencies]
+# pgsql-syntax at the root crate's revision, so every check holds SQL to the
+# grammar every other parse in pgorm uses. The root manifest says why it is a
+# git dependency.
+pgsql-syntax = { git = "https://github.com/necessary-nu/pgsql-rs.git", rev = "9d05b5aea0abf5e6ed1f9b4b594c85db09065316" }
+# The same fork, at the same revision, as the root crate's runtime pipeline:
+# the two must move in lockstep so `prql!`, the run-time PRQL check and
+# `pgorm::pipeline` emit through one compiler. The root manifest says why it
+# is a git dependency.
+prqlc = { git = "https://github.com/necessary-nu/prql.git", rev = "ba66e3a36c5b64872d5624f65c25f46c4afab98a", default-features = false }

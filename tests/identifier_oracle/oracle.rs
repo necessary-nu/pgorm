@@ -16,7 +16,7 @@
 use std::fmt::Write as _;
 
 use bytes::BytesMut;
-use postgres_protocol::message::frontend;
+use pgorm_protocol::message::frontend;
 use serde_json::Value as Json;
 
 use super::corpus::{Hostile, NUL_NAME};

@@ -163,7 +163,7 @@ impl Error {
 mod tests {
     use super::*;
     use bytes::{BufMut, BytesMut};
-    use postgres_protocol::message::backend::Message;
+    use pgorm_protocol::message::backend::Message;
     use std::io;
     use turso_core::{ConstraintKind, ConstraintViolation, DialectError, LimboError};
 

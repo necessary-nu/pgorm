@@ -1,0 +1,28 @@
+[package]
+autotests = false
+name = "pgorm-test-support"
+version = "0.2.0"
+authors = []
+edition = "2024"
+description = "Run-scoped names for what pgorm's live tests create on a shared server, the sweep of crashed runs' leftovers, a count of a pool's statement-cache clears, and the query that names a session's prepared statement"
+license = "MIT OR Apache-2.0"
+publish = false
+
+# No dependency on pgorm: pgorm takes this crate as a dev-dependency, and a
+# path back to pgorm would build its tests against a second copy of pgorm's
+# types. pgorm-driver is the workspace's own requirement, so the `Config`
+# returned here is the type `pgorm::connect` takes.
+# Every integration suite is a module of tests/it.rs, which links them as
+# one binary; cargo would link each file under tests/ as a binary of its own.
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+[dependencies]
+tokio.workspace = true
+pgorm-driver.workspace = true
+tracing.workspace = true
+tracing-subscriber = "0.3.23"
+
+[dev-dependencies]
+dotenvy = "0.15.7"

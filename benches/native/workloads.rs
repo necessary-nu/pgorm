@@ -801,7 +801,7 @@ pub(crate) async fn run(options: &Options, scratch: &Scratch) -> Result<Json> {
     lifecycle.await??;
     native.close()?;
     Ok(json!({
-        "schema_version": 2, "backend": "native-turso", "native_revision": "adf3b41f99ebb6b1cdd1b60ae08b483bc45686fa",
+        "schema_version": 2, "backend": "native-turso", "native_revision": "cefc142df65f59f48ce58c97dc7f661d32855a75",
         "database": options.database, "native_settings": settings, "layer": options.layer, "workload": options.workload,
         "profile": "release", "allocation_profile": cfg!(feature = "alloc-profile"), "tokio_worker_threads": 4,
         "samples_per_worker": options.samples, "warmup_per_worker": options.warmup, "rounds": options.rounds,

@@ -18,15 +18,15 @@ use pretty_assertions::assert_eq;
 /// The files pgorm-codegen generates from its created-schema fixture: the
 /// ones its own tests hold the writer's output to, so what is run here is
 /// what the generator writes.
-#[path = "../pgorm-codegen/tests/sql/created_schema/pgorm_active_enums.rs"]
+#[path = "../crates/pgorm-codegen/tests/sql/created_schema/pgorm_active_enums.rs"]
 mod pgorm_active_enums;
 
-#[path = "../pgorm-codegen/tests/sql/created_schema/deal.rs"]
+#[path = "../crates/pgorm-codegen/tests/sql/created_schema/deal.rs"]
 mod deal;
 
 use pgorm_active_enums::Stage;
 
-const SCHEMA: &str = include_str!("../pgorm-codegen/tests/sql/created_schema/schema.sql");
+const SCHEMA: &str = include_str!("../crates/pgorm-codegen/tests/sql/created_schema/schema.sql");
 
 /// Each column of `sales.deal` with its type as the server prints it and
 /// whether it is `NOT NULL`.

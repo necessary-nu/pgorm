@@ -12,9 +12,9 @@ const ENGINE: [&str; 2] = ["turso_pg", "turso_core"];
 const REPOSITORY: &str = "https://github.com/tursodatabase/turso.git";
 const FEATURE_EDGES: &[(&str, &[&str])] = &[
     ("Cargo.toml", &["pgorm-driver/turso", "pgorm-pool/turso"]),
-    ("pgorm-pool/Cargo.toml", &["pgorm-driver/turso"]),
+    ("crates/pgorm-pool/Cargo.toml", &["pgorm-driver/turso"]),
     (
-        "pgorm-bindings/Cargo.toml",
+        "crates/pgorm-bindings/Cargo.toml",
         &["pgorm/turso", "pgorm-driver/turso"],
     ),
     (

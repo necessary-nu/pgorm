@@ -10,7 +10,7 @@ from pathlib import Path
 import pgorm as p
 from pgorm import schema as s
 
-SQL = Path(__file__).resolve().parents[2] / "pgorm-migration" / "tests" / "sql"
+SQL = Path(__file__).resolve().parents[2] / "crates" / "pgorm-migration" / "tests" / "sql"
 FROZEN = SQL / "frozen"
 NOTE = SQL / "m20260101_000001_create_note.sql"
 # The digest pgorm-migration's own tests hold NOTE's text to.

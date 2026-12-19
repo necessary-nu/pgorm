@@ -639,7 +639,7 @@ extension-module = ["pyo3/extension-module"]
 pgorm-python = { path = "../pgorm/pgorm-python", default-features = false }
 pgorm = { path = "../pgorm" }
 pgorm-guide-support = { path = "../pgorm/pgorm-guide-support" }
-pyo3 = "0.29.3"
+pyo3 = "0.30.1"
 ```
 
 The crate's version must be the Python package's, `pgorm.__version__`
@@ -740,7 +740,7 @@ with `application.json` written beside the guide support crate's
 
 ```sh
 # 1. Write the registration crate, the Python package and the build metadata.
-.venv/bin/python -m pgorm.codegen scaffold pgorm-guide-support/application.json \
+.venv/bin/python -m pgorm.codegen scaffold crates/pgorm-guide-support/application.json \
   --pgorm-source . --output rust-bakery
 
 # 2. The probe build: compile the registrations and install them, starting
