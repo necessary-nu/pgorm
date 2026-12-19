@@ -1811,7 +1811,9 @@ assertions (
     {id napi.model-statement-render, kind @complete, author "brendan@necessary.nu", at 2026-12-19T17:52:38.554326Z}
     {id napi.model-statement-reuse, kind @complete, author "brendan@necessary.nu", at 2026-11-28T19:23:16.326801Z}
     {id napi.numeric-text, kind @complete, author "brendan@necessary.nu", at 2026-12-19T17:59:52.059092Z}
+    {id napi.pool-connection-close, kind @complete, author "brendan@necessary.nu", at 2026-12-19T20:08:50.137953Z}
     {id napi.pool-recycle-default, kind @complete, author "brendan@necessary.nu", at 2026-11-28T01:15:47.287142Z}
+    {id napi.python-pool-ops-close, kind @complete, author "brendan@necessary.nu", at 2026-12-19T19:35:45.660283Z}
     {id napi.row-decode, kind @complete, author "brendan@necessary.nu", at 2026-11-28T02:49:51.902642Z}
     {id napi.row-decode-python, kind @complete, author "brendan@necessary.nu", at 2026-12-19T17:14:19.689806Z}
     {id napi.single-task-settle, kind @complete, author "brendan@necessary.nu", at 2026-11-27T16:29:08.015658Z}

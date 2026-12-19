@@ -15042,6 +15042,22 @@ children (
                 title "A Python pool's execute, query, one, optional, ping, notify, copy_in and connection() exit return without awaiting the idle connection's close, as its streams now do (napi.stream-pool-release: about 60 µs each)"
                 kind @perf
                 deps (napi.stream-pool-release)
+                sealed true
+                log (
+                    {
+                        at 2026-12-19T19:14:16.939355Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
+
+                    {
+                        at 2026-12-19T19:35:45.660283Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
             }
 
             {
@@ -15049,6 +15065,22 @@ children (
                 title "JavaScript's Pool.connection(callback) returns without awaiting its connection's close, as a pool's stream now does (napi.stream-pool-release: about 15 µs)"
                 kind @perf
                 deps (napi.stream-pool-release)
+                sealed true
+                log (
+                    {
+                        at 2026-12-19T19:36:17.692644Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+
+                    {
+                        at 2026-12-19T20:08:50.137953Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
             }
         )
         log (

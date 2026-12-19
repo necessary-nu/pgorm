@@ -10,6 +10,7 @@ import {
   connect,
   ConnectionError,
   ConstructionError,
+  copyTo,
   DatabaseError,
   DecodeError,
   InstrumentedPool,
@@ -848,16 +849,136 @@ test("the pull that reports a pool's stream's end has returned its connection, w
       assert.deepEqual(await last.next(), { done: true, value: undefined });
       await within(single.close());
       assert.deepEqual(single.status(), { maxSize: 0, size: 0, available: 0, waiting: 0 });
-      for (let attempt = 0; ; attempt += 1) {
-        const live = await pool().one("SELECT count(*)::int4 AS live FROM pg_stat_activity WHERE pid = $1::int4", [closing]);
-        if (live.live === 0) break;
-        assert.ok(attempt < 150, "the closed pool's connection is still open");
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      }
+      await gone(closing);
       if (instrumented) assert.deepEqual(hooks.hooks, Array.from({ length: 5 }, () => ["acquired", "ok"]).flat());
     } finally {
       await plain.close();
     }
+  }
+});
+
+/** Resolves once what `read` gives, or resolves with, `holds`; rejects after three seconds. */
+async function until<T>(read: () => T | Promise<T>, holds: (value: T) => boolean): Promise<void> {
+  for (let attempt = 0; attempt < 150; attempt += 1) {
+    if (holds(await read())) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.fail("the condition never held");
+}
+
+/** Resolves once no backend has `pid`. */
+async function gone(pid: number): Promise<void> {
+  const sql = "SELECT count(*)::int4 AS live FROM pg_stat_activity WHERE pid = $1::int4";
+  await until(() => pool().one(sql, [pid]), (row) => row.live === 0);
+}
+
+const PID = "SELECT pg_backend_pid() AS pid";
+
+// [spec:pgorm:req:bindings.connections+5/test]
+// [spec:pgorm:req:napi.lifecycle+3/test]
+test("a pool's connection(callback) has returned its connection once it settles, waiting on nothing", async () => {
+  for (const instrumented of [false, true]) {
+    const plain = new Pool(scratch(), { maxSize: 1, acquireTimeout: 1000 });
+    const hooks = new Hooks();
+    const single = instrumented ? new InstrumentedPool(plain, hooks) : plain;
+    try {
+      const backend = (await single.one(PID)).pid as number;
+      const failure = new Error("the callback failed");
+      const waited = await closes(async () => {
+        const lent = await single.connection(async (connection) => {
+          assert.deepEqual(single.status(), { maxSize: 1, size: 1, available: 0, waiting: 0 });
+          return (await connection.one(PID)).pid;
+        });
+        assert.equal(lent, backend);
+        assert.deepEqual(single.status(), { maxSize: 1, size: 1, available: 1, waiting: 0 });
+        assert.equal(await single.ping(), true);
+        assert.equal(await single.transaction(async (tx) => (await tx.one(PID)).pid), backend);
+        assert.equal(await single.transactionWithRetry(async (tx) => (await tx.one(PID)).pid, { retries: 1 }), backend);
+        await assert.rejects(
+          single.connection(async (connection) => {
+            await connection.one(PID);
+            throw failure;
+          }),
+          (error: unknown) => error === failure,
+        );
+        assert.deepEqual(single.status(), { maxSize: 1, size: 1, available: 1, waiting: 0 });
+      });
+      assert.equal(waited, 0);
+      assert.equal((await single.one(PID)).pid, backend);
+      await within(single.close());
+      assert.deepEqual(single.status(), { maxSize: 0, size: 0, available: 0, waiting: 0 });
+      await gone(backend);
+      if (instrumented) assert.deepEqual(hooks.hooks, Array.from({ length: 7 }, () => ["acquired", "ok"]).flat());
+    } finally {
+      await plain.close();
+    }
+  }
+});
+
+// [spec:pgorm:req:bindings.connections+5/test]
+// [spec:pgorm:req:bindings.cancellation/test]
+test("a pool's connection(callback) waits for what still holds its connection, and discards it", async () => {
+  await reset();
+  await pool().execute("CREATE TABLE IF NOT EXISTS held_series AS SELECT generate_series(1, 100000) AS g");
+  await using single = new Pool(scratch(), { maxSize: 1, acquireTimeout: 1000 });
+  for (const hold of ["aborted", "transaction", "stream", "copy"]) {
+    let left = async (): Promise<unknown> => undefined;
+    const backend = await single.connection(async (connection) => {
+      const lent = (await connection.one(PID)).pid;
+      if (hold === "aborted") {
+        const signal = AbortSignal.timeout(100);
+        await assert.rejects(connection.execute("SELECT pg_sleep(10)", [], { signal }), (error) => error === signal.reason);
+      } else if (hold === "transaction") {
+        const held = await holdTransaction((use) => connection.transaction(use));
+        await held.transaction.execute("INSERT INTO items VALUES (1, 'held')");
+        left = () => held.end();
+      } else if (hold === "stream") {
+        const rows = connection.stream("SELECT generate_series(1, 100000) AS n");
+        await rows.next();
+        left = () => rows.close();
+      } else {
+        const out = await connection.copyOut(copyTo("held_series", "text"));
+        await out.next();
+        left = () => out.close();
+      }
+      return lent;
+    });
+    assert.deepEqual(single.status(), { maxSize: 1, size: 0, available: 0, waiting: 0 }, hold);
+    if (hold === "transaction") await assert.rejects(left(), lifecycle());
+    else await left();
+    assert.notEqual((await single.one(PID)).pid, backend, hold);
+  }
+  assert.deepEqual(await ids(), []);
+});
+
+// [spec:pgorm:req:bindings.connections+5/test]
+test("a full pool's connection(callback)s return every connection and open none beyond its size", async () => {
+  const full = new Pool(scratch(), { maxSize: 2, acquireTimeout: 10000 });
+  try {
+    const busy = [0, 1].map(() => full.one("SELECT pg_backend_pid() AS pid, pg_sleep(1)::text AS slept"));
+    await until(() => full.status(), (status) => status.size === 2 && status.available === 0);
+    let backends = new Set<unknown>();
+    let lent: unknown[] = [];
+    const waited = await closes(async () => {
+      const work = Array.from({ length: 32 }, () => [
+        full.connection(async (connection) => (await connection.one(PID)).pid),
+        full.transaction(async (tx) => (await tx.one(PID)).pid),
+        full.ping().then(() => undefined),
+        full.connection(async () => undefined),
+      ]).flat();
+      await until(() => full.status(), (status) => status.waiting > 0);
+      backends = new Set((await Promise.all(busy)).map((row) => row.pid));
+      lent = await within(Promise.all(work), 30000);
+    });
+    assert.equal(backends.size, 2);
+    assert.deepEqual(new Set(lent.filter((pid) => pid !== undefined)), backends);
+    assert.deepEqual(full.status(), { maxSize: 2, size: 2, available: 2, waiting: 0 });
+    assert.equal(waited, 0);
+    await within(full.close());
+    assert.deepEqual(full.status(), { maxSize: 0, size: 0, available: 0, waiting: 0 });
+    for (const backend of backends) await gone(backend as number);
+  } finally {
+    await full.close();
   }
 });
 
