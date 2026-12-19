@@ -120,8 +120,12 @@ class RowStream(Generic[T]):
         await self._release()
 
     async def _release(self) -> None:
+        """Close a pool's stream's own connection. Once the stream has let it
+        go, ``close_now`` returns it to the pool on the spot, and nothing is
+        awaited; only a connection something still holds is."""
         if self._release_connection and self._connection is not None:
-            await self._connection.close()
+            if not self._connection._native.close_now():
+                await self._connection.close()
 
     close = aclose
 

@@ -33,6 +33,34 @@ def counted(rows):
     return rows
 
 
+class Closes:
+    """A native connection whose closes, each a wait on the native runtime, are counted."""
+
+    def __init__(self, native):
+        self.native = native
+        self.closes = 0
+
+    def close(self):
+        self.closes += 1
+        return self.native.close()
+
+    def __getattr__(self, name):
+        return getattr(self.native, name)
+
+
+class Hooks(p.NoOpMetrics):
+    """The hooks a collector is called with, in order."""
+
+    def __init__(self):
+        self.hooks = []
+
+    def record_query_success(self, query, duration, rows):
+        self.hooks.append("ok")
+
+    def record_connection_acquired(self, duration):
+        self.hooks.append("acquired")
+
+
 class StreamTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.pool = p.Pool(os.environ["PGORM_TEST_DSN"], max_size=1, acquire_timeout=0.5)
@@ -48,6 +76,48 @@ class StreamTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([row["n"] async for row in stream], list(range(1, 21)))
         self.assertTrue(stream.closed)
         self.assertTrue(await self.pool.ping())
+
+    # [spec:pgorm:req:bindings.streams+3/test]
+    async def test_pool_stream_end_has_returned_its_connection(self):
+        pid_sql = p.RawSQL("SELECT pg_backend_pid() AS pid")
+        for instrumented in (False, True):
+            plain = p.Pool(os.environ["PGORM_TEST_DSN"], max_size=1, acquire_timeout=1)
+            hooks = Hooks()
+            pool = p.InstrumentedPool(plain, hooks) if instrumented else plain
+            try:
+                rows = await pool.stream(pid_sql)
+                rows._connection._native = Closes(rows._connection._native)
+                pid = (await anext(rows))["pid"]
+                self.assertEqual(pool.status(), (1, 1, 0, 0))
+                with self.assertRaises(StopAsyncIteration):
+                    await anext(rows)
+                self.assertEqual(pool.status(), (1, 1, 1, 0))
+                self.assertEqual(rows._connection._native.closes, 0)
+                async with pool.connection() as connection:
+                    self.assertEqual((await connection.one(pid_sql))["pid"], pid)
+
+                early = await pool.stream(p.RawSQL("SELECT pg_backend_pid() AS pid FROM generate_series(1, 100000)"))
+                discarded = (await anext(early))["pid"]
+                await early.aclose()
+                self.assertNotEqual((await pool.one(pid_sql))["pid"], discarded)
+
+                last = await pool.stream(pid_sql)
+                closing = (await anext(last))["pid"]
+                with self.assertRaises(StopAsyncIteration):
+                    await anext(last)
+                await asyncio.wait_for(pool.close(), 2)
+                self.assertEqual(pool.status(), (0, 0, 0, 0))
+                gone = p.RawSQL("SELECT count(*)::int4 AS live FROM pg_stat_activity WHERE pid = $1::int4", [closing])
+                for _ in range(150):
+                    if (await self.pool.one(gone))["live"] == 0:
+                        break
+                    await asyncio.sleep(0.02)
+                else:
+                    self.fail("the closed pool's connection is still open")
+                if instrumented:
+                    self.assertEqual(hooks.hooks, ["acquired", "ok"] * 5)
+            finally:
+                await plain.close()
 
     # [spec:pgorm:req:bindings.streams+3/test]
     async def test_connection_stream_reserves_and_releases_owner(self):
