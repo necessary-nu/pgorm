@@ -402,12 +402,10 @@ rule_versions (
     {id pgorm:req:personal.mask-values, version 0}
     {id pgorm:req:personal.no-personal-data, version 0}
     {id pgorm:req:personal.offboarding, version 0}
-    {id pgorm:req:personal.opt-out, version 0}
     {id pgorm:req:personal.processor-report, version 0}
     {id pgorm:req:personal.pseudonymise, version 0}
     {id pgorm:req:personal.purpose, version 0}
     {id pgorm:req:personal.recipients, version 0}
-    {id pgorm:req:personal.records, version 0}
     {id pgorm:req:personal.regime-checks, version 0}
     {id pgorm:req:personal.regime-sql, version 0}
     {id pgorm:req:personal.report, version 0}
