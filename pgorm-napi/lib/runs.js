@@ -5,7 +5,7 @@
 // and a stream of rows the addon decodes itself.
 
 import { statementArgs } from "./builder.js";
-import { Connection, connectionHandle, Pool, poolHandle, Queryable, Transaction, transactionHandle } from "./connections.js";
+import { Connection, connectionHandle, lentStream, Pool, Queryable, Transaction, transactionHandle } from "./connections.js";
 import { abortable, JOB, LATE, native, queryOptions, RUN, TRUSTED } from "./operations.js";
 import { RowStream } from "./streams.js";
 
@@ -50,16 +50,11 @@ export async function runStatement(db, terminal, statement, options) {
  */
 export function decodedStream(db, statement, decoder, options, what, transactions = false) {
   if (db instanceof Pool) {
-    return new RowStream(async (token) => {
-      const connection = new Connection(await native.poolAcquire(poolHandle(db), token), TRUSTED);
-      try {
-        const handle = await native.connectionStream(connectionHandle(connection), statement, [], token, decoder);
-        return [handle, () => connection.close()];
-      } catch (error) {
-        await connection.close();
-        throw error;
-      }
-    }, options ?? {}, TRUSTED);
+    return new RowStream(
+      (token) => lentStream(db, token, (lent) => native.connectionStream(lent, statement, [], token, decoder)),
+      options ?? {},
+      TRUSTED,
+    );
   }
   if (db instanceof Connection) {
     return new RowStream(

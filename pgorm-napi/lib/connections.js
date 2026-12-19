@@ -220,6 +220,29 @@ export let connectionHandle;
 export let poolHandle;
 
 /**
+ * A stream `open` opens on a connection `pool` lends it alone, and the
+ * stream's release of that connection once it has let it go. The pull that
+ * reports the end has put the connection back in its slot, so
+ * `connectionCloseNow` returns it to the pool on this thread, with nothing
+ * to wait for; only a connection something still holds is waited for.
+ * [spec:pgorm:req:bindings.streams+3]
+ *
+ * @param {Pool} pool
+ * @param {unknown} token
+ * @param {(lent: unknown) => Promise<unknown>} open
+ * @returns {Promise<[unknown, () => Promise<void> | undefined]>}
+ */
+export async function lentStream(pool, token, open) {
+  const lent = await native.poolAcquire(poolHandle(pool), token);
+  try {
+    return [await open(lent), () => (native.connectionCloseNow(lent) ? undefined : native.connectionClose(lent))];
+  } catch (error) {
+    await native.connectionClose(lent);
+    throw error;
+  }
+}
+
+/**
  * The native handle of a transaction, which a read the addon builds runs in.
  *
  * @type {(transaction: Transaction) => unknown}
@@ -356,17 +379,11 @@ export class Pool extends Queryable {
    */
   stream(statement, params, options) {
     const [sql, values, rest] = statementArgs(statement, params, options);
-    const pool = this;
-    return new RowStream(async (token) => {
-      const connection = new Connection(await native.poolAcquire(pool.#native, token), TRUSTED);
-      try {
-        const handle = await native.connectionStream(connectionHandle(connection), sql, values, token);
-        return [handle, () => connection.close()];
-      } catch (error) {
-        await connection.close();
-        throw error;
-      }
-    }, rest, TRUSTED);
+    return new RowStream(
+      (token) => lentStream(this, token, (lent) => native.connectionStream(lent, sql, values, token)),
+      rest,
+      TRUSTED,
+    );
   }
 
   /**

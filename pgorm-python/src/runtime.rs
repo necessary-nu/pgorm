@@ -444,6 +444,15 @@ impl NativeConnection {
         })
     }
 
+    /// Close the connection, returning it to its pool at once if no
+    /// operation holds it, and say whether it did; `close` waits for one an
+    /// operation holds.
+    // [spec:pgorm:req:bindings.streams+3]
+    fn close_now(&self, py: Python<'_>) -> PyResult<bool> {
+        self.state.pool.check_owner(py)?;
+        Ok(self.state.close_now())
+    }
+
     /// Close the connection and discard it, as `DatabaseConnection::discard`
     /// does, so the pool opens a fresh one in its place; an instrumented
     /// pool's is discarded through the connection it wraps.

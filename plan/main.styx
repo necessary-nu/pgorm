@@ -14973,6 +14973,15 @@ children (
                 title "A pool's stream reports its end without waiting on its lent connection's return to the pool (napi.stream-end: the async close is about 20 µs of a JavaScript pool stream's end and 80 to 130 µs of a Python one's)"
                 kind @perf
                 deps (napi.stream-end)
+                sealed true
+                log (
+                    {
+                        at 2026-12-19T17:25:00.906563Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
             }
         )
         log (

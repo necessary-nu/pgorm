@@ -39,11 +39,11 @@ export function decodedWith(stream, decode) {
  * @implements {AsyncIterableIterator<Record<string, unknown>>}
  */
 export class RowStream {
-  /** @type {(token: unknown) => Promise<[unknown, (() => Promise<void>) | undefined]>} */
+  /** @type {(token: unknown) => Promise<[unknown, (() => Promise<void> | undefined) | undefined]>} */
   #open;
   /** @type {unknown} */
   #native = null;
-  /** @type {(() => Promise<void>) | undefined} */
+  /** @type {(() => Promise<void> | undefined) | undefined} */
   #release;
   /** @type {string[]} */
   #names = [];
@@ -70,7 +70,7 @@ export class RowStream {
   #pulling = false;
 
   /**
-   * @param {(token: unknown) => Promise<[unknown, (() => Promise<void>) | undefined]>} open
+   * @param {(token: unknown) => Promise<[unknown, (() => Promise<void> | undefined) | undefined]>} open
    * @param {unknown} options
    * @param {symbol} trusted
    */
