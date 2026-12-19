@@ -2,6 +2,7 @@
 
 import asyncio
 import gc
+import inspect
 import os
 import unittest
 
@@ -34,10 +35,12 @@ def counted(rows):
 
 
 class Closes:
-    """A native connection whose closes, each a wait on the native runtime, are counted."""
+    """A native connection whose closes, each a wait on the native runtime, are
+    counted. Native work handed it, a COPY's, finds the connection it wraps as
+    its ``_native``, as it finds a ``Connection``'s."""
 
     def __init__(self, native):
-        self.native = native
+        self.native = self._native = native
         self.closes = 0
 
     def close(self):
@@ -46,6 +49,21 @@ class Closes:
 
     def __getattr__(self, name):
         return getattr(self.native, name)
+
+
+def lent(pool):
+    """Every native connection ``pool`` lends from now on, its closes counted."""
+    natives = []
+    acquire = pool.acquire
+
+    async def counted():
+        connection = await acquire()
+        connection._native = Closes(connection._native)
+        natives.append(connection._native)
+        return connection
+
+    pool.acquire = counted
+    return natives
 
 
 class Hooks(p.NoOpMetrics):
@@ -57,8 +75,32 @@ class Hooks(p.NoOpMetrics):
     def record_query_success(self, query, duration, rows):
         self.hooks.append("ok")
 
+    def record_query_error(self, query, duration, error):
+        self.hooks.append("error")
+
     def record_connection_acquired(self, duration):
         self.hooks.append("acquired")
+
+
+PID = p.RawSQL("SELECT pg_backend_pid() AS pid")
+RELEASED = "python_pool_released"
+
+
+async def until(read, holds):
+    """Finish once what ``read`` gives, or resolves with, ``holds``, failing
+    after three seconds."""
+    for _ in range(150):
+        value = read()
+        if holds(await value if inspect.isawaitable(value) else value):
+            return
+        await asyncio.sleep(0.02)
+    raise AssertionError("the condition never held")
+
+
+async def gone(observer, pid):
+    """Finish once no backend has ``pid``."""
+    alive = p.RawSQL("SELECT count(*)::int4 AS live FROM pg_stat_activity WHERE pid = $1::int4", [pid])
+    await until(lambda: observer.one(alive), lambda row: row["live"] == 0)
 
 
 class StreamTests(unittest.IsolatedAsyncioTestCase):
@@ -107,17 +149,175 @@ class StreamTests(unittest.IsolatedAsyncioTestCase):
                     await anext(last)
                 await asyncio.wait_for(pool.close(), 2)
                 self.assertEqual(pool.status(), (0, 0, 0, 0))
-                gone = p.RawSQL("SELECT count(*)::int4 AS live FROM pg_stat_activity WHERE pid = $1::int4", [closing])
-                for _ in range(150):
-                    if (await self.pool.one(gone))["live"] == 0:
-                        break
-                    await asyncio.sleep(0.02)
-                else:
-                    self.fail("the closed pool's connection is still open")
+                await gone(self.pool, closing)
                 if instrumented:
                     self.assertEqual(hooks.hooks, ["acquired", "ok"] * 5)
             finally:
                 await plain.close()
+
+    # [spec:pgorm:req:bindings.connections+5/test]
+    # [spec:pgorm:req:python.lifecycle+4/test]
+    async def test_pool_operations_return_connection_unawaited(self):
+        await self.pool.execute(p.RawSQL(f'CREATE TABLE "{RELEASED}" (id int4)'))
+        copy = p.CopyFrom(p.Table(RELEASED), "text")
+        try:
+            for instrumented in (False, True):
+                plain = p.Pool(os.environ["PGORM_TEST_DSN"], max_size=1, acquire_timeout=1)
+                hooks = Hooks()
+                pool = p.InstrumentedPool(plain, hooks) if instrumented else plain
+                natives = lent(pool)
+                try:
+                    backend = (await pool.one(PID))["pid"]
+                    operations = {
+                        "execute": lambda: pool.execute(PID),
+                        "query": lambda: pool.query(PID),
+                        "one": lambda: pool.one(PID),
+                        "optional": lambda: pool.optional(PID),
+                        "ping": lambda: pool.ping(),
+                        "notify": lambda: pool.notify(RELEASED, "returned"),
+                        "copy_in": lambda: pool.copy_in(copy, b"1\n2\n"),
+                    }
+                    for name, operation in operations.items():
+                        with self.subTest(instrumented=instrumented, operation=name):
+                            await operation()
+                            self.assertEqual(pool.status(), (1, 1, 1, 0))
+                    async with pool.connection() as connection:
+                        self.assertEqual(pool.status(), (1, 1, 0, 0))
+                        self.assertEqual((await connection.one(PID))["pid"], backend)
+                    self.assertEqual(pool.status(), (1, 1, 1, 0))
+                    self.assertEqual([native.closes for native in natives], [0] * 9)
+                    self.assertEqual((await pool.one(PID))["pid"], backend)
+                    await asyncio.wait_for(pool.close(), 2)
+                    self.assertEqual(pool.status(), (0, 0, 0, 0))
+                    await gone(self.pool, backend)
+                    if instrumented:
+                        self.assertEqual(hooks.hooks, ["acquired", "ok"] * 10)
+                finally:
+                    await plain.close()
+        finally:
+            await self.pool.execute(p.RawSQL(f'DROP TABLE "{RELEASED}"'))
+
+    # [spec:pgorm:req:bindings.connections+5/test]
+    # [spec:pgorm:req:bindings.cancellation/test]
+    async def test_pool_operation_cut_off_discards_its_connection(self):
+        await self.pool.execute(p.RawSQL(f'CREATE TABLE "{RELEASED}" (id int4)'))
+        copy = p.CopyFrom(p.Table(RELEASED), "text")
+        pool = p.Pool(os.environ["PGORM_TEST_DSN"], max_size=1, acquire_timeout=1)
+
+        async def failing():
+            yield b"1\n"
+            raise RuntimeError("the source failed")
+
+        try:
+            natives = lent(pool)
+            backend = (await pool.one(PID))["pid"]
+            with self.assertRaises(p.DatabaseError):
+                await pool.execute(p.RawSQL("SELECT 1 / 0"))
+            with self.assertRaises(RuntimeError):
+                await pool.copy_in(copy, failing())
+            self.assertEqual(pool.status(), (1, 1, 1, 0))
+            self.assertEqual((await pool.one(PID))["pid"], backend)
+            self.assertEqual([native.closes for native in natives], [0] * 4)
+
+            sleeping = asyncio.create_task(pool.one(p.RawSQL("SELECT pg_sleep(30)")))
+            asleep = p.RawSQL(
+                "SELECT count(*)::int4 AS n FROM pg_stat_activity "
+                "WHERE pid = $1::int4 AND state = 'active' AND query LIKE '%pg_sleep(30)%'",
+                [backend],
+            )
+            await until(lambda: self.pool.one(asleep), lambda row: row["n"] == 1)
+            sleeping.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await asyncio.wait_for(sleeping, 2)
+            self.assertEqual(pool.status(), (1, 0, 0, 0))
+            self.assertNotEqual((await pool.one(PID))["pid"], backend)
+            stored = p.RawSQL(f'SELECT count(*)::int4 AS n FROM "{RELEASED}"')
+            self.assertEqual((await pool.one(stored))["n"], 0)
+        finally:
+            await pool.close()
+            await self.pool.execute(p.RawSQL(f'DROP TABLE "{RELEASED}"'))
+
+    # [spec:pgorm:req:bindings.connections+5/test]
+    # [spec:pgorm:req:python.lifecycle+4/test]
+    async def test_connection_exit_awaits_what_holds_it(self):
+        await self.pool.execute(p.RawSQL(f'CREATE TABLE "{RELEASED}" (id int4)'))
+        series = p.TableFunction(p.func("generate_series", 1, 100000)).alias("g")
+        copy = p.CopyTo(p.select(p.col("g")).from_(series), "text")
+        stored = p.RawSQL(f'SELECT count(*)::int4 AS n FROM "{RELEASED}"')
+        try:
+            for hold in ("transaction", "copy", "stream"):
+                with self.subTest(hold=hold):
+                    async with self.pool.connection() as connection:
+                        backend = (await connection.one(PID))["pid"]
+                        if hold == "transaction":
+                            scope = connection.transaction()
+                            transaction = await scope.__aenter__()
+                            await transaction.execute(p.RawSQL(f'INSERT INTO "{RELEASED}" VALUES (1)'))
+                        elif hold == "copy":
+                            held = await connection.copy_out(copy)
+                            await anext(held)
+                        else:
+                            held = await connection.stream(p.RawSQL("SELECT generate_series(1, 100000) AS n"))
+                            await anext(held)
+                    self.assertEqual(self.pool.status(), (1, 0, 0, 0))
+                    if hold == "transaction":
+                        with self.assertRaises(p.LifecycleError):
+                            await scope.__aexit__(None, None, None)
+                    else:
+                        await held.aclose()
+                    self.assertNotEqual((await self.pool.one(PID))["pid"], backend)
+                    self.assertEqual((await self.pool.one(stored))["n"], 0)
+        finally:
+            await self.pool.execute(p.RawSQL(f'DROP TABLE "{RELEASED}"'))
+
+    # [spec:pgorm:req:bindings.connections+5/test]
+    async def test_full_pool_operations_leak_nothing(self):
+        await self.pool.execute(p.RawSQL(f'CREATE TABLE "{RELEASED}" (id int4)'))
+        copy = p.CopyFrom(p.Table(RELEASED), "text")
+        pool = p.Pool(os.environ["PGORM_TEST_DSN"], max_size=2, acquire_timeout=10)
+        try:
+            natives = lent(pool)
+
+            async def one():
+                return (await pool.one(PID))["pid"]
+
+            async def optional():
+                return (await pool.optional(PID))["pid"]
+
+            async def query():
+                return (await pool.query(PID))[0]["pid"]
+
+            async def lend():
+                async with pool.connection() as connection:
+                    return (await connection.one(PID))["pid"]
+
+            async def unread(operation):
+                await operation
+
+            sleeping = p.RawSQL("SELECT pg_backend_pid() AS pid, pg_sleep(1)::text AS slept")
+            busy = [asyncio.create_task(pool.one(sleeping)) for _ in range(2)]
+            await until(pool.status, lambda status: status == (2, 2, 0, 0))
+            work = []
+            for _ in range(16):
+                work += [
+                    one(), optional(), query(), lend(), unread(pool.execute(PID)), unread(pool.ping()),
+                    unread(pool.notify(RELEASED, "full")), unread(pool.copy_in(copy, b"1\n")),
+                ]
+            running = asyncio.gather(*work)
+            await until(pool.status, lambda status: status.waiting > 0)
+            backends = {row["pid"] for row in await asyncio.gather(*busy)}
+            done = await asyncio.wait_for(running, 30)
+            self.assertEqual({pid for pid in done if pid is not None}, backends)
+            self.assertEqual(pool.status(), (2, 2, 2, 0))
+            self.assertEqual(sum(native.closes for native in natives), 0)
+            self.assertEqual((await pool.one(p.RawSQL(f'SELECT count(*)::int4 AS n FROM "{RELEASED}"')))["n"], 16)
+            await asyncio.wait_for(pool.close(), 2)
+            self.assertEqual(pool.status(), (0, 0, 0, 0))
+            for backend in backends:
+                await gone(self.pool, backend)
+        finally:
+            await pool.close()
+            await self.pool.execute(p.RawSQL(f'DROP TABLE "{RELEASED}"'))
 
     # [spec:pgorm:req:bindings.streams+3/test]
     async def test_connection_stream_reserves_and_releases_owner(self):

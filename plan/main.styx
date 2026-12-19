@@ -15042,6 +15042,14 @@ children (
                 title "A Python pool's execute, query, one, optional, ping, notify, copy_in and connection() exit return without awaiting the idle connection's close, as its streams now do (napi.stream-pool-release: about 60 µs each)"
                 kind @perf
                 deps (napi.stream-pool-release)
+                log (
+                    {
+                        at 2026-12-19T19:14:16.939355Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
+                )
             }
 
             {
