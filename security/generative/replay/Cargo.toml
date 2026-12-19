@@ -18,10 +18,10 @@ path = "src/lib.rs"
 [dependencies]
 pgorm = { path = "../../.." }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros"] }
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 # `raw_value` backs the decoder's numeric-fidelity check; `float_roundtrip`
 # keeps a JSON float's shortest representation across decode and re-render.
-serde_json = { version = "1.0.154", features = ["raw_value", "float_roundtrip"] }
+serde_json = { version = "1.0.157", features = ["raw_value", "float_roundtrip"] }
 pgorm-driver = { path = "../../../crates/pgorm-driver", version = "0.2.0" }
 # A streamed step observes a bounded prefix, so the harness has to drive
 # `RowStream` item by item rather than collect it.

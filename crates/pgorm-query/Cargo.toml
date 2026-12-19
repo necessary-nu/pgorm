@@ -33,7 +33,7 @@ path = "tests/it.rs"
 inherent = "1.0.14"
 pgorm-query-attr = { version = "0.2.0", path = "../pgorm-query-attr", default-features = false, optional = true }
 pgorm-query-derive = { version = "0.2.0", path = "../pgorm-query-derive", default-features = false, optional = true }
-serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
+serde_json = { version = "1.0.157", default-features = false, features = ["std"] }
 jiff = { version = "1.1.0", default-features = false, features = ["std"] }
 postgres-types = { version = "0.2.15", default-features = false }
 pgvector = { version = "0.4.2", default-features = false, features = ["postgres"] }
@@ -46,7 +46,7 @@ mac_address = { version = "1.2.2", default-features = false }
 # behind the `serde` feature. A range's impls are generic over its subtype, so
 # whether `Range<Decimal>` serializes is rust_decimal's own `serde` feature,
 # which pgorm's `with-json` turns on beside this one.
-serde = { version = "1.0.229", default-features = false, features = ["std", "derive"], optional = true }
+serde = { version = "1.0.230", default-features = false, features = ["std", "derive"], optional = true }
 
 [dev-dependencies]
 pgorm-query = { workspace = true, features = ["tests-cfg", "serde"] }
