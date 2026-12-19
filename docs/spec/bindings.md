@@ -2453,40 +2453,47 @@ where Rust's compiler stops a statement a binding refuses it as it is built.
 
 ## Personal data
 
-Personal and classified data are declared by subject, activity, hold,
-classification scheme and category, as [personal-data.md](personal-data.md)
+Personal and classified data are declared by subject, recipient, activity,
+hold, classification scheme and category, as [personal-data.md](personal-data.md)
 specifies for Rust, and the inventory, the generated layer, export, erasure,
-the sweep, the reports and the access record are Rust's. A law's facts are a
-regime's (`[spec:pgorm:def:personal.regime]`), and pgorm's own regimes,
+choices, gates, disclosures, the sweep, a scope's export and disposal, the
+reports and the access record are Rust's. A law's facts are a regime's
+(`[spec:pgorm:def:personal.regime]`), and pgorm's own regimes,
 [personal-gdpr.md](personal-gdpr.md), [personal-ccpa.md](personal-ccpa.md) and
 [personal-app.md](personal-app.md), are each binding's as well. A binding has no
 compile time, so what Rust's compiler refuses a binding refuses as the
-declaration is made; and a binding's object-form column has no type, so a
-subject column is told it holds a subject where Rust finds one by its type.
+declaration or the statement is made; and a binding's object-form column has
+no type, so a subject column is told it holds a subject where Rust finds one by
+its type.
 
 > [spec:pgorm:req:bindings.personal-data]
-> Each binding MUST let a program declare subjects, activities, holds,
-> classification schemes, personal categories and classified categories
-> with the keys Rust's derives take (`[spec:pgorm:def:personal.subject]`,
+> Each binding MUST let a program declare subjects, recipients, activities,
+> holds, classification schemes, personal categories and classified
+> categories with the keys Rust's derives take
+> (`[spec:pgorm:def:personal.subject]`,
+> `[spec:pgorm:def:personal.recipient]`,
 > `[spec:pgorm:def:personal.activity]`, `[spec:pgorm:def:personal.hold]`,
 > `[spec:pgorm:def:personal.classification]`,
 > `[spec:pgorm:def:personal.category]`,
 > `[spec:pgorm:def:personal.classified]`), spelled by its naming rule, each
-> of a source and an erasure a closed choice, a scheme's levels in rank
-> order, and `replace(value)` and `retain_for(days, months, years, from)`
-> the two that carry a value beside the closed `until_erasure` and
-> `until_deleted`; and an activity, a hold and a personal category MUST take
-> each regime's facts under the regime's name (`gdpr`, `uk_gdpr`, `ccpa`,
-> `app`), with the keys that regime's derive takes, each of its choices a
-> closed one (`bindings.personal-regimes`). A declared model's column MUST
-> take the options `subject`, which makes it a subject column; `personal`,
-> its personal category; `classified`, its classified category; `of`, a
-> field of the model or `via(model)`, a model it holds a belongs-to relation
-> into; `retain_from`, which makes it its row's clock; and `personal_label`;
-> and a model the option `no_personal_data`, each as Rust's key of that name
-> means it (`[spec:pgorm:def:personal.field]`,
+> of a recipient's kind, a gate, a source and an erasure a closed choice, a
+> scheme's levels in rank order, and `replace(value)` and `retain_for(days,
+> months, years, from)` the two that carry a value beside the closed
+> `until_erasure` and `until_deleted`; and a recipient, an activity, a hold
+> and a personal category MUST take each regime's facts under the regime's
+> name (`gdpr`, `uk_gdpr`, `ccpa`, `app`), with the keys that regime's
+> derive takes, each of its choices a closed one
+> (`bindings.personal-regimes`). A declared model's column MUST take the
+> options `subject`, which makes it a subject column; `personal`, its
+> personal category; `classified`, its classified category; `of`, a field
+> of the model, `via(model)`, a model it holds a belongs-to relation into,
+> or the binding's `any` or `all` of links; `retain_from`, which makes it
+> its row's clock; and `personal_label`; and a model the options
+> `no_personal_data` and `gated`, each as Rust's key of that name means it
+> (`[spec:pgorm:def:personal.field]`,
 > `[spec:pgorm:req:personal.retention-clock]`,
-> `[spec:pgorm:req:personal.opt-out]`). What Rust refuses at compile time
+> `[spec:pgorm:req:personal.no-personal-data]`,
+> `[spec:pgorm:def:personal.gate]`). What Rust refuses at compile time
 > (`[spec:pgorm:req:personal.checks]`, and each regime's checks) MUST be a
 > `ConstructionError` raised as the declaration is made, in the words of
 > Rust's refusal, a column's kind and options standing for its type; so MUST
@@ -2502,15 +2509,16 @@ subject column is told it holds a subject where Rust finds one by its type.
 > pgorm-bindings, their facts read from the binding's values into the JSON
 > the Rust regime reads back (`[spec:pgorm:def:personal.regime-facts]`) and
 > refused in its words, their reports, `gdpr.records(inventory)`,
-> `gdpr.portable(export)`, `ccpa.disclosures(inventory)` and
-> `app.policy_facts(inventory)`, spelled by the binding's naming rule, the
-> Rust regime's own, records of the keys its reports carry. An inventory
-> MUST name the regimes it applies, `regimes=[..]`, and refuse at its build
-> a declaration it reaches lacking one's facts, in the words Rust's compiler
-> refuses it in (`[spec:pgorm:req:personal.regime-checks]`). A regime
-> written in the binding's language MUST be an object giving its `name`, a
-> function reading a declaration's facts under that name, refusing what it
-> cannot read, and a function checking the inventory's report
+> `gdpr.processor_records(inventory, customers)`, `gdpr.portable(export)`,
+> `ccpa.disclosures(inventory)` and `app.policy_facts(inventory)`, spelled
+> by the binding's naming rule, the Rust regime's own, records of the keys
+> its reports carry. An inventory MUST name the regimes it applies,
+> `regimes=[..]`, and refuse at its build a declaration it reaches lacking
+> one's facts, in the words Rust's compiler refuses it in
+> (`[spec:pgorm:req:personal.regime-checks]`). A regime written in the
+> binding's language MUST be an object giving its `name`, a function reading
+> a declaration's facts under that name, refusing what it cannot read, and a
+> function checking the inventory's report
 > (`[spec:pgorm:req:personal.report]`) at its build, each refusal a
 > `ConstructionError`; its facts, plain values the language's JSON holds,
 > reach the catalog and the reports as a Rust regime's do, and its reports
@@ -2520,26 +2528,52 @@ subject column is told it holds a subject where Rust finds one by its type.
 
 > [spec:pgorm:req:bindings.personal-inventory]
 > Each binding MUST offer Rust's inventory over a list of its declared models
-> and registered entities and the regimes it applies, refused as `build()`
-> refuses (`[spec:pgorm:def:personal.inventory]`): `completeness()` and
+> and registered entities, the regimes it applies, the context its functions
+> are held to, its function security and its evidence retention, the last
+> two required, refused as `build()` refuses
+> (`[spec:pgorm:def:personal.inventory]`): `completeness()` and
 > `verify(conn)`; `migration_file(name)`, `anonymizer_file(name)` and, given
 > `access_record(role)`, `access_record_file(name)`, each a binding
 > `MigrationFile` (`bindings.migration-file`), with
 > `check_frozen(directory)`, `check_frozen_anonymizer(directory)` and
 > `check_frozen_access_record(directory)`; `export(conn, subject)`;
-> `erase(conn, subject)` and `sweep(conn, batch)`, through `key(key)` where
-> they pseudonymise, a key being the binding's `PseudonymKey(bytes)`, masked
-> in its text and refused by its JSON serialization; and `report()`. Each
-> MUST be pgorm's own, reached through pgorm-bindings: the layer's text is
-> pgorm's writer's, so a declared model and a registered entity of one table
-> under the same declarations and regimes freeze the same file byte for
-> byte, and the functions a binding calls are those a Rust program calls. A
-> subject's value is its declared subject's value; an export and a report
-> are records of the keys Rust's carry, the export's values decoded from its
-> JSON as a `json` column's are; and a refusal is the error class Rust's
-> error maps to (`bindings.errors`). Which tables an inventory holds, what
-> it refuses and what each call sends MUST be decided once, by
-> pgorm-bindings.
+> `erase(conn, subject)`, `sweep(conn, batch)` and `dispose_scope(conn,
+> context)`, through `key(key)` where they pseudonymise, a key being the
+> binding's `PseudonymKey(bytes)`, masked in its text and refused by its JSON
+> serialization; `opt_out(conn, subject, activity)`, `opt_in(..)`,
+> `restrict(conn, subject)` and `unrestrict(..)`, through `choice(statement,
+> by)` where the program states them; `disclose(conn, subject, disclosure)`
+> and `recipients(conn, subject)`; `export_scope(conn, context)`;
+> `processor_report(customers)`; and `report()`. Each call on a subject
+> MUST have its `_for` form taking the context first, and the forms taking
+> none MUST be refused as they are called on an inventory whose context
+> holds scopes, in the words of Rust's compile error
+> (`[spec:pgorm:req:personal.calls-for]`). Each MUST be pgorm's own, reached
+> through pgorm-bindings: the layer's text is pgorm's writer's, so a
+> declared model and a registered entity of one table under the same
+> declarations and regimes freeze the same file byte for byte, and the
+> functions a binding calls are those a Rust program calls. A subject's value
+> is its declared subject's value; an export and a report are records of the
+> keys Rust's carry, the export's values decoded from its JSON as a `json`
+> column's are; and a refusal is the error class Rust's error maps to
+> (`bindings.errors`). Which tables an inventory holds, what it refuses and
+> what each call sends MUST be decided once, by pgorm-bindings.
+
+> [spec:pgorm:req:bindings.personal-gates]
+> A statement on a gated declared model or registered entity
+> (`[spec:pgorm:req:personal.gated]`) MUST be built under a context holding
+> an activity, an activity being a context holding itself and a context of
+> several holding one beside its scopes, and a form taking no context, or a
+> context holding no activity, MUST be refused as the statement is built,
+> nothing sent, in the words of Rust's compile error. The gate's exclusion,
+> a derived category's consent (`[spec:pgorm:sem:personal.derived-consent]`)
+> and a restriction (`[spec:pgorm:req:personal.restriction]`) MUST hold a
+> binding's statements as they hold Rust's, and so MUST purpose limitation
+> (`[spec:pgorm:req:personal.purpose]`), what Rust refuses at compile time a
+> binding refusing as the statement is built, from the model's columns and
+> the statement's projection, conditions and values. Which rows a gate
+> excludes and which fields a purpose admits MUST be decided once, by
+> pgorm-bindings, from the declarations Rust reads.
 
 > [spec:pgorm:req:bindings.personal-masking]
 > Each binding MUST print a declared model's or registered entity's

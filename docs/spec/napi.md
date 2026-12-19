@@ -294,36 +294,46 @@ first rule: a value reaches JavaScript exactly or not at all.
 
 > [spec:pgorm:req:napi.personal-data]
 > JavaScript MUST spell a subject as `subject("educator", { key: "uuid",
-> label })`, a `Subject` whose call makes a subject value, `Educator(id)`,
-> as a scope's does (`napi.scopes`); a classification scheme as
-> `classification("level", ["public", "internal", "confidential",
+> label, layer })`, a `Subject` whose call makes a subject value,
+> `Educator(id)`, as a scope's does (`napi.scopes`); a classification
+> scheme as `classification("level", ["public", "internal", "confidential",
 > "restricted"])`, its levels in rank order and each a property of it,
-> `Level.restricted`; an activity as `activity(name, { purposes, countries,
-> .. })`; a hold as `hold(name, { label })`; a personal category as
-> `personalData(name, { activity, retain: "untilErasure", erase:
-> "deleteRow", level: Level.restricted, .. })`; and a classified category as
-> `classifiedData(name, { retain: "untilDeleted", erase: "null", .. })`,
-> `retainFor({ years: 6, from: "createdAt" })` and `replace("[erased]")`
-> taking a value, each closed choice a camelCase string
-> (`bindings.personal-data`). A regime's facts are a property of its name
-> taking the regime's constructor, `activity(name, { .., gdpr:
-> gdpr.activity({ basis: "contract" }), ccpa: ccpa.activity({ .. }) })`,
-> its closed choices camelCase strings too, and a regime written in
-> JavaScript is an object `{ name, readFacts, check }`
-> (`bindings.personal-regimes`), whose facts a declaration takes as
-> `facts: { lgpd: { .. } }`. In the object form a column holds a subject as
+> `Level.restricted`; a recipient as `recipient(name, { kind: "processor",
+> countries })`; an activity as `activity(name, { purposes, recipients,
+> gate: "optIn", automatedDecisions: [], .. })`; a hold as `hold(name, {
+> label })`; a personal category as `personalData(name, { activity, retain:
+> "untilErasure", erase: "deleteRow", level: Level.restricted, .. })`; and a
+> classified category as `classifiedData(name, { retain: "untilDeleted",
+> erase: "null", .. })`, `retainFor({ years: 6, from: "createdAt" })` and
+> `replace("[erased]")` taking a value, each closed choice a camelCase
+> string (`bindings.personal-data`). A regime's facts are a property of its
+> name taking the regime's constructor, `activity(name, { .., gdpr:
+> gdpr.activity({ basis: "contract", directMarketing: false }), ccpa:
+> ccpa.activity({ .. }) })`, its closed choices camelCase strings too, and a
+> regime written in JavaScript is an object `{ name, readFacts, check }`
+> (`bindings.personal-regimes`), whose facts a declaration takes as `facts:
+> { lgpd: { .. } }`. In the object form a column holds a subject as
 > `column("uuid", { subject: Educator })`, names its category as
-> `column("text", { personal: MessageBody, of: "senderId" })` or
-> `column("text", { classified: ApiToken })`, is a clock as
+> `column("text", { personal: MessageBody, of: "senderId" })`, `of:
+> anyOf("studentId", "teacherId")`, `of: allOf(..)` or `of: via(Thread)`,
+> or as `column("text", { classified: ApiToken })`, is a clock as
 > `column("timestamptz", { retainFrom: true })`, and a model's options say
-> `noPersonalData: true`. The inventory is `personal.inventory([..], {
-> regimes: [gdpr.regime, ..] })` of models and registrations, its key
-> `pseudonymKey(bytes)`, its calls promises. TypeScript MUST type an
-> export's and each report's fields, the regimes' `gdpr.records(inventory)`,
-> `ccpa.disclosures(inventory)` and `app.policyFacts(inventory)` among them,
-> and refuse a `personal` or `classified` option that is not a category of
-> its kind and an `of` naming no field of its model. A record's inspection
-> prints a personal field as `<personal>` and a classified one as
+> `noPersonalData: true` or `gated: true`. An activity is a context holding
+> itself, and a context of several holds one as its `activity` property
+> beside its scopes, `findFor({ company: CompanyId(7n), activity: Marketing
+> }, ..)` (`bindings.personal-gates`). The inventory is
+> `personal.inventory([..], { regimes: [gdpr.regime, ..], context, functions:
+> "invoker", evidence: { years: 6, hold: Accountability } })` of models and
+> registrations, `functions` and `evidence` required, its key
+> `pseudonymKey(bytes)`, a disclosure `disclosure({ activity, recipient,
+> categories, source, authority })` and a customer `customer({ name,
+> contact, context })`, its calls promises and each `_for` form spelled
+> `For`. TypeScript MUST type an export's and each report's fields, the
+> regimes' `gdpr.records(inventory)`, `ccpa.disclosures(inventory)` and
+> `app.policyFacts(inventory)` among them, and refuse a `personal` or
+> `classified` option that is not a category of its kind and an `of`, or a
+> link of an `anyOf` or `allOf`, naming no field of its model. A record's
+> inspection prints a personal field as `<personal>` and a classified one as
 > `<classified>` (`bindings.personal-masking`). The JavaScript guide's
 > `personal-data` chapter MUST teach it in this form.
 
@@ -331,8 +341,9 @@ first rule: a value reaches JavaScript exactly or not at all.
 > In the lighter model form (`napi.terse-models`), a subject column MUST be
 > written `Educator.key()`, a column of its subject's key kind holding the
 > subject; a personal or classified field `CvAnswer("text")`, or
-> `MessageBody("text", { of: "senderId" })`, a category called on a kind
-> making a column of it; a
+> `MessageBody("text", { of: "senderId" })` or `Note("text", { of:
+> allOf("studentId", "teacherId") })`, a category called on a kind making a
+> column of it; a
 > clock `retainFrom("timestamptz")`; and a model's third argument MUST take
 > `noPersonalData: true`. The declarations lower as the object form's do, to
 > the same shape and the same refusals, and the guide's chapter teaches

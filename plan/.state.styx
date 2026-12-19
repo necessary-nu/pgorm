@@ -6,11 +6,13 @@ rule_versions (
     {id pgorm:def:app.activity, version 0}
     {id pgorm:def:app.category, version 0}
     {id pgorm:def:app.hold, version 0}
+    {id pgorm:def:app.recipient, version 0}
     {id pgorm:def:app.regime, version 0}
     {id pgorm:def:bindings.api, version 0}
     {id pgorm:def:ccpa.activity, version 0}
     {id pgorm:def:ccpa.category, version 0}
     {id pgorm:def:ccpa.hold, version 0}
+    {id pgorm:def:ccpa.recipient, version 0}
     {id pgorm:def:ccpa.regime, version 0}
     {id pgorm:def:codegen.entity, version 9}
     {id pgorm:def:codegen.entity.compact, version 8}
@@ -51,6 +53,7 @@ rule_versions (
     {id pgorm:def:gdpr.activity, version 0}
     {id pgorm:def:gdpr.category, version 0}
     {id pgorm:def:gdpr.hold, version 0}
+    {id pgorm:def:gdpr.recipient, version 0}
     {id pgorm:def:gdpr.regime, version 0}
     {id pgorm:def:generative.program, version 0}
     {id pgorm:def:macros.derive, version 9}
@@ -70,9 +73,11 @@ rule_versions (
     {id pgorm:def:personal.classification, version 0}
     {id pgorm:def:personal.classified, version 0}
     {id pgorm:def:personal.field, version 0}
+    {id pgorm:def:personal.gate, version 0}
     {id pgorm:def:personal.hold, version 0}
     {id pgorm:def:personal.inventory, version 0}
     {id pgorm:def:personal.not-secret, version 0}
+    {id pgorm:def:personal.recipient, version 0}
     {id pgorm:def:personal.regime, version 0}
     {id pgorm:def:personal.regime-facts, version 0}
     {id pgorm:def:personal.regime-reports, version 0}
@@ -194,6 +199,7 @@ rule_versions (
     {id pgorm:req:bindings.pagination, version 0}
     {id pgorm:req:bindings.partial-models, version 1}
     {id pgorm:req:bindings.personal-data, version 0}
+    {id pgorm:req:bindings.personal-gates, version 0}
     {id pgorm:req:bindings.personal-inventory, version 0}
     {id pgorm:req:bindings.personal-masking, version 0}
     {id pgorm:req:bindings.personal-regimes, version 0}
@@ -299,6 +305,7 @@ rule_versions (
     {id pgorm:req:exec.tie-limit, version 2}
     {id pgorm:req:gdpr.checks, version 0}
     {id pgorm:req:gdpr.portable, version 0}
+    {id pgorm:req:gdpr.processor-records, version 0}
     {id pgorm:req:gdpr.records, version 0}
     {id pgorm:req:generative.acceptance, version 0}
     {id pgorm:req:generative.artifacts, version 0}
@@ -374,24 +381,34 @@ rule_versions (
     {id pgorm:req:napi.values, version 2}
     {id pgorm:req:personal.access-record, version 0}
     {id pgorm:req:personal.anonymizer, version 0}
+    {id pgorm:req:personal.calls-for, version 0}
     {id pgorm:req:personal.checks, version 0}
+    {id pgorm:req:personal.choices, version 0}
     {id pgorm:req:personal.completeness, version 0}
+    {id pgorm:req:personal.disclose, version 0}
     {id pgorm:req:personal.drift, version 0}
     {id pgorm:req:personal.erase, version 0}
+    {id pgorm:req:personal.evidence, version 0}
     {id pgorm:req:personal.export, version 0}
     {id pgorm:req:personal.frozen, version 0}
     {id pgorm:req:personal.function-security, version 0}
+    {id pgorm:req:personal.gated, version 0}
     {id pgorm:req:personal.guide, version 0}
     {id pgorm:req:personal.key, version 0}
     {id pgorm:req:personal.mask-debug, version 0}
     {id pgorm:req:personal.mask-errors, version 0}
     {id pgorm:req:personal.mask-logs, version 0}
     {id pgorm:req:personal.mask-values, version 0}
-    {id pgorm:req:personal.opt-out, version 0}
+    {id pgorm:req:personal.no-personal-data, version 0}
+    {id pgorm:req:personal.offboarding, version 0}
+    {id pgorm:req:personal.processor-report, version 0}
     {id pgorm:req:personal.pseudonymise, version 0}
+    {id pgorm:req:personal.purpose, version 0}
+    {id pgorm:req:personal.recipients, version 0}
     {id pgorm:req:personal.regime-checks, version 0}
     {id pgorm:req:personal.regime-sql, version 0}
     {id pgorm:req:personal.report, version 0}
+    {id pgorm:req:personal.restriction, version 0}
     {id pgorm:req:personal.retention-clock, version 0}
     {id pgorm:req:personal.verify, version 0}
     {id pgorm:req:pipeline.compose, version 2}
@@ -619,10 +636,12 @@ rule_versions (
     {id pgorm:sem:metric.layer.tx, version 7}
     {id pgorm:sem:migration.name, version 5}
     {id pgorm:sem:migration.up, version 7}
+    {id pgorm:sem:personal.derived-consent, version 0}
     {id pgorm:sem:personal.erase-function, version 0}
     {id pgorm:sem:personal.erasure, version 0}
     {id pgorm:sem:personal.export-function, version 0}
     {id pgorm:sem:personal.regimes-several, version 0}
+    {id pgorm:sem:personal.scoped-functions, version 0}
     {id pgorm:sem:personal.sweep, version 0}
     {id pgorm:sem:pipeline.described, version 1}
     {id pgorm:sem:pipeline.qualify, version 5}
@@ -1119,15 +1138,19 @@ derived_priorities (
     {id personal-data.app, priority 8, derived_at 2026-12-19T12:44:04.9411Z}
     {id personal-data.bindings, priority 3, derived_at 2026-11-28T19:20:04.019236Z}
     {id personal-data.ccpa, priority 8, derived_at 2026-12-19T12:44:04.9411Z}
+    {id personal-data.choices, priority 8, derived_at 2026-12-19T13:20:39.961748Z}
     {id personal-data.component-security, priority 0, derived_at 2026-12-19T12:44:04.9411Z}
+    {id personal-data.customers, priority 8, derived_at 2026-12-19T13:20:39.961748Z}
     {id personal-data.database, priority 3, derived_at 2026-11-28T19:20:04.019236Z}
+    {id personal-data.decisions-spec, priority 2, derived_at 2026-12-19T13:20:39.961748Z}
     {id personal-data.declare, priority 1, derived_at 2026-11-28T19:20:04.019236Z}
+    {id personal-data.disclosures, priority 8, derived_at 2026-12-19T13:20:39.961748Z}
+    {id personal-data.gates, priority 9, derived_at 2026-12-19T13:20:39.961748Z}
     {id personal-data.gdpr, priority 8, derived_at 2026-12-19T12:44:04.9411Z}
     {id personal-data.inventory, priority 2, derived_at 2026-11-28T19:20:04.019236Z}
     {id personal-data.masking, priority 3, derived_at 2026-11-28T19:20:04.019236Z}
     {id personal-data.napi, priority 3, derived_at 2026-11-28T19:20:04.019236Z}
     {id personal-data.napi-terse, priority 3, derived_at 2026-11-28T19:20:04.019236Z}
-    {id personal-data.opt-outs, priority 7, derived_at 2026-12-19T12:44:04.9411Z}
     {id personal-data.python, priority 3, derived_at 2026-11-28T19:20:04.019236Z}
     {id personal-data.python-classes, priority 3, derived_at 2026-11-28T19:20:04.019236Z}
     {id personal-data.regimes, priority 4, derived_at 2026-12-19T12:44:04.9411Z}
@@ -2073,6 +2096,7 @@ assertions (
     {id deps-refresh-aws-lc-rs, kind @complete, author "brendan@necessary.nu", at 2026-12-06T17:43:45.430354Z}
     {id crates-directory-layout, kind @complete, author "brendan@necessary.nu", at 2026-12-06T22:18:43.110111Z}
     {id personal-data.regimes-spec, kind @complete, author "brendan@necessary.nu", at 2026-12-19T12:44:09.619379Z}
+    {id personal-data.decisions-spec, kind @doing, author "brendan@necessary.nu", at 2026-12-19T13:20:23.958593Z}
 )
 
 impl_evidence (
