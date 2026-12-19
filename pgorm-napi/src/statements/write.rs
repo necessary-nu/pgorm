@@ -12,9 +12,7 @@ use pgorm::pgorm_query::{
 
 use super::{
     Node,
-    args::{
-        arg, choice, items, list, name, operand, predicate_at, refuse, select_at, this,
-    },
+    args::{arg, choice, items, list, name, operand, predicate_at, refuse, select_at, this},
     returning, table, with,
 };
 

@@ -434,7 +434,28 @@ What text costs pgorm is per value, not per byte. A 15-byte label adds
     one-row read from 24.9 µs to 6.5 µs (medians of four runs, finalizers
     included). The lookup's whole cost over the raw path fell by more than
     half.
-  - Rendering the statement as it runs takes about 2 µs and is unchanged.
+  - Rendering the statement as it runs took about 2 µs. Since then:
+    - A statement renders from its node in place instead of from a copy.
+    - A run-time identifier renders without allocating.
+    - A bound `Value` reaches the addon as its native half, with no call
+      back into JavaScript to describe it.
+    - A model's batch appends its rows in one call, which copies the
+      statement once rather than once a row.
+  - Measured on the JavaScript thread's CPU time at one-minute loads of 22
+    to 35, against a release build of the unchanged code (the range of four
+    interleaved runs' medians):
+    - Comparing a column with a `Value` fell from 0.81–0.94 µs to
+      0.46–0.55 µs, what a comparison with a bigint costs.
+    - Building a lookup fell from 2.8–2.9 µs to 1.8–2.4 µs, and inspecting
+      it, which renders it, from 2.0–2.3 µs to 1.2–1.5 µs.
+    - Building a twelve-field model insert fell from 17–21 µs to 13–15 µs.
+    - Building a 100-row insert of twelve fields fell from 2,240–2,530 µs
+      to 750–865 µs.
+    - Run on one connection against the raw path, a 100-row model insert
+      cost 2,240–2,570 µs more CPU before and 720–815 µs more after.
+    - Over 3,000 pairs a run (three runs, loads 22 to 27), a lookup cost
+      11–14 µs more than raw before and 8–9 µs after, and a five-field
+      update 21–23 µs before and 16–18 µs after.
   - Drizzle's unprepared builder costs 28 µs over its prepared statement on
     `pg`.
 - **postgres.js and string parameters.** Unprepared Drizzle over postgres.js
