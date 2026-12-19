@@ -6,7 +6,11 @@ use pyo3::{
     types::{PyList, PyTuple},
 };
 
-use super::PyRecord;
+use super::{
+    PyRecord,
+    decode::{Cell, Field},
+    record::Layout,
+};
 use crate::{
     errors::{DecodeError, InternalError},
     execution::{Executor, Target},
@@ -38,9 +42,22 @@ pub(crate) fn fetch<'py>(
     query: &Bound<'_, PyAny>,
     mode: &str,
 ) -> PyResult<Bound<'py, PyAny>> {
-    fetched(py, executor, query, mode, PyRecord::decode, |py, record| {
-        Ok(Py::new(py, record)?.into_any())
-    })
+    fetched(
+        py,
+        executor,
+        query,
+        mode,
+        |rows| {
+            let Some(first) = rows.first() else {
+                return Ok(Vec::new());
+            };
+            let layout = Layout::of(first);
+            rows.iter()
+                .map(|row| PyRecord::decode(&layout, row))
+                .collect()
+        },
+        |py, record| Ok(Py::new(py, record)?.into_any()),
+    )
 }
 
 /// [`fetch`] with each row a tuple of its values in column order, read by
@@ -58,15 +75,19 @@ pub(crate) fn fetch_tuples<'py>(
         executor,
         query,
         mode,
-        |row| {
-            (0..row.len())
-                .map(|index| super::decode::value(super::decode::Field::Row(row, index)))
-                .collect::<PyResult<Vec<_>>>()
+        |rows| {
+            rows.iter()
+                .map(|row| {
+                    (0..row.len())
+                        .map(|index| Cell::read(Field::Row(row, index)))
+                        .collect::<PyResult<Vec<_>>>()
+                })
+                .collect()
         },
-        |py, values| {
-            let values = values
+        |py, cells| {
+            let values = cells
                 .iter()
-                .map(|value| value.to_python(py))
+                .map(|cell| cell.to_python(py))
                 .collect::<PyResult<Vec<_>>>()?;
             Ok(PyTuple::new(py, values)?.into_any().unbind())
         },
@@ -78,7 +99,7 @@ fn fetched<'py, T: Send + 'static>(
     executor: Executor,
     query: &Bound<'_, PyAny>,
     mode: &str,
-    decode: fn(&Row) -> PyResult<T>,
+    decode: fn(&[Row]) -> PyResult<Vec<T>>,
     into_py: fn(Python<'_>, T) -> PyResult<Py<PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     executor.check(py)?;
@@ -107,7 +128,7 @@ fn fetched<'py, T: Send + 'static>(
                 rows.len()
             )));
         }
-        let decoded = rows.iter().map(decode).collect::<PyResult<Vec<_>>>()?;
+        let decoded = decode(&rows)?;
         Python::attach(|py| match mode {
             0 => {
                 let items = decoded

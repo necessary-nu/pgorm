@@ -221,7 +221,7 @@ pub(super) fn to_python(py: Python<'_>, value: &Value) -> PyResult<Py<PyAny>> {
             .map(|value| PyBytes::new(py, value).into_any().unbind())),
         Value::Json(value) => value
             .as_ref()
-            .map(|value| json::to_python(py, value))
+            .map(|value| json::parse(py, &value.to_string()))
             .transpose(),
         Value::Decimal(value) => boxed!(value),
         Value::Uuid(value) => boxed!(value),
@@ -279,6 +279,49 @@ pub(super) fn to_python(py: Python<'_>, value: &Value) -> PyResult<Py<PyAny>> {
     result
         .map(|value| value.unwrap_or_else(|| py.None()))
         .map_err(|error: PyErr| DecodeError::new_err(error.to_string()))
+}
+
+/// Refuse `value` where [`to_python`] would, with the same error, without
+/// making its Python form.
+pub(super) fn representable(value: &Value) -> PyResult<()> {
+    let result = match value {
+        Value::Bool(_)
+        | Value::TinyInt(_)
+        | Value::SmallInt(_)
+        | Value::Int(_)
+        | Value::BigInt(_)
+        | Value::Unsigned(_)
+        | Value::BigUnsigned(_)
+        | Value::Double(_)
+        | Value::String(_)
+        | Value::Char(_)
+        | Value::Bytes(_)
+        | Value::Json(_)
+        | Value::Decimal(_)
+        | Value::Uuid(_)
+        | Value::IpNetwork(_)
+        | Value::MacAddress(_)
+        | Value::Interval(_) => Ok(()),
+        Value::Float(value) => value.map_or(Ok(()), |value| widen_float(value).map(drop)),
+        Value::Vector(value) => value.as_ref().map_or(Ok(()), |value| {
+            value
+                .as_slice()
+                .iter()
+                .try_for_each(|value| widen_float(*value).map(drop))
+        }),
+        Value::Array(_, value) => value
+            .as_ref()
+            .map_or(Ok(()), |values| values.iter().try_for_each(representable)),
+        Value::Range(_, value) => value.as_deref().map_or(Ok(()), ranges::representable),
+        Value::Multirange(_, value) => value.as_deref().map_or(Ok(()), |multirange| {
+            multirange.iter().try_for_each(ranges::representable)
+        }),
+        Value::Date(_) | Value::Time(_) | Value::DateTime(_) | Value::DateTimeWithTimeZone(_) => {
+            temporal::representable(value)
+        }
+        _ => return Err(super::unrepresented()),
+    };
+    result.map_err(|error: PyErr| DecodeError::new_err(error.to_string()))
 }
 
 fn widen_float(value: f32) -> PyResult<f64> {

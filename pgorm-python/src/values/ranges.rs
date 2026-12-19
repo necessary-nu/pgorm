@@ -80,6 +80,26 @@ pub(super) fn multirange_to_python(
     Ok(Py::new(py, PyMultirange { ranges })?.into_any())
 }
 
+/// Refuse `range` where [`write`] would, with the same error, without
+/// making its Python form.
+pub(super) fn representable(range: &Range<Value>) -> PyResult<()> {
+    match range {
+        Range::Empty => Ok(()),
+        Range::Bounds { lower, upper } => {
+            [lower, upper]
+                .into_iter()
+                .try_for_each(|bound| match bound {
+                    ops::Bound::Included(value) | ops::Bound::Excluded(value)
+                        if !value.is_null() =>
+                    {
+                        convert::representable(value)
+                    }
+                    _ => Ok(()),
+                })
+        }
+    }
+}
+
 /// A Rust range as a `pgorm.Range`. A NULL bound is no bound, as it is to
 /// PostgreSQL's range constructors and to the Rust binding.
 // [spec:pgorm:req:bindings.values]

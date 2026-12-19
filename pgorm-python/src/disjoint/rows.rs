@@ -6,7 +6,12 @@ use pgorm_bindings::entity::{DisjointCore, RowCodec};
 use pgorm_driver::Row;
 use pyo3::{prelude::*, types::PyTuple};
 
-use crate::{entities::PyEntityModel, errors::Raise, results::PyRecord, values::Tag};
+use crate::{
+    entities::PyEntityModel,
+    errors::Raise,
+    results::{Layout, PyRecord},
+    values::Tag,
+};
 
 /// One decoded row: a model's `Record` beside the index of its kind and the
 /// decoded source its kind's row is under, which Python views by field, or a
@@ -79,7 +84,7 @@ pub(crate) fn decode(core: &DisjointCore, row: Row) -> PyResult<Item> {
             row: row.row.map(|inner| PyEntityModel { inner }),
         });
     }
-    let mut record = PyRecord::decode(&row)?;
+    let mut record = PyRecord::decode(&Layout::of(&row), &row)?;
     for (name, tag) in core.enum_columns() {
         let (array, tag) = match tag {
             Tag::Array(element) => (true, *element),
@@ -90,11 +95,7 @@ pub(crate) fn decode(core: &DisjointCore, row: Row) -> PyResult<Item> {
         }
     }
     let judged = core
-        .judge(&QueryResult::from(row), |name| {
-            record
-                .value(name)
-                .map(|value| value.rust_value().to_string())
-        })
+        .judge(&QueryResult::from(row), |name| record.text(name))
         .py()?;
     Ok(Item::Record {
         record,

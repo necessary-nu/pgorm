@@ -127,6 +127,9 @@ class Column[S: Scope[Any] = Never]:
     encode: Callable[[Any], Any] | None = None
     scope: type[S] | None = None
     _null: p.Value = field(init=False, repr=False, compare=False)
+    # The kind, type name, created type and element type of `_null`, which a
+    # value of the column's kind has.
+    _signature: tuple[Any, ...] = field(init=False, repr=False, compare=False)
     _default: p.Value | None = field(init=False, repr=False, compare=False)
     _casts: p._ModelColumnCasts | None = field(init=False, repr=False, compare=False)
 
@@ -215,6 +218,9 @@ class Column[S: Scope[Any] = Never]:
         kind = self.kind
         null = p.Value.array(kind, None) if self.array else p.Value.null(kind)
         object.__setattr__(self, "_null", null)
+        object.__setattr__(
+            self, "_signature", (null.kind, null.type_name, null.created_type, null.element_type)
+        )
         self._check_ddl()
         default = None if self.default_value is None else self._value(self.default_value)
         if default is not None and default.is_null:
@@ -296,12 +302,7 @@ class Column[S: Scope[Any] = Never]:
         (``bindings.verify``)."""
         if self._read_as_text and (value.kind, value.element_type) in (("text", None), ("array", "text")):
             return True
-        return (value.kind, value.type_name, value.created_type, value.element_type) == (
-            self._null.kind,
-            self._null.type_name,
-            self._null.created_type,
-            self._null.element_type,
-        )
+        return (value.kind, value.type_name, value.created_type, value.element_type) == self._signature
 
     @property
     def _kind_name(self) -> str:
@@ -314,12 +315,7 @@ class Column[S: Scope[Any] = Never]:
         """``value``, refused unless it is of the declared kind, null only
         where the column is nullable and an enum's label one it lists."""
         error = p.DecodeError if decoding else p.ConstructionError
-        if (value.kind, value.type_name, value.created_type, value.element_type) != (
-            self._null.kind,
-            self._null.type_name,
-            self._null.created_type,
-            self._null.element_type,
-        ):
+        if (value.kind, value.type_name, value.created_type, value.element_type) != self._signature:
             raise error("value type differs from the declared model column")
         if value.is_null and not self.nullable:
             raise error("non-nullable model column received SQL NULL")

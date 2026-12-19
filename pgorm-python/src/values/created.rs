@@ -50,6 +50,9 @@ pub(crate) trait CreatedKindPy {
     fn text(&self, data: &Bound<'_, PyAny>) -> PyResult<String>;
     /// The Python value of this kind's text form.
     fn read(&self, py: Python<'_>, text: &str) -> PyResult<Py<PyAny>>;
+    /// Refuse `text` where [`Self::read`] would, with the same error,
+    /// without making its Python form.
+    fn representable(&self, text: &str) -> PyResult<()>;
 }
 
 /// pgorm's codec of `kind`'s values; a kind is made only over a subtype it
@@ -112,20 +115,43 @@ impl CreatedKindPy for CreatedKind {
 
     // [spec:pgorm:req:bindings.created-ranges+5]
     fn read(&self, py: Python<'_>, text: &str) -> PyResult<Py<PyAny>> {
-        let ranges = codec(self)?.ranges(text).ok_or_else(|| {
-            DecodeError::new_err(format!(
-                "text is no value of {} {}",
-                self.kind_name(),
-                self.name.name
-            ))
-        })?;
-        if self.multirange {
-            ranges::multirange_to_python(py, &Multirange::from(ranges))
-        } else {
-            let range = ranges.into_iter().next().unwrap_or(Range::Empty);
-            Ok(Py::new(py, ranges::write(py, &range)?)?.into_any())
+        match spelled(self, text)? {
+            Spelled::Multirange(multirange) => ranges::multirange_to_python(py, &multirange),
+            Spelled::Range(range) => Ok(Py::new(py, ranges::write(py, &range)?)?.into_any()),
         }
     }
+
+    fn representable(&self, text: &str) -> PyResult<()> {
+        match spelled(self, text)? {
+            Spelled::Multirange(multirange) => {
+                multirange.iter().try_for_each(ranges::representable)
+            }
+            Spelled::Range(range) => ranges::representable(&range),
+        }
+    }
+}
+
+/// What a created range or multirange's text spells.
+enum Spelled {
+    Range(Range<Value>),
+    Multirange(Multirange<Value>),
+}
+
+/// The range or multirange of `kind` that `text` spells, refused where it
+/// spells none.
+fn spelled(kind: &CreatedKind, text: &str) -> PyResult<Spelled> {
+    let ranges = codec(kind)?.ranges(text).ok_or_else(|| {
+        DecodeError::new_err(format!(
+            "text is no value of {} {}",
+            kind.kind_name(),
+            kind.name.name
+        ))
+    })?;
+    Ok(if kind.multirange {
+        Spelled::Multirange(Multirange::from(ranges))
+    } else {
+        Spelled::Range(ranges.into_iter().next().unwrap_or(Range::Empty))
+    })
 }
 
 /// A range type a schema created, named in full, and the value kind of its
