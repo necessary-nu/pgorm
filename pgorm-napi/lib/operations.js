@@ -1,8 +1,8 @@
 // @ts-check
 
 // What the connection classes share: the addon they call, the abort tokens an
-// `AbortSignal` fires, how a row's values become an object, and how a
-// callback's transaction ends.
+// `AbortSignal` fires, how a row's values become an object, how a lent
+// connection is released, and how a callback's transaction ends.
 // [spec:pgorm:req:napi.cancellation+2]
 
 import { DatabaseError, LifecycleError } from "./errors.js";
@@ -17,6 +17,20 @@ export let native;
  */
 export function installConnections(addon) {
   native = addon;
+}
+
+/**
+ * Close the connection `handle` is. `connectionCloseNow` returns an idle one
+ * to its pool on this thread, with nothing to wait for; only for one an
+ * operation, a transaction or a stream still holds is there a promise of its
+ * release.
+ * [spec:pgorm:req:bindings.connections+5]
+ *
+ * @param {unknown} handle
+ * @returns {Promise<void> | undefined}
+ */
+export function release(handle) {
+  return native.connectionCloseNow(handle) ? undefined : native.connectionClose(handle);
 }
 
 /** Marks a construction from a handle the addon made. */
