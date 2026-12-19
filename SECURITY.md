@@ -186,6 +186,13 @@ use if that is shorter. A manufacturer that integrates pgorm determines its
 own, keeps it by taking each pgorm release or by fixing its own copy, and
 states its end date to its users (Article 13(19), Annex II, point 7).
 
+pgorm is provided as is, without warranty of any kind, under the MIT and
+Apache-2.0 licences it is distributed under. The licences give no support, so
+support beyond the latest release, a longer support period for a
+manufacturer's product among it, is available only under a paid support
+contract with necessary-nu: write to `brendan@necessary.nu` with
+`[pgorm support]` in the subject.
+
 ## Software bills of materials
 
 Each GitHub release carries, as assets, a CycloneDX 1.6 JSON software bill of

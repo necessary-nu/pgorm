@@ -160,6 +160,9 @@ class Policy(unittest.TestCase):
         self.assert_says(support, "Article 13(8)")
         self.assert_says(support, "at least five years")
         self.assert_says(support, "Article 13(19), Annex II, point 7")
+        self.assert_says(support, "without warranty of any kind")
+        self.assert_says(support, "paid support")
+        self.assert_says(support, "`[pgorm support]`")
 
     # [spec:pgorm:req:security.sbom.release/test]
     def test_says_where_the_bills_of_materials_are(self):

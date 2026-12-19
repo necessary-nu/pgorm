@@ -129,8 +129,10 @@ chapter publishes serves that due diligence and discharges none of it.
 > least five years or the product's expected time in use if that is shorter,
 > which the manufacturer determines and keeps by taking each release or by
 > fixing its own copy, and whose end date it states to its users
-> (Art. 13(19), Annex II, point 7). A longer support period is the operator's
-> decision, and lands in `SECURITY.md` and in this rule together.
+> (Art. 13(19), Annex II, point 7). It MUST say that pgorm is provided
+> without warranty under its licences, which give no support, so support beyond
+> the latest release, a longer support period among it, is had only under a
+> paid support contract with necessary-nu, and how to ask for one.
 
 ## Software bills of materials
 
