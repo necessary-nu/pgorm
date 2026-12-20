@@ -169,21 +169,28 @@ These rules capture what the code does today, including known gaps.
 > None of the three has a `Vec<T>` array impl: `exec.decode.array` does
 > not cover them.
 
-> [spec:pgorm:req:exec.decode.decimal-exact]
+> [spec:pgorm:req:exec.decode.decimal-exact+2]
 > A `numeric` decoded into a `Decimal` MUST be the value the server sent or a
-> decode error, never a rounded neighbour. rust_decimal's own `FromSql` rounds a
-> value with more than 28 fractional digits and keeps no coefficient past 96
-> bits, so every path that decodes a `Decimal` reads through `ExactDecimal`,
-> which decodes, writes the result back and refuses one that does not compare
-> equal, its scale included: the `TryGetable` for `Decimal` and for
+> decode error, never a rounded neighbour and never a panic. rust_decimal's own
+> `FromSql` rounds a value with more than 28 fractional digits, keeps no
+> coefficient past 96 bits, and panics on a value whose last digit group stands
+> for 10,000^8 or 10,000^9 (`1e32` to `1e39` among them), so every path that
+> decodes a `Decimal` reads through `ExactDecimal`, which never runs it:
+> `ExactNumeric` counts the coefficient from the base-10,000 digit groups the
+> server sent, refuses a value with more than 28 fractional digits, one whose
+> coefficient at its scale exceeds 96 bits however large its exponent, and one
+> with a nonzero digit past its scale, and builds the `Decimal` from that
+> coefficient and scale. The paths are the `TryGetable` for `Decimal` and for
 > `Vec<Decimal>`, and so every read that decodes through `TryGetable` — an
 > entity's model, a partial model, `into_tuple`, `into_values`, the graph's
 > slots and the pipeline's terminals; a `Range<Decimal>`'s and a
 > `Multirange<Decimal>`'s bounds and their arrays (`exec.decode.range`); a range
 > type a schema created over `numeric` (`sql.value.created-range`); a binary
-> COPY's rows (`conn.copy.rows`); and the language bindings' values. A value
-> that fails is the driver's conversion error for its column, `Error::Postgres`
-> carrying `ExactDecimal`'s reason, as a value of another type is. NaN and the
+> COPY's rows (`conn.copy.rows`); and the language bindings' values, the text a
+> binding builds its decimals from (`ExactDecimalText`) written from the same
+> digit groups. A value that fails is the driver's conversion error for its
+> column, `Error::Postgres` carrying `ExactDecimal`'s reason, as a value of
+> another type is, which a binding raises as its decode error. NaN and the
 > infinities, which no `Decimal` holds, are refused the same way.
 
 > [spec:pgorm:sem:exec.decode.u32-oid+1]

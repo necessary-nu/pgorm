@@ -15034,7 +15034,18 @@ children (
                 id napi.exact-decimal-wide-exponent
                 title "A numeric past rust_decimal's range by its exponent, 1e32 among them, is refused by ExactDecimal as a decode error rather than panicking inside rust_decimal, so the bindings raise a DecodeError and not an InternalError"
                 kind @fix
+                implements {
+                    main ([spec:pgorm:req:exec.decode.decimal-exact])
+                }
                 deps (napi.numeric-text)
+                log (
+                    {
+                        at 2026-12-19T19:14:15.379333Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
+                )
             }
 
             {
@@ -20568,9 +20579,6 @@ children (
                 id value-codecs.model-decimal-exact
                 title "A model's Decimal field reads numeric through ExactDecimal, refusing what it cannot hold exactly, as COPY rows and the bindings do"
                 kind @fix
-                implements {
-                    main ([spec:pgorm:req:exec.decode.decimal-exact])
-                }
                 log (
                     {
                         at 2026-11-05T14:39:49.773788Z
@@ -23659,6 +23667,14 @@ children (
                     main ([spec:pgorm:def:personal.inventory] [spec:pgorm:req:personal.completeness])
                 }
                 deps (personal-data.declare)
+                log (
+                    {
+                        at 2026-12-19T20:07:15.312762Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
+                )
             }
 
             {

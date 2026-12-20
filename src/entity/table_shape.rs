@@ -19,7 +19,8 @@ use super::{
 };
 use crate::{
     Column, ColumnDef, DisjointTable, Entity, Error, Iterable, PrimaryKey, PrimaryKeyToColumn,
-    Relation, RelationDef, executor::result_name::derived_name, personal::EntityPersonal,
+    Relation, RelationDef, Scope, TableScope, executor::result_name::derived_name,
+    personal::EntityPersonal,
 };
 
 /// One column of a [`TableShape`]: its name and its definition, which says
@@ -247,6 +248,8 @@ pub struct TableShape {
     pub(crate) no_personal_data: bool,
     /// Whether the table says it is gated.
     pub(crate) gated: bool,
+    /// The scopes its statements are held to.
+    pub(crate) scopes: Vec<TableScope>,
 }
 
 impl fmt::Debug for TableShape {
@@ -263,6 +266,7 @@ impl fmt::Debug for TableShape {
             .field("relations", &relations)
             .field("no_personal_data", &self.no_personal_data)
             .field("gated", &self.gated)
+            .field("scopes", &self.scopes)
             .finish()
     }
 }
@@ -295,16 +299,18 @@ impl TableShape {
             relations: Vec::new(),
             no_personal_data: false,
             gated: false,
+            scopes: Vec::new(),
         })
     }
 
     /// `E`'s table: its columns, primary key, unique keys, the belongs-to
     /// relations of `E::Relation` and its comment, as
     /// [`create_table_from_entity`](crate::Schema::create_table_from_entity)
-    /// reads them, and what it declares of personal data: each column's
-    /// part, and whether it says `no_personal_data` or `gated`.
+    /// reads them, what it declares of personal data: each column's part,
+    /// and whether it says `no_personal_data` or `gated`; and its scopes.
     // [spec:pgorm:sem:schema.from-shape]
     // [spec:pgorm:def:personal.as-data]
+    // [spec:pgorm:def:personal.inventory]
     pub fn of<E: Entity>() -> Self {
         Self::of_entity(E::default())
     }
@@ -356,6 +362,9 @@ impl TableShape {
             relations,
             no_personal_data: <E as EntityPersonal>::NO_PERSONAL_DATA,
             gated: <E as EntityPersonal>::GATED,
+            scopes: E::scopes()
+                .map(|scopes| (scopes.declared)())
+                .unwrap_or_default(),
         }
     }
 
@@ -474,6 +483,30 @@ impl TableShape {
         self
     }
 
+    /// The table, scoped by `S` through `column`, which holds the scope's
+    /// value and is made immutable, as an entity's `#[pgorm(scope)]` column
+    /// is: what an inventory holds the table's rows to. A name the table has
+    /// no column of is refused as [`Error::Type`].
+    // [spec:pgorm:def:personal.inventory]
+    pub fn with_scope<S: Scope>(mut self, column: &str) -> Result<Self, Error> {
+        let Some(index) = self.position(column) else {
+            return Err(Error::Type(format!(
+                "`{}` has no column `{column}` to scope its rows by",
+                self.label
+            )));
+        };
+        self.columns[index].def.immutable = true;
+        self.scopes.push(TableScope::column::<S>(column));
+        Ok(self)
+    }
+
+    /// The scopes the table's statements are held to, in the order they
+    /// were declared: an entity's column scopes, then those it writes by
+    /// hand.
+    pub fn scopes(&self) -> &[TableScope] {
+        &self.scopes
+    }
+
     /// Whether the table says it holds no personal data, as
     /// [`no_personal_data`](Self::no_personal_data) says it.
     pub fn declares_no_personal_data(&self) -> bool {
@@ -557,6 +590,7 @@ impl TableShape {
             relations: Vec::new(),
             no_personal_data: false,
             gated: false,
+            scopes: Vec::new(),
         }
     }
 

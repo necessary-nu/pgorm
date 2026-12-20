@@ -89,6 +89,9 @@ pub fn expand_derive_scope_context(input: DeriveInput) -> syn::Result<TokenStrea
     let lookups = fields.iter().map(|(name, _)| {
         quote! { .or_else(|| pgorm::ScopeContext::held(&self.#name, scope)) }
     });
+    let listed = fields.iter().map(|(_, ty)| {
+        quote! { .chain(<#ty as pgorm::ScopeContext>::held_scopes()) }
+    });
     let provides = held.iter().map(|(_, scope)| {
         quote! {
             #[automatically_derived]
@@ -103,6 +106,10 @@ pub fn expand_derive_scope_context(input: DeriveInput) -> syn::Result<TokenStrea
                 scope: ::std::any::TypeId,
             ) -> ::std::option::Option<pgorm::Held<'_, dyn ::std::any::Any>> {
                 ::std::option::Option::None #( #lookups )*
+            }
+
+            fn held_scopes() -> ::std::vec::Vec<pgorm::ScopeId> {
+                ::std::iter::empty() #( #listed )* .collect()
             }
         }
 
@@ -232,6 +239,20 @@ pub(crate) fn expand_entity_scopes(
         let name = scope_label(ty);
         quote! { .written::<#ty>(#name)? }
     });
+    let declared = scopes
+        .columns
+        .iter()
+        .map(|(variant, ty)| {
+            quote! {
+                pgorm::TableScope::column::<#ty>(pgorm::StaticName::as_str(&Column::#variant))
+            }
+        })
+        .chain(
+            scopes
+                .written
+                .iter()
+                .map(|ty| quote! { pgorm::TableScope::written::<#ty>() }),
+        );
     let doc = format!(
         " The contexts the statements of this module's `Entity` are built under: those \
          holding {list}."
@@ -280,10 +301,14 @@ pub(crate) fn expand_entity_scopes(
                             .finish(),
                     )
                 }
+                fn declared() -> ::std::vec::Vec<pgorm::TableScope> {
+                    ::std::vec![#( #declared ),*]
+                }
                 ::std::option::Option::Some(pgorm::Scopes::new(
                     &[#( #names ),*],
                     condition,
                     piped,
+                    declared,
                 ))
             }
 

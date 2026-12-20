@@ -18,7 +18,7 @@ pub enum Period {
 }
 
 impl Period {
-    fn amount(self) -> u32 {
+    pub(super) fn amount(self) -> u32 {
         match self {
             Self::Days(n) | Self::Months(n) | Self::Years(n) => n,
         }

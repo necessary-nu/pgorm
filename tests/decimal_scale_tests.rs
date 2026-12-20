@@ -20,6 +20,7 @@ pub use common::{TestContext, features::*, setup::*};
 use pgorm::{DecodeRaw, Schema, entity::prelude::*, set};
 use pgorm_query::{Value, Values};
 use pretty_assertions::assert_eq;
+use std::ops::Bound;
 
 mod decimal_probe {
     use pgorm::entity::prelude::*;
@@ -226,85 +227,267 @@ const INEXACT: [&str; 2] = [
     "7922816251426433759354395033.55",
 ];
 
-/// Whether `error` is `ExactDecimal`'s refusal, reached through the driver.
-fn refused_as_inexact(error: &Error) -> bool {
-    let text = format!("{error:?}");
-    matches!(error, Error::Postgres(_))
-        && (text.contains("28 fractional digits") || text.contains("96 bits"))
+/// Powers of ten either side of a `Decimal`'s range by their exponent, each
+/// with whether a `Decimal` holds it: `1e28` and `1e-28` are held and every
+/// power past them is not. `1e32` to `1e39`, first, and the values after them
+/// whose last digit group stands for 10,000^8 or 10,000^9, are the ones
+/// rust_decimal's own decoder panics on.
+fn exponent_sweep() -> Vec<(String, bool)> {
+    let mut values = Vec::new();
+    for exponent in (32..=39).chain(28..=31).chain([40]) {
+        values.push((format!("1e{exponent}"), exponent <= 28));
+        values.push((format!("-1e{exponent}"), exponent <= 28));
+        values.push((format!("1e-{exponent}"), exponent <= 28));
+    }
+    for (text, held) in [
+        ("1.5e32", false),
+        ("12345e32", false),
+        ("9999e36", false),
+        ("100000000000000000000000000000000.00", false),
+        ("79228162514264337593543950335", true),
+        ("-79228162514264337593543950335", true),
+    ] {
+        values.push((text.to_owned(), held));
+    }
+    values
 }
 
-// [spec:pgorm:req:exec.decode.decimal-exact/test]    every path that decodes a
+/// How a read failed: the driver's conversion error for its column, a binary
+/// COPY's refusal of its column, or any other error, each as its text.
+#[derive(Debug)]
+enum SweepFailure {
+    Conversion(String),
+    CopyColumn(String),
+    Other(String),
+}
+
+impl From<Error> for SweepFailure {
+    fn from(error: Error) -> Self {
+        match error {
+            Error::Postgres(_) => Self::Conversion(format!("{error:?}")),
+            Error::Type(message) if message.contains("COPY column") => Self::CopyColumn(message),
+            error => Self::Other(error.to_string()),
+        }
+    }
+}
+
+/// What one path read a value as, written, beside the text it should read
+/// as, or `None` where it should be refused.
+struct SweepRead {
+    value: String,
+    path: &'static str,
+    read: Result<String, SweepFailure>,
+    expected: Option<String>,
+}
+
+/// Each path read its value as the text expected of it, or refused it with
+/// `ExactDecimal`'s reason where nothing is.
+fn as_expected(reads: Result<Vec<SweepRead>, SweepFailure>) -> Result<(), String> {
+    let exact = |text: &str| text.contains("28 fractional digits") || text.contains("96 bits");
+    for SweepRead {
+        value,
+        path,
+        read,
+        expected,
+    } in reads.map_err(|failure| format!("{failure:?}"))?
+    {
+        match (&read, &expected) {
+            (Ok(read), Some(expected)) if read == expected => {}
+            (Err(SweepFailure::Conversion(text)), None) if exact(text) => {}
+            (Err(SweepFailure::CopyColumn(text)), None)
+                if text.contains("COPY column `amount`") && exact(text) => {}
+            _ => return Err(format!("{value} {path}: {read:?}, not {expected:?}")),
+        }
+    }
+    Ok(())
+}
+
+/// The text the server writes `value` as.
+async fn written(db: &DatabaseConnection, value: &str) -> Result<String, Error> {
+    (
+        "SELECT $1::text::numeric::text",
+        Values(vec![Value::from(value.to_owned())]),
+    )
+        .into_tuple::<String>()
+        .one(db)
+        .await
+}
+
+/// What each path that decodes a `Decimal` reads `value` as, row `id` of
+/// `decimal_probe` holding it: a model's field, a tuple, an array's element
+/// and a range's bounds, each beside `expected`.
+async fn read_each_path(
+    db: &DatabaseConnection,
+    id: i32,
+    value: &str,
+    expected: Option<String>,
+) -> Result<Vec<SweepRead>, SweepFailure> {
+    let bound = || Values(vec![Value::from(value.to_owned())]);
+    db.execute(
+        "INSERT INTO decimal_probe VALUES ($1, $2::text::numeric)",
+        &[&id, &value],
+    )
+    .await?;
+    let model = decimal_probe::Entity::find_by_id(id)
+        .one(db)
+        .await
+        .map(|model| model.amount.to_string());
+    let tuple = ("SELECT $1::text::numeric", bound())
+        .into_tuple::<Decimal>()
+        .one(db)
+        .await
+        .map(|decimal| decimal.to_string());
+    let array = ("SELECT ARRAY[$1::text::numeric]", bound())
+        .into_tuple::<Vec<Decimal>>()
+        .one(db)
+        .await
+        .map(|decimals| decimals.iter().map(ToString::to_string).collect());
+    let range = (
+        "SELECT numrange($1::text::numeric, $1::text::numeric, '[]')",
+        bound(),
+    )
+        .into_tuple::<Range<Decimal>>()
+        .one(db)
+        .await
+        .map(|range| match (range.lower(), range.upper()) {
+            (Some(Bound::Included(lower)), Some(Bound::Included(upper))) if lower == upper => {
+                lower.to_string()
+            }
+            bounds => format!("{bounds:?}"),
+        });
+    Ok([
+        ("as a model's field", model),
+        ("as a tuple", tuple),
+        ("in an array", array),
+        ("as a range's bounds", range),
+    ]
+    .into_iter()
+    .map(|(path, read)| SweepRead {
+        value: value.to_owned(),
+        path,
+        read: read.map_err(SweepFailure::from),
+        expected: expected.clone(),
+    })
+    .collect())
+}
+
+// [spec:pgorm:req:exec.decode.decimal-exact+2/test]    every path that decodes a
 // `Decimal` refuses a `numeric` it cannot hold exactly, where rust_decimal's own
 // `FromSql` would round it: a model's field, a tuple, an array, a range's bounds
 #[pgorm_macros::test]
-async fn an_inexact_numeric_is_refused_not_rounded() -> Result<(), Error> {
-    let ctx = TestContext::new("decimal_exact_reads").await;
-    let db = ctx.db.get().await?;
-
-    let schema = Schema::new();
-    create_table_without_asserts(
-        &db,
-        &schema.create_table_from_entity(decimal_probe::Entity)?,
-    )
-    .await?;
-
-    for (id, text) in (1..).zip(INEXACT) {
-        db.execute(
-            "INSERT INTO decimal_probe VALUES ($1, $2::text::numeric)",
-            &[&id, &text],
+async fn an_inexact_numeric_is_refused_not_rounded() -> Result<(), String> {
+    async fn reads() -> Result<Vec<SweepRead>, SweepFailure> {
+        let ctx = TestContext::new("decimal_exact_reads").await;
+        let db = ctx.db.get().await?;
+        let schema = Schema::new();
+        create_table_without_asserts(
+            &db,
+            &schema.create_table_from_entity(decimal_probe::Entity)?,
         )
         .await?;
-        let model = decimal_probe::Entity::find_by_id(id).one(&db).await;
-        assert!(
-            model.as_ref().is_err_and(refused_as_inexact),
-            "{text}: {model:?}"
-        );
-        let scalar = (
-            "SELECT $1::text::numeric",
-            Values(vec![Value::from(text.to_owned())]),
-        )
-            .into_tuple::<Decimal>()
-            .one(&db)
-            .await;
-        assert!(
-            scalar.as_ref().is_err_and(refused_as_inexact),
-            "{text}: {scalar:?}"
-        );
-        let array = (
-            "SELECT ARRAY[1.5, $1::text::numeric]",
-            Values(vec![Value::from(text.to_owned())]),
-        )
-            .into_tuple::<Vec<Decimal>>()
-            .one(&db)
-            .await;
-        assert!(
-            array.as_ref().is_err_and(refused_as_inexact),
-            "{text}: {array:?}"
-        );
-        let range = (
-            "SELECT numrange(0, $1::text::numeric)",
-            Values(vec![Value::from(text.to_owned())]),
-        )
-            .into_tuple::<Range<Decimal>>()
-            .one(&db)
-            .await;
-        assert!(
-            range.as_ref().is_err_and(refused_as_inexact),
-            "{text}: {range:?}"
-        );
+
+        let mut reads = Vec::new();
+        for (id, value) in (1..).zip(INEXACT) {
+            reads.extend(read_each_path(&db, id, value, None).await?);
+        }
+        // A value a `Decimal` does hold reads back exactly, scale and all.
+        let held = "0.1000000000000000000000000001";
+        reads.extend(read_each_path(&db, 3, held, Some(held.to_owned())).await?);
+
+        drop(db);
+        ctx.delete().await;
+        Ok(reads)
     }
+    as_expected(reads().await)
+}
 
-    // A value a `Decimal` does hold reads back exactly, scale and all.
-    let held = (
-        "SELECT 0.1000000000000000000000000001::numeric",
-        Values(vec![]),
-    )
-        .into_tuple::<Decimal>()
-        .one(&db)
+// [spec:pgorm:req:exec.decode.decimal-exact+2/test]    a numeric past a `Decimal`'s range
+// by its exponent, `1e32` among them, is refused rather than panicking in rust_decimal,
+// and one in range reads exactly: a model's field, a tuple, an array, a range's bounds
+#[pgorm_macros::test]
+async fn a_numeric_past_range_by_exponent_is_refused() -> Result<(), String> {
+    async fn reads() -> Result<Vec<SweepRead>, SweepFailure> {
+        let ctx = TestContext::new("decimal_exact_exponent").await;
+        let db = ctx.db.get().await?;
+        let schema = Schema::new();
+        create_table_without_asserts(
+            &db,
+            &schema.create_table_from_entity(decimal_probe::Entity)?,
+        )
         .await?;
-    assert_eq!(held.to_string(), "0.1000000000000000000000000001");
 
-    drop(db);
-    ctx.delete().await;
-    Ok(())
+        let mut reads = Vec::new();
+        for (id, (value, held)) in (1..).zip(exponent_sweep()) {
+            let expected = held.then_some(written(&db, &value).await?);
+            reads.extend(read_each_path(&db, id, &value, expected).await?);
+        }
+
+        drop(db);
+        ctx.delete().await;
+        Ok(reads)
+    }
+    as_expected(reads().await)
+}
+
+// [spec:pgorm:req:exec.decode.decimal-exact+2/test]    a binary COPY's row holding a
+// numeric past a `Decimal`'s range by its exponent is refused naming its column, the
+// connection left in step, and one in range reads exactly
+#[pgorm_macros::test]
+async fn copy_row_past_range_by_exponent_is_refused() -> Result<(), String> {
+    async fn reads() -> Result<Vec<SweepRead>, SweepFailure> {
+        use futures::TryStreamExt;
+        use pgorm::CopyConnection;
+        use pgorm::pgorm_query::{CopyBinary, CopyToStatement, Expr, Name, Query};
+
+        let ctx = TestContext::new("decimal_exact_exponent_copy").await;
+        let mut db = ctx.db.get().await?;
+
+        let mut reads = Vec::new();
+        for (value, held) in exponent_sweep() {
+            let expected = held.then_some(written(&db, &value).await?);
+            let source = Query::select()
+                .expr_as(
+                    Expr::val(value.as_str()).cast_as(Name::runtime("numeric")),
+                    Name::runtime("amount"),
+                )
+                .to_owned();
+            let rows: Result<Vec<Vec<Value>>, Error> = db
+                .copy_out_rows(&CopyToStatement::new(source, CopyBinary))
+                .await?
+                .try_collect()
+                .await;
+            let row = rows
+                .map(|rows| match rows.as_slice() {
+                    [row] => match row.as_slice() {
+                        [Value::Decimal(Some(decimal))] => decimal.to_string(),
+                        row => format!("{row:?}"),
+                    },
+                    rows => format!("{rows:?}"),
+                })
+                .map_err(SweepFailure::from);
+            let after = ("SELECT 1", Values(vec![]))
+                .into_tuple::<i32>()
+                .one(&db)
+                .await
+                .map(|one| one.to_string())
+                .map_err(SweepFailure::from);
+            reads.push(SweepRead {
+                value: value.clone(),
+                path: "in a binary COPY's row",
+                read: row,
+                expected,
+            });
+            reads.push(SweepRead {
+                value,
+                path: "then the connection answering in step",
+                read: after,
+                expected: Some("1".to_owned()),
+            });
+        }
+
+        drop(db);
+        ctx.delete().await;
+        Ok(reads)
+    }
+    as_expected(reads().await)
 }

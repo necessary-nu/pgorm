@@ -117,6 +117,12 @@ pub enum Error {
         /// The immutable column it would set.
         column: String,
     },
+    /// Declarations of personal or classified data that cannot mean
+    /// anything, or an inventory of them whose layer could not be generated
+    /// or whose erasure could not run safely. Nothing was generated or sent.
+    // [spec:pgorm:def:personal.inventory]
+    #[error("Personal Data Error: {0}")]
+    Personal(#[from] crate::personal::PersonalError),
     /// A custom error
     #[error("Custom Error: {0}")]
     Custom(String),

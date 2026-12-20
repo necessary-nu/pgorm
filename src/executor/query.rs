@@ -537,7 +537,7 @@ mod postgres_array {
     try_getable_postgres_array!(jiff::Timestamp);
 
     /// An array of `numeric`, each element read exactly as a scalar is.
-    // [spec:pgorm:req:exec.decode.decimal-exact]
+    // [spec:pgorm:req:exec.decode.decimal-exact+2]
     impl TryGetable for Vec<Decimal> {
         fn try_get_by<I: RowIndex + std::fmt::Display>(
             res: &QueryResult,

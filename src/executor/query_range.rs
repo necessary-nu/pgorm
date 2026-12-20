@@ -153,7 +153,7 @@ pub fn range_from_sql_with<'a, B>(
 /// does. Every range subtype pgorm reads implements it, a range type a schema
 /// created included.
 // [spec:pgorm:def:exec.decode.range+6]
-// [spec:pgorm:req:exec.decode.decimal-exact]
+// [spec:pgorm:req:exec.decode.decimal-exact+2]
 #[doc(hidden)]
 pub trait BoundSql: Sized {
     /// What reads one bound.
@@ -184,7 +184,7 @@ bound_sql!(
 #[cfg(feature = "with-uuid")]
 bound_sql!(uuid::Uuid);
 
-// [spec:pgorm:req:exec.decode.decimal-exact]
+// [spec:pgorm:req:exec.decode.decimal-exact+2]
 impl BoundSql for rust_decimal::Decimal {
     type Wire = crate::ExactDecimal;
 }
