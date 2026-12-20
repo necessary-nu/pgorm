@@ -179,7 +179,7 @@ chooses to construct, so unused metrics cost nothing.
 
 ## Transaction instrumentation
 
-> [spec:pgorm:sem:metric.layer.tx+7]
+> [spec:pgorm:sem:metric.layer.tx+8]
 > `InstrumentedConnection` and `InstrumentedTransaction` are `Transact`
 > implementors (`conn.tx`) whose closure is given an
 > `InstrumentedTransaction<'_, M, T>`, over the transaction `T` the wrapped
@@ -199,11 +199,14 @@ chooses to construct, so unused metrics cost nothing.
 > public constructor: it exists only as that handle, and its `inner()` reaches
 > the transaction beneath, whose statements bypass the collector.
 >
-> Opening a transaction — `BEGIN` on the connection, a savepoint inside a
-> transaction — is timed and reports `record_transaction_begin` on success; a
-> failed opening is reported through `record_query_error` under the operation
-> `"begin"` — a context with no statement text, since none was sent — not a
-> dedicated hook.
+> Opening a transaction — `START TRANSACTION` on the connection, a savepoint
+> inside a transaction — is timed and reports `record_transaction_begin` on
+> success; a failed opening is reported through `record_query_error` under the
+> operation `"begin"` — a context with no statement text — not a dedicated
+> hook. A transaction on a connection sends nothing as it opens
+> (`conn.tx.deferred`), so its opening is reported at once, and a `START
+> TRANSACTION` the server refuses is reported as the error of the statement
+> that carried it.
 >
 > A closure that returns `Ok` is followed by a timed `COMMIT` reporting
 > `record_transaction_commit` on success. A failed commit MUST report both

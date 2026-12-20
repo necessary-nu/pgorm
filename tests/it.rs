@@ -171,6 +171,7 @@ pub mod temporal_key_tests;
 pub mod test_attr_tests;
 pub mod timestamp_tests;
 pub mod transaction_aborted_tests;
+pub mod transaction_deferred_tests;
 pub mod transaction_tests;
 pub mod turso_capability_tests;
 pub mod turso_compatibility_tests;

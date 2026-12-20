@@ -2,7 +2,7 @@
 
 use crate::common;
 
-pub use common::{TestContext, bakery_chain::*, setup::*};
+pub use common::{TestContext, bakery_chain::*, setup::*, wire::WireTap};
 use pgorm::{IsolationLevel, TransactionError, TransactionMode, entity::prelude::*};
 use pgorm_driver::error::SqlState;
 use pretty_assertions::assert_eq;
@@ -138,7 +138,7 @@ async fn insert_then_drop(db: &mut DatabaseConnection, names: &[&str]) {
     }
 }
 
-// [spec:pgorm:sem:conn.tx.guard+6/test]    a dropped closure future rolls back, and the queued ROLLBACK lands ahead of the connection's next statement
+// [spec:pgorm:sem:conn.tx.guard+7/test]    a dropped closure future rolls back, and the queued ROLLBACK lands ahead of the connection's next statement
 #[pgorm_macros::test]
 pub async fn transaction_dropped_future_rolls_back() -> Result<(), Error> {
     let ctx = TestContext::new("transaction_dropped_future_rolls_back").await;
@@ -157,7 +157,7 @@ pub async fn transaction_dropped_future_rolls_back() -> Result<(), Error> {
     Ok(())
 }
 
-// [spec:pgorm:sem:conn.tx.guard+6/test]    a closure stopped by a timeout rolls back
+// [spec:pgorm:sem:conn.tx.guard+7/test]    a closure stopped by a timeout rolls back
 #[pgorm_macros::test]
 pub async fn transaction_timed_out_rolls_back() -> Result<(), Error> {
     let ctx = TestContext::new("transaction_timed_out_rolls_back").await;
@@ -256,7 +256,7 @@ pub async fn transaction_error_rollback() -> Result<(), Error> {
     Ok(())
 }
 
-// [spec:pgorm:sem:conn.tx.guard+6/test]    an Err rolls back, and the ROLLBACK is awaited before the call returns
+// [spec:pgorm:sem:conn.tx.guard+7/test]    an Err rolls back, and the ROLLBACK is awaited before the call returns
 #[pgorm_macros::test]
 pub async fn transaction_err_rolls_back() -> Result<(), Error> {
     let ctx = TestContext::new("transaction_err_rolls_back_txrollback").await;
@@ -285,7 +285,7 @@ pub async fn transaction_err_rolls_back() -> Result<(), Error> {
     Ok(())
 }
 
-// [spec:pgorm:sem:conn.tx.guard+6/test]    the ROLLBACK a dropped future queues still lands after the connection returns to the pool
+// [spec:pgorm:sem:conn.tx.guard+7/test]    the ROLLBACK a dropped future queues still lands after the connection returns to the pool
 #[pgorm_macros::test]
 pub async fn transaction_drop_rollback_survives_handback() -> Result<(), Error> {
     let ctx = TestContext::new("transaction_drop_rollback_survives_handback").await;
@@ -328,7 +328,7 @@ pub async fn transaction_drop_rollback_survives_handback() -> Result<(), Error> 
     Ok(())
 }
 
-// [spec:pgorm:sem:conn.tx.guard+6/test]    a failing COMMIT reaches the caller as TransactionError::Connection(Error::Postgres)
+// [spec:pgorm:sem:conn.tx.guard+7/test]    a failing COMMIT reaches the caller as TransactionError::Connection(Error::Postgres)
 #[pgorm_macros::test]
 pub async fn transaction_commit_failure_maps_error() -> Result<(), Error> {
     let ctx = TestContext::new("transaction_commit_failure_maps_error").await;
@@ -374,7 +374,7 @@ pub async fn transaction_commit_failure_maps_error() -> Result<(), Error> {
     Ok(())
 }
 
-// [spec:pgorm:req:read-only.transactions/test]    `read_only_transaction` emits both clauses, and the server enforces the access mode on text the types cannot see
+// [spec:pgorm:req:read-only.transactions+2/test]    `read_only_transaction` emits both clauses, and the server enforces the access mode on text the types cannot see
 #[pgorm_macros::test]
 pub async fn transaction_read_only_txconfig() -> Result<(), Error> {
     let ctx = TestContext::new("transaction_read_only_txconfig").await;
@@ -413,7 +413,7 @@ pub async fn transaction_read_only_txconfig() -> Result<(), Error> {
     Ok(())
 }
 
-// [spec:pgorm:req:conn.tx+6/test]    ReadWrite carries the isolation level, and still commits
+// [spec:pgorm:req:conn.tx+8/test]    ReadWrite carries the isolation level, and still commits
 #[pgorm_macros::test]
 pub async fn transaction_serializable_txconfig() -> Result<(), Error> {
     let ctx = TestContext::new("transaction_serializable_txconfig").await;
@@ -441,7 +441,7 @@ pub async fn transaction_serializable_txconfig() -> Result<(), Error> {
     Ok(())
 }
 
-// [spec:pgorm:req:conn.tx+6/test]    Default appends no clause, so the session default stands
+// [spec:pgorm:req:conn.tx+8/test]    Default appends no clause, so the session default stands
 #[pgorm_macros::test]
 pub async fn transaction_default_inherits_session_txconfig() -> Result<(), Error> {
     let ctx = TestContext::new("transaction_default_inherits_session_txconfig").await;
@@ -478,7 +478,7 @@ pub async fn transaction_default_inherits_session_txconfig() -> Result<(), Error
     Ok(())
 }
 
-// [spec:pgorm:req:conn.tx+6/test]    ReadWrite overrides a read-only session default
+// [spec:pgorm:req:conn.tx+8/test]    ReadWrite overrides a read-only session default
 #[pgorm_macros::test]
 pub async fn transaction_read_write_overrides_default_txconfig() -> Result<(), Error> {
     let ctx = TestContext::new("transaction_read_write_overrides_default_txconfig").await;
@@ -707,7 +707,7 @@ pub async fn transaction_nested() -> Result<(), Error> {
     Ok(())
 }
 
-// [spec:pgorm:sem:conn.tx.closure+7/test]    a savepoint nested in a connection transaction, both plain closures, runs in a spawned task and commits
+// [spec:pgorm:sem:conn.tx.closure+8/test]    a savepoint nested in a connection transaction, both plain closures, runs in a spawned task and commits
 #[pgorm_macros::test]
 pub async fn transaction_nested_in_spawned_task() -> Result<(), Error> {
     let ctx = TestContext::new("transaction_nested_in_spawned_task").await;
@@ -745,7 +745,7 @@ fn serializable() -> TransactionMode {
     }
 }
 
-// [spec:pgorm:sem:conn.tx.closure+7/test]    Ok commits, and the value is returned
+// [spec:pgorm:sem:conn.tx.closure+8/test]    Ok commits, and the value is returned
 #[pgorm_macros::test]
 pub async fn transaction_closure_commit_txclosure() -> Result<(), Error> {
     let ctx = TestContext::new("transaction_closure_commit_txclosure").await;
@@ -779,7 +779,7 @@ pub async fn transaction_closure_commit_txclosure() -> Result<(), Error> {
     Ok(())
 }
 
-// [spec:pgorm:sem:conn.tx.closure+7/test]    each closure form's future is Send, so it runs in a spawned task
+// [spec:pgorm:sem:conn.tx.closure+8/test]    each closure form's future is Send, so it runs in a spawned task
 #[pgorm_macros::test]
 pub async fn transaction_closures_run_in_spawned_tasks() -> Result<(), Error> {
     let ctx = TestContext::new("transaction_closures_run_in_spawned_tasks").await;
@@ -826,7 +826,7 @@ pub async fn transaction_closures_run_in_spawned_tasks() -> Result<(), Error> {
     Ok(())
 }
 
-// [spec:pgorm:sem:conn.tx.closure+7/test]    Err rolls back and is wrapped, not swallowed
+// [spec:pgorm:sem:conn.tx.closure+8/test]    Err rolls back and is wrapped, not swallowed
 #[pgorm_macros::test]
 pub async fn transaction_closure_error_txclosure() -> Result<(), Error> {
     let ctx = TestContext::new("transaction_closure_error_txclosure").await;
@@ -860,7 +860,7 @@ pub async fn transaction_closure_error_txclosure() -> Result<(), Error> {
     Ok(())
 }
 
-// [spec:pgorm:sem:conn.tx.closure+7/test]    a ROLLBACK that fails after the closure's error is reported beside it
+// [spec:pgorm:sem:conn.tx.closure+8/test]    a ROLLBACK that fails after the closure's error is reported beside it
 #[pgorm_macros::test]
 pub async fn transaction_failed_rollback_is_reported() -> Result<(), Error> {
     let ctx = TestContext::new("transaction_failed_rollback_is_reported").await;
@@ -1134,7 +1134,7 @@ pub async fn transaction_retry_non_retryable_txclosure() -> Result<(), Error> {
     Ok(())
 }
 
-// [spec:pgorm:req:conn.tx+6/test]    a savepoint under a configured outer transaction
+// [spec:pgorm:req:conn.tx+8/test]    a savepoint under a configured outer transaction
 #[pgorm_macros::test]
 pub async fn transaction_nested_under_config_txtests() -> Result<(), Error> {
     let ctx = TestContext::new("transaction_nested_under_config_txtests").await;
@@ -1182,8 +1182,130 @@ pub async fn transaction_nested_under_config_txtests() -> Result<(), Error> {
     Ok(())
 }
 
-// [spec:pgorm:req:conn.tx+6/test]    `snapshot` carries serializable + read only, the one combination DEFERRABLE needs
-// [spec:pgorm:req:read-only.transactions/test]    the deferrable snapshot's handle reads
+// [spec:pgorm:req:conn.tx+8/test]    ReadOnly and Snapshot open with one START TRANSACTION
+// carrying the mode, under a handle whose writes the server refuses
+// [spec:pgorm:req:read-only.transactions+2/test]    TransactionMode's read-only modes open
+// the transactions read_only_transaction and snapshot do
+#[pgorm_macros::test]
+pub async fn transaction_with_read_only_modes_txtests() -> Result<(), String> {
+    /// What a transaction opened by `transaction_with` in a mode shows: the
+    /// statements it sent that set its mode, its settings, and whether a
+    /// write in it is refused as one a read-only transaction refuses.
+    #[derive(Debug, PartialEq, Eq)]
+    struct Opened {
+        modes: Vec<String>,
+        isolation: String,
+        read_only: String,
+        deferrable: String,
+        write_refused: Option<bool>,
+    }
+
+    /// Open a transaction in `mode` on `db`, which reaches the server through
+    /// `tap`, read what it shows, and roll it back.
+    async fn opened(
+        db: &mut pgorm::DatabaseConnection,
+        tap: &WireTap,
+        mode: TransactionMode,
+    ) -> Result<Opened, String> {
+        tap.take();
+        let mut shown = None;
+        let outcome = db
+            .transaction_with(mode, async |txn| {
+                let isolation = show(&txn, "transaction_isolation").await?;
+                let read_only = show(&txn, "transaction_read_only").await?;
+                let deferrable = show(&txn, "transaction_deferrable").await?;
+                let write_refused = insert_bakery(&txn, "Read Only Bakery", 10.4)
+                    .await
+                    .err()
+                    .map(|refused| refused.read_only_refusal().is_some());
+                shown = Some((isolation, read_only, deferrable, write_refused));
+                roll_back::<()>()
+            })
+            .await;
+        let modes = tap
+            .take()
+            .statements()
+            .into_iter()
+            .filter(|text| text.starts_with("START") || text.starts_with("SET TRANSACTION"))
+            .map(str::to_owned)
+            .collect();
+        match shown {
+            Some((isolation, read_only, deferrable, write_refused)) if outcome.is_err() => {
+                Ok(Opened {
+                    modes,
+                    isolation,
+                    read_only,
+                    deferrable,
+                    write_refused,
+                })
+            }
+            _ => Err(format!(
+                "the transaction was to show its settings and roll back, not end in {outcome:?}"
+            )),
+        }
+    }
+
+    /// The modes read-only `transaction_with` takes, each as it opened.
+    async fn openings(ctx: &TestContext) -> Result<Vec<Opened>, String> {
+        let tap = WireTap::start(&ctx.config()).await;
+        let pool = pgorm::connect_with_builder(tap.config(&ctx.config()), |pool| pool.max_size(1))
+            .map_err(|error| error.to_string())?;
+        let mut db = pool.get().await.map_err(|error| error.to_string())?;
+        let mut shown = Vec::new();
+        for mode in [
+            TransactionMode::ReadOnly {
+                isolation: Some(IsolationLevel::RepeatableRead),
+            },
+            TransactionMode::ReadOnly { isolation: None },
+            TransactionMode::Snapshot,
+        ] {
+            shown.push(opened(&mut db, &tap, mode).await?);
+        }
+        Ok(shown)
+    }
+
+    /// `shown` is what `ReadOnly` at `REPEATABLE READ`, `ReadOnly` under the
+    /// session's level and `Snapshot` show, in that order: each opened by its
+    /// one `START TRANSACTION`, read-only, refusing a write.
+    fn read_only_openings(shown: Result<Vec<Opened>, String>) -> Result<(), String> {
+        let shown = shown?;
+        let opened = |statement: &str, isolation: &str, deferrable: &str| Opened {
+            modes: vec![statement.to_owned()],
+            isolation: isolation.to_owned(),
+            read_only: "on".to_owned(),
+            deferrable: deferrable.to_owned(),
+            write_refused: Some(true),
+        };
+        assert_eq!(
+            shown,
+            [
+                opened(
+                    "START TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY",
+                    "repeatable read",
+                    "off",
+                ),
+                opened("START TRANSACTION READ ONLY", "read committed", "off"),
+                opened(
+                    "START TRANSACTION ISOLATION LEVEL SERIALIZABLE, READ ONLY, DEFERRABLE",
+                    "serializable",
+                    "on",
+                ),
+            ],
+        );
+        Ok(())
+    }
+
+    let ctx = TestContext::new("transaction_with_read_only_modes_txtests").await;
+    create_tables(&ctx.db)
+        .await
+        .map_err(|error| error.to_string())?;
+    read_only_openings(openings(&ctx).await)?;
+    ctx.delete().await;
+    Ok(())
+}
+
+// [spec:pgorm:req:conn.tx+8/test]    `snapshot` carries serializable + read only, the one combination DEFERRABLE needs
+// [spec:pgorm:req:read-only.transactions+2/test]    the deferrable snapshot's handle reads
 #[pgorm_macros::test]
 pub async fn transaction_deferrable_txtests() -> Result<(), Error> {
     let ctx = TestContext::new("transaction_deferrable_txtests").await;

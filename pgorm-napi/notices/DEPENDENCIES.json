@@ -4,7 +4,7 @@
   "optional_features": [
     "turso"
   ],
-  "cargo_lock_sha256": "ffd4b86433e37615fe0ed81048ce4c8ba794f4938cd82b927b9e22717877a0ab",
+  "cargo_lock_sha256": "2ee87114b93422c31d596bd92074d6b731bdc91dc6900f2f045170d8b767cb26",
   "javascript_runtime_dependencies": [],
   "packages": [
     {

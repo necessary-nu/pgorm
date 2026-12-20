@@ -114,7 +114,7 @@ pub(crate) mod sealed {
 /// `C: Transact` gets a future the compiler does not know to be
 /// `Send`: promising it would mean bounding an async closure's future, which
 /// stable Rust cannot express.
-// [spec:pgorm:req:conn.tx+6]
+// [spec:pgorm:req:conn.tx+8]
 pub trait Transact: sealed::Open {
     /// Run `f` inside a transaction, committing when it returns `Ok` and
     /// rolling back when it returns `Err`.
@@ -130,7 +130,7 @@ pub trait Transact: sealed::Open {
     /// [`TransactionError::RollbackFailed`]. Dropping the
     /// returned future before it finishes rolls the transaction back without
     /// awaiting the server.
-    // [spec:pgorm:sem:conn.tx.closure+7]    one body for every implementor
+    // [spec:pgorm:sem:conn.tx.closure+8]    one body for every implementor
     #[doc(alias = "begin")]
     fn transaction<T, E, F>(&mut self, f: F) -> impl Future<Output = Result<T, TransactionError<E>>>
     where
@@ -146,7 +146,7 @@ pub trait Transact: sealed::Open {
     }
 }
 
-// [spec:pgorm:sem:conn.tx.closure+7]    commit on Ok, awaited rollback on Err
+// [spec:pgorm:sem:conn.tx.closure+8]    commit on Ok, awaited rollback on Err
 pub(crate) async fn drive<H, T, E, F>(mut txn: H, f: F) -> Result<T, TransactionError<E>>
 where
     H: sealed::Close,
@@ -164,7 +164,7 @@ where
 
 /// Roll back a transaction whose closure failed with `cause`, and say how it
 /// ended.
-// [spec:pgorm:sem:conn.tx.closure+7]    a failed ROLLBACK travels beside the closure's error
+// [spec:pgorm:sem:conn.tx.closure+8]    a failed ROLLBACK travels beside the closure's error
 pub(crate) async fn rolled_back<E>(txn: impl sealed::Close, cause: E) -> TransactionError<E> {
     match txn.rollback(sealed::TOKEN).await {
         Ok(()) => TransactionError::Transaction(cause),
@@ -181,7 +181,7 @@ pub(crate) async fn rolled_back<E>(txn: impl sealed::Close, cause: E) -> Transac
 /// other direction exists: a `TransactionError<E>` whose `E` is an [`Error`],
 /// or converts into one, converts into an `Error`, so `?` passes a savepoint's
 /// failure to the closure around it.
-// [spec:pgorm:sem:conn.tx.closure+7]    error wrapper
+// [spec:pgorm:sem:conn.tx.closure+8]    error wrapper
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum TransactionError<E> {
@@ -260,7 +260,7 @@ impl<E: Into<Error>> From<TransactionError<E>> for Error {
     }
 }
 
-// [spec:pgorm:req:conn.tx+6]    BEGIN on the pooled client
+// [spec:pgorm:req:conn.tx+8]    BEGIN on the pooled client
 impl Transact for DatabaseConnection {}
 
 impl sealed::Handle for DatabaseConnection {
@@ -268,12 +268,15 @@ impl sealed::Handle for DatabaseConnection {
 }
 
 impl sealed::Open for DatabaseConnection {
+    // [spec:pgorm:sem:conn.tx.deferred]    BEGIN deferred to the first statement
     async fn open(&mut self, _: sealed::Token) -> Result<DatabaseTransaction<'_>, Error> {
-        Ok(DatabaseTransaction(Some(self.0.transaction().await?)))
+        Ok(DatabaseTransaction(Some(
+            self.0.build_transaction().start_deferred().await?,
+        )))
     }
 }
 
-// [spec:pgorm:req:conn.tx+6]    a savepoint inside a transaction
+// [spec:pgorm:req:conn.tx+8]    a savepoint inside a transaction
 impl Transact for DatabaseTransaction<'_> {}
 
 impl sealed::Handle for DatabaseTransaction<'_> {
@@ -288,9 +291,9 @@ impl sealed::Open for DatabaseTransaction<'_> {
     }
 }
 
-// [spec:pgorm:sem:conn.tx.guard+6]    the awaited ends a closure's outcome selects
+// [spec:pgorm:sem:conn.tx.guard+7]    the awaited ends a closure's outcome selects
 impl sealed::Close for DatabaseTransaction<'_> {
-    // [spec:pgorm:sem:conn.tx.aborted+2]    a COMMIT or RELEASE an aborted transaction answers is an error
+    // [spec:pgorm:sem:conn.tx.aborted+3]    a COMMIT or RELEASE an aborted transaction answers is an error
     async fn commit(mut self, _: sealed::Token) -> Result<(), Error> {
         self.take().commit().await.map_err(|error| match error {
             CommitError::Aborted {
@@ -313,7 +316,7 @@ impl sealed::Close for DatabaseTransaction<'_> {
     }
 }
 
-// [spec:pgorm:req:read-only.transactions]    BEGIN on a read-only session
+// [spec:pgorm:req:read-only.transactions+2]    BEGIN on a read-only session
 impl Transact for ReadOnlyConnection {}
 
 impl sealed::Handle for ReadOnlyConnection {
@@ -328,7 +331,7 @@ impl sealed::Open for ReadOnlyConnection {
     }
 }
 
-// [spec:pgorm:req:read-only.transactions]    a savepoint inside a read-only transaction
+// [spec:pgorm:req:read-only.transactions+2]    a savepoint inside a read-only transaction
 impl Transact for ReadOnlyTransaction<'_> {}
 
 impl sealed::Handle for ReadOnlyTransaction<'_> {

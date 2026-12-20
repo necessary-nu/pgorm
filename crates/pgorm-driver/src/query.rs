@@ -94,7 +94,7 @@ where
         })?
     };
 
-    let mut responses = client.send(RequestMessages::Single(FrontendMessage::Raw(buf)))?;
+    let mut responses = client.send_statement(buf).await?;
 
     loop {
         match responses.next().await? {
@@ -165,7 +165,7 @@ where
         })?
     };
 
-    let mut responses = client.send(RequestMessages::Single(FrontendMessage::Raw(buf)))?;
+    let mut responses = client.send_statement(buf).await?;
 
     let mut rows = 0;
 
@@ -204,7 +204,7 @@ pub async fn query_portal(
         Ok(buf.split().freeze())
     })?;
 
-    let responses = client.send(RequestMessages::Single(FrontendMessage::Raw(buf)))?;
+    let responses = client.send_statement(buf).await?;
 
     Ok(RowStream {
         statement: portal.statement().clone(),
@@ -271,7 +271,7 @@ where
 }
 
 async fn start(client: &InnerClient, buf: Bytes) -> Result<Responses, Error> {
-    let mut responses = client.send(RequestMessages::Single(FrontendMessage::Raw(buf)))?;
+    let mut responses = client.send_statement(buf).await?;
 
     match responses.next().await? {
         Message::BindComplete => {}
@@ -433,6 +433,18 @@ impl RowStream {
     /// This function will return `None` until the stream has been exhausted.
     pub fn rows_affected(&self) -> Option<u64> {
         self.rows_affected
+    }
+}
+
+/// The transaction status a lone `Sync` is answered with: `I` idle, `T` in
+/// a transaction, `E` in a failed one.
+pub(crate) async fn transaction_status(client: &InnerClient) -> Result<u8, Error> {
+    let buf = Bytes::from_static(b"S\0\0\0\x04");
+    let mut responses = client.send(RequestMessages::Single(FrontendMessage::Raw(buf)))?;
+
+    match responses.next().await? {
+        Message::ReadyForQuery(body) => Ok(body.status()),
+        _ => Err(Error::unexpected_message()),
     }
 }
 

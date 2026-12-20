@@ -390,11 +390,14 @@ async fn add(pool: &DatabasePool) -> Result<(), TransactionError<Error>> {
 }
 ```
 
-`transaction_with` takes a `TransactionMode`, the modes of a transaction that
-may write: `Default` and `ReadWrite { isolation }`. A read-only transaction,
+`transaction_with` takes a `TransactionMode`: `Default`, `ReadWrite {
+isolation }`, `ReadOnly { isolation }` and `Snapshot`. A read-only transaction,
 SeaORM's `access_mode: ReadOnly`, is `read_only_transaction(isolation, ..)`, and
 `SERIALIZABLE READ ONLY DEFERRABLE` is `snapshot(..)`: their closure is given a
-`ReadOnlyTransaction`, which runs reads and no write.
+`ReadOnlyTransaction`, which runs reads and no write. `TransactionMode`'s
+`ReadOnly` and `Snapshot` open the same transactions under a handle that may
+write, each write refused by the server, for code that serves statements it
+does not know in advance.
 `transaction_with_retry` reruns a closure when a serializable transaction
 fails with a retryable error; SeaORM has no equivalent.
 

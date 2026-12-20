@@ -1,7 +1,7 @@
 use pgorm_driver::error::SqlState;
 
 /// An error from unsuccessful database operations
-// [spec:pgorm:def:error.model+16]
+// [spec:pgorm:def:error.model+17]
 #[derive(thiserror::Error, Debug)]
 #[doc(alias = "DbErr")]
 #[non_exhaustive]
@@ -85,8 +85,9 @@ pub enum Error {
     ///
     /// A savepoint's is rolled back to, so the transaction it was nested in
     /// carries on. The connection is in a known state either way. The source
-    /// is the server's refusal of the statement pgorm sends ahead of the
-    /// `COMMIT` or `RELEASE` to ask, SQLSTATE `25P02`
+    /// is how pgorm learned it: the driver's report that the server answered
+    /// the `COMMIT` with the command tag `ROLLBACK`, or the server's refusal
+    /// of a savepoint's `RELEASE`, SQLSTATE `25P02`
     /// (`in_failed_sql_transaction`).
     #[error(
         "the transaction was rolled back, not committed: a statement that failed inside it had aborted it"
@@ -215,7 +216,7 @@ pub enum ListenError {
 ///
 /// assert!(first_cake_id().is_err());
 /// ```
-// [spec:pgorm:def:error.model+16]    crate-root Result alias
+// [spec:pgorm:def:error.model+17]    crate-root Result alias
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 /// Runtime error
@@ -227,7 +228,7 @@ pub enum RuntimeError {
     Internal(String),
 }
 
-// [spec:pgorm:def:error.model+16]    Display-string equality
+// [spec:pgorm:def:error.model+17]    Display-string equality
 impl PartialEq for Error {
     fn eq(&self, other: &Self) -> bool {
         self.to_string() == other.to_string()

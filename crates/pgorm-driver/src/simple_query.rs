@@ -34,6 +34,7 @@ impl SimpleColumn {
 pub async fn simple_query(client: &InnerClient, query: &str) -> Result<SimpleQueryStream, Error> {
     debug!("executing simple query: {query}");
 
+    client.open_alone().await?;
     let buf = encode(client, query)?;
     let responses = client.send(RequestMessages::Single(FrontendMessage::Raw(buf)))?;
 
@@ -46,6 +47,7 @@ pub async fn simple_query(client: &InnerClient, query: &str) -> Result<SimpleQue
 pub async fn batch_execute(client: &InnerClient, query: &str) -> Result<(), Error> {
     debug!("executing statement batch: {query}");
 
+    client.open_alone().await?;
     let buf = encode(client, query)?;
     let mut responses = client.send(RequestMessages::Single(FrontendMessage::Raw(buf)))?;
 
@@ -56,6 +58,26 @@ pub async fn batch_execute(client: &InnerClient, query: &str) -> Result<(), Erro
             | Message::EmptyQueryResponse
             | Message::RowDescription(_)
             | Message::DataRow(_) => {}
+            _ => return Err(Error::unexpected_message()),
+        }
+    }
+}
+
+/// Run `query`, one statement, through the simple query protocol, and return
+/// the command tag its completion carries.
+pub async fn command_tag(client: &InnerClient, query: &str) -> Result<String, Error> {
+    debug!("executing statement batch: {query}");
+
+    let buf = encode(client, query)?;
+    let mut responses = client.send(RequestMessages::Single(FrontendMessage::Raw(buf)))?;
+
+    let mut tag = None;
+    loop {
+        match responses.next().await? {
+            Message::ReadyForQuery(_) => return tag.ok_or_else(Error::unexpected_message),
+            Message::CommandComplete(body) => {
+                tag = Some(body.tag().map_err(Error::parse)?.to_owned());
+            }
             _ => return Err(Error::unexpected_message()),
         }
     }

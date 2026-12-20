@@ -228,7 +228,7 @@ first rule: a value reaches JavaScript exactly or not at all.
 > never interpolated, through the path a built statement takes
 > (`bindings.results`), and a built statement with its options second.
 
-> [spec:pgorm:req:napi.transactions+4]
+> [spec:pgorm:req:napi.transactions+5]
 > A transaction MUST open only through `transaction(fn, options)` on a pool
 > or a connection, and a savepoint only through `transaction(fn)` on a
 > transaction; a `Transaction` is not disposable. JavaScript sends the
@@ -240,7 +240,11 @@ first rule: a value reaches JavaScript exactly or not at all.
 > error and whose `suppressed` is what `fn` threw. A callback that settles
 > with a savepoint still open fails, and commits nothing. The options `mode`
 > and `isolation` select the binding's transaction mode
-> (`bindings.transactions`).
+> (`bindings.transactions`). On PostgreSQL `fn` is called with no round trip
+> before it: the addon returns the transaction's handle at once rather than a
+> promise of it, and the transaction's `START TRANSACTION` goes out with the
+> first statement `fn` makes (`conn.tx.deferred`), whose rejection a refused
+> one is. A callback that makes no statement sends nothing.
 
 > [spec:pgorm:req:napi.cancellation+2]
 > Acquiring a connection, running a statement, opening a transaction or a

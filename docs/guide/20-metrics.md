@@ -291,9 +291,10 @@ assert_eq!(counts.get("rollback"), 1);
 A savepoint is a transaction to the collector, reporting its own begin and its
 own commit or rollback. The closure is handed a `&mut InstrumentedTransaction`,
 which a query takes as `&txn`, as it takes a plain transaction's handle, and
-whose statements are reported like the connection's. A failed `BEGIN` is
-reported through `record_query_error`, not through
-`record_transaction_begin`.
+whose statements are reported like the connection's. A transaction's
+`START TRANSACTION` goes out with its first statement, so its begin is
+reported at once, and a refused one is reported through `record_query_error`
+as the error of the statement that carried it.
 
 To feed a metrics backend such as Prometheus, the hooks increment its
 counters and observe its histograms; they are ordinary async functions. The

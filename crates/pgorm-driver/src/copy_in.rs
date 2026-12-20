@@ -194,6 +194,7 @@ where
 {
     debug!("executing copy in statement {}", statement.name());
 
+    client.open_alone().await?;
     let buf = query::encode(client, &statement, slice_iter(&[]))?;
 
     let (mut sender, receiver) = mpsc::channel(1);

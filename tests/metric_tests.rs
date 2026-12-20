@@ -128,7 +128,7 @@ impl MetricsCollector for RecordingMetrics {
     }
 }
 
-// [spec:pgorm:sem:metric.layer.tx+7/test]    a closure that fails reports its begin and its rollback, with the statements inside instrumented
+// [spec:pgorm:sem:metric.layer.tx+8/test]    a closure that fails reports its begin and its rollback, with the statements inside instrumented
 #[pgorm_macros::test]
 pub async fn instrumented_begin_and_rollback() -> Result<(), Error> {
     let ctx = TestContext::new("metric_layer_rollback_metrictx").await;
@@ -170,7 +170,7 @@ pub async fn instrumented_begin_and_rollback() -> Result<(), Error> {
     Ok(())
 }
 
-// [spec:pgorm:sem:metric.layer.tx+7/test]    a closure that succeeds reports its begin and its commit
+// [spec:pgorm:sem:metric.layer.tx+8/test]    a closure that succeeds reports its begin and its commit
 #[pgorm_macros::test]
 pub async fn instrumented_begin_and_commit() -> Result<(), Error> {
     let ctx = TestContext::new("metric_layer_commit_metrictx").await;
@@ -203,7 +203,7 @@ pub async fn instrumented_begin_and_commit() -> Result<(), Error> {
 /// A `COMMIT` the server refuses ends the transaction without committing, so
 /// it reports the rollback hook — and reports the error itself too, under the
 /// operation `"commit"`, rather than leaving a counter to imply it.
-// [spec:pgorm:sem:metric.layer.tx+7/test]    a failed commit reaches an error hook
+// [spec:pgorm:sem:metric.layer.tx+8/test]    a failed commit reaches an error hook
 // [spec:pgorm:def:metric.layer.collector+3/test]    what the rollback hook counts
 #[pgorm_macros::test]
 pub async fn a_failed_commit_reports_error_and_rollback() -> Result<(), Error> {
@@ -484,7 +484,7 @@ pub async fn instrumented_batch_execute_reports_no_rows() -> Result<(), Error> {
     Ok(())
 }
 
-// [spec:pgorm:sem:metric.layer.tx+7/test]    a dropped closure future records no ending
+// [spec:pgorm:sem:metric.layer.tx+8/test]    a dropped closure future records no ending
 #[pgorm_macros::test]
 pub async fn dropped_instrumented_transaction_records_nothing() -> Result<(), Error> {
     let ctx = TestContext::new("metric_layer_drop_metrictx").await;
@@ -518,7 +518,7 @@ pub async fn dropped_instrumented_transaction_records_nothing() -> Result<(), Er
     Ok(())
 }
 
-// [spec:pgorm:sem:metric.layer.tx+7/test]    a savepoint inside an instrumented transaction reports its own begin and ending
+// [spec:pgorm:sem:metric.layer.tx+8/test]    a savepoint inside an instrumented transaction reports its own begin and ending
 #[pgorm_macros::test]
 pub async fn instrumented_savepoints_report_their_ends() -> Result<(), Error> {
     let ctx = TestContext::new("metric_layer_savepoint_metrictx").await;
@@ -568,7 +568,7 @@ pub async fn instrumented_savepoints_report_their_ends() -> Result<(), Error> {
     Ok(())
 }
 
-// [spec:pgorm:sem:metric.layer.tx+7/test]    an instrumented transaction runs in a spawned task
+// [spec:pgorm:sem:metric.layer.tx+8/test]    an instrumented transaction runs in a spawned task
 #[pgorm_macros::test]
 pub async fn instrumented_transaction_runs_in_spawned_task() -> Result<(), Error> {
     let ctx = TestContext::new("metric_layer_spawned_metrictx").await;
@@ -602,7 +602,7 @@ pub async fn instrumented_transaction_runs_in_spawned_task() -> Result<(), Error
     Ok(())
 }
 
-// [spec:pgorm:sem:metric.layer.tx+7/test]    a configured transaction on an instrumented connection is reported, its mode applied, in a spawned task
+// [spec:pgorm:sem:metric.layer.tx+8/test]    a configured transaction on an instrumented connection is reported, its mode applied, in a spawned task
 #[pgorm_macros::test]
 pub async fn instrumented_transaction_with_mode_is_reported() -> Result<(), Error> {
     let ctx = TestContext::new("metric_layer_tx_with_metrictx").await;
@@ -653,7 +653,7 @@ pub async fn instrumented_transaction_with_mode_is_reported() -> Result<(), Erro
     Ok(())
 }
 
-// [spec:pgorm:sem:metric.layer.tx+7/test]    every attempt a retried transaction makes is reported as a transaction of its own
+// [spec:pgorm:sem:metric.layer.tx+8/test]    every attempt a retried transaction makes is reported as a transaction of its own
 #[pgorm_macros::test]
 pub async fn instrumented_transaction_with_retry_reports_each_attempt() -> Result<(), Error> {
     let ctx = TestContext::new("metric_layer_tx_retry_metrictx").await;

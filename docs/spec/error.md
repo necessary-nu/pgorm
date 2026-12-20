@@ -6,7 +6,7 @@ it.
 
 ## Taxonomy
 
-> [spec:pgorm:def:error.model+16]
+> [spec:pgorm:def:error.model+17]
 > `Error` is the crate-wide error enum. Driver and pool failures convert in
 > via `From`: `Postgres(pgorm_driver::Error)` (the variant every
 > `Connection` call and transaction commit produces on database failure;
@@ -28,8 +28,10 @@ it.
 > construction site that conversion is, its `source()` the cause. A
 > transaction's `COMMIT` that its closure's caught failure had made a
 > rollback is `TransactionAborted(pgorm_driver::Error)`, constructed where
-> pgorm ends the transaction (`conn.tx.aborted`), its `source()` the server's
-> `25P02` refusal. A `COPY` given to a statement method is `CopyStatement`,
+> pgorm ends the transaction (`conn.tx.aborted`), its `source()` how pgorm
+> learned it: the driver's report that the server answered the `COMMIT` with
+> the command tag `ROLLBACK`, or the server's `25P02` refusal of a savepoint's
+> `RELEASE`. A `COPY` given to a statement method is `CopyStatement`,
 > constructed as that method refuses it (`conn.copy.statement`). The
 > remaining variants
 > are constructed by pgorm itself: `Conversion { from, into, source }`,

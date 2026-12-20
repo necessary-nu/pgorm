@@ -33,7 +33,7 @@ rule_versions (
     {id pgorm:def:entity.traits.from-query-result, version 6}
     {id pgorm:def:entity.traits.model, version 4}
     {id pgorm:def:entity.traits.primary-key, version 9}
-    {id pgorm:def:error.model, version 16}
+    {id pgorm:def:error.model, version 17}
     {id pgorm:def:error.model.runtime, version 3}
     {id pgorm:def:exec.crud, version 3}
     {id pgorm:def:exec.crud.exec-result, version 1}
@@ -251,7 +251,7 @@ rule_versions (
     {id pgorm:req:bindings.template, version 0}
     {id pgorm:req:bindings.tls, version 1}
     {id pgorm:req:bindings.transaction-retry, version 0}
-    {id pgorm:req:bindings.transactions, version 3}
+    {id pgorm:req:bindings.transactions, version 5}
     {id pgorm:req:bindings.value-tags, version 1}
     {id pgorm:req:bindings.values, version 0}
     {id pgorm:req:bindings.verify, version 0}
@@ -278,7 +278,7 @@ rule_versions (
     {id pgorm:req:conn.pool.no-conn-trait, version 1}
     {id pgorm:req:conn.pool.statement-cache.clear, version 2}
     {id pgorm:req:conn.pool.statement-cache.listen, version 1}
-    {id pgorm:req:conn.tx, version 6}
+    {id pgorm:req:conn.tx, version 8}
     {id pgorm:req:entity.active-model, version 5}
     {id pgorm:req:entity.active-model.from-sugar, version 1}
     {id pgorm:req:entity.active-model.hooks, version 2}
@@ -377,7 +377,7 @@ rule_versions (
     {id pgorm:req:napi.scopes, version 0}
     {id pgorm:req:napi.support, version 0}
     {id pgorm:req:napi.temporal, version 1}
-    {id pgorm:req:napi.transactions, version 4}
+    {id pgorm:req:napi.transactions, version 5}
     {id pgorm:req:napi.typing, version 1}
     {id pgorm:req:napi.values, version 2}
     {id pgorm:req:personal.access-record, version 0}
@@ -447,7 +447,7 @@ rule_versions (
     {id pgorm:req:read-only.pool, version 0}
     {id pgorm:req:read-only.refusal, version 0}
     {id pgorm:req:read-only.text, version 0}
-    {id pgorm:req:read-only.transactions, version 0}
+    {id pgorm:req:read-only.transactions, version 2}
     {id pgorm:req:read-only.turso, version 0}
     {id pgorm:req:read-only.unchecked, version 0}
     {id pgorm:req:read-only.writes, version 0}
@@ -588,10 +588,11 @@ rule_versions (
     {id pgorm:sem:conn.pool.multi, version 5}
     {id pgorm:sem:conn.pool.recycle, version 2}
     {id pgorm:sem:conn.pool.statement-cache, version 6}
-    {id pgorm:sem:conn.tx.aborted, version 2}
-    {id pgorm:sem:conn.tx.closure, version 7}
+    {id pgorm:sem:conn.tx.aborted, version 3}
+    {id pgorm:sem:conn.tx.closure, version 8}
     {id pgorm:sem:conn.tx.compose, version 0}
-    {id pgorm:sem:conn.tx.guard, version 6}
+    {id pgorm:sem:conn.tx.deferred, version 0}
+    {id pgorm:sem:conn.tx.guard, version 7}
     {id pgorm:sem:conn.tx.retry, version 4}
     {id pgorm:sem:disjoint.evolve, version 2}
     {id pgorm:sem:disjoint.evolve.frozen, version 0}
@@ -641,7 +642,7 @@ rule_versions (
     {id pgorm:sem:macros.derive.partial-model, version 8}
     {id pgorm:sem:macros.derive.test-attr, version 1}
     {id pgorm:sem:macros.derive.value-type, version 7}
-    {id pgorm:sem:metric.layer.tx, version 7}
+    {id pgorm:sem:metric.layer.tx, version 8}
     {id pgorm:sem:migration.name, version 5}
     {id pgorm:sem:migration.up, version 7}
     {id pgorm:sem:personal.derived-consent, version 0}
@@ -1795,6 +1796,8 @@ assertions (
     {id napi-schema-statement-name, kind @complete, author "brendan@necessary.nu", at 2026-10-26T00:13:51.100898Z}
     {id napi-statements, kind @complete, author "brendan@necessary.nu", at 2026-11-01T14:52:18.33172Z}
     {id napi.abort-race-all, kind @complete, author "brendan@necessary.nu", at 2026-11-05T02:43:23.954202Z}
+    {id napi.commit-tag, kind @complete, author "brendan@necessary.nu", at 2026-12-20T14:44:19.758575Z}
+    {id napi.crossing-hand-offs, kind @complete, author "brendan@necessary.nu", at 2026-12-20T16:00:18.857708Z}
     {id napi.decimal-literal, kind @complete, author "brendan@necessary.nu", at 2026-11-26T13:58:18.213996Z}
     {id napi.entity-busy-race, kind @complete, author "brendan@necessary.nu", at 2026-11-05T12:46:30.992558Z}
     {id napi.guide-gaps.binding-refusals, kind @complete, author "brendan@necessary.nu", at 2026-11-06T06:59:26.480598Z}
@@ -1814,6 +1817,7 @@ assertions (
     {id napi.pool-connection-close, kind @complete, author "brendan@necessary.nu", at 2026-12-19T20:08:50.137953Z}
     {id napi.pool-recycle-default, kind @complete, author "brendan@necessary.nu", at 2026-11-28T01:15:47.287142Z}
     {id napi.python-pool-ops-close, kind @complete, author "brendan@necessary.nu", at 2026-12-19T19:35:45.660283Z}
+    {id napi.read-only-start, kind @complete, author "brendan@necessary.nu", at 2026-12-19T21:44:01.387187Z}
     {id napi.row-decode, kind @complete, author "brendan@necessary.nu", at 2026-11-28T02:49:51.902642Z}
     {id napi.row-decode-python, kind @complete, author "brendan@necessary.nu", at 2026-12-19T17:14:19.689806Z}
     {id napi.single-task-settle, kind @complete, author "brendan@necessary.nu", at 2026-11-27T16:29:08.015658Z}
@@ -3471,6 +3475,13 @@ impl_evidence (
         {impl_name javascript, rule pgorm:req:napi.linking}
     ), rule_versions_seen (
         {id pgorm:req:napi.linking, version 0}
+    )}
+    {id napi.transaction-begin-pipelined, covered_rules (
+        pgorm:sem:conn.tx.deferred
+    ), covered_claims (
+        {impl_name main, rule pgorm:sem:conn.tx.deferred}
+    ), rule_versions_seen (
+        {id pgorm:sem:conn.tx.deferred, version 0}
     )}
     {id orm.binding-types, covered_rules (
         pgorm:req:exec.cursor.binding-coerce

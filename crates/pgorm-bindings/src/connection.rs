@@ -135,20 +135,10 @@ impl<O: Send + Sync + 'static> PoolState<O> {
         classify(error, &self.secrets, self.dialect)
     }
 
-    /// Refuse a transaction mode that may only read on a native database,
-    /// which takes no access mode, as the driver refuses one in a `BEGIN`.
-    pub(crate) fn refuse_native_access(
-        &self,
-        mode: crate::transaction::Mode,
-    ) -> Result<(), Failure> {
-        if self.native && mode.reads_only() {
-            return Err(self.failure(&pgorm::Error::Postgres(
-                pgorm::PostgresError::turso_unsupported(
-                    "explicit transaction access or deferrability mode",
-                ),
-            )));
-        }
-        Ok(())
+    /// Whether the pool opens a native database, whose transactions open
+    /// before their first request rather than with it.
+    pub fn is_native(&self) -> bool {
+        self.native
     }
 
     /// Refuse once the pool has closed.

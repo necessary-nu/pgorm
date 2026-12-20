@@ -62,6 +62,11 @@ await db.transaction(async (tx) => {
 });
 ```
 
+The callback runs with nothing sent yet: the transaction's `BEGIN` goes out
+with its first statement, in that statement's round trip, so a callback that
+makes no statement sends nothing, and a `BEGIN` the server refuses rejects
+the callback's first statement.
+
 ## Rolling back
 
 When the callback throws, the transaction rolls back, and the rollback has
@@ -74,7 +79,7 @@ what it rejects with:
 | Rejects with | What failed |
 | --- | --- |
 | what the callback threw | the callback, and the transaction was rolled back |
-| the failure itself, a [`DatabaseError`](../lib/index.d.ts) or [`ConnectionError`](../lib/index.d.ts) | the transaction itself: its `BEGIN` or its `COMMIT`, the `COMMIT` of a transaction a caught failure aborted among them ([A caught error still aborts](#a-caught-error-still-aborts)) |
+| the failure itself, a [`DatabaseError`](../lib/index.d.ts) or [`ConnectionError`](../lib/index.d.ts) | the transaction itself: its `COMMIT`, the `COMMIT` of a transaction a caught failure aborted among them ([A caught error still aborts](#a-caught-error-still-aborts)), or its `START TRANSACTION`, refused, when the callback returned all the same |
 | a `SuppressedError` | the callback threw, and then the `ROLLBACK` failed: `error` is the rollback's failure and `suppressed` what the callback threw; or the `ROLLBACK` of a transaction a caught failure aborted failed, its `suppressed` the `25P02` `DatabaseError` |
 
 Here the second line names a cake that does not exist, so its insert fails,
@@ -156,7 +161,7 @@ statement has failed in, until it rolls back.
 
 Catching a failed statement's error inside the callback does not undo what
 the failure did to the transaction. PostgreSQL has aborted it, and answers its
-`COMMIT` by rolling it back. pgorm asks before it commits, so a callback that
+`COMMIT` by rolling it back, which pgorm reads in the `COMMIT`'s answer, so a callback that
 returns after catching such an error does not resolve `transaction`: it
 rejects with a `DatabaseError` whose `sqlstate` is `25P02`, saying the
 transaction was rolled back, with nothing it wrote kept:
@@ -227,8 +232,7 @@ in a mode PostgreSQL acts on. `mode` is one of:
 
 `isolation` is `"readUncommitted"`, `"readCommitted"`, `"repeatableRead"` or
 `"serializable"`, and goes only with `"readWrite"` or `"readOnly"`. These are
-Rust's `TransactionMode`, its `read_only_transaction` and `snapshot`, and
-`IsolationLevel`, spelled as strings. A savepoint takes neither, so a
+Rust's `TransactionMode` and `IsolationLevel`, spelled as strings. A savepoint takes neither, so a
 transaction's own `transaction` has no such options, as Rust's
 `transaction_with` is a method of a connection alone. The JavaScript binding
 has no read-only pool yet: where Rust's `connect_read_only` lends connections

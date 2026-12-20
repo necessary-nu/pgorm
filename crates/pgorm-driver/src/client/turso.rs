@@ -54,6 +54,7 @@ impl Client {
                 sender: Backend::Turso(client),
                 cached_typeinfo: Default::default(),
                 buffer: Default::default(),
+                opening: Default::default(),
             }),
             #[cfg(feature = "runtime")]
             socket_config: None,

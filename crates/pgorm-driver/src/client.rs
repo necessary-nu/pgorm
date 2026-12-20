@@ -6,6 +6,7 @@ use crate::connection::{Request, RequestMessages};
 use crate::copy_out::CopyOutStream;
 #[cfg(feature = "runtime")]
 use crate::keepalive::KeepaliveConfig;
+use crate::opening::{Carried, Slot};
 use crate::query::RowStream;
 use crate::simple_query::SimpleQueryStream;
 #[cfg(feature = "runtime")]
@@ -44,14 +45,35 @@ mod turso;
 pub struct Responses {
     receiver: mpsc::Receiver<BackendMessages>,
     cur: BackendMessages,
+    /// A deferred `START TRANSACTION` the request carried, whose answers come
+    /// first and are read off here.
+    carried: Option<Carried>,
 }
 
 impl Responses {
+    pub(crate) fn carry(&mut self, carried: Carried) {
+        self.carried = Some(carried);
+    }
+
     pub fn poll_next(&mut self, cx: &mut Context<'_>) -> Poll<Result<Message, Error>> {
         loop {
             match self.cur.next().map_err(Error::parse)? {
-                Some(Message::ErrorResponse(body)) => return Poll::Ready(Err(Error::db(body))),
-                Some(message) => return Poll::Ready(Ok(message)),
+                Some(Message::ErrorResponse(body)) => {
+                    let error = Error::db(body);
+                    if let Some(carried) = self.carried.take() {
+                        carried.refused(&error);
+                    }
+                    return Poll::Ready(Err(error));
+                }
+                Some(message) => match &self.carried {
+                    Some(carried) => {
+                        if carried.read(&message)? {
+                            self.carried = None;
+                        }
+                        continue;
+                    }
+                    None => return Poll::Ready(Ok(message)),
+                },
                 None => {}
             }
 
@@ -96,6 +118,9 @@ pub struct InnerClient {
 
     /// A buffer to use when writing out postgres commands.
     buffer: Mutex<BytesMut>,
+
+    /// The deferred `START TRANSACTION` of the transaction the client is in.
+    pub(crate) opening: Slot,
 }
 
 impl InnerClient {
@@ -113,6 +138,7 @@ impl InnerClient {
         Ok(Responses {
             receiver,
             cur: BackendMessages::empty(),
+            carried: None,
         })
     }
 
@@ -214,6 +240,7 @@ impl Client {
                 sender: crate::native_client::Backend::Postgres(sender),
                 cached_typeinfo: Default::default(),
                 buffer: Default::default(),
+                opening: Default::default(),
             }),
             #[cfg(feature = "runtime")]
             socket_config: None,
@@ -804,6 +831,9 @@ impl Client {
         #[cfg(feature = "turso")]
         if let Some(client) = self.inner.sender.native() {
             client.rollback_on_drop(name);
+            return;
+        }
+        if name.is_none() && !self.inner().opening_was_sent() {
             return;
         }
         let buf = self.inner().with_buf(|buf| {
