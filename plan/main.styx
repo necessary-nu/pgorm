@@ -15025,12 +15025,28 @@ children (
                 title "A request is driven from the task that receives it rather than handed on to a separate connection task, so each call into the addon takes fewer hand-offs (napi.transaction-cost: four per request, 188 µs of a transaction spent on the runtime's threads)"
                 kind @perf
                 deps (napi.transaction-cost)
+                sealed true
                 log (
                     {
                         at 2026-12-20T15:52:54.572075Z
                         author "brendan@necessary.nu"
                         kind @status
                         text "Todo → Doing (nplan start)"
+                    }
+
+                    {
+                        at 2026-12-20T16:00:18.857708Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+
+                    {
+                        at 2026-12-20T16:00:19.259747Z
+                        author "brendan@necessary.nu"
+                        kind @decision
+                        text "Delivered as measurement and attribution, no code change (9381d7e6). Per call the addon makes about 4.4 thread switches more than pg; one runtime worker instead of 18 removes 0.9 of them and about 10 us of CPU, which bounds what driving a request from its receiving task could save. Inline driving was not built: the connection task flushes a dropped transaction's queued ROLLBACK when no request waits, reads notices, keeps COPY flowing and orders pipelined and dropped requests, and a second poller of the socket would share a one-waker-per-direction readiness registration. Fewer runtime workers would take most of the 10 us but is unmeasured under concurrent load, so the default is unchanged."
+                        after_done true
                     }
                 )
             }
