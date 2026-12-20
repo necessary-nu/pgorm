@@ -3726,6 +3726,16 @@ impl_evidence (
         {id pgorm:req:personal.no-personal-data, version 0}
         {id pgorm:req:personal.retention-clock, version 0}
     )}
+    {id personal-data.inventory, covered_rules (
+        pgorm:def:personal.inventory
+        pgorm:req:personal.completeness
+    ), covered_claims (
+        {impl_name main, rule pgorm:def:personal.inventory}
+        {impl_name main, rule pgorm:req:personal.completeness}
+    ), rule_versions_seen (
+        {id pgorm:def:personal.inventory, version 0}
+        {id pgorm:req:personal.completeness, version 0}
+    )}
     {id pipeline-model-read-casts, covered_rules (
         pgorm:def:exec.verify
         pgorm:sem:pipeline.terminal

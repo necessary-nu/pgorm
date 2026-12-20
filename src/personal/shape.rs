@@ -227,7 +227,7 @@ impl OwnedItem {
     }
 }
 
-fn base(col_type: &ColumnType) -> &ColumnType {
+pub(super) fn base(col_type: &ColumnType) -> &ColumnType {
     match col_type {
         ColumnType::Domain { base: under, .. } => base(under),
         other => other,

@@ -99,6 +99,8 @@ mod column;
 mod countries;
 mod facts;
 mod hold;
+#[cfg(feature = "with-json")]
+mod inventory;
 mod link;
 mod probe;
 mod recipient;
@@ -116,6 +118,8 @@ pub use category::*;
 pub use classification::*;
 pub use facts::*;
 pub use hold::*;
+#[cfg(feature = "with-json")]
+pub use inventory::*;
 pub use link::*;
 pub use probe::SubjectColumn;
 #[doc(hidden)]

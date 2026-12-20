@@ -73,6 +73,89 @@ pub trait ScopeContext {
     fn activity(&self) -> Option<crate::personal::ActivityDef> {
         None
     }
+
+    /// The scopes a context of this type holds, each once, in the order its
+    /// fields hold them: what an inventory under the context reads, since it
+    /// has no value of the context to ask. A scope value and an [`Every`]
+    /// hold their scope, [`NoContext`] none, and `#[derive(ScopeContext)]`
+    /// lists its fields'; a context written by hand lists none unless it
+    /// says so, and an inventory refuses a table it would scope.
+    // [spec:pgorm:def:personal.inventory]
+    fn held_scopes() -> Vec<ScopeId>
+    where
+        Self: Sized,
+    {
+        Vec::new()
+    }
+}
+
+/// A scope as data: its name, the last segment of its type's path, and its
+/// type, by which a context holding it and a table scoped by it are matched.
+// [spec:pgorm:def:personal.inventory]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ScopeId {
+    name: &'static str,
+    type_id: TypeId,
+}
+
+impl ScopeId {
+    /// The scope `S`.
+    pub fn of<S: Scope>() -> Self {
+        Self {
+            name: scope_name::<S>(),
+            type_id: TypeId::of::<S>(),
+        }
+    }
+
+    /// The name a refusal and the generated layer name it by.
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
+
+    /// The scope's type, which identifies it where its name does not: two
+    /// scopes of one name in two modules are two scopes.
+    pub fn type_id(&self) -> TypeId {
+        self.type_id
+    }
+}
+
+/// How a table is scoped by one scope: a column holding the scope's value,
+/// or a condition written by hand, a [`ScopeOn`], which only pgorm-query
+/// can hold a statement to.
+// [spec:pgorm:def:personal.inventory]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TableScope {
+    scope: ScopeId,
+    column: Option<String>,
+}
+
+impl TableScope {
+    /// The table scoped by `S` through `column`, which holds its value.
+    pub fn column<S: Scope>(column: impl Into<String>) -> Self {
+        Self {
+            scope: ScopeId::of::<S>(),
+            column: Some(column.into()),
+        }
+    }
+
+    /// The table scoped by `S` through a condition written by hand.
+    pub fn written<S: Scope>() -> Self {
+        Self {
+            scope: ScopeId::of::<S>(),
+            column: None,
+        }
+    }
+
+    /// The scope the table is held to.
+    pub fn scope(&self) -> ScopeId {
+        self.scope
+    }
+
+    /// The column holding the scope's value, `None` for a scope written by
+    /// hand.
+    pub fn column_name(&self) -> Option<&str> {
+        self.column.as_deref()
+    }
 }
 
 /// A [`ScopeContext`] that holds the scope `S`: what the bounds of a scoped
@@ -85,6 +168,10 @@ pub trait Provides<S: Scope>: ScopeContext {}
 impl<S: Scope> ScopeContext for S {
     fn held(&self, scope: TypeId) -> Option<Held<'_, dyn Any>> {
         (scope == TypeId::of::<S>()).then_some(Held::One(self as &dyn Any))
+    }
+
+    fn held_scopes() -> Vec<ScopeId> {
+        vec![ScopeId::of::<S>()]
     }
 }
 
@@ -151,6 +238,10 @@ impl<S> fmt::Debug for Every<S> {
 impl<S: Scope> ScopeContext for Every<S> {
     fn held(&self, scope: TypeId) -> Option<Held<'_, dyn Any>> {
         (scope == TypeId::of::<S>()).then_some(Held::Every)
+    }
+
+    fn held_scopes() -> Vec<ScopeId> {
+        vec![ScopeId::of::<S>()]
     }
 }
 
@@ -254,6 +345,11 @@ pub struct Scopes {
     names: &'static [&'static str],
     condition: ScopeCondition,
     piped: PipedScope,
+    /// How the table is scoped by each scope, a column scope's column named
+    /// and a scope written by hand marked so: what a
+    /// [`TableShape`](crate::TableShape) of the entity carries.
+    // [spec:pgorm:def:personal.inventory]
+    pub(crate) declared: fn() -> Vec<TableScope>,
 }
 
 /// How a context's values become the condition on a row read under a name.
@@ -276,19 +372,21 @@ impl fmt::Debug for Scopes {
 }
 
 impl Scopes {
-    /// The scopes `names` lists, whose condition `condition` writes and whose
-    /// pipeline filter `piped` writes: what the `Entity` derive writes, a
-    /// program declaring its scopes there.
+    /// The scopes `names` lists, whose condition `condition` writes, whose
+    /// pipeline filter `piped` writes and whose columns `declared` gives:
+    /// what the `Entity` derive writes, a program declaring its scopes there.
     #[doc(hidden)]
     pub const fn new(
         names: &'static [&'static str],
         condition: ScopeCondition,
         piped: PipedScope,
+        declared: fn() -> Vec<TableScope>,
     ) -> Self {
         Self {
             names,
             condition,
             piped,
+            declared,
         }
     }
 
@@ -443,7 +541,7 @@ pub enum ScopeError {
 }
 
 /// `S`'s name as written: the last segment of its path.
-fn scope_name<S>() -> &'static str {
+pub(crate) fn scope_name<S>() -> &'static str {
     let name = std::any::type_name::<S>();
     let bare = name.split('<').next().unwrap_or(name);
     bare.rsplit("::").next().unwrap_or(bare)
