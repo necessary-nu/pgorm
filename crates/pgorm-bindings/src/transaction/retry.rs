@@ -162,7 +162,7 @@ impl<O: Send + Sync + 'static> Retrying<O> {
                 Some(Ok(()) | Err(TransactionError::Transaction(_))) => (true, Some(Ok(false))),
                 // A COMMIT the aborted transaction answered by rolling back
                 // leaves the connection in a known state.
-                // [spec:pgorm:req:bindings.transactions+4]
+                // [spec:pgorm:req:bindings.transactions+5]
                 Some(Err(TransactionError::Connection(
                     error @ pgorm::Error::TransactionAborted(_),
                 ))) => (true, Some(Err(failure(&error)))),

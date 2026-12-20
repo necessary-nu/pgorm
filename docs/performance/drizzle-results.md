@@ -588,6 +588,42 @@ The savepoint's p50 fell by 216 µs and the aborted transaction's by 211 µs,
 in every round: the `SELECT` ahead of the `RELEASE`, and the `ROLLBACK` after
 a refused `SELECT; COMMIT`, that are no longer sent.
 
+#### BEGIN with the first statement
+
+A transaction now sends nothing as it opens. Its `START TRANSACTION` goes out
+with its first statement, ahead of that statement's own messages and inside
+its `Sync`, so the server skips the statement when it refuses the `START
+TRANSACTION`, and the statement never runs outside the transaction. The
+binding's opening no longer waits on the runtime either: on PostgreSQL the
+addon returns the transaction's handle at once, so `transaction(fn)` calls
+`fn` without a promise in between. A transaction of one statement is two calls
+into the addon that wait, the statement and the commit, and two round trips.
+
+The probe compared this change with the one before it over 20 interleaved
+rounds, at one-minute loads of 14 to 18, `pg` and Drizzle beside them:
+
+| Side | p50 µs | CPU µs per op | of it on the JavaScript thread |
+| --- | ---: | ---: | ---: |
+| pg, transaction | 535.6 | 157.5 | 143.2 |
+| drizzle-pg, transaction | 606.1 | 204.7 | 179.1 |
+| pgorm before, transaction | 649.8 | 270.3 | 86.3 |
+| pgorm after, transaction | 453.0 | 193.2 | 60.2 |
+| pgorm before, an empty transaction | 424.5 | 173.3 | 50.8 |
+| pgorm after, an empty transaction | 31.8 | 38.7 | 16.5 |
+| pgorm before, a savepoint of one scalar | 1,073.8 | 436.4 | 130.8 |
+| pgorm after, a savepoint of one scalar | 1,033.0 | 399.0 | 116.4 |
+| pgorm, scalar, either build | 219 | 94 to 98 | 30 |
+
+Paired round by round, a transaction of one scalar fell by 78.0 µs of CPU
+and 204 µs of p50, in all 20 rounds, 23.8 µs of the CPU on the JavaScript
+thread. It now takes less CPU than Drizzle's over `pg` (193 µs against 205 µs)
+and has a lower p50 than `pg`'s own (453 µs against 536 µs), since it makes
+two round trips where they make three. An empty transaction sends nothing
+and costs 39 µs of CPU, against 173 µs. A transaction whose first request is
+a savepoint still sends its `START TRANSACTION` alone, so it saves the
+crossing but not the round trip: 47.3 µs of CPU (18 of 20). The scalar did
+not move (−1.0 µs, 11 of 20).
+
 ### Other costs
 
 - **JSON**, the largest per-value cost. A small `jsonb` document adds

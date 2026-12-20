@@ -325,7 +325,7 @@ pub async fn a_commit_sends_nothing_ahead_to_ask() -> Result<(), String> {
                         "RELEASE sp_1",
                         "COMMIT",
                     ]),
-                    6,
+                    5,
                 ),
                 (texts(&["START TRANSACTION", "SELECT 1 / 0", "COMMIT"]), 3,),
                 (

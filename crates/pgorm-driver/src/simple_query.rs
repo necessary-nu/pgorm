@@ -34,6 +34,7 @@ impl SimpleColumn {
 pub async fn simple_query(client: &InnerClient, query: &str) -> Result<SimpleQueryStream, Error> {
     debug!("executing simple query: {query}");
 
+    client.open_alone().await?;
     let buf = encode(client, query)?;
     let responses = client.send(RequestMessages::Single(FrontendMessage::Raw(buf)))?;
 
@@ -46,6 +47,7 @@ pub async fn simple_query(client: &InnerClient, query: &str) -> Result<SimpleQue
 pub async fn batch_execute(client: &InnerClient, query: &str) -> Result<(), Error> {
     debug!("executing statement batch: {query}");
 
+    client.open_alone().await?;
     let buf = encode(client, query)?;
     let mut responses = client.send(RequestMessages::Single(FrontendMessage::Raw(buf)))?;
 

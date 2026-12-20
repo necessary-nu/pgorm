@@ -251,7 +251,7 @@ rule_versions (
     {id pgorm:req:bindings.template, version 0}
     {id pgorm:req:bindings.tls, version 1}
     {id pgorm:req:bindings.transaction-retry, version 0}
-    {id pgorm:req:bindings.transactions, version 4}
+    {id pgorm:req:bindings.transactions, version 5}
     {id pgorm:req:bindings.value-tags, version 1}
     {id pgorm:req:bindings.values, version 0}
     {id pgorm:req:bindings.verify, version 0}
@@ -278,7 +278,7 @@ rule_versions (
     {id pgorm:req:conn.pool.no-conn-trait, version 1}
     {id pgorm:req:conn.pool.statement-cache.clear, version 2}
     {id pgorm:req:conn.pool.statement-cache.listen, version 1}
-    {id pgorm:req:conn.tx, version 7}
+    {id pgorm:req:conn.tx, version 8}
     {id pgorm:req:entity.active-model, version 5}
     {id pgorm:req:entity.active-model.from-sugar, version 1}
     {id pgorm:req:entity.active-model.hooks, version 2}
@@ -377,7 +377,7 @@ rule_versions (
     {id pgorm:req:napi.scopes, version 0}
     {id pgorm:req:napi.support, version 0}
     {id pgorm:req:napi.temporal, version 1}
-    {id pgorm:req:napi.transactions, version 4}
+    {id pgorm:req:napi.transactions, version 5}
     {id pgorm:req:napi.typing, version 1}
     {id pgorm:req:napi.values, version 2}
     {id pgorm:req:personal.access-record, version 0}
@@ -589,9 +589,10 @@ rule_versions (
     {id pgorm:sem:conn.pool.recycle, version 2}
     {id pgorm:sem:conn.pool.statement-cache, version 6}
     {id pgorm:sem:conn.tx.aborted, version 3}
-    {id pgorm:sem:conn.tx.closure, version 7}
+    {id pgorm:sem:conn.tx.closure, version 8}
     {id pgorm:sem:conn.tx.compose, version 0}
-    {id pgorm:sem:conn.tx.guard, version 6}
+    {id pgorm:sem:conn.tx.deferred, version 0}
+    {id pgorm:sem:conn.tx.guard, version 7}
     {id pgorm:sem:conn.tx.retry, version 4}
     {id pgorm:sem:disjoint.evolve, version 2}
     {id pgorm:sem:disjoint.evolve.frozen, version 0}
@@ -641,7 +642,7 @@ rule_versions (
     {id pgorm:sem:macros.derive.partial-model, version 8}
     {id pgorm:sem:macros.derive.test-attr, version 1}
     {id pgorm:sem:macros.derive.value-type, version 7}
-    {id pgorm:sem:metric.layer.tx, version 7}
+    {id pgorm:sem:metric.layer.tx, version 8}
     {id pgorm:sem:migration.name, version 5}
     {id pgorm:sem:migration.up, version 7}
     {id pgorm:sem:personal.derived-consent, version 0}
@@ -3464,6 +3465,13 @@ impl_evidence (
         {impl_name javascript, rule pgorm:req:napi.linking}
     ), rule_versions_seen (
         {id pgorm:req:napi.linking, version 0}
+    )}
+    {id napi.transaction-begin-pipelined, covered_rules (
+        pgorm:sem:conn.tx.deferred
+    ), covered_claims (
+        {impl_name main, rule pgorm:sem:conn.tx.deferred}
+    ), rule_versions_seen (
+        {id pgorm:sem:conn.tx.deferred, version 0}
     )}
     {id orm.binding-types, covered_rules (
         pgorm:req:exec.cursor.binding-coerce

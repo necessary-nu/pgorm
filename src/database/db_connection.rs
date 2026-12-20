@@ -212,7 +212,7 @@ pub struct DatabaseConnection(pub(crate) Object);
 /// [`read_only_transaction`](DatabaseConnection::read_only_transaction) and
 /// [`snapshot`](DatabaseConnection::snapshot), whose handle is a
 /// [`ReadOnlyTransaction`] that runs no write.
-// [spec:pgorm:req:conn.tx+7]    transaction configuration
+// [spec:pgorm:req:conn.tx+8]    transaction configuration
 #[derive(Debug, Clone, Copy, Default)]
 #[doc(alias = "AccessMode")]
 pub enum TransactionMode {
@@ -255,7 +255,7 @@ pub(crate) trait OpenWith: Handle {
 }
 
 impl OpenWith for DatabaseConnection {
-    // [spec:pgorm:req:conn.tx+7]    configured START TRANSACTION on the pooled client
+    // [spec:pgorm:req:conn.tx+8]    configured START TRANSACTION on the pooled client
     async fn open_with(&mut self, mode: TransactionMode) -> Result<DatabaseTransaction<'_>, Error> {
         let builder = self.0.build_transaction();
         let builder = match mode {
@@ -275,7 +275,7 @@ impl OpenWith for DatabaseConnection {
                 .read_only(true)
                 .deferrable(true),
         };
-        Ok(DatabaseTransaction(Some(builder.start().await?)))
+        Ok(DatabaseTransaction(Some(builder.start_deferred().await?)))
     }
 }
 
@@ -294,7 +294,7 @@ impl OpenReadOnly for DatabaseConnection {
 }
 
 /// `transaction_with`'s body, for every parent [`OpenWith`] covers.
-// [spec:pgorm:sem:conn.tx.closure+7]    configured BEGIN
+// [spec:pgorm:sem:conn.tx.closure+8]    configured BEGIN
 pub(crate) async fn with_mode<C, T, E, F>(
     parent: &mut C,
     mode: TransactionMode,
@@ -371,7 +371,7 @@ impl DatabaseConnection {
     ///
     /// [`Transact`]: crate::Transact
     /// [`Transact::transaction`]: crate::Transact::transaction
-    // [spec:pgorm:sem:conn.tx.closure+7]    configured BEGIN
+    // [spec:pgorm:sem:conn.tx.closure+8]    configured BEGIN
     #[doc(alias("transaction_with_config", "begin_with_config"))]
     pub async fn transaction_with<T, E, F>(
         &mut self,
@@ -450,7 +450,7 @@ enum Retryable<E> {
 /// What the closure returns ends it. A closure whose future is dropped before
 /// it finishes leaves this handle to roll back as it drops, which queues the
 /// `ROLLBACK` without awaiting the server's answer.
-// [spec:pgorm:sem:conn.tx.guard+6]
+// [spec:pgorm:sem:conn.tx.guard+7]
 #[derive(Debug)]
 pub struct DatabaseTransaction<'a>(pub(crate) Option<Transaction<'a>>);
 
@@ -477,7 +477,7 @@ impl<'a> DatabaseTransaction<'a> {
     }
 }
 
-// [spec:pgorm:sem:conn.tx.guard+6]    rollback-on-drop warning
+// [spec:pgorm:sem:conn.tx.guard+7]    rollback-on-drop warning
 impl Drop for DatabaseTransaction<'_> {
     fn drop(&mut self) {
         if self.0.is_some() {

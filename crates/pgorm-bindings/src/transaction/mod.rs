@@ -24,7 +24,7 @@ use pgorm::{DatabaseTransaction, metric::InstrumentedTransaction};
 use tokio::sync::{Mutex, OwnedMutexGuard, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
-pub use frame::{begin, open};
+pub use frame::{begin, open, open_now};
 pub(crate) use lend::{Lent, lend};
 pub use retry::Retrying;
 
@@ -368,7 +368,7 @@ impl<O: Send + Sync + 'static> State<O> {
     /// The frame's lock, refused rather than waited for when a request or an
     /// open savepoint holds it. Taken as the language makes each request, so
     /// requests are refused in the order it made them.
-    // [spec:pgorm:req:bindings.transactions+4]
+    // [spec:pgorm:req:bindings.transactions+5]
     pub fn lock(&self) -> Result<OwnedMutexGuard<()>, Failure> {
         self.ensure_open()?;
         self.busy.clone().try_lock_owned().map_err(|_| {

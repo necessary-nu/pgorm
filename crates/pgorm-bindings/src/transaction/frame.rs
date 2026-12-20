@@ -158,7 +158,7 @@ impl<O: Send + Sync + 'static> Frame<O> {
     /// Serve the frame's commands inside its transaction, a savepoint's frame
     /// nested inside while it is open: `Ok` once the language commits, an
     /// `Exit` once it rolls back or the handle is dropped unfinished.
-    // [spec:pgorm:req:bindings.transactions+4]
+    // [spec:pgorm:req:bindings.transactions+5]
     pub(super) fn serve<'a>(&'a mut self, mut tx: Tx<'a, '_>) -> BoxFuture<'a, Result<(), Exit>> {
         Box::pin(async move {
             self.finished = Some(Finished(self.state.finished.clone()));
@@ -264,7 +264,7 @@ impl<O: Send + Sync + 'static> Frame<O> {
             // A `COMMIT` an aborted transaction answered by rolling back, or a
             // `RELEASE` it refused and pgorm rolled back to: the commit fails,
             // and the connection is in a known state.
-            // [spec:pgorm:req:bindings.transactions+4]
+            // [spec:pgorm:req:bindings.transactions+5]
             Err(TransactionError::Connection(error @ pgorm::Error::TransactionAborted(_))) => {
                 completion(true, self.committed.take(), Err(self.failure(&error)))
             }
@@ -305,7 +305,7 @@ impl<O: Send + Sync + 'static> Frame<O> {
 /// Open a transaction on the connection `operation` took, which it holds
 /// until the transaction finishes: a task takes the connection and serves
 /// the transaction from inside the closure pgorm opens it around.
-// [spec:pgorm:req:bindings.transactions+4]
+// [spec:pgorm:req:bindings.transactions+5]
 pub async fn begin<O: Send + Sync + 'static>(
     operation: Operation<O>,
     mode: TransactionMode,
@@ -328,7 +328,7 @@ pub async fn begin<O: Send + Sync + 'static>(
 /// `cancel` firing before then ends the transaction, its connection
 /// discarded, as a cancelled `begin` does; firing after, it does nothing.
 /// Called from outside the runtime, it needs the runtime entered.
-// [spec:pgorm:req:bindings.transactions+4]
+// [spec:pgorm:req:bindings.transactions+5]
 // [spec:pgorm:req:bindings.cancellation]
 pub fn open<O: Send + Sync + 'static>(
     operation: Operation<O>,
@@ -365,6 +365,25 @@ pub fn open<O: Send + Sync + 'static>(
     {
         reply.send(Err(refused));
     }
+}
+
+/// [`open`] with nothing to wait for, on a pool whose transactions send
+/// nothing as they open (`conn.tx.deferred`): the transaction's task is
+/// spawned and its state returned at once, its frame serving what is sent to
+/// it once pgorm has called the closure, which nothing delays. A refused
+/// `START TRANSACTION` is the first request's failure. Called from outside the
+/// runtime, it needs the runtime entered.
+// [spec:pgorm:req:bindings.transactions+5]
+pub fn open_now<O: Send + Sync + 'static>(
+    operation: Operation<O>,
+    mode: TransactionMode,
+) -> Result<Arc<State<O>>, Failure> {
+    spawn(
+        operation,
+        mode,
+        |_| Reply::new(|_| true),
+        |_| std::future::pending(),
+    )
 }
 
 fn take<T>(opening: &SyncMutex<Option<T>>) -> Option<T> {

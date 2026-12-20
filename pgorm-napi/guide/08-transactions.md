@@ -62,6 +62,11 @@ await db.transaction(async (tx) => {
 });
 ```
 
+The callback runs with nothing sent yet: the transaction's `BEGIN` goes out
+with its first statement, in that statement's round trip, so a callback that
+makes no statement sends nothing, and a `BEGIN` the server refuses rejects
+the callback's first statement.
+
 ## Rolling back
 
 When the callback throws, the transaction rolls back, and the rollback has
@@ -74,7 +79,7 @@ what it rejects with:
 | Rejects with | What failed |
 | --- | --- |
 | what the callback threw | the callback, and the transaction was rolled back |
-| the failure itself, a [`DatabaseError`](../lib/index.d.ts) or [`ConnectionError`](../lib/index.d.ts) | the transaction itself: its `BEGIN` or its `COMMIT`, the `COMMIT` of a transaction a caught failure aborted among them ([A caught error still aborts](#a-caught-error-still-aborts)) |
+| the failure itself, a [`DatabaseError`](../lib/index.d.ts) or [`ConnectionError`](../lib/index.d.ts) | the transaction itself: its `COMMIT`, the `COMMIT` of a transaction a caught failure aborted among them ([A caught error still aborts](#a-caught-error-still-aborts)), or its `START TRANSACTION`, refused, when the callback returned all the same |
 | a `SuppressedError` | the callback threw, and then the `ROLLBACK` failed: `error` is the rollback's failure and `suppressed` what the callback threw; or the `ROLLBACK` of a transaction a caught failure aborted failed, its `suppressed` the `25P02` `DatabaseError` |
 
 Here the second line names a cake that does not exist, so its insert fails,

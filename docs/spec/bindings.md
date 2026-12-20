@@ -581,7 +581,7 @@ closed, and a transaction by the block or callback it was opened for ending.
 > a graph's and a disjoint read's `stream` take a transaction as they take a
 > connection.
 
-> [spec:pgorm:req:bindings.transactions+4]
+> [spec:pgorm:req:bindings.transactions+5]
 > Transactions MUST open only through the language's scoped form on a pool or
 > a connection, and savepoints only through the same form on a transaction
 > (`python.transactions`, `napi.transactions`), as Rust's open only around a
@@ -592,9 +592,14 @@ closed, and a transaction by the block or callback it was opened for ending.
 > binding's commands write as well as read, so every mode opens through
 > `transaction_with` (`conn.tx`), its handle a `DatabaseTransaction`: one
 > `START TRANSACTION` carries the mode, and in a mode that may only read the
-> server refuses each write when it is sent (SQLSTATE `25006`). A native
-> database refuses a mode the driver cannot open in that opening, as a
-> refused `BEGIN` (`turso.transactions`). A savepoint takes neither.
+> server refuses each write when it is sent (SQLSTATE `25006`). That
+> `START TRANSACTION` goes out with the transaction's first request
+> (`conn.tx.deferred`), so a frame on PostgreSQL opens with nothing sent and
+> nothing awaited, and a refused one is the failure of the first request the
+> language makes; `pgorm_bindings::transaction::open_now` hands the language
+> the frame's state at once. A native database refuses a mode the driver
+> cannot open in that opening, as a refused `BEGIN` (`turso.transactions`),
+> and its frames open as they did. A savepoint takes neither.
 >
 > Each transaction and savepoint MUST run inside pgorm's closure transaction,
 > a task on the runtime serving its commands from inside the closure. A scope

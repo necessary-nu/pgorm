@@ -1,6 +1,7 @@
 #[cfg(feature = "runtime")]
 use crate::Socket;
 use crate::copy_out::CopyOutStream;
+use crate::opening::Outcome;
 use crate::query::RowStream;
 #[cfg(feature = "runtime")]
 use crate::tls::MakeTlsConnect;
@@ -145,7 +146,12 @@ impl<'a> Transaction<'a> {
     /// through this handle, so the transaction it is nested in carries on. No
     /// statement is sent to ask. A native transaction checks its state and
     /// ends in one serialized operation.
+    ///
+    /// A deferred transaction that sent nothing commits nothing and sends
+    /// nothing; one whose `START TRANSACTION` the server refused fails with
+    /// that refusal, nothing sent.
     // [spec:pgorm:sem:conn.tx.aborted+3]
+    // [spec:pgorm:sem:conn.tx.deferred]
     // [spec:pgorm:sem:turso.transactions]
     pub async fn commit_checked(mut self) -> Result<(), CommitError> {
         #[cfg(feature = "turso")]
@@ -160,6 +166,20 @@ impl<'a> Transaction<'a> {
                 .await;
         }
         let Some(savepoint) = self.savepoint.as_ref() else {
+            match self.client.inner().opening_outcome().await {
+                Ok(Outcome::Opened) => {}
+                Ok(Outcome::Unsent) => {
+                    self.done = true;
+                    self.client.inner().settle_opening();
+                    return Ok(());
+                }
+                Ok(Outcome::Refused(refusal)) => {
+                    self.done = true;
+                    self.client.inner().settle_opening();
+                    return Err(CommitError::Failed(refusal));
+                }
+                Err(error) => return Err(CommitError::Failed(error)),
+            }
             self.done = true;
             return match simple_query::command_tag(self.client.inner(), "COMMIT").await {
                 Ok(tag) if tag == "ROLLBACK" => Err(CommitError::Aborted {
@@ -187,11 +207,14 @@ impl<'a> Transaction<'a> {
     /// Rolls the transaction back, discarding all changes made within it.
     ///
     /// This is equivalent to `Transaction`'s `Drop` implementation, but provides any error encountered to the caller.
+    /// A deferred transaction that sent nothing, or whose `START TRANSACTION`
+    /// the server refused, has nothing to roll back and sends nothing.
     // [spec:pgorm:sem:turso.transactions]
+    // [spec:pgorm:sem:conn.tx.deferred]
     pub async fn rollback(mut self) -> Result<(), Error> {
-        self.done = true;
         #[cfg(feature = "turso")]
         if let Some(client) = self.client.inner().native() {
+            self.done = true;
             return client
                 .rollback(
                     self.savepoint
@@ -200,6 +223,17 @@ impl<'a> Transaction<'a> {
                 )
                 .await;
         }
+        if self.savepoint.is_none() {
+            match self.client.inner().opening_outcome().await? {
+                Outcome::Opened => {}
+                Outcome::Unsent | Outcome::Refused(_) => {
+                    self.done = true;
+                    self.client.inner().settle_opening();
+                    return Ok(());
+                }
+            }
+        }
+        self.done = true;
         let query = if let Some(sp) = self.savepoint.as_ref() {
             format!("ROLLBACK TO {}", sp.name)
         } else {

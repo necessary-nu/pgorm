@@ -180,6 +180,7 @@ mod native;
 mod native_client;
 #[cfg(feature = "turso")]
 mod native_query;
+mod opening;
 mod portal;
 mod prepare;
 mod query;

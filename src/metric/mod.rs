@@ -111,7 +111,7 @@ pub trait MetricsCollector: Clone + Send + Sync + 'static {
     /// drops, every hook is `async`, and `Drop::drop` is not.
     ///
     /// [`record_query_error`]: MetricsCollector::record_query_error
-    // [spec:pgorm:sem:metric.layer.tx+7]    the semantic an implementor reads at the trait
+    // [spec:pgorm:sem:metric.layer.tx+8]    the semantic an implementor reads at the trait
     async fn record_transaction_rollback(&self, duration: Duration);
 }
 
@@ -249,7 +249,7 @@ impl<M: MetricsCollector> InstrumentedConnection<M> {
     /// [`transaction`](Transact::transaction) reports: the closure is
     /// given an [`InstrumentedTransaction`], and the configured `BEGIN` is
     /// timed and reported as any opening is.
-    // [spec:pgorm:sem:metric.layer.tx+7]    a configured transaction on an instrumented connection
+    // [spec:pgorm:sem:metric.layer.tx+8]    a configured transaction on an instrumented connection
     pub async fn transaction_with<T, E, F>(
         &mut self,
         mode: TransactionMode,
@@ -264,7 +264,7 @@ impl<M: MetricsCollector> InstrumentedConnection<M> {
     /// [`DatabaseConnection::transaction_with_retry`], each attempt reported
     /// as one transaction: its opening, its statements, and its commit or
     /// rollback.
-    // [spec:pgorm:sem:metric.layer.tx+7]    every retried attempt reported as a transaction
+    // [spec:pgorm:sem:metric.layer.tx+8]    every retried attempt reported as a transaction
     pub async fn transaction_with_retry<T, E, F>(
         &mut self,
         mode: TransactionMode,
@@ -432,7 +432,7 @@ impl<M: MetricsCollector, C: ConnectionMut> ConnectionMut for InstrumentedConnec
 /// The handle a transaction closure on an [`InstrumentedConnection`] is given:
 /// a [`DatabaseTransaction`] by default, or a [`ReadOnlyTransaction`], whose
 /// statements, savepoints and ending are reported to the collector.
-// [spec:pgorm:sem:metric.layer.tx+7]    an instrumented handle for every instrumented transaction
+// [spec:pgorm:sem:metric.layer.tx+8]    an instrumented handle for every instrumented transaction
 #[derive(Debug)]
 pub struct InstrumentedTransaction<'a, M: MetricsCollector, T = DatabaseTransaction<'a>> {
     transaction: T,
@@ -476,7 +476,7 @@ impl<M: MetricsCollector, T: ConnectionMut> ConnectionMut for InstrumentedTransa
 // only to code after its definition, a child module's included.
 mod copy;
 
-// [spec:pgorm:sem:metric.layer.tx+7]    a transaction opened on an instrumented connection
+// [spec:pgorm:sem:metric.layer.tx+8]    a transaction opened on an instrumented connection
 impl<M: MetricsCollector, C: Open + Send> Transact for InstrumentedConnection<M, C> {}
 
 impl<M: MetricsCollector, C: Handle> Handle for InstrumentedConnection<M, C> {
@@ -498,7 +498,7 @@ impl<M: MetricsCollector> OpenWith for InstrumentedConnection<M> {
     }
 }
 
-// [spec:pgorm:sem:metric.layer.tx+7]    a savepoint inside an instrumented transaction
+// [spec:pgorm:sem:metric.layer.tx+8]    a savepoint inside an instrumented transaction
 impl<M: MetricsCollector, T: Open + Send> Transact for InstrumentedTransaction<'_, M, T> {}
 
 impl<M: MetricsCollector, T: Handle> Handle for InstrumentedTransaction<'_, M, T> {
@@ -513,7 +513,7 @@ impl<M: MetricsCollector, T: Open + Send> Open for InstrumentedTransaction<'_, M
 
 /// Time `opening` and report it: `record_transaction_begin` once it is open,
 /// `record_query_error` under `"begin"` if the server refused it.
-// [spec:pgorm:sem:metric.layer.tx+7]    a timed BEGIN or SAVEPOINT
+// [spec:pgorm:sem:metric.layer.tx+8]    a timed BEGIN or SAVEPOINT
 async fn begun<'t, M: MetricsCollector, T>(
     metrics: M,
     opening: impl Future<Output = Result<T, Error>>,
@@ -540,7 +540,7 @@ async fn begun<'t, M: MetricsCollector, T>(
     }
 }
 
-// [spec:pgorm:sem:metric.layer.tx+7]    the ending a closure's outcome selects, reported
+// [spec:pgorm:sem:metric.layer.tx+8]    the ending a closure's outcome selects, reported
 impl<M: MetricsCollector, T: Close + Send> Close for InstrumentedTransaction<'_, M, T> {
     /// A successful commit reports `record_transaction_commit`. A failed one
     /// reports the error through `record_query_error` under `"commit"` and then

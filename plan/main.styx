@@ -15004,9 +15004,20 @@ children (
 
             {
                 id napi.transaction-begin-pipelined
-                title "A transaction's BEGIN goes out with its first statement, saving a call into the addon and a round trip, while the closure is still never run when BEGIN fails (napi.transaction-cost: the gap to Drizzle is three calls, each a statement's crossing)"
+                title "A transaction's START TRANSACTION goes out with its first statement, inside that statement's Sync, so the closure runs before the server has answered it: a refused START TRANSACTION skips the statement and is that statement's error, the transaction then sending nothing more, and a transaction that sends no statement sends nothing (napi.transaction-cost: the gap to Drizzle is three calls, each a statement's crossing)"
                 kind @perf
+                implements {
+                    main ([spec:pgorm:sem:conn.tx.deferred])
+                }
                 deps (napi.transaction-cost)
+                log (
+                    {
+                        at 2026-12-20T14:44:33.194132Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {

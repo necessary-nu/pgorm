@@ -317,6 +317,19 @@ impl<'a> TransactionBuilder<'a> {
         }
     }
 
+    /// Begins the [`Transaction`] with nothing sent, its `START TRANSACTION`
+    /// going out with its first request.
+    ///
+    /// Like [`pgorm_driver::TransactionBuilder::start_deferred()`].
+    // [spec:pgorm:sem:conn.tx.deferred]
+    pub async fn start_deferred(self) -> Result<Transaction<'a>, Error> {
+        Ok(Transaction {
+            txn: self.builder.start_deferred().await?,
+            statement_cache: self.statement_cache,
+            connection: self.connection,
+        })
+    }
+
     /// Begins the [`Transaction`].
     ///
     /// The transaction will roll back by default - use the commit method

@@ -130,9 +130,11 @@ pub fn live_sites() -> Vec<LiveSite> {
             },
             run: |url, name| Box::pin(ledger(url, name)),
             reset: Some(|url, name| Box::pin(drop_ledger(url, name))),
-            // `CREATE TABLE`, then the catalogue lookup that binds the name:
-            // the truncation note of the `security.ident-oracle` rule.
-            long_name_stops_after: Some(4),
+            // The advisory lock, `CREATE TABLE`, then the catalogue lookup
+            // that binds the name: the truncation note of the
+            // `security.ident-oracle` rule. The transaction's `START
+            // TRANSACTION` travels with the lock's statement, logged apart.
+            long_name_stops_after: Some(3),
         },
         LiveSite {
             site: Site {

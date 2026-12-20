@@ -32,7 +32,7 @@ impl Owned for State {
     }
 }
 
-// [spec:pgorm:req:bindings.transactions+4]
+// [spec:pgorm:req:bindings.transactions+5]
 pub(crate) async fn begin(
     connection: Arc<ConnectionState>,
     mode: TransactionMode,

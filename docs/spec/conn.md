@@ -773,7 +773,7 @@ connection handles plus the `Connection` / `Transact` surface;
 
 ## Transactions
 
-> [spec:pgorm:req:conn.tx+7]
+> [spec:pgorm:req:conn.tx+8]
 > A transaction MUST be opened only by running a closure inside one:
 > `Transact::transaction(f)`, and on a `DatabaseConnection` the
 > inherent `transaction_with(mode, f)` and `transaction_with_retry`
@@ -783,7 +783,8 @@ connection handles plus the `Connection` / `Transact` surface;
 > `&mut DatabaseTransaction<'_>`, borrowing the parent exclusively, so no other
 > statement can run on the connection while the transaction is open, and what
 > the closure returns ends it. On a `DatabaseConnection` the transaction is
-> `BEGIN` on the pooled client; on a `DatabaseTransaction` it is a nested
+> a `START TRANSACTION` on the pooled client, deferred to the closure's first
+> request (`conn.tx.deferred`); on a `DatabaseTransaction` it is a nested
 > transaction, which `pgorm_driver` implements as a savepoint. Both
 > transaction levels share the connection's statement cache.
 >
@@ -804,8 +805,9 @@ connection handles plus the `Connection` / `Transact` surface;
 >
 > `DatabaseConnection::transaction_with(mode: TransactionMode, f)` is the
 > configured counterpart, opening the transaction through `pgorm_pool`'s
-> `TransactionBuilder`, which emits one `START TRANSACTION` followed by the
-> clauses the mode selects: nothing is sent after it to set the mode.
+> `TransactionBuilder`, whose one `START TRANSACTION` carries the clauses the
+> mode selects, deferred as any opening is: nothing is sent after it to set
+> the mode.
 > `TransactionMode` MUST be a closed `Debug + Clone + Copy + Default` enum of
 > exactly four modes, each one a combination PostgreSQL acts on:
 >
@@ -852,7 +854,7 @@ connection handles plus the `Connection` / `Transact` surface;
 > savepoint implementation to ignore or reject its argument, so it is offered
 > only where PostgreSQL honours it.
 
-> [spec:pgorm:sem:conn.tx.guard+6]
+> [spec:pgorm:sem:conn.tx.guard+7]
 > `DatabaseTransaction` wraps `Option<pgorm_pool::Transaction>` as the handle a
 > transaction closure is given, and a transaction has three ends. Two are
 > awaited and chosen by the closure (`conn.tx.closure`): `COMMIT` after `Ok`,
@@ -864,6 +866,10 @@ connection handles plus the `Connection` / `Transact` surface;
 > fires only on the third: the closure's future dropped before it finished —
 > a timeout, a cancelled task, a `select!` that took another branch — or a
 > panic unwinding through it.
+>
+> A transaction whose `START TRANSACTION` was never sent, or was refused
+> (`conn.tx.deferred`), has nothing open to end: each of the three ends sends
+> nothing, its drop queuing no `ROLLBACK`.
 >
 > The two rollbacks are not equivalent. The closure's awaits completion.
 > On PostgreSQL the dropped handle's is fire-and-forget: `pgorm_driver::Transaction::drop`
@@ -889,14 +895,18 @@ connection handles plus the `Connection` / `Transact` surface;
 > end with an unknown outcome also makes the client unusable. PostgreSQL's
 > channel ordering and reuse behavior above remain unchanged.
 
-> [spec:pgorm:sem:conn.tx.closure+7]
+> [spec:pgorm:sem:conn.tx.closure+8]
 > `Transact::transaction(f)` and `DatabaseConnection::transaction_with(opts,
 > f)` run a closure inside a transaction, taking `F: AsyncFnOnce(&mut
 > Self::Transaction<'_>) -> Result<T, E>` — `&mut DatabaseTransaction<'_>` on a
 > connection or a transaction — a native `AsyncFn*` bound, not a boxed future.
 > `transaction` is one default body on the trait, the same for every
 > implementor, opening through the sealed means of `conn.tx`;
-> `transaction_with` opens with `opts`; the rest of the cycle is shared.
+> `transaction_with` opens with `opts`; the rest of the cycle is shared. On a
+> connection the closure is called before the server has answered the
+> transaction's `START TRANSACTION`, which goes out with the closure's first
+> request (`conn.tx.deferred`): a refused one reaches the closure as that
+> request's error.
 > `Ok(value)` is followed by `COMMIT`, and `value` is returned only once the
 > `COMMIT` succeeded and committed: a transaction that a statement failing
 > inside it had aborted, the error caught by the closure rather than
@@ -943,8 +953,9 @@ connection handles plus the `Connection` / `Transact` surface;
 >
 > Failures are wrapped in `TransactionError<E>`, whose variants keep the kinds
 > of failure apart: `Connection(Error)` for a failing `BEGIN` or `COMMIT` —
-> the transaction machinery, an aborted transaction's `COMMIT` among them — `Transaction(E)` for the closure's own error,
-> rolled back, and `RollbackFailed { cause: E, rollback: Error }` for the
+> the transaction machinery, an aborted transaction's `COMMIT` among them, and
+> a refused `START TRANSACTION` the closure returned `Ok` after — `Transaction(E)`
+> for the closure's own error, rolled back, and `RollbackFailed { cause: E, rollback: Error }` for the
 > closure's error followed by a `ROLLBACK` that failed too. It is `Debug`
 > unconditionally, `Display` where `E: Display`, and `std::error::Error` with a
 > `source()` where `E: Error + 'static`. There is deliberately no
@@ -964,6 +975,42 @@ connection handles plus the `Connection` / `Transact` surface;
 > A caller that would hand the connection on, a pool's or a binding's, needs
 > that to discard it (`DatabaseConnection::discard`) rather than lend it
 > again.
+
+> [spec:pgorm:sem:conn.tx.deferred]
+> A transaction on a connection MUST send nothing as it opens. Its `START
+> TRANSACTION`, with the clauses its mode selects (`conn.tx`), waits for the
+> first request made in it and goes out with that request, so the closure
+> runs before the server has answered it. A statement of the extended
+> protocol carries it ahead of its own messages and inside its own `Sync`, as
+> `Parse`, `Bind` and `Execute` of the unnamed statement and portal, in the
+> same write and the same round trip; the server skips the rest of a `Sync`
+> group after an error, so a refused `START TRANSACTION` skips the statement,
+> which never runs outside the transaction, and the statement's call returns
+> the refusal as its own error. Any other first request — a simple-protocol
+> script, a COPY, a savepoint's `SAVEPOINT` — is preceded by the `START
+> TRANSACTION` sent alone and awaited, and is not sent when that is refused,
+> the refusal being its error. Preparing a statement belongs to no
+> transaction: a `Parse` the statement cache sends goes ahead of the `START
+> TRANSACTION`, neither carrying nor waiting for it.
+>
+> A transaction whose `START TRANSACTION` the server refused never opened.
+> Every later request in it MUST be refused with the same error, unsent, and
+> its end sends nothing: a closure that returns `Err(e)` ends it as
+> `TransactionError::Transaction(e)`, and one that returns `Ok` as
+> `TransactionError::Connection` holding the refusal, as a refused `BEGIN`
+> was when the opening was awaited. A transaction whose closure makes no
+> request sends nothing, neither `START TRANSACTION` nor `COMMIT` nor
+> `ROLLBACK`, and ends as its closure says: `Ok(value)` is returned and
+> `Err(e)` is `TransactionError::Transaction(e)`. Nothing ran in it, so
+> nothing committed or rolled back, and the mode's effects, a snapshot's wait
+> among them, start with a statement.
+>
+> Where the request that carried the `START TRANSACTION` is dropped before its
+> answer said whether the server took it, the next request on the transaction
+> asks first with a lone `Sync`, whose `ReadyForQuery` says whether a
+> transaction is open, and then goes out or is refused as above; a commit or a
+> rollback asks the same way. A native connection opens its transaction as it
+> did before, before the closure is called (`turso.transactions`).
 
 > [spec:pgorm:sem:conn.tx.compose]
 > A savepoint's failure MUST reach the closure it is nested in through `?`,

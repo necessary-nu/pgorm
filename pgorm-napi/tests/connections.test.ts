@@ -399,7 +399,7 @@ test("every row terminal can give its columns tagged", async () => {
   assert.equal(all?.n?.isNull, true);
 });
 
-// [spec:pgorm:req:bindings.transactions+4/test]
+// [spec:pgorm:req:bindings.transactions+5/test]
 test("a callback transaction commits when it resolves and rolls back when it throws", async () => {
   await reset();
   const result = await pool().transaction(async (tx) => {
@@ -421,7 +421,7 @@ test("a callback transaction commits when it resolves and rolls back when it thr
   assert.deepEqual(await ids(), [1]);
 });
 
-// [spec:pgorm:req:bindings.transactions+4/test]
+// [spec:pgorm:req:bindings.transactions+5/test]
 test("a transaction holds its connection until its callback settles, and is closed after", async () => {
   await reset();
   await using connection = await pool().acquire();
@@ -439,7 +439,7 @@ test("a transaction holds its connection until its callback settles, and is clos
   assert.deepEqual(await ids(), [1]);
 });
 
-// [spec:pgorm:req:napi.transactions+4/test]
+// [spec:pgorm:req:napi.transactions+5/test]
 test("a transaction opens only around a callback, which alone ends it", async () => {
   await using connection = await pool().acquire();
   // @ts-expect-error a transaction opens only through transaction(fn)
@@ -460,7 +460,7 @@ test("a transaction opens only around a callback, which alone ends it", async ()
   });
 });
 
-// [spec:pgorm:req:bindings.transactions+4/test]
+// [spec:pgorm:req:bindings.transactions+5/test]
 test("a savepoint rolls back alone inside a transaction that commits", async () => {
   await reset();
   await pool().transaction(async (tx) => {
@@ -479,7 +479,7 @@ test("a savepoint rolls back alone inside a transaction that commits", async () 
   assert.deepEqual(await ids(), [1, 4]);
 });
 
-// [spec:pgorm:req:bindings.transactions+4/test]
+// [spec:pgorm:req:bindings.transactions+5/test]
 test("a callback that catches a failed statement's error cannot commit, and its connection is kept", async () => {
   await reset();
   const aborted =
@@ -513,7 +513,7 @@ test("a callback that catches a failed statement's error cannot commit, and its 
   assert.deepEqual(await ids(), [2, 4]);
 });
 
-// [spec:pgorm:req:napi.transactions+4/test]
+// [spec:pgorm:req:napi.transactions+5/test]
 // [spec:pgorm:req:bindings.rollback-failed/test]    the rollback's failure and the callback's, both carried
 test("a rollback the server cannot answer rejects with its failure and discards the connection", async () => {
   await reset();
@@ -541,7 +541,7 @@ test("a rollback the server cannot answer rejects with its failure and discards 
   assert.deepEqual(await ids(), []);
 });
 
-// [spec:pgorm:req:bindings.transactions+4/test]
+// [spec:pgorm:req:bindings.transactions+5/test]
 test("a transaction is refused while its savepoint is open, not raced", async () => {
   await reset();
   await using connection = await pool().acquire();
@@ -557,7 +557,7 @@ test("a transaction is refused while its savepoint is open, not raced", async ()
   assert.deepEqual(await ids(), [1, 2]);
 });
 
-// [spec:pgorm:req:bindings.transactions+4/test]
+// [spec:pgorm:req:bindings.transactions+5/test]
 test("a second statement on a transaction already running one is refused, not queued", async () => {
   await using connection = await pool().acquire();
   await connection.transaction(async (tx) => {
@@ -570,7 +570,7 @@ test("a second statement on a transaction already running one is refused, not qu
   });
 });
 
-// [spec:pgorm:req:napi.transactions+4/test]
+// [spec:pgorm:req:napi.transactions+5/test]
 test("a callback that returns with its savepoint open fails, and nothing it wrote commits", async () => {
   await reset();
   const connection = await pool().acquire();
@@ -595,7 +595,7 @@ test("a callback that returns with its savepoint open fails, and nothing it wrot
   assert.deepEqual(await ids(), []);
 });
 
-// [spec:pgorm:req:bindings.transactions+4/test]
+// [spec:pgorm:req:bindings.transactions+5/test]
 test("a failed statement aborts the transaction, and a savepoint recovers from one", async () => {
   await reset();
   await pool().transaction(async (tx) => {
@@ -620,7 +620,7 @@ test("a failed statement aborts the transaction, and a savepoint recovers from o
   assert.deepEqual(await ids(), [1, 2]);
 });
 
-// [spec:pgorm:req:bindings.transactions+4/test]
+// [spec:pgorm:req:bindings.transactions+5/test]
 test("a transaction's mode and isolation level reach the server", async () => {
   const settings =
     "SELECT current_setting('transaction_isolation') AS isolation, current_setting('transaction_read_only') AS read_only, current_setting('transaction_deferrable') AS deferrable";
@@ -642,20 +642,50 @@ test("a transaction's mode and isolation level reach the server", async () => {
   await assert.rejects(pool().transaction(async () => {}, { isolation: "eventual" as never }), TypeError);
 });
 
-// [spec:pgorm:req:bindings.transactions+4/test]    a mode that may only read opens with one
-// START TRANSACTION carrying it, nothing sent after it to set the mode
-test("a read-only mode opens with one START TRANSACTION carrying it", async () => {
+// [spec:pgorm:req:bindings.transactions+5/test]    a transaction sends nothing until its
+// first statement, which carries its mode, nothing sent after it to set the mode
+// [spec:pgorm:req:napi.transactions+5/test]    the callback runs with nothing sent, and one
+// that makes no statement sends nothing
+test("a transaction sends nothing until its first statement, which carries its mode", async () => {
   await using connection = await pool().acquire();
   const pid = (await connection.one("SELECT pg_backend_pid() AS pid")).pid as number;
   const seen = () => pool().one("SELECT state, query FROM pg_stat_activity WHERE pid = $1::int4", [pid]);
-  same(await connection.transaction(() => seen(), { mode: "readOnly", isolation: "repeatableRead" }), {
-    state: "idle in transaction",
-    query: "START TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY",
-  });
-  same(await connection.transaction(() => seen(), { mode: "deferrable" }), {
-    state: "idle in transaction",
-    query: "START TRANSACTION ISOLATION LEVEL SERIALIZABLE, READ ONLY, DEFERRABLE",
-  });
+  const idle = { state: "idle", query: "SELECT pg_backend_pid() AS pid" };
+  const settings =
+    "SELECT current_setting('transaction_isolation') AS isolation, current_setting('transaction_read_only') AS read_only, current_setting('transaction_deferrable') AS deferrable";
+  const opened = (options: { mode: "readOnly" | "deferrable"; isolation?: "repeatableRead" }) =>
+    connection.transaction(async (tx) => [await seen(), await tx.one(settings)], options);
+  same(await opened({ mode: "readOnly", isolation: "repeatableRead" }), [
+    idle,
+    { isolation: "repeatable read", read_only: "on", deferrable: "off" },
+  ]);
+  same(await opened({ mode: "deferrable" }), [
+    { state: "idle", query: "COMMIT" },
+    { isolation: "serializable", read_only: "on", deferrable: "on" },
+  ]);
+  await connection.one("SELECT pg_backend_pid() AS pid");
+  same(await connection.transaction(() => seen()), idle);
+  same(await seen(), idle);
+});
+
+// [spec:pgorm:req:napi.transactions+5/test]    the addon returns a transaction's handle at
+// once, not a promise of it
+test("opening a transaction makes no call that waits on the runtime", async () => {
+  await using connection = await pool().acquire();
+  const { connectionBegin } = native;
+  const returned: unknown[] = [];
+  native.connectionBegin = (...args: unknown[]) => {
+    const handle = connectionBegin(...args);
+    returned.push(handle);
+    return handle;
+  };
+  try {
+    same(await connection.transaction(async (tx) => (await tx.one("SELECT 7 AS n")).n), 7);
+  } finally {
+    native.connectionBegin = connectionBegin;
+  }
+  assert.equal(returned.length, 1);
+  assert.ok(!(returned[0] instanceof Promise));
 });
 
 // [spec:pgorm:req:napi.temporal+1/test]

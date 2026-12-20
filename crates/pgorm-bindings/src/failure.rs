@@ -309,7 +309,7 @@ pub fn classify(error: &Error, secrets: &Redactions, dialect: Dialect) -> Failur
             classify(rollback, secrets, dialect),
         );
     }
-    // [spec:pgorm:req:bindings.transactions+4]
+    // [spec:pgorm:req:bindings.transactions+5]
     if let Error::TransactionAborted(refusal) = error {
         return aborted_failure(refusal, &error.to_string(), secrets);
     }
@@ -383,7 +383,7 @@ pub fn classify(error: &Error, secrets: &Redactions, dialect: Dialect) -> Failur
 /// `COMMIT` the server answered with `ROLLBACK` carries no error of the
 /// server's, and a savepoint's refused `RELEASE` carries the server's own
 /// `25P02`; the block's work refused neither.
-// [spec:pgorm:req:bindings.transactions+4]
+// [spec:pgorm:req:bindings.transactions+5]
 fn aborted_failure(refusal: &pgorm_driver::Error, message: &str, secrets: &Redactions) -> Failure {
     if refusal.as_db_error().is_some() {
         return postgres_failure(refusal, Some(message), secrets);

@@ -74,6 +74,7 @@ pub struct PoolState<O = ()> {
     pub owner: O,
     dialect: Dialect,
     acquire_timeout: Duration,
+    native: bool,
     connections: SyncMutex<Vec<Weak<ConnectionState<O>>>>,
     listeners: SyncMutex<Vec<Weak<ListenerState>>>,
 }
@@ -118,6 +119,7 @@ impl<O: Send + Sync + 'static> PoolState<O> {
             owner,
             dialect,
             acquire_timeout: built.acquire_timeout,
+            native: built.native,
             connections: SyncMutex::new(Vec::new()),
             listeners: SyncMutex::new(Vec::new()),
         })
@@ -131,6 +133,12 @@ impl<O: Send + Sync + 'static> PoolState<O> {
     /// `error` classified for this pool's binding, its secrets redacted.
     pub fn failure(&self, error: &pgorm::Error) -> Failure {
         classify(error, &self.secrets, self.dialect)
+    }
+
+    /// Whether the pool opens a native database, whose transactions open
+    /// before their first request rather than with it.
+    pub fn is_native(&self) -> bool {
+        self.native
     }
 
     /// Refuse once the pool has closed.

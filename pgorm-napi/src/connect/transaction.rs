@@ -100,21 +100,31 @@ fn mode(cx: &mut FunctionContext, at: usize) -> NeonResult<TransactionMode> {
     }
 }
 
-/// `connectionBegin(connection, mode, isolation, abort)`.
-fn connection_begin(mut cx: FunctionContext) -> JsResult<JsPromise> {
+/// `connectionBegin(connection, mode, isolation, abort)`: the transaction's
+/// handle at once on PostgreSQL, whose transaction sends nothing as it opens,
+/// and a promise of it on a native database, whose transaction opens first.
+// [spec:pgorm:req:napi.transactions+5]
+fn connection_begin(mut cx: FunctionContext) -> JsResult<JsValue> {
     let connection = cx.argument::<JsBox<ConnectionHandle>>(0)?.0.clone();
     let mode = mode(&mut cx, 1)?;
     let abort = abort_argument(&mut cx, 3)?;
     let operation = match Operation::begin(connection) {
         Ok(operation) => operation,
-        Err(failure) => return settle::rejected(&mut cx, failure),
+        Err(failure) => return settle::rejected(&mut cx, failure).map(|promise| promise.upcast()),
     };
     let _entered = runtime(&mut cx)?.enter();
+    if !operation.state.pool.is_native() {
+        return match transaction::open_now(operation, mode) {
+            Ok(state) => Ok(cx.boxed(TransactionHandle(state)).upcast()),
+            Err(failure) => settle::rejected(&mut cx, failure).map(|promise| promise.upcast()),
+        };
+    }
     settle::replied(
         &mut cx,
         |reply| transaction::open(operation, mode, abort.token().clone(), reply),
         |cx, state| Ok(cx.boxed(TransactionHandle(state)).upcast()),
     )
+    .map(|promise| promise.upcast())
 }
 
 /// `transactionRun(transaction, terminal, sql, params, tagged, abort)`.

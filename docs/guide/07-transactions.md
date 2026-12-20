@@ -94,6 +94,16 @@ db.transaction(async |txn| {
 # }
 ```
 
+A transaction sends nothing as it opens. Its `START TRANSACTION` goes out with
+the first statement the closure runs, in that statement's round trip, so the
+closure runs before the server has answered it, and a closure that runs no
+statement sends nothing at all, not even a `COMMIT`. The statement carrying
+it is sent in the same group of messages, which the server abandons at the
+first error: a `START TRANSACTION` it refuses skips the statement, which
+never runs outside the transaction, and is the error that statement returns.
+Every later statement in the transaction returns the same error unsent, and
+the transaction's end sends nothing.
+
 ## Rolling back
 
 When the closure returns `Err`, the transaction rolls back, and the rollback
@@ -104,7 +114,7 @@ transaction can fail:
 | Variant | What failed |
 | --- | --- |
 | [`Transaction(e)`](crate::TransactionError::Transaction) | the closure returned `e`, and the transaction was rolled back |
-| [`Connection(e)`](crate::TransactionError::Connection) | the transaction itself: its `BEGIN` or its `COMMIT` |
+| [`Connection(e)`](crate::TransactionError::Connection) | the transaction itself: its `COMMIT`, or its `START TRANSACTION`, refused, when the closure returned `Ok` all the same |
 | [`RollbackFailed { cause, rollback }`](crate::TransactionError::RollbackFailed) | the closure returned `cause`, and then the `ROLLBACK` failed with `rollback` |
 
 Here the second line names a cake that does not exist, so its insert fails,

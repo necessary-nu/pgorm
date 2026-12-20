@@ -11,6 +11,9 @@ ends the transaction: leaving it normally commits, and leaving it with an
 exception rolls back. There is no handle to commit later and no transaction
 to forget to end. The transaction is pgorm's own Rust transaction, and pgorm
 sends its `BEGIN`, `COMMIT` and `ROLLBACK`; Python never sends them as SQL.
+As in Rust, the `BEGIN` goes out with the block's first statement, so a block
+that runs none sends nothing, and a `BEGIN` the server refuses is the error
+of the first statement the block runs.
 
 ## Running a block in a transaction
 
@@ -160,8 +163,9 @@ Here Python differs from Rust. Rust wraps a failed transaction in a
 has no wrapper, and raises one exception for each:
 
 - The block's own exception, after a rollback that succeeded.
-- A `BEGIN` or `COMMIT` that fails raises its error, a `DatabaseError` or a
-  `ConnectionError`, from the block's entry or exit, and so does a block whose
+- A `COMMIT` that fails raises its error, a `DatabaseError` or a
+  `ConnectionError`, from the block's exit, and so does a refused `BEGIN` the
+  block caught at its first statement and ran on past, and a block whose
   transaction a caught failure had aborted
   ([A caught error still aborts](#a-caught-error-still-aborts)).
 - A `ROLLBACK` that fails raises `RollbackFailedError`, Rust's
