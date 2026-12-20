@@ -1,6 +1,6 @@
 schema_version 8
 
-last_sync_at 2026-12-05T14:07:57.86287Z
+last_sync_at 2026-12-20T17:17:55.989086Z
 
 rule_versions (
     {id pgorm:def:app.activity, version 0}
@@ -2562,7 +2562,7 @@ impl_evidence (
     ), covered_claims (
         {impl_name main, rule pgorm:req:conn.listen}
     ), rule_versions_seen (
-        {id pgorm:req:conn.listen, version 0}
+        {id pgorm:req:conn.listen, version 4}
     )}
     {id copy-binary-rows, covered_rules (
         pgorm:def:sql.ast.copy.parts
@@ -2908,7 +2908,7 @@ impl_evidence (
     ), covered_claims (
         {impl_name main, rule pgorm:sem:conn.tx.aborted}
     ), rule_versions_seen (
-        {id pgorm:sem:conn.tx.aborted, version 0}
+        {id pgorm:sem:conn.tx.aborted, version 3}
     )}
     {id guide.python-gaps.metrics, covered_rules (
         pgorm:req:bindings.metrics
@@ -3050,10 +3050,10 @@ impl_evidence (
         {impl_name python, rule pgorm:req:bindings.pool-hooks}
         {impl_name python, rule pgorm:req:bindings.tls}
     ), rule_versions_seen (
-        {id pgorm:def:conn.pool.hook-connection, version 0}
+        {id pgorm:def:conn.pool.hook-connection, version 2}
         {id pgorm:req:bindings.multi-pool, version 0}
         {id pgorm:req:bindings.pool-hooks, version 0}
-        {id pgorm:req:bindings.tls, version 0}
+        {id pgorm:req:bindings.tls, version 1}
     )}
     {id guide.python-gaps.raw-param-count-error, covered_rules (
         pgorm:sem:error.model.parameter-count
@@ -3062,7 +3062,7 @@ impl_evidence (
         {impl_name main, rule pgorm:sem:error.model.parameter-count}
         {impl_name python, rule pgorm:sem:error.model.parameter-count}
     ), rule_versions_seen (
-        {id pgorm:sem:error.model.parameter-count, version 0}
+        {id pgorm:sem:error.model.parameter-count, version 1}
     )}
     {id guide.python-gaps.raw-sql, covered_rules (
         pgorm:def:exec.verify.describe
@@ -3447,7 +3447,7 @@ impl_evidence (
     ), covered_claims (
         {impl_name javascript, rule pgorm:req:bindings.tls}
     ), rule_versions_seen (
-        {id pgorm:req:bindings.tls, version 0}
+        {id pgorm:req:bindings.tls, version 1}
     )}
     {id napi.guide-gaps.transaction-retry, covered_rules (
         pgorm:req:bindings.refusal-fields
@@ -3544,30 +3544,30 @@ impl_evidence (
         {impl_name main, rule pgorm:sem:entity.traits.column.enum-cast}
     ), rule_versions_seen (
         {id pgorm:def:entity.active-model.active-value, version 1}
-        {id pgorm:def:entity.relation.def, version 12}
-        {id pgorm:def:entity.traits, version 4}
+        {id pgorm:def:entity.relation.def, version 13}
+        {id pgorm:def:entity.traits, version 5}
         {id pgorm:def:entity.traits.active-enum, version 2}
-        {id pgorm:def:entity.traits.column, version 9}
-        {id pgorm:def:entity.traits.from-query-result, version 5}
-        {id pgorm:def:entity.traits.model, version 3}
-        {id pgorm:def:entity.traits.primary-key, version 8}
-        {id pgorm:req:entity.active-model, version 4}
+        {id pgorm:def:entity.traits.column, version 10}
+        {id pgorm:def:entity.traits.from-query-result, version 6}
+        {id pgorm:def:entity.traits.model, version 4}
+        {id pgorm:def:entity.traits.primary-key, version 9}
+        {id pgorm:req:entity.active-model, version 5}
         {id pgorm:req:entity.active-model.from-sugar, version 1}
-        {id pgorm:req:entity.active-model.hooks, version 1}
-        {id pgorm:req:entity.active-model.into, version 3}
-        {id pgorm:req:entity.active-model.json, version 4}
-        {id pgorm:req:entity.active-model.persistence, version 3}
-        {id pgorm:req:entity.active-model.save, version 1}
-        {id pgorm:req:entity.relation, version 1}
+        {id pgorm:req:entity.active-model.hooks, version 2}
+        {id pgorm:req:entity.active-model.into, version 4}
+        {id pgorm:req:entity.active-model.json, version 5}
+        {id pgorm:req:entity.active-model.persistence, version 4}
+        {id pgorm:req:entity.active-model.save, version 2}
+        {id pgorm:req:entity.relation, version 2}
         {id pgorm:req:entity.relation.builder, version 1}
         {id pgorm:req:entity.relation.fk, version 6}
-        {id pgorm:req:entity.relation.linked, version 4}
+        {id pgorm:req:entity.relation.linked, version 5}
         {id pgorm:req:entity.traits.active-enum.limits, version 3}
-        {id pgorm:req:entity.traits.column-def, version 2}
-        {id pgorm:req:entity.traits.crud, version 5}
-        {id pgorm:req:entity.traits.entity-name, version 6}
+        {id pgorm:req:entity.traits.column-def, version 3}
+        {id pgorm:req:entity.traits.crud, version 6}
+        {id pgorm:req:entity.traits.entity-name, version 7}
         {id pgorm:sem:entity.active-model.active-value.ops, version 0}
-        {id pgorm:sem:entity.traits.column.enum-cast, version 17}
+        {id pgorm:sem:entity.traits.column.enum-cast, version 19}
     )}
     {id orm.exec, covered_rules (
         pgorm:def:exec.crud
@@ -3773,7 +3773,7 @@ impl_evidence (
     ), covered_claims (
         {impl_name main, rule pgorm:sem:error.model.bind-refusal}
     ), rule_versions_seen (
-        {id pgorm:sem:error.model.bind-refusal, version 0}
+        {id pgorm:sem:error.model.bind-refusal, version 1}
     )}
     {id python-binding-decisions, covered_rules (
         pgorm:req:bindings.argument-errors
@@ -3974,7 +3974,7 @@ impl_evidence (
         {id pgorm:req:read-only.pool, version 0}
         {id pgorm:req:read-only.refusal, version 0}
         {id pgorm:req:read-only.text, version 0}
-        {id pgorm:req:read-only.transactions, version 0}
+        {id pgorm:req:read-only.transactions, version 2}
         {id pgorm:req:read-only.turso, version 0}
         {id pgorm:req:read-only.unchecked, version 0}
         {id pgorm:req:read-only.writes, version 0}
@@ -4057,7 +4057,7 @@ impl_evidence (
     ), covered_claims (
         {impl_name main, rule pgorm:req:conn.driver-types}
     ), rule_versions_seen (
-        {id pgorm:req:conn.driver-types, version 0}
+        {id pgorm:req:conn.driver-types, version 2}
     )}
     {id single-cast-node, covered_rules (
         pgorm:req:sql.ast.cast-shape
@@ -4403,7 +4403,7 @@ impl_evidence (
     ), covered_claims (
         {impl_name main, rule pgorm:req:testing.isolation}
     ), rule_versions_seen (
-        {id pgorm:req:testing.isolation, version 0}
+        {id pgorm:req:testing.isolation, version 1}
     )}
     {id turso.capabilities, covered_rules (
         pgorm:req:turso.capabilities
@@ -4508,15 +4508,9 @@ impl_evidence (
     ), covered_claims (
         {impl_name main, rule pgorm:sem:error.model.decode-refusal}
     ), rule_versions_seen (
-        {id pgorm:sem:error.model.decode-refusal, version 0}
+        {id pgorm:sem:error.model.decode-refusal, version 1}
     )}
-    {id value-codecs.model-decimal-exact, covered_rules (
-        pgorm:req:exec.decode.decimal-exact
-    ), covered_claims (
-        {impl_name main, rule pgorm:req:exec.decode.decimal-exact}
-    ), rule_versions_seen (
-        {id pgorm:req:exec.decode.decimal-exact, version 0}
-    )}
+    {id value-codecs.model-decimal-exact}
 )
 
 onboarding {kind @adopt, phase 11}
