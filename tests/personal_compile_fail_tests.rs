@@ -398,6 +398,7 @@ fn fixture_shapes() -> Vec<(TableShape, usize)> {
 // [spec:pgorm:req:personal.retention-clock/test]    a timed category's field with no clock, a category naming no `from` included, a `retain_from` that is no date or timestamp, and two `retain_from` fields do not compile, nor pass as data
 // [spec:pgorm:req:personal.no-personal-data/test]    `no_personal_data` beside a personal field does not compile, nor passes as data
 // [spec:pgorm:def:personal.as-data/test]    a shape is refused at run time in the words a compile-time snapshot holds for the same declaration
+// [spec:pgorm:def:personal.inventory/test]    a scoped entity added to an inventory whose context does not hold its scopes does not compile, refused in the entity's own words
 #[test]
 fn personal_compile_fail_tests() -> Result<(), String> {
     struct Compiled {
