@@ -15021,12 +15021,20 @@ children (
                 title "A commit learns that its transaction was aborted from COMMIT's own command tag, ROLLBACK, pgorm-driver exposing the tag, so it sends COMMIT alone rather than SELECT; COMMIT"
                 kind @perf
                 deps (napi.transaction-cost)
+                sealed true
                 log (
                     {
                         at 2026-12-19T22:00:53.422752Z
                         author "brendan@necessary.nu"
                         kind @status
                         text "Todo → Doing (nplan start)"
+                    }
+
+                    {
+                        at 2026-12-20T14:44:19.758575Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
                     }
                 )
             }
