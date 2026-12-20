@@ -299,7 +299,7 @@ rule_versions (
     {id pgorm:req:exec.cursor.binding-coerce, version 2}
     {id pgorm:req:exec.cursor.binding-gaps, version 3}
     {id pgorm:req:exec.cursor.binding-interval, version 0}
-    {id pgorm:req:exec.decode.decimal-exact, version 0}
+    {id pgorm:req:exec.decode.decimal-exact, version 2}
     {id pgorm:req:exec.decode.interval, version 1}
     {id pgorm:req:exec.decode.many-arity, version 0}
     {id pgorm:req:exec.paginator.page-size, version 3}
@@ -3267,6 +3267,13 @@ impl_evidence (
         {impl_name javascript, rule pgorm:req:napi.inference}
     ), rule_versions_seen (
         {id pgorm:req:napi.inference, version 0}
+    )}
+    {id napi.exact-decimal-wide-exponent, covered_rules (
+        pgorm:req:exec.decode.decimal-exact
+    ), covered_claims (
+        {impl_name main, rule pgorm:req:exec.decode.decimal-exact}
+    ), rule_versions_seen (
+        {id pgorm:req:exec.decode.decimal-exact, version 2}
     )}
     {id napi.guide-gaps.batch-execute, covered_rules (
         pgorm:req:bindings.batch-execute

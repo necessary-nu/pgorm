@@ -21,7 +21,7 @@ pub use cursor::*;
 pub use decode::*;
 pub use disjoint::*;
 pub use erased::*;
-pub use exact_decimal::ExactDecimal;
+pub use exact_decimal::{ExactDecimal, ExactNumeric};
 pub use execute::*;
 pub use graph::*;
 pub use insert::*;

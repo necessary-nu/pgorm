@@ -176,13 +176,22 @@ class ResultTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(row["value"], [0.1, 2**64 - 1])
 
     # [spec:pgorm:req:bindings.values/test]
+    # [spec:pgorm:req:exec.decode.decimal-exact+2/test]
     async def test_numeric_is_exact_or_rejected(self):
-        for text in ("0.0000", "1.2300", "-42.001", "79228162514264337593543950335", "0.0000000000000000000000000001"):
+        for text in ("0.0000", "1.2300", "-42.001", "79228162514264337593543950335", "0.0000000000000000000000000001",
+                     "10000000000000000000000000000"):
             row = await self.pool.one(p.RawSQL(f"SELECT '{text}'::numeric AS value"))
             self.assertEqual(row["value"].as_tuple(), Decimal(text).as_tuple())
         for text in ("NaN", "Infinity", "1.00000000000000000000000000001", "79228162514264337593543950336", "7922816251426433759354395033.51"):
             with self.subTest(text=text), self.assertRaises(p.DecodeError):
                 await self.pool.optional(p.RawSQL(f"SELECT '{text}'::numeric AS value"))
+        # Past a Decimal's range by the exponent, where rust_decimal's own
+        # decoder panics from 1e32 to 1e39.
+        for sql in [f"{sign}1e{exponent}::numeric" for exponent in (32, 36, 39, 29, 40) for sign in ("", "-")] + [
+            "1e32::numeric(60, 2)", "ARRAY[1.5, 1e32]::numeric[]", "numrange(0, 1e32)",
+        ]:
+            with self.subTest(sql=sql), self.assertRaises(p.DecodeError):
+                await self.pool.optional(p.RawSQL(f"SELECT {sql} AS value"))
 
     # [spec:pgorm:req:python.values+7/test]
     async def test_temporal_precision_and_timezone_policy(self):
