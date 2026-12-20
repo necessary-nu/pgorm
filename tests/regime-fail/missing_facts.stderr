@@ -1,0 +1,133 @@
+error[E0277]: `Teaching` declares no facts of the regime `Audit`
+  --> tests/regime-fail/missing_facts.rs:80:49
+   |
+80 |     let _ = Inventory::<(Ledger, Audit)>::new().entity::<invoice::Entity>();
+   |                                                 ^^^^^^ an inventory applying `Audit` takes only declarations declaring its facts
+   |
+   = note: a declaration declares a regime's facts through the regime's derive beside its own, as `#[derive(Activity, gdpr::Activity)]` does
+help: the trait `Under<Audit>` is not implemented for `Teaching`
+      but trait `Under<Ledger>` is implemented for it
+  --> tests/regime-fail/missing_facts.rs:31:24
+   |
+31 |     #[derive(Activity, ledger::Activity)]
+   |                        ^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `Ledger`, found `Audit`
+   = note: required for `Teaching` to implement `UnderAll<(Ledger, Audit)>`
+   = note: required for `(Teaching, ())` to implement `ActivitiesUnder<(Ledger, Audit)>`
+   = note: required for `(Invoice, ())` to implement `CategoriesUnder<(Ledger, Audit)>`
+note: required by a bound in `InventoryBuilder::<R, Cx>::entity`
+  --> src/personal/inventory/mod.rs
+   |
+   | impl<R: Regimes, Cx: ScopeContext> InventoryBuilder<R, Cx> {
+...
+   |     pub fn entity<E: ScopedIn<Cx>>(mut self) -> Self
+   |     where
+   |         <E as EntityPersonal>::Categories: CategoriesUnder<R>,
+   |                                            ^^^^^^^^^^^^^^^^^^ required by this bound in `InventoryBuilder::<R, Cx>::entity`
+   = note: this error originates in the derive macro `ledger::Activity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `TaxRecords` declares no facts of the regime `Ledger`
+  --> tests/regime-fail/missing_facts.rs:80:49
+   |
+80 |     let _ = Inventory::<(Ledger, Audit)>::new().entity::<invoice::Entity>();
+   |                                                 ^^^^^^ an inventory applying `Ledger` takes only declarations declaring its facts
+   |
+help: the trait `Under<Ledger>` is not implemented for `TaxRecords`
+  --> tests/regime-fail/missing_facts.rs:37:5
+   |
+37 |     pub struct TaxRecords;
+   |     ^^^^^^^^^^^^^^^^^^^^^
+   = note: a declaration declares a regime's facts through the regime's derive beside its own, as `#[derive(Activity, gdpr::Activity)]` does
+help: the following other types implement trait `Under<R>`
+  --> tests/regime-fail/missing_facts.rs:26:25
+   |
+26 |     #[derive(Recipient, ledger::Recipient)]
+   |                         ^^^^^^^^^^^^^^^^^ `Hosting`
+...
+31 |     #[derive(Activity, ledger::Activity)]
+   |                        ^^^^^^^^^^^^^^^^ `Teaching`
+...
+39 |     #[derive(PersonalData, ledger::Category)]
+   |                            ^^^^^^^^^^^^^^^^ `Invoice`
+   = note: required for `TaxRecords` to implement `UnderAll<(Ledger, Audit)>`
+   = note: required for `TaxRecords` to implement `HoldUnder<(Ledger, Audit)>`
+   = note: required for `(Invoice, ())` to implement `CategoriesUnder<(Ledger, Audit)>`
+note: required by a bound in `InventoryBuilder::<R, Cx>::entity`
+  --> src/personal/inventory/mod.rs
+   |
+   | impl<R: Regimes, Cx: ScopeContext> InventoryBuilder<R, Cx> {
+...
+   |     pub fn entity<E: ScopedIn<Cx>>(mut self) -> Self
+   |     where
+   |         <E as EntityPersonal>::Categories: CategoriesUnder<R>,
+   |                                            ^^^^^^^^^^^^^^^^^^ required by this bound in `InventoryBuilder::<R, Cx>::entity`
+   = note: this error originates in the derive macro `ledger::Recipient` which comes from the expansion of the derive macro `ledger::Category` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `TaxRecords` declares no facts of the regime `Audit`
+  --> tests/regime-fail/missing_facts.rs:80:49
+   |
+80 |     let _ = Inventory::<(Ledger, Audit)>::new().entity::<invoice::Entity>();
+   |                                                 ^^^^^^ an inventory applying `Audit` takes only declarations declaring its facts
+   |
+help: the trait `Under<Audit>` is not implemented for `TaxRecords`
+  --> tests/regime-fail/missing_facts.rs:37:5
+   |
+37 |     pub struct TaxRecords;
+   |     ^^^^^^^^^^^^^^^^^^^^^
+   = note: a declaration declares a regime's facts through the regime's derive beside its own, as `#[derive(Activity, gdpr::Activity)]` does
+help: the following other types implement trait `Under<R>`
+  --> tests/regime-fail/missing_facts.rs:49:1
+   |
+49 | impl Under<Audit> for privacy::Hosting {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Hosting`
+...
+55 | impl Under<Audit> for privacy::Invoice {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Invoice`
+   = note: required for `TaxRecords` to implement `UnderAll<(Ledger, Audit)>`
+   = note: required for `TaxRecords` to implement `HoldUnder<(Ledger, Audit)>`
+   = note: required for `(Invoice, ())` to implement `CategoriesUnder<(Ledger, Audit)>`
+note: required by a bound in `InventoryBuilder::<R, Cx>::entity`
+  --> src/personal/inventory/mod.rs
+   |
+   | impl<R: Regimes, Cx: ScopeContext> InventoryBuilder<R, Cx> {
+...
+   |     pub fn entity<E: ScopedIn<Cx>>(mut self) -> Self
+   |     where
+   |         <E as EntityPersonal>::Categories: CategoriesUnder<R>,
+   |                                            ^^^^^^^^^^^^^^^^^^ required by this bound in `InventoryBuilder::<R, Cx>::entity`
+
+error[E0277]: `TaxRecords` is not a hold declaring the facts of every regime of `(Ledger,)`
+  --> tests/regime-fail/missing_facts.rs:81:70
+   |
+81 |     let _ = Inventory::<(Ledger,)>::new().evidence(Period::Years(3), privacy::TaxRecords);
+   |                                           --------                   ^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |                                           |
+   |                                           required by a bound introduced by this call
+   |
+help: the trait `Under<Ledger>` is not implemented for `TaxRecords`
+  --> tests/regime-fail/missing_facts.rs:37:5
+   |
+37 |     pub struct TaxRecords;
+   |     ^^^^^^^^^^^^^^^^^^^^^
+   = note: the evidence's hold is a `HoldDef`, or a type deriving `Hold` and each regime's own hold derive
+help: the following other types implement trait `Under<R>`
+  --> tests/regime-fail/missing_facts.rs:26:25
+   |
+26 |     #[derive(Recipient, ledger::Recipient)]
+   |                         ^^^^^^^^^^^^^^^^^ `Hosting`
+...
+31 |     #[derive(Activity, ledger::Activity)]
+   |                        ^^^^^^^^^^^^^^^^ `Teaching`
+...
+39 |     #[derive(PersonalData, ledger::Category)]
+   |                            ^^^^^^^^^^^^^^^^ `Invoice`
+   = note: required for `TaxRecords` to implement `UnderAll<(Ledger,)>`
+   = note: required for `TaxRecords` to implement `IntoHoldDef<(Ledger,)>`
+note: required by a bound in `InventoryBuilder::<R, Cx>::evidence`
+  --> src/personal/inventory/mod.rs
+   |
+   | impl<R: Regimes, Cx: ScopeContext> InventoryBuilder<R, Cx> {
+...
+   |     pub fn evidence(mut self, retain: Period, hold: impl IntoHoldDef<R>) -> Self {
+   |                                                          ^^^^^^^^^^^^^^ required by this bound in `InventoryBuilder::<R, Cx>::evidence`
+   = note: this error originates in the derive macro `ledger::Recipient` which comes from the expansion of the derive macro `ledger::Category` (in Nightly builds, run with -Z macro-backtrace for more info)

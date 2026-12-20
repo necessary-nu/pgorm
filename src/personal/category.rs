@@ -317,3 +317,25 @@ impl CategoryDef {
         }
     }
 }
+
+#[cfg(feature = "with-json")]
+impl CategoryDef {
+    /// Visit the category, each activity processing it and their
+    /// recipients, and its hold, with their facts: a classified category
+    /// carries no regime's facts and visits nothing.
+    pub(crate) fn visit_facts(
+        &mut self,
+        visit: &mut dyn FnMut(super::regime::Kind, &str, &mut RegimeFacts),
+    ) {
+        if !self.personal {
+            return;
+        }
+        visit(super::regime::Kind::Category, &self.name, &mut self.facts);
+        for activity in &mut self.activities {
+            activity.visit_facts(visit);
+        }
+        if let Some(hold) = &mut self.hold {
+            hold.visit_facts(visit);
+        }
+    }
+}

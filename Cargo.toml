@@ -17,6 +17,8 @@ members = [
   "crates/pgorm-query-derive-internals",
   "crates/pgorm-sql-check",
   "crates/pgorm-sql-macro",
+  "crates/pgorm-test-regime",
+  "crates/pgorm-test-regime-derive",
   "crates/pgorm-test-support",
 ]
 
@@ -195,6 +197,10 @@ pgorm-test-support = { path = "crates/pgorm-test-support" }
 # (docs/guide), and the crates whose chapters run their own examples.
 pgorm-guide-support = { path = "crates/pgorm-guide-support" }
 pgorm-codegen = { path = "crates/pgorm-codegen" }
+# A regime written as a crate other than pgorm writes one, its derives, checks
+# and report, which the regimes' suites and compile-fail snapshots apply
+# (tests/personal_regime_tests.rs, tests/regime-fail/).
+pgorm-test-regime = { path = "crates/pgorm-test-regime" }
 
 [features]
 # Experimental native execution in the existing driver and pool.

@@ -59,3 +59,13 @@ impl HoldDef {
         note(refusals, check::name(NameOf::Hold, &self.name));
     }
 }
+
+#[cfg(feature = "with-json")]
+impl HoldDef {
+    pub(crate) fn visit_facts(
+        &mut self,
+        visit: &mut dyn FnMut(super::regime::Kind, &str, &mut RegimeFacts),
+    ) {
+        visit(super::regime::Kind::Hold, &self.name, &mut self.facts);
+    }
+}

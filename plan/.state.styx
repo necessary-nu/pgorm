@@ -3756,6 +3756,25 @@ impl_evidence (
         {id pgorm:def:personal.inventory, version 0}
         {id pgorm:req:personal.completeness, version 0}
     )}
+    {id personal-data.regimes, covered_rules (
+        pgorm:def:personal.regime
+        pgorm:def:personal.regime-facts
+        pgorm:def:personal.regime-reports
+        pgorm:req:personal.regime-checks
+        pgorm:sem:personal.regimes-several
+    ), covered_claims (
+        {impl_name main, rule pgorm:def:personal.regime}
+        {impl_name main, rule pgorm:def:personal.regime-facts}
+        {impl_name main, rule pgorm:def:personal.regime-reports}
+        {impl_name main, rule pgorm:req:personal.regime-checks}
+        {impl_name main, rule pgorm:sem:personal.regimes-several}
+    ), rule_versions_seen (
+        {id pgorm:def:personal.regime, version 0}
+        {id pgorm:def:personal.regime-facts, version 0}
+        {id pgorm:def:personal.regime-reports, version 0}
+        {id pgorm:req:personal.regime-checks, version 0}
+        {id pgorm:sem:personal.regimes-several, version 0}
+    )}
     {id pipeline-model-read-casts, covered_rules (
         pgorm:def:exec.verify
         pgorm:sem:pipeline.terminal

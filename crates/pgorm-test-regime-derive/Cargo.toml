@@ -1,0 +1,33 @@
+[package]
+autotests = false
+name = "pgorm-test-regime-derive"
+version = "0.2.0"
+authors = []
+edition = "2024"
+description = "The derives of pgorm-test-regime, which add its facts to a recipient, an activity, a personal category and a hold"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+proc-macro = true
+
+# Every integration suite is a module of tests/it.rs, which links them as
+# one binary.
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+[dependencies]
+syn = { version = "3", default-features = false, features = ["parsing", "proc-macro", "derive", "printing"] }
+quote = { version = "1.0.47", default-features = false }
+proc-macro2 = { version = "1.0.107", default-features = false }
+
+# The derives expand to paths into pgorm-test-regime, which re-exports them,
+# so their suite applies them through it.
+[dev-dependencies]
+pgorm = { path = "../..", features = ["macros", "with-json"] }
+pgorm-test-regime = { path = "../pgorm-test-regime" }
+
+[lints.rust]
+dead_code = "deny"
+unused_variables = "deny"

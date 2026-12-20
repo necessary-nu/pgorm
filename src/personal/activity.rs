@@ -204,3 +204,16 @@ impl ActivityDef {
         }
     }
 }
+
+#[cfg(feature = "with-json")]
+impl ActivityDef {
+    pub(crate) fn visit_facts(
+        &mut self,
+        visit: &mut dyn FnMut(super::regime::Kind, &str, &mut RegimeFacts),
+    ) {
+        visit(super::regime::Kind::Activity, &self.name, &mut self.facts);
+        for recipient in &mut self.recipients {
+            recipient.visit_facts(visit);
+        }
+    }
+}

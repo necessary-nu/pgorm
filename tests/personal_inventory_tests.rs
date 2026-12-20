@@ -7,9 +7,9 @@
 use pgorm::{
     ColumnPairs, ColumnTypeExt, Error, RelationDef, TableColumn, TableShape,
     personal::{
-        ActivityDef, CategoryDef, Classification, ClassificationDef, Erase, FunctionSecurity, Gap,
-        Gate, Hold, HoldDef, Inventory, InventoryBuilder, Link, Period, PersonalError, Regimes,
-        Retain, SubjectDef,
+        ActivityDef, CategoryDef, Classification, ClassificationDef, Declaration, Erase,
+        FunctionSecurity, Gap, Gate, Hold, HoldDef, Inventory, InventoryBuilder, Link, Period,
+        PersonalError, Regime, RegimeFacts, Regimes, Retain, SubjectDef,
     },
     pgorm_query::{ColumnType, ForeignKeyAction, Name, StringLen},
     tests_cfg::scoped::{self, CompanyId, Member},
@@ -445,8 +445,14 @@ fn an_inventory_collects_what_its_tables_declare() -> Result<(), String> {
 /// A regime refusing every inventory, for `build()` to give its refusal.
 struct Refusing;
 
-impl Regimes for Refusing {
-    fn check<Cx: pgorm::ScopeContext>(inventory: &Inventory<Self, Cx>) -> Vec<String> {
+impl Regime for Refusing {
+    const NAME: &'static str = "refusing";
+
+    fn refusals(_: Declaration<'_>, _: &str) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn check<R: Regimes, Cx: pgorm::ScopeContext>(inventory: &Inventory<R, Cx>) -> Vec<String> {
         vec![format!(
             "refusing: an inventory of {} tables",
             inventory.tables().len()
@@ -874,8 +880,16 @@ fn build_refuses_what_could_not_run_safely() -> Result<(), String> {
             },
             Case {
                 what: "a regime's refusal",
-                refused: refused(chosen(Inventory::<Refusing>::new().shape(contact()))),
-                expected: vec!["refusing: an inventory of 1 tables"],
+                refused: refused(
+                    Inventory::<(Refusing,)>::new()
+                        .functions(FunctionSecurity::Invoker)
+                        .evidence(
+                            Period::Years(3),
+                            HoldDef::new("consent_records")
+                                .with_facts(RegimeFacts::new().with("refusing", "{}")),
+                        ),
+                ),
+                expected: vec!["under the regime `refusing`: refusing: an inventory of 0 tables"],
             },
         ]
     }
