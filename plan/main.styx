@@ -15025,6 +15025,14 @@ children (
                 title "A request is driven from the task that receives it rather than handed on to a separate connection task, so each call into the addon takes fewer hand-offs (napi.transaction-cost: four per request, 188 µs of a transaction spent on the runtime's threads)"
                 kind @perf
                 deps (napi.transaction-cost)
+                log (
+                    {
+                        at 2026-12-20T15:52:54.572075Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {

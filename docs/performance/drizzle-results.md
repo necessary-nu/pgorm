@@ -624,6 +624,59 @@ a savepoint still sends its `START TRANSACTION` alone, so it saves the
 crossing but not the round trip: 47.3 µs of CPU (18 of 20). The scalar did
 not move (−1.0 µs, 11 of 20).
 
+#### A call's hand-offs, counted
+
+What is left of a call's cost was traced by how often the process's threads
+are switched out, from the context switches `getrusage` counts, which Node.js
+reads with `process.resourceUsage()`. On this macOS the voluntary count stays
+at zero and every switch is counted as involuntary. A probe ran `pg` and the release addon at this
+change in one process, over 6 interleaved rounds of 2,000 operations. It ran
+three times with the addon's runtime at its default of 18 workers, and three
+times with one (`TOKIO_WORKER_THREADS=1`), alternating, at one-minute loads
+of 18 to 20. Each figure is pgorm's excess over `pg` in the same process,
+the mean of the three runs:
+
+| Workload | switches per op, 18 workers | 1 worker | CPU µs per op, 18 workers | 1 worker |
+| --- | ---: | ---: | ---: | ---: |
+| a scalar | 4.38 | 3.44 | 44.6 | 34.4 |
+| a transaction of one scalar | 6.57 | 4.85 | 54.5 | 42.2 |
+
+`pg` itself switched 2.3 times per scalar and 6.8 times per transaction.
+
+- **About one switch per call is a hand-off between workers.** With several
+  workers, the request's task, the driver's connection task and the reactor
+  that sees the socket's readiness can each run on a different thread, and
+  each move wakes one. With one worker the three share a thread, and a call
+  makes 0.9 fewer switches and costs about 10 µs less CPU. Driving the
+  request from the task that receives it can save at most that, since the
+  hand-off between two tasks on one worker is a switch of tasks, not of
+  threads.
+- **The other three are the crossing itself.** With one worker, a scalar
+  still switches 3.4 times more than `pg`. The JavaScript thread wakes a
+  runtime thread, which waits on the socket, and the runtime wakes the
+  JavaScript thread to settle the promise. `pg` waits on the socket from the
+  JavaScript thread alone. Only a connection whose socket the JavaScript
+  thread's own event loop polls would take those out, and that is a different
+  driver, not a change to this one.
+
+Driving the connection from the request's task was not done. The connection
+task is what keeps a connection's guarantees when no request is waiting on
+it. It flushes the `ROLLBACK` a dropped transaction queues as the connection
+goes back to its pool, rather than holding the transaction's locks until the
+next borrower's first request (`conn.tx.guard`). It reads notices and
+parameter changes between requests, and keeps a COPY's data flowing while its
+caller writes. It also answers pipelined requests in the order they were
+sent, and a request dropped mid-answer leaves it to discard the rest. A
+request's task polling the socket beside it would need both to share the
+socket's readiness registration, which holds one waker for each direction, so
+the task that polled second could miss its wake and stall. Sharing it soundly
+means rebuilding the driver's connection around a lock that hands that
+registration from one poller to the next, and the most it could save here is
+about 10 µs a call. Running the runtime with fewer workers would take much
+of that 10 µs with no change to the driver. It would also put every pool's
+row decoding on fewer threads, and its effect under concurrent load has not
+been measured, so the default is unchanged.
+
 ### Other costs
 
 - **JSON**, the largest per-value cost. A small `jsonb` document adds
