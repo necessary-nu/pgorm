@@ -20,7 +20,7 @@ import { verify } from "./raw.js";
 import { COPY, CopyRunner } from "./copy.js";
 import { ConstructionError } from "./errors.js";
 import { Listener, LISTENER, listenerOptions, notifyJob } from "./listen.js";
-import { abortable, JOB, knownOptions, LATE, native, queryOptions, records, RUN, scoped, signalOf, TRUSTED } from "./operations.js";
+import { abortable, JOB, knownOptions, LATE, native, queryOptions, records, release, RUN, scoped, signalOf, TRUSTED } from "./operations.js";
 import { retried } from "./retry.js";
 import { hooked } from "./hooks.js";
 import { RowStream } from "./streams.js";
@@ -222,9 +222,8 @@ export let poolHandle;
 /**
  * A stream `open` opens on a connection `pool` lends it alone, and the
  * stream's release of that connection once it has let it go. The pull that
- * reports the end has put the connection back in its slot, so
- * `connectionCloseNow` returns it to the pool on this thread, with nothing
- * to wait for; only a connection something still holds is waited for.
+ * reports the end has put the connection back in its slot, so its release
+ * waits on nothing.
  * [spec:pgorm:req:bindings.streams+3]
  *
  * @param {Pool} pool
@@ -235,7 +234,7 @@ export let poolHandle;
 export async function lentStream(pool, token, open) {
   const lent = await native.poolAcquire(poolHandle(pool), token);
   try {
-    return [await open(lent), () => (native.connectionCloseNow(lent) ? undefined : native.connectionClose(lent))];
+    return [await open(lent), () => release(lent)];
   } catch (error) {
     await native.connectionClose(lent);
     throw error;
@@ -586,12 +585,13 @@ export class Connection extends Queryable {
 
   /**
    * Return the connection to its pool — or, if a transaction or stream still
-   * holds it, end that and discard it — and resolve once it is released.
+   * holds it, end that and discard it — and resolve once it is released, an
+   * idle one without waiting on the addon.
    *
    * @returns {Promise<void>}
    */
   async close() {
-    await native.connectionClose(this.#native);
+    await release(this.#native);
   }
 
   /**

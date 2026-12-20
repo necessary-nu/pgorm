@@ -412,8 +412,14 @@ class Connection(RowCopies, RawStatements):
         """
         await self._native.notify(channel, payload)
 
+    # [spec:pgorm:req:bindings.connections+5]
     async def close(self) -> None:
-        await self._native.close()
+        """Return the connection to its pool, or, while an operation, a
+        transaction or a stream holds it, end that and discard the connection.
+        An idle connection goes back at once, with nothing awaited; one still
+        held is waited for until it is released."""
+        if not self._native.close_now():
+            await self._native.close()
 
     async def discard(self) -> None:
         """Close the connection and discard it rather than return it to its
