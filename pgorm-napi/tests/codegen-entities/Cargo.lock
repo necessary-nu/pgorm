@@ -1208,7 +1208,6 @@ dependencies = [
  "async-trait",
  "bytes",
  "deadpool",
- "futures-util",
  "pgorm-driver",
  "serde",
  "tokio",

@@ -1,7 +1,7 @@
 // This code must compile even without the async_trait crate
 // See: https://github.com/bikeshedder/deadpool/issues/323
 
-use futures_util::{Stream, StreamExt};
+use futures::{Stream, StreamExt};
 use pgorm_driver::types::ToSql;
 use pgorm_pool::{GenericClient, pgorm_driver::Row};
 use std::future::Future;

@@ -3,6 +3,7 @@ pub mod features;
 pub mod runtime;
 pub mod setup;
 pub mod statements;
+pub mod wire;
 
 use pgorm::DatabasePool;
 

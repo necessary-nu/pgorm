@@ -2,7 +2,7 @@
 #![cfg(feature = "turso")]
 
 use pgorm_driver::{
-    Client, Error, IsolationLevel, TursoCommitError, TursoDatabase, error::SqlState, types::Type,
+    Client, CommitError, Error, IsolationLevel, TursoDatabase, error::SqlState, types::Type,
 };
 use std::time::Duration;
 use tokio::{task::JoinHandle, time::timeout};
@@ -79,8 +79,8 @@ async fn aborted_commits_preserve_the_native_refusal() {
             .unwrap_err();
         assert_eq!(duplicate.code(), Some(&SqlState::UNIQUE_VIOLATION));
         let refusal = if checked {
-            match tx.commit_checked_turso().await {
-                Err(TursoCommitError::Aborted {
+            match tx.commit_checked().await {
+                Err(CommitError::Aborted {
                     refusal,
                     rollback: None,
                 }) => refusal,

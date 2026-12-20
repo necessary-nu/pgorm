@@ -373,6 +373,7 @@ enum Kind {
     #[cfg(feature = "runtime")]
     Connect,
     Timeout,
+    RolledBack,
     #[cfg(feature = "turso")]
     TursoWorker,
     TursoUnsupported(&'static str),
@@ -425,6 +426,9 @@ impl fmt::Display for Error {
             #[cfg(feature = "runtime")]
             Kind::Connect => fmt.write_str("error connecting to server"),
             Kind::Timeout => fmt.write_str("timeout waiting for server"),
+            Kind::RolledBack => fmt.write_str(
+                "the server answered COMMIT with ROLLBACK: a statement that failed inside the transaction had aborted it",
+            ),
             #[cfg(feature = "turso")]
             Kind::TursoWorker => fmt.write_str("native Turso worker failed"),
             Kind::TursoUnsupported(operation) => {
@@ -507,6 +511,12 @@ impl Error {
 
     pub(crate) fn unexpected_message() -> Error {
         Error::new(Kind::UnexpectedMessage, None)
+    }
+
+    /// The server answered a `COMMIT` with the command tag `ROLLBACK`, having
+    /// rolled back a transaction a failed statement aborted.
+    pub(crate) fn rolled_back() -> Error {
+        Error::new(Kind::RolledBack, None)
     }
 
     #[allow(clippy::needless_pass_by_value)]

@@ -282,7 +282,7 @@ statement has failed in, until it rolls back.
 
 Catching a failed statement's error inside the closure does not undo what the
 failure did to the transaction. PostgreSQL has aborted it, and answers its
-`COMMIT` by rolling it back. pgorm asks before it commits, so a closure that
+`COMMIT` by rolling it back, which pgorm reads in the `COMMIT`'s answer, so a closure that
 returns `Ok` after catching such an error does not get its value back: the
 transaction comes back as
 `Connection(`[`Error::TransactionAborted`](crate::Error::TransactionAborted)`)`,
@@ -294,7 +294,7 @@ rolled back, nothing it wrote kept:
 # async fn main() -> Result<(), Box<dyn std::error::Error>> {
 # let scratch = pgorm_guide_support::Scratch::bakery("transactions_aborted").await;
 # let pool = scratch.pool.clone();
-use pgorm::{PostgresError, SqlState, TransactionError, entity::prelude::*};
+use pgorm::{TransactionError, entity::prelude::*};
 
 let placed_at: DateTimeWithTimeZone = "2026-11-04T10:00:00Z".parse()?;
 let mut db = pool.get().await?;
@@ -324,10 +324,9 @@ let outcome = db
 
 match outcome {
     Err(TransactionError::Connection(error @ Error::TransactionAborted(_))) => {
-        let refusal = std::error::Error::source(&error)
-            .and_then(|source| source.downcast_ref::<PostgresError>())
-            .and_then(PostgresError::code);
-        assert_eq!(refusal, Some(&SqlState::IN_FAILED_SQL_TRANSACTION));
+        // The source says how pgorm learned it: here, the server's answer.
+        let source = std::error::Error::source(&error).map(ToString::to_string);
+        assert!(source.is_some_and(|text| text.contains("answered COMMIT with ROLLBACK")));
     }
     other => panic!("expected the aborted transaction's rollback, got {other:?}"),
 }
@@ -347,11 +346,12 @@ transaction's closure, which then rolls back too. Put the statement that may
 fail in a savepoint of its own, as above, and handle its error outside the
 savepoint's closure.
 
-Asking costs a transaction's `COMMIT` nothing: it travels as `SELECT; COMMIT`
-in one round trip, and an aborted transaction refuses the empty `SELECT`,
-which skips the `COMMIT`. A savepoint's `RELEASE` takes one more round trip,
-since the `SELECT` goes ahead of it on its own. Both statements show in the
-server's statement log.
+Learning it costs nothing: PostgreSQL answers the `COMMIT` of an aborted
+transaction with the command tag `ROLLBACK`, which pgorm reads, and an aborted
+savepoint refuses its `RELEASE`, after which pgorm rolls it back to. No
+statement goes ahead of either to ask. The `TransactionAborted`'s source says
+which of the two it was: the driver's report of the `ROLLBACK` tag, or the
+server's `25P02` refusal of the `RELEASE`.
 
 The conversion keeps what each variant says. `Transaction(e)` becomes `e`,
 and `Connection(e)`, a `SAVEPOINT` or `RELEASE` that failed, becomes its

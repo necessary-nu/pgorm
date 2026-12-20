@@ -156,7 +156,7 @@ statement has failed in, until it rolls back.
 
 Catching a failed statement's error inside the callback does not undo what
 the failure did to the transaction. PostgreSQL has aborted it, and answers its
-`COMMIT` by rolling it back. pgorm asks before it commits, so a callback that
+`COMMIT` by rolling it back, which pgorm reads in the `COMMIT`'s answer, so a callback that
 returns after catching such an error does not resolve `transaction`: it
 rejects with a `DatabaseError` whose `sqlstate` is `25P02`, saying the
 transaction was rolled back, with nothing it wrote kept:

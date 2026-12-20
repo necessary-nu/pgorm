@@ -33,7 +33,7 @@ rule_versions (
     {id pgorm:def:entity.traits.from-query-result, version 6}
     {id pgorm:def:entity.traits.model, version 4}
     {id pgorm:def:entity.traits.primary-key, version 9}
-    {id pgorm:def:error.model, version 16}
+    {id pgorm:def:error.model, version 17}
     {id pgorm:def:error.model.runtime, version 3}
     {id pgorm:def:exec.crud, version 3}
     {id pgorm:def:exec.crud.exec-result, version 1}
@@ -588,7 +588,7 @@ rule_versions (
     {id pgorm:sem:conn.pool.multi, version 5}
     {id pgorm:sem:conn.pool.recycle, version 2}
     {id pgorm:sem:conn.pool.statement-cache, version 6}
-    {id pgorm:sem:conn.tx.aborted, version 2}
+    {id pgorm:sem:conn.tx.aborted, version 3}
     {id pgorm:sem:conn.tx.closure, version 7}
     {id pgorm:sem:conn.tx.compose, version 0}
     {id pgorm:sem:conn.tx.guard, version 6}
@@ -2120,6 +2120,7 @@ assertions (
     {id view-check-rule-callers, kind @complete, author "brendan@necessary.nu", at 2026-11-01T14:08:08.366707Z}
     {id window-frame-bounds, kind @complete, author "brendan@necessary.nu", at 2026-09-15T17:28:37.183269Z}
     {id napi.read-only-start, kind @complete, author "brendan@necessary.nu", at 2026-12-19T21:44:01.387187Z}
+    {id napi.commit-tag, kind @doing, author "brendan@necessary.nu", at 2026-12-19T22:00:53.422752Z}
 )
 
 impl_evidence (

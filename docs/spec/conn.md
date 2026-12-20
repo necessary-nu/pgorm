@@ -996,41 +996,41 @@ connection handles plus the `Connection` / `Transact` surface;
 > `TransactionError::RollbackFailed` means: the connection's state is
 > unknown, and it is to be discarded.
 
-> [spec:pgorm:sem:conn.tx.aborted+2]
+> [spec:pgorm:sem:conn.tx.aborted+3]
 > A transaction whose closure returned `Ok` MUST NOT be reported as committed
 > when PostgreSQL rolled it back. A statement that fails inside a transaction
 > aborts it, and PostgreSQL refuses every later statement with SQLSTATE `25P02`
 > (`in_failed_sql_transaction`) until the transaction ends. A closure that
 > catches the failed statement's error and returns `Ok` all the same leads to a
 > `COMMIT`, which PostgreSQL answers with the `ROLLBACK` command tag and no
-> error, and pgorm-driver reads no command tag. So `pgorm_pool`'s
-> `Transaction::commit` asks first. It sends `SELECT; COMMIT` as one simple
-> query: the empty `SELECT` is refused in an aborted transaction, and its
-> refusal skips the `COMMIT` sent with it. A failure that came before the
-> `SELECT` completed is the transaction's abort: the transaction is rolled
-> back, the `ROLLBACK` awaited, and the commit fails with
-> `CommitError::Aborted { refusal, rollback }`. A failure after it is the
-> `COMMIT`'s own, which ends the transaction: `CommitError::Failed`. Either way
-> a transaction the server has ended is given up without the `ROLLBACK` its
-> drop would queue. A savepoint is asked a round trip ahead of its `RELEASE`,
-> with a `SELECT` alone: an aborted savepoint refuses the `RELEASE` too, but
-> the `RELEASE` consumes the handle a `ROLLBACK TO` would be sent through. On
-> the refusal the savepoint is rolled back to, so the transaction it is nested
-> in carries on. A transaction's `COMMIT` therefore costs no round trip more
-> than before, a savepoint's `RELEASE` one, and the empty `SELECT` appears in
-> the server's statement log and statistics beside them.
+> error. pgorm-driver's `Transaction::commit_checked`, which `pgorm_pool`'s
+> `Transaction::commit` is, reads that tag: it sends `COMMIT` alone, and a
+> `ROLLBACK` tag is the transaction's abort, `CommitError::Aborted { refusal,
+> rollback: None }`, its `refusal` the driver's report that the server
+> answered `COMMIT` with `ROLLBACK`. The server has ended the transaction, so
+> nothing is left to roll back. A `COMMIT` that fails is the `COMMIT`'s own
+> failure, which ends the transaction too: `CommitError::Failed`. A savepoint
+> sends its `RELEASE` alone, which an aborted savepoint refuses: the server's
+> refusal is the savepoint's abort, and the savepoint is rolled back to through
+> the same handle, the `ROLLBACK TO` awaited, so the transaction it is nested
+> in carries on: `CommitError::Aborted { refusal, rollback }`. A `RELEASE` that
+> fails without the server's answer is `CommitError::Failed`. Either way a
+> transaction the server has ended is given up without the `ROLLBACK` its drop
+> would queue. No statement is sent to ask, so a commit costs its `COMMIT` or
+> `RELEASE` and nothing more, and an aborted savepoint its `ROLLBACK TO`
+> besides.
 >
 > Native execution checks Turso's transaction state inside the same serialized
 > operation that commits or rolls back. An aborted state yields the native
 > connection's actual refusal and an awaited rollback, including rollback to
 > a nested savepoint. The driver and pool preserve the same aborted/error
-> distinction and any rollback failure without using PostgreSQL's wire probe.
+> distinction and any rollback failure, through the same `commit_checked`.
 > A healthy native commit requires no additional SQL health probe.
 >
 > pgorm reports an aborted transaction as
 > `TransactionError::Connection(Error::TransactionAborted(refusal))`: under
-> `Connection` because its `COMMIT` is what failed, holding the server's
-> refusal as its `source()`. Its connection is in a known state, idle or back
+> `Connection` because its `COMMIT` is what failed, holding the `refusal` as
+> its `source()`. Its connection is in a known state, idle or back
 > inside the enclosing transaction, so it need not be discarded. It is not
 > retryable (`conn.tx.retry`): the closure caught the statement that aborted
 > it and chose not to return the error, and a replay would run the same

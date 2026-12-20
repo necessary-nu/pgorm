@@ -245,7 +245,7 @@ until its block ends.
 
 Catching a failed statement's error inside the block does not undo what the
 failure did to the transaction. PostgreSQL has aborted it, and answers its
-`COMMIT` by rolling it back. pgorm asks before it commits, so a block that
+`COMMIT` by rolling it back, which pgorm reads in the `COMMIT`'s answer, so a block that
 exits normally after catching such an error raises from its exit: a
 `DatabaseError` whose `sqlstate` is `25P02`, saying the transaction was rolled
 back, with nothing it wrote kept:

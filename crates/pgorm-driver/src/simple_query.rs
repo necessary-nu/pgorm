@@ -61,6 +61,26 @@ pub async fn batch_execute(client: &InnerClient, query: &str) -> Result<(), Erro
     }
 }
 
+/// Run `query`, one statement, through the simple query protocol, and return
+/// the command tag its completion carries.
+pub async fn command_tag(client: &InnerClient, query: &str) -> Result<String, Error> {
+    debug!("executing statement batch: {query}");
+
+    let buf = encode(client, query)?;
+    let mut responses = client.send(RequestMessages::Single(FrontendMessage::Raw(buf)))?;
+
+    let mut tag = None;
+    loop {
+        match responses.next().await? {
+            Message::ReadyForQuery(_) => return tag.ok_or_else(Error::unexpected_message),
+            Message::CommandComplete(body) => {
+                tag = Some(body.tag().map_err(Error::parse)?.to_owned());
+            }
+            _ => return Err(Error::unexpected_message()),
+        }
+    }
+}
+
 fn encode(client: &InnerClient, query: &str) -> Result<Bytes, Error> {
     client.with_buf(|buf| {
         frontend::query(query, buf).map_err(Error::encode)?;

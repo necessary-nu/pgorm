@@ -8,16 +8,81 @@ use crate::tls::TlsConnect;
 use crate::types::{BorrowToSql, ToSql, Type};
 use crate::{
     CancelToken, Client, CopyInSink, Error, Portal, Row, SimpleQueryMessage, Statement,
-    ToStatement, bind, query, slice_iter,
+    ToStatement, bind, query, simple_query, slice_iter,
 };
 use bytes::Buf;
 use futures_util::TryStreamExt;
+use std::{error::Error as StdError, fmt};
 use tokio::io::{AsyncRead, AsyncWrite};
 
 #[cfg(feature = "turso")]
 mod turso;
+
+/// Why [`Transaction::commit_checked`] could not confirm a commit.
+///
+/// A transaction a failed statement had aborted is distinct from a `COMMIT`
+/// that failed, and a failed rollback travels beside the abort.
+// [spec:pgorm:sem:conn.tx.aborted+3]
+// [spec:pgorm:sem:turso.transactions]
+#[derive(Debug)]
+pub enum CommitError {
+    /// The `COMMIT` or `RELEASE` failed, or the connection broke before the
+    /// server answered. PostgreSQL ends a transaction whose `COMMIT` fails,
+    /// so nothing is left to roll back. A native connection with an unknown
+    /// outcome is closed.
+    Failed(Error),
+    /// A statement that failed inside the transaction had aborted it, so it
+    /// could only roll back, and was rolled back (a savepoint rolled back
+    /// to): nothing in it committed.
+    Aborted {
+        /// How the abort was learned: the server answering `COMMIT` with the
+        /// command tag `ROLLBACK`, or refusing a savepoint's `RELEASE`, or a
+        /// native connection's refusal in its aborted state.
+        refusal: Error,
+        /// What the `ROLLBACK TO` or native rollback that followed failed
+        /// with, if it failed.
+        rollback: Option<Error>,
+    },
+}
+
+impl fmt::Display for CommitError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Failed(error) => write!(f, "{error}"),
+            Self::Aborted { rollback: None, .. } => f.write_str(
+                "a statement that failed inside the transaction had aborted it, so it was rolled back",
+            ),
+            Self::Aborted {
+                rollback: Some(rollback),
+                ..
+            } => write!(
+                f,
+                "a statement that failed inside the transaction had aborted it, and its ROLLBACK failed: {rollback}"
+            ),
+        }
+    }
+}
+
+impl StdError for CommitError {
+    fn source(&self) -> Option<&(dyn StdError + 'static)> {
+        match self {
+            Self::Failed(error) | Self::Aborted { refusal: error, .. } => Some(error),
+        }
+    }
+}
+
 #[cfg(feature = "turso")]
-pub use turso::TursoCommitError;
+impl CommitError {
+    pub(crate) fn into_error(self) -> Error {
+        match self {
+            CommitError::Failed(error) => error,
+            CommitError::Aborted { refusal, rollback } => match rollback {
+                Some(rollback) => Error::turso_cleanup(refusal, rollback),
+                None => refusal,
+            },
+        }
+    }
+}
 
 /// A representation of a PostgreSQL database transaction.
 ///
@@ -59,10 +124,7 @@ impl<'a> Transaction<'a> {
     pub async fn commit(mut self) -> Result<(), Error> {
         #[cfg(feature = "turso")]
         if self.client.is_turso() {
-            return self
-                .commit_checked_turso()
-                .await
-                .map_err(TursoCommitError::into_error);
+            return self.commit_checked().await.map_err(CommitError::into_error);
         }
         self.done = true;
         let query = if let Some(sp) = self.savepoint.as_ref() {
@@ -71,6 +133,55 @@ impl<'a> Transaction<'a> {
             "COMMIT".to_string()
         };
         self.client.batch_execute(&query).await
+    }
+
+    /// Consumes the transaction, committing it, or releasing its savepoint,
+    /// and tells one the server rolled back from one it committed.
+    ///
+    /// PostgreSQL answers the `COMMIT` of a transaction a failed statement
+    /// aborted with the command tag `ROLLBACK` and no error, having rolled it
+    /// back: that is [`CommitError::Aborted`], with nothing left to roll back.
+    /// An aborted savepoint refuses its `RELEASE`, and is then rolled back to
+    /// through this handle, so the transaction it is nested in carries on. No
+    /// statement is sent to ask. A native transaction checks its state and
+    /// ends in one serialized operation.
+    // [spec:pgorm:sem:conn.tx.aborted+3]
+    // [spec:pgorm:sem:turso.transactions]
+    pub async fn commit_checked(mut self) -> Result<(), CommitError> {
+        #[cfg(feature = "turso")]
+        if let Some(client) = self.client.inner().native() {
+            self.done = true;
+            return client
+                .commit(
+                    self.savepoint
+                        .as_ref()
+                        .map(|savepoint| savepoint.name.as_str()),
+                )
+                .await;
+        }
+        let Some(savepoint) = self.savepoint.as_ref() else {
+            self.done = true;
+            return match simple_query::command_tag(self.client.inner(), "COMMIT").await {
+                Ok(tag) if tag == "ROLLBACK" => Err(CommitError::Aborted {
+                    refusal: Error::rolled_back(),
+                    rollback: None,
+                }),
+                Ok(_) => Ok(()),
+                Err(error) => Err(CommitError::Failed(error)),
+            };
+        };
+        let release = format!("RELEASE {}", savepoint.name);
+        match self.client.batch_execute(&release).await {
+            Ok(()) => {
+                self.done = true;
+                Ok(())
+            }
+            Err(refusal) if refusal.as_db_error().is_some() => Err(CommitError::Aborted {
+                rollback: self.rollback().await.err(),
+                refusal,
+            }),
+            Err(error) => Err(CommitError::Failed(error)),
+        }
     }
 
     /// Rolls the transaction back, discarding all changes made within it.

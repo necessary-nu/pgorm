@@ -562,6 +562,32 @@ CPU (16 of 20) and 200 µs of p50 (20 of 20) in the new build's favour. So the
 default transaction's difference came from the side's place in the order, and
 the `readOnly` transaction's saving did not.
 
+#### A commit learns of an abort from its own answer
+
+A transaction's commit used to send `SELECT; COMMIT`, and a savepoint's a
+`SELECT` of its own ahead of its `RELEASE`: an aborted transaction refuses the
+empty `SELECT`, which is how pgorm learned it could only roll back. A refused
+`SELECT; COMMIT` was then followed by a `ROLLBACK`. pgorm-driver now reads the
+command tag PostgreSQL answers a `COMMIT` with, `ROLLBACK` for an aborted
+transaction, and takes a savepoint's refused `RELEASE` as its abort, rolling
+it back to. A commit sends `COMMIT` or `RELEASE` alone.
+
+A default transaction's cost did not move, since `SELECT; COMMIT` was
+already one round trip, as `pg` measured. A savepoint and an aborted
+transaction each make one round trip fewer. The same probe compared this
+change with the one before it, over 20 interleaved rounds at one-minute
+loads of 15 to 17:
+
+| Workload | p50 µs, before | after | CPU µs per op, before | after | paired CPU change |
+| --- | ---: | ---: | ---: | ---: | --- |
+| a transaction of one scalar | 761.7 | 747.1 | 316.3 | 316.1 | +5.1 µs (lower in 10 of 20 rounds) |
+| a savepoint of one scalar in a transaction | 1,481.5 | 1,253.8 | 559.1 | 517.4 | −40.7 µs (19 of 20) |
+| a caught failure, then the commit | 1,017.6 | 815.8 | 411.8 | 363.1 | −51.7 µs (20 of 20) |
+
+The savepoint's p50 fell by 216 µs and the aborted transaction's by 211 µs,
+in every round: the `SELECT` ahead of the `RELEASE`, and the `ROLLBACK` after
+a refused `SELECT; COMMIT`, that are no longer sent.
+
 ### Other costs
 
 - **JSON**, the largest per-value cost. A small `jsonb` document adds

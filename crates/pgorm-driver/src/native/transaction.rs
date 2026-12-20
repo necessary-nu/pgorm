@@ -7,7 +7,7 @@ use super::{
         Client, Control, Failure, Operation, finish_statement, install_progress, step_statement,
     },
 };
-use crate::{Error, TursoCommitError};
+use crate::{CommitError, Error};
 use std::sync::Arc;
 use tokio::sync::oneshot;
 use turso_core::Insn;
@@ -16,30 +16,30 @@ use turso_pg::{PgConnection, TransactionState};
 pub(super) struct End {
     commit: bool,
     savepoint: Option<String>,
-    reply: Option<oneshot::Sender<Result<(), TursoCommitError>>>,
+    reply: Option<oneshot::Sender<Result<(), CommitError>>>,
 }
 
 impl End {
     pub(super) fn close(self) {
         if let Some(reply) = self.reply {
-            let _ = reply.send(Err(TursoCommitError::Failed(Error::closed())));
+            let _ = reply.send(Err(CommitError::Failed(Error::closed())));
         }
     }
 }
 
 impl Client {
-    pub(crate) async fn commit(&self, savepoint: Option<&str>) -> Result<(), TursoCommitError> {
+    pub(crate) async fn commit(&self, savepoint: Option<&str>) -> Result<(), CommitError> {
         self.end(true, savepoint).await
     }
 
     pub(crate) async fn rollback(&self, savepoint: Option<&str>) -> Result<(), Error> {
         self.end(false, savepoint)
             .await
-            .map_err(TursoCommitError::into_error)
+            .map_err(CommitError::into_error)
     }
 
-    async fn end(&self, commit: bool, savepoint: Option<&str>) -> Result<(), TursoCommitError> {
-        let mut guard = self.request_guard().map_err(TursoCommitError::Failed)?;
+    async fn end(&self, commit: bool, savepoint: Option<&str>) -> Result<(), CommitError> {
+        let mut guard = self.request_guard().map_err(CommitError::Failed)?;
         guard.operation.transaction_boundary(&self.control);
         if !commit {
             guard.operation.begin_restore();
@@ -58,10 +58,10 @@ impl Client {
             &mut shutdown,
         )
         .await
-        .map_err(TursoCommitError::Failed)?;
+        .map_err(CommitError::Failed)?;
         let result = self.response_raw(response, &mut shutdown).await;
         guard.complete();
-        result.map_err(TursoCommitError::Failed)?
+        result.map_err(CommitError::Failed)?
     }
 
     // [spec:pgorm:sem:turso.cleanup] rollback shares the request FIFO; saturation disposes the connection
@@ -119,7 +119,7 @@ pub(super) fn dispatch(
             if failure.fatal {
                 control.quarantine();
             }
-            TursoCommitError::Failed(failure.error)
+            CommitError::Failed(failure.error)
         })
     };
     // Rollback failure is never safe for another borrower, even when no
@@ -140,14 +140,14 @@ fn aborted(
     savepoint: Option<&str>,
     operation: &Arc<Operation>,
     control: &Control,
-) -> Result<(), TursoCommitError> {
+) -> Result<(), CommitError> {
     // The native frontend refuses preparation in an aborted block, supplying
     // its actual 25P02. Healthy commits do not execute a probing query.
     let refusal = match connection.prepare("SELECT 1") {
         Err(error) => Error::turso(error),
         Ok(_) => {
             control.quarantine();
-            return Err(TursoCommitError::Failed(Error::turso_worker(
+            return Err(CommitError::Failed(Error::turso_worker(
                 std::io::Error::other("native aborted state accepted an ordinary statement"),
             )));
         }
@@ -158,7 +158,7 @@ fn aborted(
             control.quarantine();
             failure.error
         });
-    Err(TursoCommitError::Aborted { refusal, rollback })
+    Err(CommitError::Aborted { refusal, rollback })
 }
 
 fn finish(
