@@ -89,6 +89,13 @@
 //! [`TableShape::check_personal`](crate::TableShape::check_personal) refuses
 //! a shape for what the compile-time checks refuse an entity for, in the
 //! same words.
+//!
+//! No law shapes the declarations. A law's vocabulary is a **regime**, a
+//! crate of its own implementing `Regime`, whose derives add its facts to
+//! recipients, activities, personal categories and holds through `Under`,
+//! and an inventory names the regimes it applies as a type,
+//! `Inventory::<(Gdpr, Ccpa)>`, refusing a declaration lacking one's facts
+//! (with the `with-json` feature).
 
 mod activity;
 mod category;
@@ -104,6 +111,8 @@ mod inventory;
 mod link;
 mod probe;
 mod recipient;
+#[cfg(feature = "with-json")]
+mod regime;
 mod shape;
 mod subject;
 
@@ -125,6 +134,8 @@ pub use probe::SubjectColumn;
 #[doc(hidden)]
 pub use probe::{ClassificationFacts, Clock, ErasureInto, Probe, Probe2, Text, Unprobed};
 pub use recipient::*;
+#[cfg(feature = "with-json")]
+pub use regime::*;
 pub use subject::*;
 
 /// The derives of this module's traits, each sharing its trait's name, and
@@ -172,6 +183,11 @@ pub trait Recipient: 'static {
     /// The name the catalog, the reports and a refusal name it by.
     const NAME: &'static str;
 
+    /// The ISO 3166-1 alpha-2 codes of the countries it receives or holds
+    /// the data in, as written: what a regime's derive reads in a constant
+    /// check of its own facts on the recipient.
+    const COUNTRIES: &'static [&'static str];
+
     /// The declaration as data, as a program building it as it runs would
     /// write it.
     fn def() -> RecipientDef;
@@ -193,7 +209,16 @@ pub trait Activity: ScopeContext + 'static {
     /// Which subjects' data it processes, by their choices.
     const GATE: Gate;
 
-    /// The recipients it discloses the data to, as a tuple of their types.
+    /// The kinds of decision it makes or substantially informs that could
+    /// significantly affect a person, as written.
+    const AUTOMATED_DECISIONS: &'static [&'static str];
+
+    /// What it does with a restricted subject's data.
+    const WHEN_RESTRICTED: WhenRestricted;
+
+    /// The recipients it discloses the data to, as a list of their types,
+    /// `(First, (Second, ()))`, which an inventory's regimes walk
+    /// (`personal.regime-checks`).
     type Recipients;
 
     /// The declaration as data, as a program building it as it runs would
@@ -285,7 +310,9 @@ pub trait DataCategory: 'static {
     note = "a personal category is a unit struct deriving `PersonalData`"
 )]
 pub trait PersonalData: DataCategory {
-    /// The activities processing it, as a tuple of their types.
+    /// The activities processing it, as a list of their types, `(First,
+    /// (Second, ()))`, which an inventory's regimes walk
+    /// (`personal.regime-checks`).
     type Activities;
 
     /// The hold its fields are kept past a subject's erasure for, or `()`.
@@ -297,6 +324,7 @@ pub trait PersonalData: DataCategory {
 /// implements it for every entity.
 // [spec:pgorm:req:personal.no-personal-data]
 // [spec:pgorm:def:personal.gate]
+// [spec:pgorm:req:personal.regime-checks]
 pub trait EntityPersonal {
     /// The table links a subject and holds nothing personal beyond the link:
     /// the program reviewed it.
@@ -304,6 +332,11 @@ pub trait EntityPersonal {
 
     /// The table is gated though none of its categories' activities is.
     const GATED: bool = false;
+
+    /// The personal categories its fields name, each once, as a list of
+    /// their types, `(First, (Second, ()))`, which an inventory's regimes
+    /// walk (`personal.regime-checks`).
+    type Categories;
 }
 
 /// Why declarations of personal or classified data were refused.

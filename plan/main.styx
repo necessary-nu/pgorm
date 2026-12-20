@@ -23865,6 +23865,14 @@ children (
                     )
                 }
                 deps (personal-data.inventory)
+                log (
+                    {
+                        at 2026-12-20T14:59:12.488722Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
+                )
             }
 
             {

@@ -10,9 +10,10 @@ mod tables;
 use std::fmt;
 use std::marker::PhantomData;
 
+use super::regime::Reached;
 use super::{
-    ActivityDef, CategoryDef, ClassificationDef, DEFAULT_LAYER, HoldDef, Period, PersonalError,
-    RecipientDef, SubjectDef,
+    ActivityDef, CategoriesUnder, CategoryDef, ClassificationDef, DEFAULT_LAYER, EntityPersonal,
+    HoldDef, IntoHoldDef, Period, PersonalError, RecipientDef, Regimes, SubjectDef,
 };
 use crate::entity::scope_name;
 use crate::{Error, NoContext, ScopeContext, ScopeId, ScopedIn, TableShape};
@@ -50,24 +51,6 @@ impl Evidence {
     /// The hold they are kept past a subject's erasure for.
     pub fn hold(&self) -> &HoldDef {
         &self.hold
-    }
-}
-
-/// The regimes an inventory applies, as a type: `()` applies none. What a
-/// regime refuses of the whole inventory its `check` gives
-/// [`build`](InventoryBuilder::build), which refuses the inventory with it.
-// [spec:pgorm:def:personal.inventory]
-pub trait Regimes: 'static {
-    /// What the regimes refuse of `inventory`, each refusal naming its
-    /// regime.
-    fn check<Cx: ScopeContext>(inventory: &Inventory<Self, Cx>) -> Vec<String>
-    where
-        Self: Sized;
-}
-
-impl Regimes for () {
-    fn check<Cx: ScopeContext>(_: &Inventory<Self, Cx>) -> Vec<String> {
-        Vec::new()
     }
 }
 
@@ -122,6 +105,7 @@ pub struct Inventory<R = (), Cx = NoContext> {
     restrictable: bool,
     access_record: Option<String>,
     context: Vec<ScopeId>,
+    regimes: Vec<&'static str>,
     marker: PhantomData<fn() -> (R, Cx)>,
 }
 
@@ -141,6 +125,7 @@ impl<R, Cx> fmt::Debug for Inventory<R, Cx> {
             .field("restrictable", &self.restrictable)
             .field("access_record", &self.access_record)
             .field("context", &self.context)
+            .field("regimes", &self.regimes)
             .finish()
     }
 }
@@ -246,6 +231,13 @@ impl<R, Cx> Inventory<R, Cx> {
     pub fn context_scopes(&self) -> &[ScopeId] {
         &self.context
     }
+
+    /// The names of the regimes `R` applies, in the order `R` names them:
+    /// the regimes whose facts its declarations carry, and no other's.
+    // [spec:pgorm:sem:personal.regimes-several]
+    pub fn regimes(&self) -> &[&'static str] {
+        &self.regimes
+    }
 }
 
 /// An inventory being listed: its tables and its choices, until
@@ -277,10 +269,19 @@ impl<R, Cx> fmt::Debug for InventoryBuilder<R, Cx> {
 // [spec:pgorm:def:personal.inventory]
 impl<R: Regimes, Cx: ScopeContext> InventoryBuilder<R, Cx> {
     /// The inventory, holding `E`'s table, which joins only an inventory
-    /// whose context holds its scopes.
+    /// whose context holds its scopes and whose every recipient, activity,
+    /// personal category and hold its personal fields reach declares the
+    /// facts of each regime of `R`, its table's declarations carrying them.
+    // [spec:pgorm:req:personal.regime-checks]
+    // [spec:pgorm:def:personal.regime-facts]
     #[must_use]
-    pub fn entity<E: ScopedIn<Cx>>(mut self) -> Self {
-        self.tables.push(TableShape::of::<E>());
+    pub fn entity<E: ScopedIn<Cx>>(mut self) -> Self
+    where
+        <E as EntityPersonal>::Categories: CategoriesUnder<R>,
+    {
+        let mut shape = TableShape::of::<E>();
+        Reached::of::<R, <E as EntityPersonal>::Categories>().fill(&mut shape);
+        self.tables.push(shape);
         self
     }
 
@@ -303,12 +304,16 @@ impl<R: Regimes, Cx: ScopeContext> InventoryBuilder<R, Cx> {
     }
 
     /// The inventory, keeping its choices and disclosure records for
-    /// `retain` and past a subject's erasure for `hold`. There is no
-    /// default, since the records are personal data themselves, so an
-    /// inventory naming none is refused.
+    /// `retain` and past a subject's erasure for `hold`, a [`HoldDef`] or a
+    /// derived [`Hold`](super::Hold) declaring the facts of each regime of
+    /// `R`. There is no default, since the records are personal data
+    /// themselves, so an inventory naming none is refused.
     #[must_use]
-    pub fn evidence(mut self, retain: Period, hold: HoldDef) -> Self {
-        self.evidence = Some(Evidence { retain, hold });
+    pub fn evidence(mut self, retain: Period, hold: impl IntoHoldDef<R>) -> Self {
+        self.evidence = Some(Evidence {
+            retain,
+            hold: hold.into_hold_def(),
+        });
         self
     }
 
@@ -354,11 +359,30 @@ impl<R: Regimes, Cx: ScopeContext> InventoryBuilder<R, Cx> {
     /// `NoAction` or unset, unless erasure deletes its rows first; under
     /// [`restrictable`](Self::restrictable), a personal table not gated;
     /// each shape's [`check_personal`](TableShape::check_personal)
-    /// refusals; and what the regimes refuse.
-    pub fn build(self) -> Result<Inventory<R, Cx>, Error> {
+    /// refusals; two regimes of one name, or one named as no regime is; a
+    /// recipient, activity, personal category or hold lacking the facts of
+    /// a regime of `R`; what each regime refuses of a declaration's facts
+    /// and, once nothing else is refused, of the whole inventory, named by
+    /// the regime. The declarations keep the facts of the regimes of `R`
+    /// and no other's.
+    // [spec:pgorm:req:personal.regime-checks]
+    // [spec:pgorm:sem:personal.regimes-several]
+    pub fn build(mut self) -> Result<Inventory<R, Cx>, Error> {
+        let mut readers = Vec::new();
+        R::each(&mut |name, reader| readers.push((name, reader)));
+        let regimes: Vec<&'static str> = readers.iter().map(|(name, _)| *name).collect();
+        for shape in &mut self.tables {
+            shape.visit_facts(&mut |_, _, facts| facts.retain(&regimes));
+        }
+        if let Some(evidence) = &mut self.evidence {
+            evidence
+                .hold
+                .visit_facts(&mut |_, _, facts| facts.retain(&regimes));
+        }
         let context = Cx::held_scopes();
         let context_label = scope_name::<Cx>();
         let mut found = refusals::Found::new(&self.tables, &context, context_label);
+        found.regime_names(&regimes);
         if self.security.is_none() {
             found.refuse(
                 "the inventory names no function security: `functions(FunctionSecurity::Definer)` \
@@ -377,6 +401,7 @@ impl<R: Regimes, Cx: ScopeContext> InventoryBuilder<R, Cx> {
             Some(evidence) => found.evidence(evidence),
         }
         found.check(self.restrictable);
+        found.regime_facts(&readers);
         let (declared, refused) = found.finish();
         let (Some(security), Some(evidence), true) =
             (self.security, self.evidence, refused.is_empty())
@@ -397,6 +422,7 @@ impl<R: Regimes, Cx: ScopeContext> InventoryBuilder<R, Cx> {
             restrictable: self.restrictable,
             access_record: self.access_record,
             context,
+            regimes,
             marker: PhantomData,
         };
         let refused = R::check(&inventory);

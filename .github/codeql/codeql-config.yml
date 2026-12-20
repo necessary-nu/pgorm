@@ -9,3 +9,5 @@ paths-ignore:
   - '**/benches/**'
   - crates/pgorm-test-support/**
   - crates/pgorm-guide-support/**
+  - crates/pgorm-test-regime/**
+  - crates/pgorm-test-regime-derive/**

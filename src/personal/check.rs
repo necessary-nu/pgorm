@@ -27,7 +27,9 @@ impl<'a> Refusal<'a> {
         count: 0,
     };
 
-    const fn of(parts: &[&'a str]) -> Self {
+    /// The refusal whose message is `parts` joined, at most 16 of them: what
+    /// a regime's checks word their own refusals by.
+    pub const fn of(parts: &[&'a str]) -> Self {
         let mut refusal = Self::NONE;
         while refusal.count < parts.len() && refusal.count < PARTS {
             refusal.parts[refusal.count] = parts[refusal.count];
@@ -126,6 +128,9 @@ pub enum NameOf {
     Category,
     Scheme,
     Level,
+    /// A regime's, which names it in the catalog, the reports and its
+    /// facts.
+    Regime,
 }
 
 /// The longest name a subject takes, so that `unrestrict_<name>`, the
@@ -165,6 +170,7 @@ pub const fn name<'a>(of: NameOf, name: &'a str) -> Refusal<'a> {
         NameOf::Category => ("category", NAME_MAX),
         NameOf::Scheme => ("classification scheme", NAME_MAX),
         NameOf::Level => ("level", NAME_MAX),
+        NameOf::Regime => ("regime", NAME_MAX),
     };
     if takes(name, max) {
         return Refusal::NONE;

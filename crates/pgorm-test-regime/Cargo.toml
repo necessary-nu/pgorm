@@ -1,0 +1,29 @@
+[package]
+autotests = false
+name = "pgorm-test-regime"
+version = "0.2.0"
+authors = []
+edition = "2024"
+description = "A personal-data regime written as a crate other than pgorm writes one, its facts, derives, checks and report, for pgorm's tests of the regimes' interface"
+license = "MIT OR Apache-2.0"
+publish = false
+
+# A dev-dependency of pgorm, for its integration suites and compile-fail
+# snapshots alone: those link the library itself, so the pgorm this crate
+# names is the one they name, and their types agree. pgorm's unit tests,
+# compiled as a second copy of the crate, do not use it.
+# Every integration suite is a module of tests/it.rs, which links them as
+# one binary.
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+[dependencies]
+pgorm = { path = "../..", features = ["macros", "with-json"] }
+pgorm-test-regime-derive = { path = "../pgorm-test-regime-derive" }
+serde.workspace = true
+serde_json = "1.0.157"
+
+[lints.rust]
+dead_code = "deny"
+unused_variables = "deny"

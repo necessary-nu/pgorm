@@ -1,0 +1,11 @@
+error: unknown `ledger` key: an activity takes `basis`, `entry` and `reviewed`
+ --> tests/regime-fail/ledger_keys.rs:6:39
+  |
+6 | #[ledger(basis = Contract, entry = 1, purpose = "teaching")]
+  |                                       ^^^^^^^
+
+error: `sensitive` is a flag: `#[ledger(sensitive)]`
+  --> tests/regime-fail/ledger_keys.rs:11:10
+   |
+11 | #[ledger(sensitive = true)]
+   |          ^^^^^^^^^
