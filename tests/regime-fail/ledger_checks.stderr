@@ -1,0 +1,47 @@
+error[E0080]: evaluation panicked: the recipient `unvetted` does not say whether it is vetted: the ledger asks `vetted = true` or `false`
+ --> tests/regime-fail/ledger_checks.rs:6:12
+  |
+6 | pub struct Unvetted;
+  |            ^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `consented` rests on consent under the ledger and its gate is not `opt_in`: the consent is what the gate records
+  --> tests/regime-fail/ledger_checks.rs:10:18
+   |
+10 | #[ledger(basis = Consent, entry = 1)]
+   |                  ^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `unreviewed` makes automated decisions the ledger has not reviewed: it says `reviewed`
+  --> tests/regime-fail/ledger_checks.rs:16:12
+   |
+16 | pub struct Unreviewed;
+   |            ^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `unbased` names no basis: the ledger asks `basis = Consent`, `Contract` or `Duty`
+  --> tests/regime-fail/ledger_checks.rs:21:12
+   |
+21 | pub struct Unbased;
+   |            ^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `whimsical` rests on `Whim`, which is no basis of the ledger: a basis is `Consent`, `Contract` or `Duty`
+  --> tests/regime-fail/ledger_checks.rs:25:18
+   |
+25 | #[ledger(basis = Whim, entry = 4)]
+   |                  ^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `unentered` names no register entry: the ledger records each activity under `entry = n`
+  --> tests/regime-fail/ledger_checks.rs:31:12
+   |
+31 | pub struct Unentered;
+   |            ^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the sensitive category `health_note` is processed by the activity `contracted`, which does not rest on consent under the ledger: sensitive data is processed on consent alone
+  --> tests/regime-fail/ledger_checks.rs:40:10
+   |
+40 | #[ledger(sensitive)]
+   |          ^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the hold `groundless` names no ground: the ledger asks `ground = Law` or `Claims`
+  --> tests/regime-fail/ledger_checks.rs:44:12
+   |
+44 | pub struct Groundless;
+   |            ^^^^^^^^^^ evaluation of `_` failed here

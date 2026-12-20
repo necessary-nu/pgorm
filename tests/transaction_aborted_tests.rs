@@ -6,7 +6,7 @@
 
 use crate::common;
 
-pub use common::{TestContext, bakery_chain::*, setup::*};
+pub use common::{TestContext, bakery_chain::*, setup::*, wire::WireTap};
 use pgorm::{TransactionError, TransactionMode, entity::prelude::*};
 use pgorm_driver::error::SqlState;
 use pretty_assertions::assert_eq;
@@ -48,27 +48,47 @@ where
     assert!(refused.is_err(), "the division fails");
 }
 
-/// The `TransactionAborted` a transaction's outcome must be, holding the
-/// server's `25P02` as its source.
-// [spec:pgorm:def:error.model+16/test]    TransactionAborted renders pgorm's account and sources the server's refusal
+/// The `TransactionAborted` a transaction's outcome must be, its source the
+/// driver's report that the server answered the `COMMIT` with `ROLLBACK`.
+// [spec:pgorm:def:error.model+17/test]    TransactionAborted renders pgorm's account and sources how pgorm learned it
 fn assert_aborted<T: std::fmt::Debug>(outcome: Result<T, TransactionError<Error>>) {
-    match outcome {
-        Err(TransactionError::Connection(error @ Error::TransactionAborted(_))) => {
-            assert_eq!(
-                error.to_string(),
-                "the transaction was rolled back, not committed: a statement that failed inside it had aborted it",
-            );
-            let refusal = std::error::Error::source(&error)
-                .and_then(|source| source.downcast_ref::<pgorm_driver::Error>())
-                .and_then(pgorm_driver::Error::as_db_error)
-                .map(|refusal| refusal.code().clone());
-            assert_eq!(refusal, Some(SqlState::IN_FAILED_SQL_TRANSACTION));
-        }
+    let source = aborted_source(outcome);
+    assert_eq!(
+        source.to_string(),
+        "the server answered COMMIT with ROLLBACK: a statement that failed inside the transaction had aborted it",
+    );
+    assert!(source.as_db_error().is_none(), "the server sent no error");
+}
+
+/// The `TransactionAborted` a savepoint's outcome must be, its source the
+/// server's `25P02` refusal of the `RELEASE`.
+fn assert_savepoint_aborted<T: std::fmt::Debug>(outcome: Result<T, TransactionError<Error>>) {
+    let refusal = aborted_source(outcome)
+        .as_db_error()
+        .map(|refusal| refusal.code().clone());
+    assert_eq!(refusal, Some(SqlState::IN_FAILED_SQL_TRANSACTION));
+}
+
+/// The driver's error a `TransactionAborted` outcome holds, its account
+/// checked.
+fn aborted_source<T: std::fmt::Debug>(
+    outcome: Result<T, TransactionError<Error>>,
+) -> pgorm_driver::Error {
+    let error = match outcome {
+        Err(TransactionError::Connection(error)) => error,
         other => panic!("expected Connection(TransactionAborted), got {other:?}"),
+    };
+    assert_eq!(
+        error.to_string(),
+        "the transaction was rolled back, not committed: a statement that failed inside it had aborted it",
+    );
+    match error {
+        Error::TransactionAborted(source) => source,
+        other => panic!("expected TransactionAborted, got {other:?}"),
     }
 }
 
-// [spec:pgorm:sem:conn.tx.aborted+2/test]    the COMMIT of an aborted transaction is an error, nothing in it stands, and the connection carries on
+// [spec:pgorm:sem:conn.tx.aborted+3/test]    the COMMIT of an aborted transaction is an error, nothing in it stands, and the connection carries on
 #[pgorm_macros::test]
 pub async fn an_aborted_transaction_reports_its_rollback() -> Result<(), Error> {
     let ctx = TestContext::new("aborted_transaction_rollback").await;
@@ -95,7 +115,7 @@ pub async fn an_aborted_transaction_reports_its_rollback() -> Result<(), Error> 
     Ok(())
 }
 
-// [spec:pgorm:sem:conn.tx.aborted+2/test]    transaction_with and transaction_with_retry, which does not replay it
+// [spec:pgorm:sem:conn.tx.aborted+3/test]    transaction_with and transaction_with_retry, which does not replay it
 #[pgorm_macros::test]
 pub async fn an_aborted_configured_transaction_reports_its_rollback() -> Result<(), Error> {
     let ctx = TestContext::new("aborted_configured_transaction").await;
@@ -132,7 +152,7 @@ pub async fn an_aborted_configured_transaction_reports_its_rollback() -> Result<
     Ok(())
 }
 
-// [spec:pgorm:sem:conn.tx.aborted+2/test]    an instrumented connection's transactions, configured and retried ones included, report the same rollback
+// [spec:pgorm:sem:conn.tx.aborted+3/test]    an instrumented connection's transactions, configured and retried ones included, report the same rollback
 #[pgorm_macros::test]
 pub async fn an_aborted_instrumented_transaction_reports_its_rollback() -> Result<(), Error> {
     use pgorm::{
@@ -176,7 +196,7 @@ pub async fn an_aborted_instrumented_transaction_reports_its_rollback() -> Resul
     Ok(())
 }
 
-// [spec:pgorm:sem:conn.tx.aborted+2/test]    an aborted savepoint is rolled back to, and the transaction around it commits
+// [spec:pgorm:sem:conn.tx.aborted+3/test]    an aborted savepoint is rolled back to, and the transaction around it commits
 #[pgorm_macros::test]
 pub async fn an_aborted_savepoint_rolls_back_alone() -> Result<(), Error> {
     let ctx = TestContext::new("aborted_savepoint").await;
@@ -192,7 +212,7 @@ pub async fn an_aborted_savepoint_rolls_back_alone() -> Result<(), Error> {
                 Ok::<_, Error>(())
             })
             .await;
-        assert_aborted(savepoint);
+        assert_savepoint_aborted(savepoint);
         insert_bakery(&txn, "After Bakery").await?;
         Ok::<_, Error>(())
     })
@@ -222,7 +242,118 @@ pub async fn an_aborted_savepoint_rolls_back_alone() -> Result<(), Error> {
     Ok(())
 }
 
-// [spec:pgorm:sem:conn.tx.aborted+2/test]    a COMMIT that fails is still the server's error, not an aborted transaction
+// [spec:pgorm:sem:conn.tx.aborted+3/test]    a commit sends its COMMIT alone and a savepoint its
+// RELEASE alone, nothing ahead of either to ask, and an aborted savepoint
+// its ROLLBACK TO after the refused RELEASE
+#[pgorm_macros::test]
+pub async fn a_commit_sends_nothing_ahead_to_ask() -> Result<(), String> {
+    /// What each of three transactions sent through the wire tap, its
+    /// statements' texts and its round trips: one that commits a released
+    /// savepoint, one a caught failure aborted, and one holding a savepoint
+    /// a caught failure aborted, each after the statement it reads had been
+    /// prepared.
+    async fn sent(ctx: &TestContext) -> Result<Vec<(Vec<String>, usize)>, String> {
+        let tap = WireTap::start(&ctx.config()).await;
+        let pool = pgorm::connect_with_builder(tap.config(&ctx.config()), |pool| pool.max_size(1))
+            .map_err(|error| error.to_string())?;
+        let mut db = pool.get().await.map_err(|error| error.to_string())?;
+        let read = |sent: pgorm::Result<Vec<String>>| sent.map(|_| ());
+        read(bakeries(&db).await).map_err(|error| error.to_string())?;
+        let taken = |tap: &WireTap| {
+            let recorded = tap.take();
+            let statements = recorded
+                .statements()
+                .into_iter()
+                .map(str::to_owned)
+                .collect();
+            (statements, recorded.flights)
+        };
+        taken(&tap);
+        let mut transactions = Vec::new();
+
+        db.transaction(async |txn| {
+            bakeries(&txn).await?;
+            txn.transaction(async |savepoint| bakeries(&savepoint).await)
+                .await?;
+            Ok::<_, Error>(())
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+        transactions.push(taken(&tap));
+
+        let aborted = db
+            .transaction(async |txn| {
+                fail_and_catch(&txn).await;
+                Ok::<_, Error>(())
+            })
+            .await;
+        if aborted.is_ok() {
+            return Err("the aborted transaction committed".to_owned());
+        }
+        transactions.push(taken(&tap));
+
+        db.transaction(async |txn| {
+            let aborted = txn
+                .transaction(async |savepoint| {
+                    fail_and_catch(&savepoint).await;
+                    Ok::<_, Error>(())
+                })
+                .await;
+            if aborted.is_ok() {
+                return roll_back::<()>();
+            }
+            Ok::<_, Error>(())
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+        transactions.push(taken(&tap));
+        Ok(transactions)
+    }
+
+    /// The statements `sent` shows hold no `SELECT` asking whether a
+    /// transaction aborted, and cost no round trip for one.
+    fn ask_nothing(sent: Result<Vec<(Vec<String>, usize)>, String>) -> Result<(), String> {
+        let sent = sent?;
+        let texts = |texts: &[&str]| texts.iter().map(|text| (*text).to_owned()).collect();
+        assert_eq!(
+            sent,
+            [
+                (
+                    texts(&[
+                        "START TRANSACTION",
+                        "SAVEPOINT sp_1",
+                        "RELEASE sp_1",
+                        "COMMIT",
+                    ]),
+                    5,
+                ),
+                (texts(&["START TRANSACTION", "SELECT 1 / 0", "COMMIT"]), 3,),
+                (
+                    texts(&[
+                        "START TRANSACTION",
+                        "SAVEPOINT sp_1",
+                        "SELECT 1 / 0",
+                        "RELEASE sp_1",
+                        "ROLLBACK TO sp_1",
+                        "COMMIT",
+                    ]),
+                    6,
+                ),
+            ],
+        );
+        Ok(())
+    }
+
+    let ctx = TestContext::new("aborted_commit_asks_nothing").await;
+    create_tables(&ctx.db)
+        .await
+        .map_err(|error| error.to_string())?;
+    ask_nothing(sent(&ctx).await)?;
+    ctx.delete().await;
+    Ok(())
+}
+
+// [spec:pgorm:sem:conn.tx.aborted+3/test]    a COMMIT that fails is still the server's error, not an aborted transaction
 #[pgorm_macros::test]
 pub async fn a_failed_commit_is_still_its_own_error() -> Result<(), Error> {
     let ctx = TestContext::new("aborted_failed_commit").await;

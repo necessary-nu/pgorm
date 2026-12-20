@@ -123,6 +123,14 @@ fn declared_name(written: &Option<LitStr>, ident: &Ident) -> (String, Span) {
     }
 }
 
+/// The types `paths` name as a list, `(First, (Second, ()))`, which the
+/// bounds of an inventory's regimes walk however long it is.
+fn type_list<'a>(paths: impl DoubleEndedIterator<Item = &'a Path>) -> TokenStream {
+    paths
+        .rev()
+        .fold(quote!(()), |rest, path| quote!((#path, #rest)))
+}
+
 fn shared(ident: &Ident, trait_path: TokenStream, def: TokenStream) -> TokenStream {
     quote! {
         fn shared() -> ::std::sync::Arc<#def> {
@@ -214,6 +222,7 @@ pub fn expand_derive_subject(input: DeriveInput) -> syn::Result<TokenStream> {
 /// `kind` and `countries` required.
 // [spec:pgorm:def:personal.recipient]
 // [spec:pgorm:req:personal.checks]
+// [spec:pgorm:req:personal.regime-checks]
 pub fn expand_derive_recipient(input: DeriveInput) -> syn::Result<TokenStream> {
     no_generics(&input, "a recipient")?;
     unit_struct(&input, "a recipient")?;
@@ -289,6 +298,7 @@ pub fn expand_derive_recipient(input: DeriveInput) -> syn::Result<TokenStream> {
         #[automatically_derived]
         impl pgorm::personal::Recipient for #ident {
             const NAME: &'static str = #name;
+            const COUNTRIES: &'static [&'static str] = &[#( #countries ),*];
 
             fn def() -> pgorm::personal::RecipientDef {
                 pgorm::personal::RecipientDef::new(
@@ -310,6 +320,7 @@ pub fn expand_derive_recipient(input: DeriveInput) -> syn::Result<TokenStream> {
 // [spec:pgorm:def:personal.activity]
 // [spec:pgorm:def:personal.gate]
 // [spec:pgorm:req:personal.checks]
+// [spec:pgorm:req:personal.regime-checks]
 pub fn expand_derive_activity(input: DeriveInput) -> syn::Result<TokenStream> {
     no_generics(&input, "an activity")?;
     unit_struct(&input, "an activity")?;
@@ -422,6 +433,7 @@ pub fn expand_derive_activity(input: DeriveInput) -> syn::Result<TokenStream> {
     let label = label.map(|l| l.value()).unwrap_or_else(|| name.clone());
     let when_restricted = when_restricted.unwrap_or_else(|| Ident::new("Stop", ident.span()));
     let processor = processor.then(|| quote!(.as_processor()));
+    let recipient_list = type_list(recipients.iter());
     let count = purposes.len();
     let checks = [
         refusal_const(
@@ -438,7 +450,10 @@ pub fn expand_derive_activity(input: DeriveInput) -> syn::Result<TokenStream> {
         impl pgorm::personal::Activity for #ident {
             const NAME: &'static str = #name;
             const GATE: pgorm::personal::Gate = pgorm::personal::Gate::#gate;
-            type Recipients = (#( #recipients, )*);
+            const AUTOMATED_DECISIONS: &'static [&'static str] = &[#( #automated ),*];
+            const WHEN_RESTRICTED: pgorm::personal::WhenRestricted =
+                pgorm::personal::WhenRestricted::#when_restricted;
+            type Recipients = #recipient_list;
 
             fn def() -> pgorm::personal::ActivityDef {
                 pgorm::personal::ActivityDef::new(
@@ -771,6 +786,7 @@ fn replacement(literal: &Expr) -> syn::Result<(TokenStream, TokenStream)> {
 // [spec:pgorm:def:personal.category]
 // [spec:pgorm:def:personal.classified]
 // [spec:pgorm:req:personal.checks]
+// [spec:pgorm:req:personal.regime-checks]
 pub fn expand_derive_category(input: DeriveInput, personal: bool) -> syn::Result<TokenStream> {
     let what = if personal {
         "a personal category"
@@ -975,10 +991,11 @@ pub fn expand_derive_category(input: DeriveInput, personal: bool) -> syn::Result
             Some(hold) => quote!(#hold),
             None => quote!(()),
         };
+        let activity_list = type_list(activities.iter());
         quote! {
             #[automatically_derived]
             impl pgorm::personal::PersonalData for #ident {
-                type Activities = (#( #activities, )*);
+                type Activities = #activity_list;
                 type Hold = #hold;
             }
         }
@@ -1370,6 +1387,7 @@ fn some_or_none(value: Option<TokenStream>) -> TokenStream {
 // [spec:pgorm:req:personal.retention-clock]
 // [spec:pgorm:req:personal.no-personal-data]
 // [spec:pgorm:def:personal.gate]
+// [spec:pgorm:req:personal.regime-checks]
 pub(crate) fn expand_entity_personal(
     model: &str,
     fields: &[PersonalField],
@@ -1435,11 +1453,22 @@ pub(crate) fn expand_entity_personal(
             part
         })
         .collect();
+    let mut categories: Vec<(&Path, String)> = Vec::new();
+    for field in fields {
+        if let Some((true, category)) = &field.data {
+            let written = spell_path(category);
+            if !categories.iter().any(|(_, seen)| *seen == written) {
+                categories.push((category, written));
+            }
+        }
+    }
+    let category_list = type_list(categories.iter().map(|(path, _)| *path));
     let entity_personal = quote! {
         #[automatically_derived]
         impl pgorm::personal::EntityPersonal for Entity {
             const NO_PERSONAL_DATA: bool = #no_personal_data;
             const GATED: bool = #gated;
+            type Categories = #category_list;
         }
     };
     if !declares {

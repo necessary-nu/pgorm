@@ -656,7 +656,7 @@ fn a_personal_category_names_what_it_is_for() -> Result<(), String> {
             score: described(&<privacy::Score as DataCategory>::def()),
             typed: [
                 TypeId::of::<<privacy::Enrolment as PersonalData>::Activities>()
-                    == TypeId::of::<(privacy::Teaching, privacy::Marketing)>(),
+                    == TypeId::of::<(privacy::Teaching, (privacy::Marketing, ()))>(),
                 TypeId::of::<<privacy::Invoice as PersonalData>::Hold>()
                     == TypeId::of::<privacy::TaxRecords>(),
             ],

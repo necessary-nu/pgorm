@@ -309,11 +309,9 @@ pub fn classify(error: &Error, secrets: &Redactions, dialect: Dialect) -> Failur
             classify(rollback, secrets, dialect),
         );
     }
-    // The server's 25P02 refused the statement pgorm asked with, not the
-    // block's work, so pgorm's account of the rollback is the message.
-    // [spec:pgorm:req:bindings.transactions+3]
+    // [spec:pgorm:req:bindings.transactions+5]
     if let Error::TransactionAborted(refusal) = error {
-        return marked(postgres_failure(refusal, Some(&error.to_string()), secrets));
+        return aborted_failure(refusal, &error.to_string(), secrets);
     }
     let mut source: &(dyn std::error::Error + 'static) = error;
     loop {
@@ -380,6 +378,33 @@ pub fn classify(error: &Error, secrets: &Redactions, dialect: Dialect) -> Failur
 
 /// `error` as the failure its SQLSTATE names, its message the server's
 /// unless `message` replaces it.
+/// A transaction a failed statement had aborted, reported with pgorm's
+/// account of the rollback as its message and `25P02` as its SQLSTATE. A
+/// `COMMIT` the server answered with `ROLLBACK` carries no error of the
+/// server's, and a savepoint's refused `RELEASE` carries the server's own
+/// `25P02`; the block's work refused neither.
+// [spec:pgorm:req:bindings.transactions+5]
+fn aborted_failure(refusal: &pgorm_driver::Error, message: &str, secrets: &Redactions) -> Failure {
+    if refusal.as_db_error().is_some() {
+        return postgres_failure(refusal, Some(message), secrets);
+    }
+    Failure::Database(Box::new(Diagnostics {
+        sqlstate: pgorm_driver::error::SqlState::IN_FAILED_SQL_TRANSACTION
+            .code()
+            .to_owned(),
+        message: secrets.apply(message),
+        severity: "ERROR".to_owned(),
+        detail: None,
+        hint: None,
+        schema: None,
+        table: None,
+        column: None,
+        datatype: None,
+        constraint: None,
+        retryable: false,
+    }))
+}
+
 fn postgres_failure(
     error: &pgorm_driver::Error,
     message: Option<&str>,

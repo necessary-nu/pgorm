@@ -524,6 +524,160 @@ neither fits inside the binding:
   connection's. Driving the connection from the task that makes the request
   would take out a step on the way out and another on the way back.
 
+#### A read-only transaction in one statement
+
+The binding used to open a transaction in a mode that may only read, `"readOnly"`
+or `"deferrable"`, as a plain `BEGIN` and then a `SET TRANSACTION ... READ ONLY`
+of its own. That cost one more round trip and one more task on the runtime
+than any other mode. pgorm's `TransactionMode` now has `ReadOnly` and
+`Snapshot`, and the binding opens every mode through `transaction_with`, with
+one `START TRANSACTION` that carries the mode.
+
+The probe was rerun on 2026-12-19 against main at `2a559761c`. Both builds were
+built by `build.mjs --release` and run in one Node.js 26.11.1 process with `pg`
+and Drizzle, over 20 interleaved rounds of 1,000 operations each. The workloads
+were a scalar, a default transaction of one scalar, and a `"readOnly"`
+transaction of one scalar. The one-minute load was 13 to 32 during the run,
+so the absolute numbers are again inflated.
+
+| Side | p50 µs | CPU µs per op | of it on the JavaScript thread |
+| --- | ---: | ---: | ---: |
+| pgorm before, `readOnly` transaction | 1,125.3 | 453.1 | 143.6 |
+| pgorm after, `readOnly` transaction | 868.6 | 362.4 | 122.5 |
+| pgorm before, default transaction | 832.0 | 367.1 | 130.6 |
+| pg, transaction | 810.2 | 268.2 | 254.1 |
+
+Paired round by round, a `readOnly` transaction's CPU time fell by 59.0 µs
+(lower in 18 of 20 rounds), 10.3 µs of it on the JavaScript thread, and its
+p50 by 243 µs (20 of 20). That is the round trip and the crossing it no longer
+makes. An earlier run at loads of 36 to 46, with the checks of this change
+building beside it, gave 40.2 µs of CPU (18 of 20) and 208 µs of p50 (20 of
+20). A `readOnly` transaction now costs what a default one does.
+
+The default transaction's code is unchanged, yet it measured 11.5 µs of CPU
+and 49 µs of p50 slower in the new build (lower in only 5 of 20 rounds). The
+probe always runs the new build's side right after the old one's. Run again
+with the two builds' places swapped, at loads of 20 to 40, the default
+transaction differed by 1.0 µs (10 of 20) and the `readOnly` one by 51.5 µs of
+CPU (16 of 20) and 200 µs of p50 (20 of 20) in the new build's favour. So the
+default transaction's difference came from the side's place in the order, and
+the `readOnly` transaction's saving did not.
+
+#### A commit learns of an abort from its own answer
+
+A transaction's commit used to send `SELECT; COMMIT`, and a savepoint's a
+`SELECT` of its own ahead of its `RELEASE`: an aborted transaction refuses the
+empty `SELECT`, which is how pgorm learned it could only roll back. A refused
+`SELECT; COMMIT` was then followed by a `ROLLBACK`. pgorm-driver now reads the
+command tag PostgreSQL answers a `COMMIT` with, `ROLLBACK` for an aborted
+transaction, and takes a savepoint's refused `RELEASE` as its abort, rolling
+it back to. A commit sends `COMMIT` or `RELEASE` alone.
+
+A default transaction's cost did not move, since `SELECT; COMMIT` was
+already one round trip, as `pg` measured. A savepoint and an aborted
+transaction each make one round trip fewer. The same probe compared this
+change with the one before it, over 20 interleaved rounds at one-minute
+loads of 15 to 17:
+
+| Workload | p50 µs, before | after | CPU µs per op, before | after | paired CPU change |
+| --- | ---: | ---: | ---: | ---: | --- |
+| a transaction of one scalar | 761.7 | 747.1 | 316.3 | 316.1 | +5.1 µs (lower in 10 of 20 rounds) |
+| a savepoint of one scalar in a transaction | 1,481.5 | 1,253.8 | 559.1 | 517.4 | −40.7 µs (19 of 20) |
+| a caught failure, then the commit | 1,017.6 | 815.8 | 411.8 | 363.1 | −51.7 µs (20 of 20) |
+
+The savepoint's p50 fell by 216 µs and the aborted transaction's by 211 µs,
+in every round: the `SELECT` ahead of the `RELEASE`, and the `ROLLBACK` after
+a refused `SELECT; COMMIT`, that are no longer sent.
+
+#### BEGIN with the first statement
+
+A transaction now sends nothing as it opens. Its `START TRANSACTION` goes out
+with its first statement, ahead of that statement's own messages and inside
+its `Sync`, so the server skips the statement when it refuses the `START
+TRANSACTION`, and the statement never runs outside the transaction. The
+binding's opening no longer waits on the runtime either: on PostgreSQL the
+addon returns the transaction's handle at once, so `transaction(fn)` calls
+`fn` without a promise in between. A transaction of one statement is two calls
+into the addon that wait, the statement and the commit, and two round trips.
+
+The probe compared this change with the one before it over 20 interleaved
+rounds, at one-minute loads of 14 to 18, `pg` and Drizzle beside them:
+
+| Side | p50 µs | CPU µs per op | of it on the JavaScript thread |
+| --- | ---: | ---: | ---: |
+| pg, transaction | 535.6 | 157.5 | 143.2 |
+| drizzle-pg, transaction | 606.1 | 204.7 | 179.1 |
+| pgorm before, transaction | 649.8 | 270.3 | 86.3 |
+| pgorm after, transaction | 453.0 | 193.2 | 60.2 |
+| pgorm before, an empty transaction | 424.5 | 173.3 | 50.8 |
+| pgorm after, an empty transaction | 31.8 | 38.7 | 16.5 |
+| pgorm before, a savepoint of one scalar | 1,073.8 | 436.4 | 130.8 |
+| pgorm after, a savepoint of one scalar | 1,033.0 | 399.0 | 116.4 |
+| pgorm, scalar, either build | 219 | 94 to 98 | 30 |
+
+Paired round by round, a transaction of one scalar fell by 78.0 µs of CPU
+and 204 µs of p50, in all 20 rounds, 23.8 µs of the CPU on the JavaScript
+thread. It now takes less CPU than Drizzle's over `pg` (193 µs against 205 µs)
+and has a lower p50 than `pg`'s own (453 µs against 536 µs), since it makes
+two round trips where they make three. An empty transaction sends nothing
+and costs 39 µs of CPU, against 173 µs. A transaction whose first request is
+a savepoint still sends its `START TRANSACTION` alone, so it saves the
+crossing but not the round trip: 47.3 µs of CPU (18 of 20). The scalar did
+not move (−1.0 µs, 11 of 20).
+
+#### A call's hand-offs, counted
+
+What is left of a call's cost was traced by how often the process's threads
+are switched out, from the context switches `getrusage` counts, which Node.js
+reads with `process.resourceUsage()`. On this macOS the voluntary count stays
+at zero and every switch is counted as involuntary. A probe ran `pg` and the release addon at this
+change in one process, over 6 interleaved rounds of 2,000 operations. It ran
+three times with the addon's runtime at its default of 18 workers, and three
+times with one (`TOKIO_WORKER_THREADS=1`), alternating, at one-minute loads
+of 18 to 20. Each figure is pgorm's excess over `pg` in the same process,
+the mean of the three runs:
+
+| Workload | switches per op, 18 workers | 1 worker | CPU µs per op, 18 workers | 1 worker |
+| --- | ---: | ---: | ---: | ---: |
+| a scalar | 4.38 | 3.44 | 44.6 | 34.4 |
+| a transaction of one scalar | 6.57 | 4.85 | 54.5 | 42.2 |
+
+`pg` itself switched 2.3 times per scalar and 6.8 times per transaction.
+
+- **About one switch per call is a hand-off between workers.** With several
+  workers, the request's task, the driver's connection task and the reactor
+  that sees the socket's readiness can each run on a different thread, and
+  each move wakes one. With one worker the three share a thread, and a call
+  makes 0.9 fewer switches and costs about 10 µs less CPU. Driving the
+  request from the task that receives it can save at most that, since the
+  hand-off between two tasks on one worker is a switch of tasks, not of
+  threads.
+- **The other three are the crossing itself.** With one worker, a scalar
+  still switches 3.4 times more than `pg`. The JavaScript thread wakes a
+  runtime thread, which waits on the socket, and the runtime wakes the
+  JavaScript thread to settle the promise. `pg` waits on the socket from the
+  JavaScript thread alone. Only a connection whose socket the JavaScript
+  thread's own event loop polls would take those out, and that is a different
+  driver, not a change to this one.
+
+Driving the connection from the request's task was not done. The connection
+task is what keeps a connection's guarantees when no request is waiting on
+it. It flushes the `ROLLBACK` a dropped transaction queues as the connection
+goes back to its pool, rather than holding the transaction's locks until the
+next borrower's first request (`conn.tx.guard`). It reads notices and
+parameter changes between requests, and keeps a COPY's data flowing while its
+caller writes. It also answers pipelined requests in the order they were
+sent, and a request dropped mid-answer leaves it to discard the rest. A
+request's task polling the socket beside it would need both to share the
+socket's readiness registration, which holds one waker for each direction, so
+the task that polled second could miss its wake and stall. Sharing it soundly
+means rebuilding the driver's connection around a lock that hands that
+registration from one poller to the next, and the most it could save here is
+about 10 µs a call. Running the runtime with fewer workers would take much
+of that 10 µs with no change to the driver. It would also put every pool's
+row decoding on fewer threads, and its effect under concurrent load has not
+been measured, so the default is unchanged.
+
 ### Other costs
 
 - **JSON**, the largest per-value cost. A small `jsonb` document adds

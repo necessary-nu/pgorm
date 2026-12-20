@@ -20,6 +20,6 @@ note: required by a bound in `InventoryBuilder::<R, Cx>::entity`
   |
   | impl<R: Regimes, Cx: ScopeContext> InventoryBuilder<R, Cx> {
 ...
-  |     pub fn entity<E: ScopedIn<Cx>>(mut self) -> Self {
+  |     pub fn entity<E: ScopedIn<Cx>>(mut self) -> Self
   |                      ^^^^^^^^^^^^ required by this bound in `InventoryBuilder::<R, Cx>::entity`
   = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)

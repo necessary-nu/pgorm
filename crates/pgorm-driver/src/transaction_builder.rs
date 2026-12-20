@@ -59,30 +59,51 @@ impl<'a> TransactionBuilder<'a> {
         self
     }
 
-    /// Begins the transaction.
-    ///
-    /// The transaction will roll back by default - use the `commit` method to commit it.
-    // [spec:pgorm:sem:turso.transactions] refuse unestablished modes before starting or installing rollback cleanup
-    pub async fn start(self) -> Result<Transaction<'a>, Error> {
+    /// Begins the transaction with nothing sent: its `START TRANSACTION`
+    /// goes out with the first request made in it, a statement of the
+    /// extended protocol carrying it inside its own `Sync`, any other request
+    /// sending it alone first. A `START TRANSACTION` the server refuses is the
+    /// error of the request that sent it, and every later request in the
+    /// transaction is refused with it, unsent. A transaction that makes no
+    /// request sends nothing, its commit and rollback included. A native
+    /// connection begins at once, as [`start`](Self::start) does.
+    // [spec:pgorm:sem:conn.tx.deferred]
+    pub async fn start_deferred(self) -> Result<Transaction<'a>, Error> {
         #[cfg(feature = "turso")]
         if self.client.is_turso() {
-            if self.client.is_closed() {
-                return Err(Error::closed());
-            }
-            if self
-                .isolation_level
-                .is_some_and(|level| !matches!(level, IsolationLevel::RepeatableRead))
-            {
-                return Err(Error::turso_unsupported(
-                    "requested transaction isolation level",
-                ));
-            }
-            if self.read_only.is_some() || self.deferrable.is_some() {
-                return Err(Error::turso_unsupported(
-                    "explicit transaction access or deferrability mode",
-                ));
-            }
+            return self.start().await;
         }
+        self.client.inner().defer_opening(self.statement());
+        Ok(Transaction::new(self.client))
+    }
+
+    /// Refuse what a native connection cannot open, before anything is sent.
+    #[cfg(feature = "turso")]
+    fn refuse_native(&self) -> Result<(), Error> {
+        if !self.client.is_turso() {
+            return Ok(());
+        }
+        if self.client.is_closed() {
+            return Err(Error::closed());
+        }
+        if self
+            .isolation_level
+            .is_some_and(|level| !matches!(level, IsolationLevel::RepeatableRead))
+        {
+            return Err(Error::turso_unsupported(
+                "requested transaction isolation level",
+            ));
+        }
+        if self.read_only.is_some() || self.deferrable.is_some() {
+            return Err(Error::turso_unsupported(
+                "explicit transaction access or deferrability mode",
+            ));
+        }
+        Ok(())
+    }
+
+    /// The `START TRANSACTION` the builder's settings make.
+    fn statement(&self) -> String {
         let mut query = "START TRANSACTION".to_string();
         let mut first = true;
 
@@ -125,6 +146,17 @@ impl<'a> TransactionBuilder<'a> {
             };
             query.push_str(s);
         }
+        query
+    }
+
+    /// Begins the transaction.
+    ///
+    /// The transaction will roll back by default - use the `commit` method to commit it.
+    // [spec:pgorm:sem:turso.transactions] refuse unestablished modes before starting or installing rollback cleanup
+    pub async fn start(self) -> Result<Transaction<'a>, Error> {
+        #[cfg(feature = "turso")]
+        self.refuse_native()?;
+        let query = self.statement();
 
         struct RollbackIfNotDone<'me> {
             client: &'me Client,

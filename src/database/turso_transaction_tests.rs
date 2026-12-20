@@ -223,6 +223,8 @@ async fn unsupported_modes_never_enter_the_closure() -> Result<(), Error> {
         TransactionMode::ReadWrite {
             isolation: Some(IsolationLevel::RepeatableRead),
         },
+        TransactionMode::ReadOnly { isolation: None },
+        TransactionMode::Snapshot,
     ];
     for mode in modes {
         let mut calls = 0;

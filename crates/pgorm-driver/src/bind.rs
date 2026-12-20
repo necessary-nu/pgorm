@@ -1,6 +1,4 @@
 use crate::client::InnerClient;
-use crate::codec::FrontendMessage;
-use crate::connection::RequestMessages;
 use crate::types::BorrowToSql;
 use crate::{Error, Portal, Statement, query};
 use pgorm_protocol::message::backend::Message;
@@ -27,7 +25,7 @@ where
         Ok(buf.split().freeze())
     })?;
 
-    let mut responses = client.send(RequestMessages::Single(FrontendMessage::Raw(buf)))?;
+    let mut responses = client.send_statement(buf).await?;
 
     match responses.next().await? {
         Message::BindComplete => {}

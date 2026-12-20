@@ -94,6 +94,16 @@ db.transaction(async |txn| {
 # }
 ```
 
+A transaction sends nothing as it opens. Its `START TRANSACTION` goes out with
+the first statement the closure runs, in that statement's round trip, so the
+closure runs before the server has answered it, and a closure that runs no
+statement sends nothing at all, not even a `COMMIT`. The statement carrying
+it is sent in the same group of messages, which the server abandons at the
+first error: a `START TRANSACTION` it refuses skips the statement, which
+never runs outside the transaction, and is the error that statement returns.
+Every later statement in the transaction returns the same error unsent, and
+the transaction's end sends nothing.
+
 ## Rolling back
 
 When the closure returns `Err`, the transaction rolls back, and the rollback
@@ -104,7 +114,7 @@ transaction can fail:
 | Variant | What failed |
 | --- | --- |
 | [`Transaction(e)`](crate::TransactionError::Transaction) | the closure returned `e`, and the transaction was rolled back |
-| [`Connection(e)`](crate::TransactionError::Connection) | the transaction itself: its `BEGIN` or its `COMMIT` |
+| [`Connection(e)`](crate::TransactionError::Connection) | the transaction itself: its `COMMIT`, or its `START TRANSACTION`, refused, when the closure returned `Ok` all the same |
 | [`RollbackFailed { cause, rollback }`](crate::TransactionError::RollbackFailed) | the closure returned `cause`, and then the `ROLLBACK` failed with `rollback` |
 
 Here the second line names a cake that does not exist, so its insert fails,
@@ -282,7 +292,7 @@ statement has failed in, until it rolls back.
 
 Catching a failed statement's error inside the closure does not undo what the
 failure did to the transaction. PostgreSQL has aborted it, and answers its
-`COMMIT` by rolling it back. pgorm asks before it commits, so a closure that
+`COMMIT` by rolling it back, which pgorm reads in the `COMMIT`'s answer, so a closure that
 returns `Ok` after catching such an error does not get its value back: the
 transaction comes back as
 `Connection(`[`Error::TransactionAborted`](crate::Error::TransactionAborted)`)`,
@@ -294,7 +304,7 @@ rolled back, nothing it wrote kept:
 # async fn main() -> Result<(), Box<dyn std::error::Error>> {
 # let scratch = pgorm_guide_support::Scratch::bakery("transactions_aborted").await;
 # let pool = scratch.pool.clone();
-use pgorm::{PostgresError, SqlState, TransactionError, entity::prelude::*};
+use pgorm::{TransactionError, entity::prelude::*};
 
 let placed_at: DateTimeWithTimeZone = "2026-11-04T10:00:00Z".parse()?;
 let mut db = pool.get().await?;
@@ -324,10 +334,9 @@ let outcome = db
 
 match outcome {
     Err(TransactionError::Connection(error @ Error::TransactionAborted(_))) => {
-        let refusal = std::error::Error::source(&error)
-            .and_then(|source| source.downcast_ref::<PostgresError>())
-            .and_then(PostgresError::code);
-        assert_eq!(refusal, Some(&SqlState::IN_FAILED_SQL_TRANSACTION));
+        // The source says how pgorm learned it: here, the server's answer.
+        let source = std::error::Error::source(&error).map(ToString::to_string);
+        assert!(source.is_some_and(|text| text.contains("answered COMMIT with ROLLBACK")));
     }
     other => panic!("expected the aborted transaction's rollback, got {other:?}"),
 }
@@ -347,11 +356,12 @@ transaction's closure, which then rolls back too. Put the statement that may
 fail in a savepoint of its own, as above, and handle its error outside the
 savepoint's closure.
 
-Asking costs a transaction's `COMMIT` nothing: it travels as `SELECT; COMMIT`
-in one round trip, and an aborted transaction refuses the empty `SELECT`,
-which skips the `COMMIT`. A savepoint's `RELEASE` takes one more round trip,
-since the `SELECT` goes ahead of it on its own. Both statements show in the
-server's statement log.
+Learning it costs nothing: PostgreSQL answers the `COMMIT` of an aborted
+transaction with the command tag `ROLLBACK`, which pgorm reads, and an aborted
+savepoint refuses its `RELEASE`, after which pgorm rolls it back to. No
+statement goes ahead of either to ask. The `TransactionAborted`'s source says
+which of the two it was: the driver's report of the `ROLLBACK` tag, or the
+server's `25P02` refusal of the `RELEASE`.
 
 The conversion keeps what each variant says. `Transaction(e)` becomes `e`,
 and `Connection(e)`, a `SAVEPOINT` or `RELEASE` that failed, becomes its
@@ -406,19 +416,26 @@ two errors rather than only its cause.
 ## Choosing the isolation level
 
 [`transaction_with`](crate::DatabaseConnection::transaction_with) opens a
-transaction that may write in a [`TransactionMode`](crate::TransactionMode):
+transaction in a [`TransactionMode`](crate::TransactionMode), with one `START
+TRANSACTION` carrying it:
 
 | Mode | Opens |
 | --- | --- |
 | `Default` | a transaction under the session's defaults, as `transaction` does |
 | `ReadWrite { isolation }` | `READ WRITE`, at the [`IsolationLevel`](crate::IsolationLevel) given or the session's |
+| `ReadOnly { isolation }` | `READ ONLY`, at the level given or the session's |
+| `Snapshot` | `SERIALIZABLE READ ONLY DEFERRABLE` |
 
 `transaction_with` is a method of a connection alone, `DatabaseConnection`
 and the metrics layer's
 [`InstrumentedConnection`](crate::metric::InstrumentedConnection): a
-savepoint takes no isolation level or access mode. A transaction that may
-only read is not one of its modes, since its handle would offer writes the
-server then refuses; it has methods of its own, which the next section shows.
+savepoint takes no isolation level or access mode. Its closure is given a
+`DatabaseTransaction` in every mode, so under `ReadOnly` and `Snapshot` it
+offers writes that the server refuses when they are sent. Those two modes are
+for code that serves statements it does not know in advance, as the Python
+and JavaScript bindings do. A program whose statements are its own opens the
+same transactions with the methods the next section shows, whose handle runs
+no write at all.
 
 ## Read-only transactions
 

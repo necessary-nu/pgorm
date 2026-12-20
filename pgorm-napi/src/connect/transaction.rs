@@ -12,10 +12,10 @@
 use std::sync::Arc;
 
 use neon::{prelude::*, types::Finalize};
-use pgorm::IsolationLevel;
+use pgorm::{IsolationLevel, TransactionMode};
 use tokio::sync::{OwnedMutexGuard, oneshot};
 
-use pgorm_bindings::transaction::{self, Flow, Job, Mode, Tx};
+use pgorm_bindings::transaction::{self, Flow, Job, Tx};
 
 use super::{
     Abort, ConnectionHandle, Operation, Statement, abort_argument,
@@ -66,7 +66,7 @@ fn state(cx: &mut FunctionContext) -> NeonResult<Arc<State>> {
 }
 
 /// A transaction's mode and isolation level, named as JavaScript names them.
-fn mode(cx: &mut FunctionContext, at: usize) -> NeonResult<Mode> {
+fn mode(cx: &mut FunctionContext, at: usize) -> NeonResult<TransactionMode> {
     let mode = cx.argument::<JsString>(at)?.value(cx);
     let isolation = cx.argument::<JsValue>(at + 1)?;
     let isolation = if isolation.is_a::<JsNull, _>(cx) || isolation.is_a::<JsUndefined, _>(cx) {
@@ -87,10 +87,10 @@ fn mode(cx: &mut FunctionContext, at: usize) -> NeonResult<Mode> {
         })
     };
     match (mode.as_str(), isolation) {
-        ("default", None) => Ok(Mode::Default),
-        ("readWrite", isolation) => Ok(Mode::ReadWrite { isolation }),
-        ("readOnly", isolation) => Ok(Mode::ReadOnly { isolation }),
-        ("deferrable", None) => Ok(Mode::Snapshot),
+        ("default", None) => Ok(TransactionMode::Default),
+        ("readWrite", isolation) => Ok(TransactionMode::ReadWrite { isolation }),
+        ("readOnly", isolation) => Ok(TransactionMode::ReadOnly { isolation }),
+        ("deferrable", None) => Ok(TransactionMode::Snapshot),
         ("default" | "deferrable", Some(_)) => crate::values::read::refuse(
             cx,
             "the default and deferrable modes take no isolation level: choose readWrite or readOnly",
@@ -100,21 +100,31 @@ fn mode(cx: &mut FunctionContext, at: usize) -> NeonResult<Mode> {
     }
 }
 
-/// `connectionBegin(connection, mode, isolation, abort)`.
-fn connection_begin(mut cx: FunctionContext) -> JsResult<JsPromise> {
+/// `connectionBegin(connection, mode, isolation, abort)`: the transaction's
+/// handle at once on PostgreSQL, whose transaction sends nothing as it opens,
+/// and a promise of it on a native database, whose transaction opens first.
+// [spec:pgorm:req:napi.transactions+5]
+fn connection_begin(mut cx: FunctionContext) -> JsResult<JsValue> {
     let connection = cx.argument::<JsBox<ConnectionHandle>>(0)?.0.clone();
     let mode = mode(&mut cx, 1)?;
     let abort = abort_argument(&mut cx, 3)?;
     let operation = match Operation::begin(connection) {
         Ok(operation) => operation,
-        Err(failure) => return settle::rejected(&mut cx, failure),
+        Err(failure) => return settle::rejected(&mut cx, failure).map(|promise| promise.upcast()),
     };
     let _entered = runtime(&mut cx)?.enter();
+    if !operation.state.pool.is_native() {
+        return match transaction::open_now(operation, mode) {
+            Ok(state) => Ok(cx.boxed(TransactionHandle(state)).upcast()),
+            Err(failure) => settle::rejected(&mut cx, failure).map(|promise| promise.upcast()),
+        };
+    }
     settle::replied(
         &mut cx,
         |reply| transaction::open(operation, mode, abort.token().clone(), reply),
         |cx, state| Ok(cx.boxed(TransactionHandle(state)).upcast()),
     )
+    .map(|promise| promise.upcast())
 }
 
 /// `transactionRun(transaction, terminal, sql, params, tagged, abort)`.

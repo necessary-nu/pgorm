@@ -3,10 +3,12 @@
 
 use pgorm_query::{ColumnType, ForeignKeyAction, StringLen, TableName};
 
+use super::super::check::{self, NameOf};
+use super::super::regime::{Reader, named_by};
 use super::super::shape::base;
 use super::super::{
-    ActivityDef, CategoryDef, ClassificationDef, Erase, HoldDef, Link, PersonalError, RecipientDef,
-    SubjectDef,
+    ActivityDef, CategoryDef, ClassificationDef, Declaration, Erase, HoldDef, Link, PersonalError,
+    RecipientDef, SubjectDef,
 };
 use super::Evidence;
 use super::tables::{Tables, target};
@@ -86,6 +88,79 @@ impl<'a> Found<'a> {
         self.deletions();
         if restrictable {
             self.gated();
+        }
+    }
+
+    /// Each regime named as a regime is and no two by one name.
+    // [spec:pgorm:def:personal.regime]
+    // [spec:pgorm:sem:personal.regimes-several]
+    pub(super) fn regime_names(&mut self, regimes: &[&'static str]) {
+        for (index, regime) in regimes.iter().enumerate() {
+            if let Some(refusal) = check::name(NameOf::Regime, regime).message() {
+                self.refuse(refusal);
+            }
+            if regimes[..index].contains(regime) {
+                self.refuse(format!(
+                    "the inventory applies two regimes named `{regime}`: a name names one regime"
+                ));
+            }
+        }
+    }
+
+    /// Each recipient, activity, personal category and hold the tables
+    /// reach, the evidence's hold among them, read by each regime from its
+    /// facts: refused where it carries none of a regime's, where they are no
+    /// JSON object, and for what the regime refuses of them, named by the
+    /// regime.
+    // [spec:pgorm:req:personal.regime-checks]
+    // [spec:pgorm:def:personal.regime-facts]
+    // [spec:pgorm:sem:personal.regimes-several]
+    pub(super) fn regime_facts(&mut self, readers: &[(&'static str, Reader)]) {
+        let Declared {
+            recipients,
+            activities,
+            holds,
+            categories,
+            ..
+        } = &self.declared;
+        let declarations: Vec<Declaration<'_>> = recipients
+            .iter()
+            .map(Declaration::Recipient)
+            .chain(activities.iter().map(Declaration::Activity))
+            .chain(
+                categories
+                    .iter()
+                    .filter(|category| category.is_personal())
+                    .map(Declaration::Category),
+            )
+            .chain(holds.iter().map(Declaration::Hold))
+            .collect();
+        let mut refused = Vec::new();
+        for (regime, read) in readers {
+            for declaration in &declarations {
+                let (kind, name) = (declaration.kind(), declaration.name());
+                let Some(facts) = declaration.facts().get(regime) else {
+                    refused.push(format!(
+                        "the {kind} `{name}` declares no facts of the regime `{regime}`"
+                    ));
+                    continue;
+                };
+                if let Err(error) =
+                    serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(facts)
+                {
+                    refused.push(format!(
+                        "the {kind} `{name}`'s facts of the regime `{regime}` are no JSON object: \
+                         {error}"
+                    ));
+                    continue;
+                }
+                for refusal in read(*declaration, facts) {
+                    refused.push(named_by(regime, &refusal));
+                }
+            }
+        }
+        for refusal in refused {
+            self.refuse(refusal);
         }
     }
 

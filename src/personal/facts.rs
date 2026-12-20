@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 /// name to its facts, one JSON object written as the regime writes it, its
 /// keys in the regime's own order. Empty until a regime fills it.
 // [spec:pgorm:def:personal.as-data]
+// [spec:pgorm:def:personal.regime-facts]
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RegimeFacts(BTreeMap<String, String>);
 
@@ -37,5 +38,13 @@ impl RegimeFacts {
     /// Whether no regime gives facts.
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+
+    /// Keep the facts of the regimes `regimes` and drop every other's.
+    // [spec:pgorm:sem:personal.regimes-several]
+    #[cfg(feature = "with-json")]
+    pub(crate) fn retain(&mut self, regimes: &[&str]) {
+        self.0
+            .retain(|regime, _| regimes.contains(&regime.as_str()));
     }
 }

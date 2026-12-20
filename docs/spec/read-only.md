@@ -126,10 +126,9 @@ may write any.
 > read-only MUST have one, since there the server refuses a write
 > (`read-only.refusal`); its constructor is crate-private.
 
-> [spec:pgorm:req:read-only.transactions]
-> `TransactionMode` MUST be the modes of a transaction that may write:
-> `Default` and `ReadWrite { isolation }`. A transaction that may only read
-> MUST be opened by `read_only_transaction(isolation, f)`, `START TRANSACTION
+> [spec:pgorm:req:read-only.transactions+2]
+> A transaction that may only read MUST be opened under a handle that runs
+> no write by `read_only_transaction(isolation, f)`, `START TRANSACTION
 > [ISOLATION LEVEL <isolation>] READ ONLY`, or `snapshot(f)`, `START
 > TRANSACTION ISOLATION LEVEL SERIALIZABLE, READ ONLY, DEFERRABLE`, on a
 > `DatabaseConnection`, a `ReadOnlyConnection` and the metrics wrappers
@@ -139,7 +138,11 @@ may write any.
 > transactions are savepoints of the same kind. `transaction` on a
 > `ReadOnlyConnection` MUST open a `ReadOnlyTransaction` under the session's
 > own read-only default. They commit, roll back and report as `transaction`
-> does (`conn.tx.closure`).
+> does (`conn.tx.closure`). `TransactionMode`'s `ReadOnly` and `Snapshot`
+> open the same two transactions on a `DatabaseConnection` under a
+> `DatabaseTransaction`, which offers writes the server refuses (`conn.tx`):
+> a `ReadOnlyConnection` has no `transaction_with`, and nothing turns a
+> `ReadOnlyTransaction` into a `DatabaseTransaction`.
 
 > [spec:pgorm:req:read-only.downgrade]
 > `ConnectionMut::read_only(&self)` MUST lend the connection as a

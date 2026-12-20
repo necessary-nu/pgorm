@@ -278,7 +278,7 @@ impl ReadOnlyConnection {
     /// Run `f` inside `START TRANSACTION [ISOLATION LEVEL <isolation>] READ
     /// ONLY`, committing on `Ok` and rolling back on `Err`, as
     /// [`transaction`](crate::Transact::transaction) does.
-    // [spec:pgorm:req:read-only.transactions]
+    // [spec:pgorm:req:read-only.transactions+2]
     pub async fn read_only_transaction<T, E, F>(
         &mut self,
         isolation: Option<IsolationLevel>,
@@ -293,7 +293,7 @@ impl ReadOnlyConnection {
     /// Run `f` inside `START TRANSACTION ISOLATION LEVEL SERIALIZABLE, READ
     /// ONLY, DEFERRABLE`: opening it may wait until a snapshot is safe, after
     /// which no serialization failure can end it.
-    // [spec:pgorm:req:read-only.transactions]
+    // [spec:pgorm:req:read-only.transactions+2]
     pub async fn snapshot<T, E, F>(&mut self, f: F) -> Result<T, TransactionError<E>>
     where
         F: AsyncFnOnce(&mut ReadOnlyTransaction<'_>) -> Result<T, E>,
@@ -313,7 +313,7 @@ impl OpenReadOnly for ReadOnlyConnection {
 
 /// `read_only_transaction` and `snapshot`'s body, on every connection one
 /// opens on.
-// [spec:pgorm:req:read-only.transactions]
+// [spec:pgorm:req:read-only.transactions+2]
 pub(crate) async fn read_only<C, T, E, F>(
     parent: &mut C,
     mode: ReadOnlyMode,
@@ -334,7 +334,7 @@ where
 /// opened `READ ONLY` on a connection that may write, or any transaction on
 /// a [`ReadOnlyConnection`]. It implements [`Connection`] alone, and its own
 /// transactions are savepoints of the same kind.
-// [spec:pgorm:req:read-only.transactions]
+// [spec:pgorm:req:read-only.transactions+2]
 #[derive(Debug)]
 pub struct ReadOnlyTransaction<'a>(pub(crate) DatabaseTransaction<'a>);
 

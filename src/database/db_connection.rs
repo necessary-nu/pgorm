@@ -200,14 +200,19 @@ impl DatabasePool {
 #[derive(Debug)]
 pub struct DatabaseConnection(pub(crate) Object);
 
-/// How [`DatabaseConnection::transaction_with`] opens its transaction: the
-/// isolation level of a transaction that may write.
+/// How [`DatabaseConnection::transaction_with`] opens its transaction: one
+/// `START TRANSACTION` carrying the clauses the mode selects.
 ///
-/// A transaction that may only read is opened by
-/// [`read_only_transaction`](DatabaseConnection::read_only_transaction) or
-/// [`snapshot`](DatabaseConnection::snapshot) instead, whose handle is a
+/// The closure's handle is a [`DatabaseTransaction`] in every mode, so under
+/// [`ReadOnly`](Self::ReadOnly) and [`Snapshot`](Self::Snapshot) it offers
+/// writes the server refuses when they are sent (SQLSTATE `25006`). Those two
+/// are for code that serves statements it does not know until they arrive,
+/// as a language binding does. A program whose statements are pgorm's opens
+/// the same transactions with
+/// [`read_only_transaction`](DatabaseConnection::read_only_transaction) and
+/// [`snapshot`](DatabaseConnection::snapshot), whose handle is a
 /// [`ReadOnlyTransaction`] that runs no write.
-// [spec:pgorm:req:conn.tx+6]    transaction configuration
+// [spec:pgorm:req:conn.tx+8]    transaction configuration
 #[derive(Debug, Clone, Copy, Default)]
 #[doc(alias = "AccessMode")]
 pub enum TransactionMode {
@@ -223,6 +228,16 @@ pub enum TransactionMode {
         /// `ISOLATION LEVEL <level>`; `None` inherits the session default.
         isolation: Option<IsolationLevel>,
     },
+    /// `READ ONLY`, the server refusing each write the handle sends.
+    ReadOnly {
+        /// `ISOLATION LEVEL <level>`; `None` inherits the session default.
+        isolation: Option<IsolationLevel>,
+    },
+    /// `ISOLATION LEVEL SERIALIZABLE, READ ONLY, DEFERRABLE`, the one
+    /// combination in which PostgreSQL honours `DEFERRABLE`: opening it may
+    /// wait until a snapshot is safe, after which no serialization failure
+    /// can end it.
+    Snapshot,
 }
 
 /// A parent a configured transaction opens on: a [`DatabaseConnection`], and
@@ -240,53 +255,46 @@ pub(crate) trait OpenWith: Handle {
 }
 
 impl OpenWith for DatabaseConnection {
-    // [spec:pgorm:req:conn.tx+6]    configured START TRANSACTION on the pooled client
+    // [spec:pgorm:req:conn.tx+8]    configured START TRANSACTION on the pooled client
     async fn open_with(&mut self, mode: TransactionMode) -> Result<DatabaseTransaction<'_>, Error> {
-        let mut builder = self.0.build_transaction();
-
-        match mode {
-            TransactionMode::Default => {}
-            TransactionMode::ReadWrite { isolation } => {
-                if let Some(level) = isolation {
-                    builder = builder.isolation_level(level);
-                }
-                builder = builder.read_only(false);
+        let builder = self.0.build_transaction();
+        let builder = match mode {
+            TransactionMode::Default => builder,
+            TransactionMode::ReadWrite { isolation } => match isolation {
+                Some(level) => builder.isolation_level(level),
+                None => builder,
             }
-        }
-
-        Ok(DatabaseTransaction(Some(builder.start().await?)))
+            .read_only(false),
+            TransactionMode::ReadOnly { isolation } => match isolation {
+                Some(level) => builder.isolation_level(level),
+                None => builder,
+            }
+            .read_only(true),
+            TransactionMode::Snapshot => builder
+                .isolation_level(IsolationLevel::Serializable)
+                .read_only(true)
+                .deferrable(true),
+        };
+        Ok(DatabaseTransaction(Some(builder.start_deferred().await?)))
     }
 }
 
 impl OpenReadOnly for DatabaseConnection {
-    // [spec:pgorm:req:read-only.transactions]    START TRANSACTION .. READ ONLY on the pooled client
+    // [spec:pgorm:req:read-only.transactions+2]    START TRANSACTION .. READ ONLY on the pooled client
     async fn open_read_only(
         &mut self,
         mode: ReadOnlyMode,
     ) -> Result<ReadOnlyTransaction<'_>, Error> {
-        let mut builder = self.0.build_transaction().read_only(true);
-
-        match mode {
-            ReadOnlyMode::Isolation(isolation) => {
-                if let Some(level) = isolation {
-                    builder = builder.isolation_level(level);
-                }
-            }
-            ReadOnlyMode::Snapshot => {
-                builder = builder
-                    .isolation_level(IsolationLevel::Serializable)
-                    .deferrable(true);
-            }
-        }
-
-        Ok(ReadOnlyTransaction(DatabaseTransaction(Some(
-            builder.start().await?,
-        ))))
+        let mode = match mode {
+            ReadOnlyMode::Isolation(isolation) => TransactionMode::ReadOnly { isolation },
+            ReadOnlyMode::Snapshot => TransactionMode::Snapshot,
+        };
+        self.open_with(mode).await.map(ReadOnlyTransaction)
     }
 }
 
 /// `transaction_with`'s body, for every parent [`OpenWith`] covers.
-// [spec:pgorm:sem:conn.tx.closure+7]    configured BEGIN
+// [spec:pgorm:sem:conn.tx.closure+8]    configured BEGIN
 pub(crate) async fn with_mode<C, T, E, F>(
     parent: &mut C,
     mode: TransactionMode,
@@ -363,7 +371,7 @@ impl DatabaseConnection {
     ///
     /// [`Transact`]: crate::Transact
     /// [`Transact::transaction`]: crate::Transact::transaction
-    // [spec:pgorm:sem:conn.tx.closure+7]    configured BEGIN
+    // [spec:pgorm:sem:conn.tx.closure+8]    configured BEGIN
     #[doc(alias("transaction_with_config", "begin_with_config"))]
     pub async fn transaction_with<T, E, F>(
         &mut self,
@@ -382,7 +390,7 @@ impl DatabaseConnection {
     /// The closure is given a [`ReadOnlyTransaction`], which implements
     /// [`Connection`] alone: a write inside it is a compile error, and the
     /// server refuses what the types cannot see with SQLSTATE `25006`.
-    // [spec:pgorm:req:read-only.transactions]
+    // [spec:pgorm:req:read-only.transactions+2]
     pub async fn read_only_transaction<T, E, F>(
         &mut self,
         isolation: Option<IsolationLevel>,
@@ -399,7 +407,7 @@ impl DatabaseConnection {
     /// `DEFERRABLE`: opening it may wait until a snapshot is safe, after
     /// which no serialization failure can end it. The closure is given a
     /// [`ReadOnlyTransaction`].
-    // [spec:pgorm:req:read-only.transactions]
+    // [spec:pgorm:req:read-only.transactions+2]
     pub async fn snapshot<T, E, F>(&mut self, f: F) -> Result<T, TransactionError<E>>
     where
         F: AsyncFnOnce(&mut ReadOnlyTransaction<'_>) -> Result<T, E>,
@@ -442,7 +450,7 @@ enum Retryable<E> {
 /// What the closure returns ends it. A closure whose future is dropped before
 /// it finishes leaves this handle to roll back as it drops, which queues the
 /// `ROLLBACK` without awaiting the server's answer.
-// [spec:pgorm:sem:conn.tx.guard+6]
+// [spec:pgorm:sem:conn.tx.guard+7]
 #[derive(Debug)]
 pub struct DatabaseTransaction<'a>(pub(crate) Option<Transaction<'a>>);
 
@@ -469,7 +477,7 @@ impl<'a> DatabaseTransaction<'a> {
     }
 }
 
-// [spec:pgorm:sem:conn.tx.guard+6]    rollback-on-drop warning
+// [spec:pgorm:sem:conn.tx.guard+7]    rollback-on-drop warning
 impl Drop for DatabaseTransaction<'_> {
     fn drop(&mut self) {
         if self.0.is_some() {

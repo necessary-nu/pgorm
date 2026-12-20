@@ -15004,9 +15004,20 @@ children (
 
             {
                 id napi.transaction-begin-pipelined
-                title "A transaction's BEGIN goes out with its first statement, saving a call into the addon and a round trip, while the closure is still never run when BEGIN fails (napi.transaction-cost: the gap to Drizzle is three calls, each a statement's crossing)"
+                title "A transaction's START TRANSACTION goes out with its first statement, inside that statement's Sync, so the closure runs before the server has answered it: a refused START TRANSACTION skips the statement and is that statement's error, the transaction then sending nothing more, and a transaction that sends no statement sends nothing (napi.transaction-cost: the gap to Drizzle is three calls, each a statement's crossing)"
                 kind @perf
+                implements {
+                    main ([spec:pgorm:sem:conn.tx.deferred])
+                }
                 deps (napi.transaction-cost)
+                log (
+                    {
+                        at 2026-12-20T14:44:33.194132Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {
@@ -15014,6 +15025,30 @@ children (
                 title "A request is driven from the task that receives it rather than handed on to a separate connection task, so each call into the addon takes fewer hand-offs (napi.transaction-cost: four per request, 188 µs of a transaction spent on the runtime's threads)"
                 kind @perf
                 deps (napi.transaction-cost)
+                sealed true
+                log (
+                    {
+                        at 2026-12-20T15:52:54.572075Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+
+                    {
+                        at 2026-12-20T16:00:18.857708Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+
+                    {
+                        at 2026-12-20T16:00:19.259747Z
+                        author "brendan@necessary.nu"
+                        kind @decision
+                        text "Delivered as measurement and attribution, no code change (9381d7e6). Per call the addon makes about 4.4 thread switches more than pg; one runtime worker instead of 18 removes 0.9 of them and about 10 us of CPU, which bounds what driving a request from its receiving task could save. Inline driving was not built: the connection task flushes a dropped transaction's queued ROLLBACK when no request waits, reads notices, keeps COPY flowing and orders pipelined and dropped requests, and a second poller of the socket would share a one-waker-per-direction readiness registration. Fewer runtime workers would take most of the 10 us but is unmeasured under concurrent load, so the default is unchanged."
+                        after_done true
+                    }
+                )
             }
 
             {
@@ -15021,6 +15056,22 @@ children (
                 title "A commit learns that its transaction was aborted from COMMIT's own command tag, ROLLBACK, pgorm-driver exposing the tag, so it sends COMMIT alone rather than SELECT; COMMIT"
                 kind @perf
                 deps (napi.transaction-cost)
+                sealed true
+                log (
+                    {
+                        at 2026-12-19T22:00:53.422752Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+
+                    {
+                        at 2026-12-20T14:44:19.758575Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
             }
 
             {
@@ -15028,6 +15079,22 @@ children (
                 title "A read-only transaction opens with one START TRANSACTION READ ONLY rather than BEGIN and then SET TRANSACTION, saving a round trip, TransactionMode carrying read-only for a writable handle"
                 kind @perf
                 deps (napi.transaction-cost)
+                sealed true
+                log (
+                    {
+                        at 2026-12-19T19:14:13.909526Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
+
+                    {
+                        at 2026-12-19T21:44:01.387187Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
             }
 
             {
@@ -23714,6 +23781,14 @@ children (
                     )
                 }
                 deps (personal-data.database)
+                log (
+                    {
+                        at 2026-12-20T17:24:36.697633Z
+                        author "brendan@necessary.nu"
+                        kind @note
+                        text "personal.regime-reports is marked covered by personal-data.regimes for reports over an Inventory alone (RegimeReport, ReportOfInventory). Reports over a SubjectExport and an ErasureReport slot in here as sibling traits of ReportOfInventory, once this node defines those types; the ledger test regime in crates/pgorm-test-regime is the example to extend."
+                    }
+                )
             }
 
             {
@@ -23865,6 +23940,14 @@ children (
                     )
                 }
                 deps (personal-data.inventory)
+                log (
+                    {
+                        at 2026-12-20T14:59:12.488722Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
+                )
             }
 
             {

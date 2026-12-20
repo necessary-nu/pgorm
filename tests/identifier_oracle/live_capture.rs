@@ -130,9 +130,11 @@ pub fn live_sites() -> Vec<LiveSite> {
             },
             run: |url, name| Box::pin(ledger(url, name)),
             reset: Some(|url, name| Box::pin(drop_ledger(url, name))),
-            // `CREATE TABLE`, then the catalogue lookup that binds the name:
-            // the truncation note of the `security.ident-oracle` rule.
-            long_name_stops_after: Some(4),
+            // The advisory lock, `CREATE TABLE`, then the catalogue lookup
+            // that binds the name: the truncation note of the
+            // `security.ident-oracle` rule. The transaction's `START
+            // TRANSACTION` travels with the lock's statement, logged apart.
+            long_name_stops_after: Some(3),
         },
         LiveSite {
             site: Site {
@@ -454,12 +456,7 @@ async fn capture(run: Pin<Box<dyn Future<Output = Reached> + '_>>) -> Result<Vec
     };
     let statements = capture.0.lock().map_or_else(
         |_| Vec::new(),
-        |mut lines| {
-            lines
-                .drain(..)
-                .filter(|sql| !is_catalogue(sql) && !is_commit(sql))
-                .collect()
-        },
+        |mut lines| lines.drain(..).filter(|sql| !is_catalogue(sql)).collect(),
     );
     reached.map(|()| statements)
 }
@@ -623,11 +620,4 @@ async fn hold_site(live: &LiveSite, url: &str) -> Vec<String> {
 /// site.
 fn is_catalogue(sql: &str) -> bool {
     sql.contains("pg_catalog.pg_type") || sql.contains("FROM pg_catalog.pg_enum")
-}
-
-/// pgorm-pool's commit of a transaction, `SELECT; COMMIT` in one simple
-/// query (`conn.tx.aborted`): fixed text naming nothing, and two statements,
-/// which no site's statement is.
-fn is_commit(sql: &str) -> bool {
-    sql == "SELECT; COMMIT"
 }

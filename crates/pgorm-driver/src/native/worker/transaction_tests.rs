@@ -20,7 +20,7 @@ async fn abandoned_transaction_boundaries_close() {
                 "COMMIT" => executing
                     .commit(None)
                     .await
-                    .map_err(crate::TursoCommitError::into_error),
+                    .map_err(crate::CommitError::into_error),
                 "ROLLBACK" => executing.rollback(None).await,
                 _ => executing.batch_execute(sql).await,
             }
@@ -293,7 +293,7 @@ async fn aborted_commit_keeps_rollback_failure() {
         .fail_next_cleanup
         .store(true, Ordering::Release);
     match client.commit(None).await.unwrap_err() {
-        crate::TursoCommitError::Aborted {
+        crate::CommitError::Aborted {
             refusal,
             rollback: Some(error),
         } => {

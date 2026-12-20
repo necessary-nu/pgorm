@@ -11,6 +11,9 @@ ends the transaction: leaving it normally commits, and leaving it with an
 exception rolls back. There is no handle to commit later and no transaction
 to forget to end. The transaction is pgorm's own Rust transaction, and pgorm
 sends its `BEGIN`, `COMMIT` and `ROLLBACK`; Python never sends them as SQL.
+As in Rust, the `BEGIN` goes out with the block's first statement, so a block
+that runs none sends nothing, and a `BEGIN` the server refuses is the error
+of the first statement the block runs.
 
 ## Running a block in a transaction
 
@@ -160,8 +163,9 @@ Here Python differs from Rust. Rust wraps a failed transaction in a
 has no wrapper, and raises one exception for each:
 
 - The block's own exception, after a rollback that succeeded.
-- A `BEGIN` or `COMMIT` that fails raises its error, a `DatabaseError` or a
-  `ConnectionError`, from the block's entry or exit, and so does a block whose
+- A `COMMIT` that fails raises its error, a `DatabaseError` or a
+  `ConnectionError`, from the block's exit, and so does a refused `BEGIN` the
+  block caught at its first statement and ran on past, and a block whose
   transaction a caught failure had aborted
   ([A caught error still aborts](#a-caught-error-still-aborts)).
 - A `ROLLBACK` that fails raises `RollbackFailedError`, Rust's
@@ -245,7 +249,7 @@ until its block ends.
 
 Catching a failed statement's error inside the block does not undo what the
 failure did to the transaction. PostgreSQL has aborted it, and answers its
-`COMMIT` by rolling it back. pgorm asks before it commits, so a block that
+`COMMIT` by rolling it back, which pgorm reads in the `COMMIT`'s answer, so a block that
 exits normally after catching such an error raises from its exit: a
 `DatabaseError` whose `sqlstate` is `25P02`, saying the transaction was rolled
 back, with nothing it wrote kept:
@@ -316,10 +320,12 @@ isolation level given to `"default"` or `"deferrable"` raises
 the two choices for type annotations. A savepoint takes neither argument.
 
 Here Python differs from Rust in spelling: Rust passes a `TransactionMode`
-value to `transaction_with`, a method of a connection alone, and opens the two
-read-only modes with `read_only_transaction` and `snapshot`, whose handle runs
-no write. Python passes the same choices as keyword arguments, to a pool's
-`transaction` as well as a connection's. The Python binding has no read-only
+value to `transaction_with`, a method of a connection alone, and its
+`ReadOnly` and `Snapshot` are the two read-only modes, opened under a handle
+the server refuses a write on, as here; its `read_only_transaction` and
+`snapshot` open them under a handle that runs no write. Python passes the
+same choices as keyword arguments, to a pool's `transaction` as well as a
+connection's. The Python binding has no read-only
 pool yet: where Rust's `connect_read_only` lends connections whose type runs no
 write ([Read-only transactions](../../docs/guide/07-transactions.md#read-only-transactions)),
 a Python transaction in `"read_only"` mode is one the server refuses a write in

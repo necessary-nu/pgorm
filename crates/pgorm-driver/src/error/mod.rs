@@ -373,6 +373,8 @@ enum Kind {
     #[cfg(feature = "runtime")]
     Connect,
     Timeout,
+    RolledBack,
+    Unopened,
     #[cfg(feature = "turso")]
     TursoWorker,
     TursoUnsupported(&'static str),
@@ -425,6 +427,12 @@ impl fmt::Display for Error {
             #[cfg(feature = "runtime")]
             Kind::Connect => fmt.write_str("error connecting to server"),
             Kind::Timeout => fmt.write_str("timeout waiting for server"),
+            Kind::Unopened => fmt.write_str(
+                "the transaction's START TRANSACTION did not take effect, so nothing runs in it",
+            ),
+            Kind::RolledBack => fmt.write_str(
+                "the server answered COMMIT with ROLLBACK: a statement that failed inside the transaction had aborted it",
+            ),
             #[cfg(feature = "turso")]
             Kind::TursoWorker => fmt.write_str("native Turso worker failed"),
             Kind::TursoUnsupported(operation) => {
@@ -507,6 +515,23 @@ impl Error {
 
     pub(crate) fn unexpected_message() -> Error {
         Error::new(Kind::UnexpectedMessage, None)
+    }
+
+    /// A deferred `START TRANSACTION` the server did not take, with which a
+    /// request made in the transaction it was to open is refused, unsent:
+    /// the server's `refusal` again, or, where the refusal was never read,
+    /// an error saying the transaction did not open.
+    pub(crate) fn unopened(refusal: Option<DbError>) -> Error {
+        match refusal {
+            Some(refusal) => Error::new(Kind::Db, Some(Box::new(refusal))),
+            None => Error::new(Kind::Unopened, None),
+        }
+    }
+
+    /// The server answered a `COMMIT` with the command tag `ROLLBACK`, having
+    /// rolled back a transaction a failed statement aborted.
+    pub(crate) fn rolled_back() -> Error {
+        Error::new(Kind::RolledBack, None)
     }
 
     #[allow(clippy::needless_pass_by_value)]

@@ -263,7 +263,7 @@ it promised, before or instead of sending a statement:
 | [`QueryBuilder`](crate::Error::QueryBuilder) | the query builder refused its input, such as a template whose placeholders do not match its values |
 | [`Listen`](crate::Error::Listen) | a `LISTEN` channel name that is too long, or a listener that fell behind ([LISTEN and NOTIFY](crate::guide::listen_notify)) |
 | [`RollbackFailed`](crate::Error::RollbackFailed) | a transaction's closure failed and its `ROLLBACK` failed too, carried out of a [`TransactionError`](crate::TransactionError) by `?`: both errors, the closure's as `cause` |
-| [`TransactionAborted`](crate::Error::TransactionAborted) | a transaction's closure returned `Ok` after catching a failed statement's error, so PostgreSQL could only roll it back ([Transactions](crate::guide::transactions#a-caught-error-still-aborts)); its source is the server's `25P02` |
+| [`TransactionAborted`](crate::Error::TransactionAborted) | a transaction's closure returned `Ok` after catching a failed statement's error, so PostgreSQL could only roll it back ([Transactions](crate::guide::transactions#a-caught-error-still-aborts)); its source says how pgorm learned it, the `COMMIT` answered with `ROLLBACK` or a savepoint's `RELEASE` refused |
 | [`Custom`](crate::Error::Custom) | a message of your own, such as a hook's refusal |
 
 ```rust

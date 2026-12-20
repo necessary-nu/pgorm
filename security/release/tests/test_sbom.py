@@ -86,6 +86,8 @@ class GeneratedDocuments(unittest.TestCase):
         for unpublished in (
             "pgorm-test-support",
             "pgorm-guide-support",
+            "pgorm-test-regime",
+            "pgorm-test-regime-derive",
             "pgorm-bindings",
         ):
             self.assertNotIn(unpublished, names(self.crates))

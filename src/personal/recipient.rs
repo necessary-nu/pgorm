@@ -106,3 +106,13 @@ impl RecipientDef {
         }
     }
 }
+
+#[cfg(feature = "with-json")]
+impl RecipientDef {
+    pub(crate) fn visit_facts(
+        &mut self,
+        visit: &mut dyn FnMut(super::regime::Kind, &str, &mut RegimeFacts),
+    ) {
+        visit(super::regime::Kind::Recipient, &self.name, &mut self.facts);
+    }
+}
