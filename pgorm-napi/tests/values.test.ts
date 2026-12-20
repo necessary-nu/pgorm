@@ -194,6 +194,7 @@ test("bytea round trips every byte value as a Uint8Array", async () => {
 });
 
 // [spec:pgorm:req:napi.values+2/test]
+// [spec:pgorm:req:exec.decode.decimal-exact+2/test]
 test("numeric reads as an exact Decimal that keeps its scale", async () => {
   for (const text of ["19.9900", "-0.000001", "79228162514264337593543950335", "0.0000000000000000000000000001", "0"]) {
     const value = await roundTrip("numeric", new Decimal(text));
@@ -206,6 +207,15 @@ test("numeric reads as an exact Decimal that keeps its scale", async () => {
   await undecodable("SELECT 12.3456789012345678901234567891::numeric AS v", /no exact decimal/);
   await undecodable("SELECT 'NaN'::numeric AS v", /NaN or infinite/);
   await undecodable("SELECT 'Infinity'::numeric AS v", /NaN or infinite/);
+  // Past a Decimal's range by the exponent, where rust_decimal's own decoder
+  // panics from 1e32 to 1e39.
+  for (const exponent of [32, 36, 39, 29, 40]) {
+    await undecodable(`SELECT 1e${exponent}::numeric AS v`, /96 bits/);
+    await undecodable(`SELECT -1e${exponent}::numeric(60, 2) AS v`, /96 bits/);
+  }
+  await undecodable("SELECT ARRAY[1.5, 1e32]::numeric[] AS v", /96 bits/);
+  await undecodable("SELECT numrange(0, 1e32) AS v", /96 bits/);
+  assert.equal(String((await one("SELECT 1e28::numeric AS v")).v), "10000000000000000000000000000");
 });
 
 // [spec:pgorm:req:napi.values+2/test]

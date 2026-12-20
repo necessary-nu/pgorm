@@ -383,13 +383,14 @@ strings, the cost is pgorm's alone. For `timestamptz` it matches `pg`'s own
 
 Since this run, a `numeric` column crosses as text written straight from the
 server's base-10000 digits. A value in the form the server writes is held to
-`ExactDecimal`'s range from those digits alone. Any other value, and any
-value outside that range, is still decoded through rust_decimal, so every
-refusal is worded as before. This was measured apart from the harness, by
-reading one column of 1,024 rows from `generate_series` and taking the
-process's CPU time per read. The runs used six interleaved rounds of 400
-reads at one-minute loads of 21 to 24, against the column-at-a-time build
-that came before:
+`ExactDecimal`'s range from those digits alone. When this was measured, any
+other value, and any value outside that range, was still decoded through
+rust_decimal; `ExactDecimal` has since read every value from its digits
+itself, the text and the `Decimal` refusing alike. This was measured apart
+from the harness, by reading one column of 1,024 rows from `generate_series`
+and taking the process's CPU time per read. The runs used six interleaved
+rounds of 400 reads at one-minute loads of 21 to 24, against the
+column-at-a-time build that came before:
 
 | Column | CPU per value over a bigint, before | after | p50 over `pg`'s prepared read, before | after |
 | --- | ---: | ---: | ---: | ---: |
