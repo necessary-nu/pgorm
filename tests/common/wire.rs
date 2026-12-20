@@ -220,6 +220,14 @@ async fn relay(client: TcpStream, server: TcpStream, log: Arc<Mutex<Log>>) {
             let mut out = BytesMut::new();
             while buf.len() >= 5 && buf.len() > length(&buf[1..5]) {
                 let message = buf.split_to(length(&buf[1..5]) + 1);
+                // A client is given a failed statement's error as its
+                // ErrorResponse arrives, ahead of the ReadyForQuery that
+                // follows it, so a request it sends in answer starts a
+                // flight of its own though that ReadyForQuery is still to
+                // come; the request it answers stays outstanding until then.
+                if message[0] == b'E' && *ready.lock().unwrap_or_else(PoisonError::into_inner) {
+                    log.lock().unwrap_or_else(PoisonError::into_inner).in_flight = false;
+                }
                 if message[0] == b'Z' {
                     let mut started = ready.lock().unwrap_or_else(PoisonError::into_inner);
                     if *started {
