@@ -15,6 +15,7 @@ use super::choices::ChoiceReport;
 use super::erasure::ErasureReport;
 use super::exported::SubjectExport;
 use super::layer::Call;
+use super::scope::{DisposalReport, ScopeExport};
 use super::{Inventory, PERSONAL, Regimes};
 use crate::database::LayerSql;
 use crate::{
@@ -164,10 +165,10 @@ impl fmt::Debug for PseudonymKey {
     }
 }
 
-/// An inventory lent a [`PseudonymKey`], whose erasure binds it to the
-/// layer's function: [`Inventory::key`] lends one. The retention sweep and
-/// a scope's disposal take the key through it too, as the changes that
-/// bring them add them.
+/// An inventory lent a [`PseudonymKey`], whose erasure and scope disposal
+/// bind it to the layer's function: [`Inventory::key`] lends one. The
+/// retention sweep takes the key through it too, as the change that brings
+/// it adds it.
 // [spec:pgorm:req:personal.key]
 pub struct Keyed<'a, R, Cx> {
     inventory: &'a Inventory<R, Cx>,
@@ -317,15 +318,66 @@ impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
         self.erased(json)
     }
 
-    /// The inventory lent `key`, whose erasure binds it to the layer's
-    /// function as a `bytea` parameter, and keeps nothing of it past the
-    /// call.
+    /// The inventory lent `key`, whose erasure and scope disposal bind it
+    /// to the layer's function as a `bytea` parameter, and keep nothing of
+    /// it past the call.
     // [spec:pgorm:req:personal.key]
     pub fn key<'a>(&'a self, key: &'a PseudonymKey) -> Keyed<'a, R, Cx> {
         Keyed {
             inventory: self,
             key,
         }
+    }
+
+    /// Every row (all columns as JSON) of every scoped table of the
+    /// inventory within `cx`'s reach, in erasure order, and every choice
+    /// and disclosure record under `cx`'s scope values, for returning a
+    /// customer's data or transferring it to another processor.
+    ///
+    /// Runs on any [`Connection`], one that may only read included, under
+    /// the digest check [`export`](Self::export) makes. Refused before
+    /// anything is sent with [`PersonalError::Unscoped`] on an inventory
+    /// with no scopes, and with [`PersonalError::EveryScope`] when `cx`
+    /// holds any scope of the inventory under [`Every`](crate::Every).
+    // [spec:pgorm:req:personal.offboarding]
+    pub async fn export_scope<C, X>(&self, conn: &C, cx: &X) -> Result<ScopeExport, Error>
+    where
+        C: Connection,
+        X: ScopeContext,
+        Cx: CoveredBy<X>,
+    {
+        let call = self.scope_call("export_scope", cx, None)?;
+        let json = self.run::<C, Reads>(conn, call).await?;
+        self.scope_exported(json)
+    }
+
+    /// Delete every row of every scoped table of the inventory within `cx`'s
+    /// reach, each table before every table it references, and every choice
+    /// and disclosure record under `cx`'s scope values, keeping only rows
+    /// holding an active held field (whose other personal and classified
+    /// fields are erased by their categories), and return the
+    /// [`DisposalReport`] of what it did.
+    ///
+    /// Runs on a [`ConnectionMut`] under the digest check
+    /// [`export`](Self::export) makes, inside the transaction of its
+    /// statement. Refused before anything is sent with
+    /// [`PersonalError::Unscoped`] on an inventory with no scopes, with
+    /// [`PersonalError::EveryScope`] when `cx` holds any scope of the
+    /// inventory under [`Every`](crate::Every), and with
+    /// [`PersonalError::KeyRequired`] when a scoped table holding a held
+    /// category also holds a pseudonymised category (call
+    /// `inventory.key(&key).dispose_scope(..)` instead).
+    // [spec:pgorm:req:personal.offboarding]
+    pub async fn dispose_scope<C, X>(&self, conn: &C, cx: &X) -> Result<DisposalReport, Error>
+    where
+        C: ConnectionMut,
+        X: ScopeContext,
+        Cx: CoveredBy<X>,
+    {
+        let call = self.scope_call("dispose_scope", cx, None)?;
+        self.refuse_unkeyed_disposal()?;
+        let json = self.run::<C, Writes>(conn, call).await?;
+        self.scope_disposed(json)
     }
 
     /// Record that the person `subject` identifies opted out of `activity`
@@ -559,7 +611,8 @@ impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
         match categories.is_empty() {
             true => Ok(()),
             false => Err(PersonalError::KeyRequired {
-                subject: subject.subject().to_owned(),
+                call: "erase",
+                subject: Some(subject.subject().to_owned()),
                 categories,
             }
             .into()),
@@ -577,11 +630,14 @@ impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
     {
         let current = self.digest();
         let digest = ValueHolder(Value::String(Some(Box::new(current.clone()))));
-        let id = ValueHolder(call.id);
+        let id = call.id.map(ValueHolder);
         let leading: Vec<ValueHolder> = call.leading.into_iter().map(ValueHolder).collect();
         let scopes: Vec<ValueHolder> = call.scopes.into_iter().map(ValueHolder).collect();
         let trailing: Vec<ValueHolder> = call.trailing.into_iter().map(ValueHolder).collect();
-        let mut params: Vec<&(dyn ToSql + Sync)> = vec![&digest, &id];
+        let mut params: Vec<&(dyn ToSql + Sync)> = vec![&digest];
+        if let Some(id) = &id {
+            params.push(id);
+        }
         params.extend(leading.iter().map(|value| value as &(dyn ToSql + Sync)));
         params.extend(scopes.iter().map(|scope| scope as &(dyn ToSql + Sync)));
         if let Some(every) = &call.every {
@@ -660,6 +716,23 @@ impl<R: Regimes, Cx: ScopeContext> Keyed<'_, R, Cx> {
         let call = inventory.subject_call("erase", subject, cx, Some(&self.key.0))?;
         let json = inventory.run::<C, Writes>(conn, call).await?;
         inventory.erased(json)
+    }
+
+    /// [`Inventory::dispose_scope`] given the key, which a disposal keeping
+    /// held rows alongside pseudonymised fields needs: each such field's
+    /// value becomes its keyed pseudonym, computed in the database.
+    // [spec:pgorm:req:personal.key]
+    // [spec:pgorm:req:personal.offboarding]
+    pub async fn dispose_scope<C, X>(&self, conn: &C, cx: &X) -> Result<DisposalReport, Error>
+    where
+        C: ConnectionMut,
+        X: ScopeContext,
+        Cx: CoveredBy<X>,
+    {
+        let inventory = self.inventory;
+        let call = inventory.scope_call("dispose_scope", cx, Some(&self.key.0))?;
+        let json = inventory.run::<C, Writes>(conn, call).await?;
+        inventory.scope_disposed(json)
     }
 }
 

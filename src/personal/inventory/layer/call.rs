@@ -14,22 +14,24 @@
 
 use pgorm_query::Value;
 
-use super::super::super::Erase;
+use super::super::super::{Erase, PersonalError};
 use super::super::Inventory;
 use super::model::{Model, Table};
+use super::scope::disposal_pseudonymised;
 use super::sql::qualified;
 use crate::{Error, Held, ScopeContext, ScopeError, TableColumn};
 
 /// A call's statement and the arguments it binds after the digest.
 pub(in crate::personal::inventory) struct Call<'k> {
     pub(in crate::personal::inventory) sql: String,
-    pub(in crate::personal::inventory) id: Value,
+    pub(in crate::personal::inventory) id: Option<Value>,
     /// Required arguments before the scopes, such as `activity` for a choice.
     pub(in crate::personal::inventory) leading: Vec<Value>,
     /// Each scope's value, `NULL` for one the call holds every value of.
     pub(in crate::personal::inventory) scopes: Vec<Value>,
     /// The scopes the call holds every value of, by their parameters'
-    /// names: `None` where the layer takes no scope.
+    /// names: `None` where the layer takes no scope or the function takes no
+    /// `every`.
     pub(in crate::personal::inventory) every: Option<Vec<String>>,
     /// Trailing optional arguments after `every`, such as `statement` and `by`.
     pub(in crate::personal::inventory) trailing: Vec<Value>,
@@ -114,13 +116,97 @@ impl<R, Cx> Inventory<R, Cx> {
         );
         Ok(Call {
             sql,
-            id,
+            id: Some(id),
             leading,
             scopes,
             every: (!model.scopes.is_empty()).then_some(every),
             trailing,
             key,
         })
+    }
+
+    /// The call of `export_scope` or `dispose_scope` under `cx`, refusing an
+    /// inventory with no scopes and any context holding a scope under
+    /// [`Every`](crate::Every), before anything is sent.
+    // [spec:pgorm:req:personal.offboarding]
+    pub(in crate::personal::inventory) fn scope_call<'k>(
+        &self,
+        function: &'static str,
+        cx: &dyn ScopeContext,
+        key: Option<&'k [u8]>,
+    ) -> Result<Call<'k>, Error> {
+        let model = Model::of(self);
+        if model.scopes.is_empty() {
+            return Err(PersonalError::Unscoped { call: function }.into());
+        }
+        let mut scopes = Vec::with_capacity(model.scopes.len());
+        for scope in &model.scopes {
+            match cx.held(scope.id.type_id()) {
+                Some(Held::Every) => {
+                    return Err(PersonalError::EveryScope {
+                        call: function,
+                        scope: scope.name,
+                    }
+                    .into());
+                }
+                Some(Held::One(held)) => {
+                    let value = scope.value.and_then(|value| value(held));
+                    let Some(value) = value else {
+                        return Err(ScopeError::Refused(format!(
+                            "the inventory's context holds `{}`, which scopes none of its tables, \
+                             so `{function}` cannot be given a value of it",
+                            scope.name
+                        ))
+                        .into());
+                    };
+                    scopes.push(value);
+                }
+                None => {
+                    return Err(ScopeError::NotHeld {
+                        table: format!("{}.{function}", model.layer),
+                        scope: scope.name,
+                    }
+                    .into());
+                }
+            }
+        }
+        let mut arguments = scopes.len();
+        if key.is_some() {
+            arguments += 1;
+        }
+        let placeholders: Vec<String> = (2..arguments + 2).map(|n| format!("${n}")).collect();
+        let sql = format!(
+            "SELECT l.\"digest\", CASE WHEN l.\"digest\" = $1 THEN {}({}) END FROM (SELECT (SELECT \
+             d.\"digest\" FROM {} AS d) AS \"digest\") AS l",
+            qualified(model.layer, function),
+            placeholders.join(", "),
+            qualified(model.layer, "layer"),
+        );
+        Ok(Call {
+            sql,
+            id: None,
+            leading: Vec::new(),
+            scopes,
+            every: None,
+            trailing: Vec::new(),
+            key,
+        })
+    }
+
+    /// Refuse a scope disposal given no key when a scoped table that can
+    /// keep held rows also holds a pseudonymised category.
+    // [spec:pgorm:req:personal.offboarding]
+    pub(in crate::personal::inventory) fn refuse_unkeyed_disposal(&self) -> Result<(), Error> {
+        let categories = disposal_pseudonymised(&Model::of(self));
+        match categories.is_empty() {
+            true => Ok(()),
+            false => Err(PersonalError::KeyRequired {
+                call: "dispose_scope",
+                subject: None,
+                categories,
+            }
+            .into()),
+        }
     }
 
     /// The categories of `subject`'s fields that pseudonymise, by name,

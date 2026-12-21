@@ -74,6 +74,28 @@ impl Function {
         }
     }
 
+    /// A function of the inventory's scopes named `name`, taking one
+    /// parameter per scope of the context, in the order of their names,
+    /// with no `every`, and then `extra`.
+    // [spec:pgorm:req:personal.offboarding]
+    pub(super) fn of_scope(
+        model: &Model<'_>,
+        name: &str,
+        extra: &[(&str, &str, Option<&'static str>)],
+    ) -> FunctionBuilder {
+        let mut parameters = Vec::new();
+        for scope in &model.scopes {
+            parameters.push((scope.parameter.clone(), scope.sql_type().to_owned(), None));
+        }
+        for (param, sql_type, default) in extra {
+            parameters.push(((*param).to_owned(), (*sql_type).to_owned(), *default));
+        }
+        FunctionBuilder {
+            name: name.to_owned(),
+            parameters,
+        }
+    }
+
     /// The function as `REVOKE` and `DROP` name it: its schema, name and
     /// parameters' types.
     pub(super) fn signature(&self, layer: &str) -> String {
@@ -213,6 +235,28 @@ pub(super) fn checks(model: &Model<'_>, function: &str) -> String {
         ));
     }
     checks
+}
+
+/// The checks a scope function makes before anything is read or changed: a
+/// non-null value of every scope the layer holds, each refusal raising
+/// `22004`.
+// [spec:pgorm:req:personal.offboarding]
+pub(super) fn scope_checks(model: &Model<'_>, function: &str) -> String {
+    model
+        .scopes
+        .iter()
+        .map(|scope| {
+            raise_if(
+                &format!("{} IS NULL", ident(&scope.parameter)),
+                "22004",
+                &format!(
+                    "pgorm: {function} was given no {}: a scope call takes a single value of \
+                     every scope",
+                    scope.parameter
+                ),
+            )
+        })
+        .collect()
 }
 
 /// `IF condition THEN RAISE .. END IF`, raising `message` under `code`.

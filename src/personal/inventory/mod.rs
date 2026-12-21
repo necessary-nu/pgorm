@@ -9,8 +9,10 @@ mod erasure;
 mod exported;
 mod gap;
 mod layer;
+mod processor;
 mod records;
 mod refusals;
+mod scope;
 mod serialize;
 mod tables;
 
@@ -35,7 +37,12 @@ pub use erasure::{
 pub use exported::{ExportedField, ExportedRow, ExportedTable, Person, SubjectExport};
 pub use gap::Gap;
 pub use layer::PERSONAL_DATA_LINE;
+pub use processor::{Customer, CustomerSection, ProcessorActivity, ProcessorReport};
 pub use records::{ChoiceKind, ChoiceRecord, Disclosed, DisclosureRecord, Recipients};
+pub use scope::{
+    DisposalReport, DisposedRecords, DisposedTable, ScopeChoiceRecord, ScopeDisclosureRecord,
+    ScopeExport, ScopeExportTable,
+};
 
 /// What an export's `Debug`, and every other text pgorm writes of a subject,
 /// prints in place of a personal value.

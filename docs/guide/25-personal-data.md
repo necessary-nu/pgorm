@@ -782,6 +782,89 @@ async fn everywhere(db: &pgorm::DatabaseConnection) {
 }
 ```
 
+## Customers
+
+A program serving several customers from one database, each customer a
+scope's value, is often the processor of its customers' data.
+[`processor_report`](crate::personal::Inventory::processor_report) writes
+the declarations' share of the record a processor keeps per customer
+([`Customer`](crate::personal::Customer)): one section per customer the
+program names, with its name, contact details and context, listing each
+activity marked `processor` alongside its purposes, categories and
+retention, recipients with their kinds and countries, and automated
+decisions. The report implements `Serialize` and `Display`, the latter
+Markdown:
+
+```rust
+use pgorm::personal::Customer;
+use pgorm_guide_support::privacy::bakery_inventory;
+
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+let customers = [
+    Customer::new("Sunrise Bakery", "privacy@sunrise.example", "bakery_id = 1"),
+    Customer::new("Moonlight Bakery", "privacy@moonlight.example", "bakery_id = 2"),
+];
+let report = bakery_inventory().processor_report(&customers);
+assert_eq!(report.sections.len(), 2);
+assert_eq!(report.sections[0].activities.len(), 1);
+assert_eq!(report.sections[0].activities[0].name, "messaging");
+
+let markdown = report.to_string();
+assert!(markdown.contains("## Sunrise Bakery"));
+assert!(markdown.contains("### Bakery messaging (`messaging`)"));
+assert!(serde_json::to_string(&report)?.contains("privacy@moonlight.example"));
+# Ok(())
+# }
+```
+
+When a customer's contract ends,
+[`export_scope`](crate::personal::Inventory::export_scope) returns a
+[`ScopeExport`](crate::personal::ScopeExport) of every row (all columns as
+JSON) of every scoped table within the context's reach, in erasure order,
+together with the choices and disclosure records recorded under those scope
+values. [`dispose_scope`](crate::personal::Inventory::dispose_scope), on a
+writable connection, deletes every such row and record, keeping only rows
+holding a held field whose period is still running (with their other
+personal and classified fields erased by their categories), and returns a
+[`DisposalReport`](crate::personal::DisposalReport). Both run under the
+digest check, and both refuse an unscoped inventory or a context holding
+[`Every`](crate::Every) before anything is sent:
+
+```rust
+# #[tokio::main(flavor = "current_thread")]
+# async fn main() -> Result<(), Box<dyn std::error::Error>> {
+# let scratch = pgorm_guide_support::Scratch::privacy("personal_data_customers").await;
+# let db = scratch.pool.get().await?;
+# db.batch_execute(pgorm_guide_support::privacy::bakery_inventory().migration_file("m1").text()).await?;
+use pgorm::entity::prelude::*;
+use pgorm::personal::PersonalError;
+use pgorm_guide_support::privacy::{bakery_inventory, declared::BakeryId};
+
+let inventory = bakery_inventory();
+
+// Both refuse `Every` before sending anything.
+assert!(matches!(
+    inventory.export_scope(&db, &Every::<BakeryId>::new()).await,
+    Err(Error::Personal(PersonalError::EveryScope { call: "export_scope", .. }))
+));
+
+let exported = inventory.export_scope(&db.read_only(), &BakeryId(1)).await?;
+assert_eq!(exported.tables.len(), 1);
+assert_eq!(exported.tables[0].table, "message");
+assert_eq!(exported.tables[0].rows.len(), 2, "Sunrise's two messages, all columns");
+assert!(!format!("{exported:?}").contains("gluten free"));
+
+let disposed = inventory.dispose_scope(&db, &BakeryId(1)).await?;
+assert_eq!(disposed.tables[0].table, "message");
+assert_eq!(disposed.tables[0].deleted, 2);
+assert!(inventory.export_scope(&db, &BakeryId(1)).await?.tables.is_empty());
+assert_eq!(inventory.export_scope(&db, &BakeryId(2)).await?.tables[0].rows.len(), 1);
+# drop(db);
+# scratch.finish().await;
+# Ok(())
+# }
+```
+
 ## What stays outside pgorm
 
 pgorm supplies an inventory of the personal and classified data its entities

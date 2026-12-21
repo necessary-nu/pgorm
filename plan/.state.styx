@@ -3740,6 +3740,16 @@ impl_evidence (
         {id pgorm:req:security.sbom.release, version 0}
         {id pgorm:req:security.support, version 0}
     )}
+    {id personal-data.customers, covered_rules (
+        pgorm:req:personal.offboarding
+        pgorm:req:personal.processor-report
+    ), covered_claims (
+        {impl_name main, rule pgorm:req:personal.offboarding}
+        {impl_name main, rule pgorm:req:personal.processor-report}
+    ), rule_versions_seen (
+        {id pgorm:req:personal.offboarding, version 0}
+        {id pgorm:req:personal.processor-report, version 0}
+    )}
     {id personal-data.database, covered_rules (
         pgorm:def:personal.catalog
         pgorm:req:personal.drift

@@ -247,7 +247,7 @@ struct WrittenField {
 impl PeriodEnd {
     /// The end the layer wrote as `text`, `to_jsonb`'s spelling of a
     /// `timestamp with time zone` or a `timestamp`.
-    fn read(text: &str) -> Result<Self, Error> {
+    pub(super) fn read(text: &str) -> Result<Self, Error> {
         match text.parse::<jiff::Timestamp>() {
             Ok(at) => Ok(Self::At(at)),
             Err(_) => text.parse().map(Self::Local).map_err(|error| {
