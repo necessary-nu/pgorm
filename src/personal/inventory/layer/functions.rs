@@ -7,7 +7,7 @@
 
 use super::super::FunctionSecurity;
 use super::model::{Model, Subject};
-use super::sql::{dollar_quoted, ident, literal, qualified};
+use super::sql::{dollar_quoted, ident, literal, qualified, text_array};
 
 /// The comment each function of the layer carries, by which a later file
 /// finds the ones it does not declare.
@@ -64,8 +64,10 @@ impl Function {
     }
 
     /// `CREATE OR REPLACE` of the function under `security`, its
-    /// `search_path` PostgreSQL's catalog alone, then its revocation from
-    /// `PUBLIC` and the comment marking it the layer's.
+    /// `search_path` PostgreSQL's catalog alone, replacing an existing
+    /// function of the same signature whose parameter names changed without
+    /// losing its owner or grants, then its revocation from `PUBLIC` and the
+    /// comment marking it the layer's.
     // [spec:pgorm:req:personal.function-security]
     pub(super) fn statements(&self, layer: &str, security: FunctionSecurity) -> Vec<String> {
         let parameters: Vec<String> = self
@@ -76,6 +78,11 @@ impl Function {
                 None => format!("{} {sql_type}", ident(name)),
             })
             .collect();
+        let parameter_names: Vec<&str> = self
+            .parameters
+            .iter()
+            .map(|(name, _, _)| name.as_str())
+            .collect();
         let volatility = match self.volatility {
             Volatility::Stable => "STABLE",
             Volatility::Volatile => "VOLATILE",
@@ -84,15 +91,16 @@ impl Function {
             FunctionSecurity::Definer => "SECURITY DEFINER",
             FunctionSecurity::Invoker => "SECURITY INVOKER",
         };
+        let create = format!(
+            "CREATE OR REPLACE FUNCTION {}({})\nRETURNS jsonb\nLANGUAGE plpgsql\n{volatility}\n\
+             {security}\nSET search_path = pg_catalog, pg_temp\nAS {}",
+            qualified(layer, &self.name),
+            parameters.join(", "),
+            dollar_quoted(&self.body),
+        );
         let signature = self.signature(layer);
         vec![
-            format!(
-                "CREATE OR REPLACE FUNCTION {}({})\nRETURNS jsonb\nLANGUAGE plpgsql\n{volatility}\n\
-                 {security}\nSET search_path = pg_catalog, pg_temp\nAS {}",
-                qualified(layer, &self.name),
-                parameters.join(", "),
-                dollar_quoted(&self.body),
-            ),
+            replace_function(&signature, &parameter_names, &create),
             format!("REVOKE ALL ON FUNCTION {signature} FROM PUBLIC"),
             format!(
                 "COMMENT ON FUNCTION {signature} IS {}",
@@ -100,6 +108,36 @@ impl Function {
             ),
         ]
     }
+}
+
+/// PostgreSQL refuses `CREATE OR REPLACE FUNCTION` with SQLSTATE `42P13` when
+/// an existing function of the same signature has different input parameter
+/// names, so save its owner and non-`PUBLIC` `EXECUTE` grants, drop and
+/// recreate it, and restore them only when `proargnames` differs.
+fn replace_function(signature: &str, parameter_names: &[&str], create: &str) -> String {
+    let sig = literal(signature);
+    let body = format!(
+        "DECLARE\n  _proc oid := pg_catalog.to_regprocedure({sig});\n  _owner text;\n  _grants \
+         jsonb;\n  _grant jsonb;\nBEGIN\n  IF _proc IS NOT NULL AND (\n    SELECT p.proargnames \
+         IS DISTINCT FROM {}\n      FROM pg_catalog.pg_proc AS p WHERE p.oid = _proc\n  ) THEN\n    \
+         SELECT r.rolname::text, COALESCE((SELECT pg_catalog.jsonb_agg(\n      \
+         pg_catalog.jsonb_build_object('role', g.role, 'grantable', g.grantable) ORDER BY g.role)\n      \
+         FROM (SELECT r2.rolname::text AS role, pg_catalog.bool_or(a.is_grantable) AS grantable\n        \
+         FROM pg_catalog.aclexplode(p.proacl) AS a\n        JOIN pg_catalog.pg_roles AS r2 ON \
+         r2.oid = a.grantee\n        WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> 0 AND \
+         a.grantee <> p.proowner\n        GROUP BY r2.rolname) AS g), '[]'::jsonb)\n      INTO \
+         _owner, _grants\n      FROM pg_catalog.pg_proc AS p\n      JOIN pg_catalog.pg_roles AS r \
+         ON r.oid = p.proowner\n      WHERE p.oid = _proc;\n    DROP FUNCTION {signature};\n  END \
+         IF;\n  {create};\n  IF _owner IS NOT NULL THEN\n    IF _owner IS DISTINCT FROM \
+         current_user::text THEN\n      EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', \
+         {sig}, _owner);\n    END IF;\n    REVOKE ALL ON FUNCTION {signature} FROM PUBLIC;\n    \
+         FOR _grant IN SELECT e.v FROM pg_catalog.jsonb_array_elements(_grants) AS e(v) LOOP\n      \
+         EXECUTE pg_catalog.format('GRANT EXECUTE ON FUNCTION %s TO %I%s', {sig}, _grant ->> \
+         'role',\n        CASE WHEN (_grant ->> 'grantable')::boolean THEN ' WITH GRANT OPTION' \
+         ELSE '' END);\n    END LOOP;\n  END IF;\nEND;\n",
+        text_array(parameter_names),
+    );
+    format!("DO {}", dollar_quoted(&body))
 }
 
 /// A function whose signature is fixed, waiting for its body.

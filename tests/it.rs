@@ -126,6 +126,7 @@ pub mod personal_compile_fail_tests;
 pub mod personal_declare_tests;
 pub mod personal_inventory_tests;
 pub mod personal_layer_live_tests;
+pub mod personal_layer_rename_tests;
 pub mod personal_layer_tests;
 pub mod personal_regime_tests;
 pub mod pi_tests;
