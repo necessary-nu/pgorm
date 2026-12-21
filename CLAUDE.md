@@ -24,6 +24,7 @@ pgorm is a fork of SeaORM focused entirely on PostgreSQL support. It uses pgorm-
 
 ### Workspace Structure
 - `pgorm` (root) - Main ORM crate
+- `pgorm-app` and `pgorm-app-derive` - The Australian Privacy Principles (Privacy Act 1988 (Cth)) personal-data regime (`Apps`, `NAME = "app"`), its `app::Recipient`/`Activity`/`Category`/`Hold` derives over `#[app(..)]` implementing `Under<Apps>`, its compile-time and run-time checks (`app.checks`), and `app::PolicyFacts` for APP 1 privacy policies including APPs 1.7–1.9 automated decisions (`docs/spec/personal-app.md`)
 - `pgorm-case-style` - The case styles a `rename_all` renames by (`CaseStyle`, re-exported as `pgorm::CaseStyle`), one conversion shared by the derives and by the models the bindings declare at run time
 - `pgorm-macros` - Derive macros for entities and models
 - `pgorm-codegen` - Entity source generation from a described schema, and, from the same reading of the DDL (`EntityTransformer::entities`), the Python and TypeScript declared models the bindings' `pgorm.codegen.models_from_sql` / `modelsFromSql` return (`python_models_from_sql`, `typescript_models_from_sql`). Its Rust writer, with syn, quote and prettyplease, is the default `rust` feature, which pgorm-python and pgorm-napi build without

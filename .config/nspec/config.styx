@@ -9,6 +9,8 @@ specs ({
                 crates/pgorm-driver/src/**/*.rs
                 crates/pgorm-driver-rustls/src/**/*.rs
                 src/**/*.rs
+                crates/pgorm-app/src/**/*.rs
+                crates/pgorm-app-derive/src/**/*.rs
                 crates/pgorm-case-style/src/**/*.rs
                 crates/pgorm-macros/src/**/*.rs
                 crates/pgorm-codegen/src/**/*.rs
@@ -45,6 +47,8 @@ specs ({
                 crates/pgorm-driver/tests/**/*.rs
                 crates/pgorm-driver-rustls/tests/**/*.rs
                 tests/**/*.rs
+                crates/pgorm-app/tests/**/*.rs
+                crates/pgorm-app-derive/tests/**/*.rs
                 crates/pgorm-macros/tests/**/*.rs
                 crates/pgorm-codegen/tests/**/*.rs
                 crates/pgorm-migration/tests/**/*.rs

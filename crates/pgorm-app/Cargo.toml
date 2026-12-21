@@ -1,0 +1,33 @@
+[package]
+autotests = false
+name = "pgorm-app"
+version = "0.2.0"
+authors = []
+edition = "2024"
+description = "The Australian Privacy Principles (Privacy Act 1988 (Cth)) regime for pgorm's personal-data declarations"
+license = "MIT OR Apache-2.0"
+documentation = "https://docs.rs/pgorm-app"
+repository = "https://github.com/necessary-nu/pgorm"
+categories = ["database"]
+keywords = ["orm", "postgres", "privacy", "app"]
+
+# Every integration suite is a module of tests/it.rs, which links them as
+# one binary.
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+[dependencies]
+pgorm = { version = "0.2.0", path = "../..", features = ["macros", "with-json"] }
+pgorm-app-derive = { version = "0.2.0", path = "../pgorm-app-derive" }
+serde.workspace = true
+serde_json = "1.0.157"
+
+[dev-dependencies]
+jiff = "1.1.0"
+pgorm-test-regime = { path = "../pgorm-test-regime" }
+trybuild = "1.0.126"
+
+[lints.rust]
+dead_code = "deny"
+unused_variables = "deny"

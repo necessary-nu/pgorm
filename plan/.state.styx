@@ -3704,6 +3704,31 @@ impl_evidence (
         {id pgorm:req:personal.key, version 0}
         {id pgorm:req:personal.verify, version 0}
     )}
+    {id personal-data.app, covered_rules (
+        pgorm:def:app.activity
+        pgorm:def:app.category
+        pgorm:def:app.hold
+        pgorm:def:app.recipient
+        pgorm:def:app.regime
+        pgorm:req:app.checks
+        pgorm:req:app.policy
+    ), covered_claims (
+        {impl_name main, rule pgorm:def:app.activity}
+        {impl_name main, rule pgorm:def:app.category}
+        {impl_name main, rule pgorm:def:app.hold}
+        {impl_name main, rule pgorm:def:app.recipient}
+        {impl_name main, rule pgorm:def:app.regime}
+        {impl_name main, rule pgorm:req:app.checks}
+        {impl_name main, rule pgorm:req:app.policy}
+    ), rule_versions_seen (
+        {id pgorm:def:app.activity, version 0}
+        {id pgorm:def:app.category, version 0}
+        {id pgorm:def:app.hold, version 0}
+        {id pgorm:def:app.recipient, version 0}
+        {id pgorm:def:app.regime, version 0}
+        {id pgorm:req:app.checks, version 0}
+        {id pgorm:req:app.policy, version 0}
+    )}
     {id personal-data.choices, covered_rules (
         pgorm:req:personal.choices
         pgorm:req:personal.evidence

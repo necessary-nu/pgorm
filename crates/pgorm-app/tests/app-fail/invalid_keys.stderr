@@ -1,0 +1,29 @@
+error: unknown `overseas` ground `Adequacy`: APP 8 takes `ReasonableSteps`, `SimilarLaw`, `Consent`, `AuthorisedByLaw`, `PermittedGeneralSituation`, `InternationalAgreement` or `Enforcement`
+ --> tests/app-fail/invalid_keys.rs:6:26
+  |
+6 | #[app(overseas = [("US", Adequacy)])]
+  |                          ^^^^^^^^
+
+error: `Expected` takes `Related` or `DirectlyRelated`
+  --> tests/app-fail/invalid_keys.rs:11:26
+   |
+11 | #[app(purpose = Expected(Indirect), direct_marketing = false)]
+   |                          ^^^^^^^^
+
+error: unknown `app` key: an activity takes `purpose` and `direct_marketing`
+  --> tests/app-fail/invalid_keys.rs:16:7
+   |
+16 | #[app(basis = Contract)]
+   |       ^^^^^
+
+error: unknown `sensitive` kind `ShoeSize`: s 6(1) takes `RacialOrEthnicOrigin`, `PoliticalOpinions`, `PoliticalAssociation`, `ReligiousBeliefs`, `PhilosophicalBeliefs`, `ProfessionalOrTradeAssociation`, `TradeUnion`, `SexualOrientationOrPractices`, `CriminalRecord`, `Health`, `Genetic`, `BiometricForVerification` or `BiometricTemplate`
+  --> tests/app-fail/invalid_keys.rs:21:19
+   |
+21 | #[app(sensitive = ShoeSize, sensitive_collection = Consent)]
+   |                   ^^^^^^^^
+
+error: unknown `reason` `Convenience`: APP 11.2 takes `RequiredByLaw` or `CommonwealthRecord`
+  --> tests/app-fail/invalid_keys.rs:25:16
+   |
+25 | #[app(reason = Convenience)]
+   |                ^^^^^^^^^^^

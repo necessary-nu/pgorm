@@ -1,0 +1,35 @@
+error[E0080]: evaluation panicked: the sensitive category `no_collection` names no `sensitive_collection`: APP 3.3 and 3.4 ask `sensitive_collection = Consent` or `Exception("..")`
+  --> tests/app-fail/category_checks.rs:21:19
+   |
+21 | #[app(sensitive = Health)]
+   |                   ^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the category `not_sensitive` names `sensitive_collection` without a `sensitive` kind: APP 3.3 and 3.4 apply only to sensitive information
+  --> tests/app-fail/category_checks.rs:26:30
+   |
+26 | #[app(sensitive_collection = Consent)]
+   |                              ^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the sensitive category `empty_exception` names an empty `sensitive_collection` exception: `Exception("..")` must name the APP 3.4 exception
+  --> tests/app-fail/category_checks.rs:31:50
+   |
+31 | #[app(sensitive = Health, sensitive_collection = Exception("  "))]
+   |                                                  ^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the category `third_party_cat` is collected from a third party and names no `collected_from`: APP 3.6 asks `collected_from = Consent`, `AuthorisedByLaw` or `Impracticable`
+  --> tests/app-fail/category_checks.rs:39:14
+   |
+39 |     source = third_party("broker"),
+   |              ^^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the sensitive category `sensitive_related` is processed by the activity `related_act`, which rests on `Expected(Related)`: APP 6.2(a) requires a secondary purpose for sensitive information to be `Expected(DirectlyRelated)`
+  --> tests/app-fail/category_checks.rs:45:19
+   |
+45 | #[app(sensitive = Health, sensitive_collection = Consent)]
+   |                   ^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the sensitive category `sensitive_marketing` is processed by the `direct_marketing` activity `promo_opt_out`, whose gate is not `opt_in`: APP 7.4 allows sensitive information to be used for direct marketing only with the individual's consent
+  --> tests/app-fail/category_checks.rs:50:19
+   |
+50 | #[app(sensitive = Health, sensitive_collection = Consent)]
+   |                   ^^^^^^ evaluation of `_` failed here

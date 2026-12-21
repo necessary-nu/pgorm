@@ -1,0 +1,29 @@
+error[E0080]: evaluation panicked: the activity `bare` names no `purpose`: APP 6 asks `purpose = Primary`, `Consent`, `Expected(Related)`, `Expected(DirectlyRelated)`, `AuthorisedByLaw`, `PermittedGeneralSituation`, `PermittedHealthSituation` or `Enforcement`
+ --> tests/app-fail/activity_checks.rs:6:12
+  |
+6 | pub struct Bare;
+  |            ^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `bare` does not say whether it is `direct_marketing`: APP 7 asks `direct_marketing = true` or `false`
+ --> tests/app-fail/activity_checks.rs:6:12
+  |
+6 | pub struct Bare;
+  |            ^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `consent_none` rests on `purpose = Consent` under APP 6.1(a) and its gate is not `opt_in`: the consent is what the gate records
+  --> tests/app-fail/activity_checks.rs:10:17
+   |
+10 | #[app(purpose = Consent, direct_marketing = false)]
+   |                 ^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `consent_opt_out` rests on `purpose = Consent` under APP 6.1(a) and its gate is not `opt_in`: the consent is what the gate records
+  --> tests/app-fail/activity_checks.rs:15:17
+   |
+15 | #[app(purpose = Consent, direct_marketing = false)]
+   |                 ^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `dm_none` is `direct_marketing` under APP 7 and its gate is `none`: APP 7 lets an individual ask not to receive direct marketing, so its gate must be `opt_out` or `opt_in`
+  --> tests/app-fail/activity_checks.rs:20:45
+   |
+20 | #[app(purpose = Primary, direct_marketing = true)]
+   |                                             ^^^^ evaluation of `_` failed here
