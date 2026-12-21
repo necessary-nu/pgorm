@@ -316,9 +316,11 @@ where
 }
 
 /// The `COMMENT ON` statements of `shape`: its table's comment first, then
-/// each column's, in column order.
+/// each column's, in column order, a personal or classified column's ending
+/// in a line of its classification.
 // [spec:pgorm:sem:schema.from-entity+13]
 // [spec:pgorm:sem:schema.from-shape]
+// [spec:pgorm:def:personal.catalog]
 pub(crate) fn create_comments_from_shape(shape: &TableShape) -> Vec<CommentStatement> {
     let table = &shape.table;
     let mut vec = Vec::new();
@@ -326,7 +328,7 @@ pub(crate) fn create_comments_from_shape(shape: &TableShape) -> Vec<CommentState
         vec.push(Comment::on_table(table.clone(), comment));
     }
     for column in &shape.columns {
-        if let Some(comment) = &column.def.comment {
+        if let Some(comment) = crate::personal::column_comment(shape, column) {
             vec.push(Comment::on_column(
                 table.clone(),
                 Name::clone(&column.name),

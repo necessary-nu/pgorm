@@ -4,6 +4,7 @@
 //! run safely.
 
 mod gap;
+mod layer;
 mod refusals;
 mod tables;
 
@@ -19,6 +20,7 @@ use crate::entity::scope_name;
 use crate::{Error, NoContext, ScopeContext, ScopeId, ScopedIn, TableShape};
 
 pub use gap::Gap;
+pub use layer::PERSONAL_DATA_LINE;
 
 /// The security the layer's functions run under, which decides who the
 /// database lets a function reach.

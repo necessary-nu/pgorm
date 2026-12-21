@@ -23763,6 +23763,14 @@ children (
                     )
                 }
                 deps (personal-data.regimes)
+                log (
+                    {
+                        at 2026-12-20T20:51:17.479071Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
+                )
             }
 
             {
