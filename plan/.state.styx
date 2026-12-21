@@ -3677,6 +3677,13 @@ impl_evidence (
         {impl_name main, rule pgorm:def:exec.stream}
         {impl_name main, rule pgorm:sem:exec.stream.decode}
     )}
+    {id personal-data.access-record, covered_rules (
+        pgorm:req:personal.access-record
+    ), covered_claims (
+        {impl_name main, rule pgorm:req:personal.access-record}
+    ), rule_versions_seen (
+        {id pgorm:req:personal.access-record, version 0}
+    )}
     {id personal-data.api, covered_rules (
         pgorm:def:personal.boundary
         pgorm:req:personal.calls-for

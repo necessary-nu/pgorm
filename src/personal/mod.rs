@@ -471,6 +471,14 @@ pub enum PersonalError {
         /// The scope held under `Every`.
         scope: &'static str,
     },
+    /// An access-record file or drift check asked of an inventory naming no
+    /// access record's role.
+    // [spec:pgorm:req:personal.access-record]
+    #[error(
+        "the inventory names no access record's role: call `access_record(role)` when building \
+         the inventory"
+    )]
+    NoAccessRecord,
 }
 
 /// Where the frozen layer a [`PersonalError::Drift`] names was read.

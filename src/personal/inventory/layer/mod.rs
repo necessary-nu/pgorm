@@ -8,6 +8,7 @@
 //! own, so the functions a role is granted are the same under every
 //! regime.
 
+mod access_record;
 mod call;
 mod catalog;
 mod choices;
@@ -27,6 +28,7 @@ use sha2::{Digest, Sha256};
 use super::super::{Erase, LayerSource, PersonalError};
 use super::Inventory;
 use crate::MigrationFile;
+pub use access_record::PERSONAL_DATA_AUDIT_LINE;
 pub(super) use call::Call;
 use model::Model;
 use sql::{ident, literal, qualified};
@@ -106,7 +108,7 @@ impl<R, Cx> Inventory<R, Cx> {
         })?;
         let current = self.migration_file("current");
         let frozen = files.iter().rev().find_map(|file| {
-            let digest = frozen_digest(file.text())?;
+            let digest = frozen_digest_with(PERSONAL_DATA_LINE, file.text())?;
             Some((file, digest))
         });
         match frozen {
@@ -225,10 +227,9 @@ fn comments(model: &Model<'_>) -> Vec<String> {
     statements
 }
 
-/// The digest `text`'s first line holds, where it is the personal-data
-/// line.
-fn frozen_digest(text: &str) -> Option<&str> {
-    let rest = text.strip_prefix(PERSONAL_DATA_LINE)?;
+/// The digest `text`'s first line holds, where it opens with `prefix`.
+pub(super) fn frozen_digest_with<'a>(prefix: &str, text: &'a str) -> Option<&'a str> {
+    let rest = text.strip_prefix(prefix)?;
     let (digest, _) = rest.split_once('\n')?;
     let hex = digest.len() == 64
         && digest

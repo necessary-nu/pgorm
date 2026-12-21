@@ -1,7 +1,8 @@
 //! What [`Inventory::verify`] reads of the database's catalogs: the layer's
 //! digest, the foreign keys into the inventory's home tables and into the
-//! tables it deletes from, the personal and classified columns, and
-//! pgcrypto where the layer pseudonymises.
+//! tables it deletes from, the personal and classified columns, pgcrypto
+//! where the layer pseudonymises, and pgAudit's extension, role and
+//! settings where the inventory names an access record's role.
 
 use pgorm_query::ForeignKeyAction;
 
@@ -46,6 +47,14 @@ const COLUMNS: &str = "SELECT pg_catalog.format_type(a.atttypid, a.atttypmod), \
 const PGCRYPTO: &str = "SELECT n.nspname::text FROM pg_catalog.pg_extension AS e JOIN \
      pg_catalog.pg_namespace AS n ON n.oid = e.extnamespace WHERE e.extname = 'pgcrypto'";
 
+/// Whether pgAudit is installed, what `pgaudit.role` is set to, whether the
+/// inventory's access-record role exists and can log in, and what
+/// `pgaudit.log_parameter` is set to.
+const PGAUDIT: &str = "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_extension WHERE extname = \
+     'pgaudit'), pg_catalog.current_setting('pgaudit.role', true), (SELECT r.rolcanlogin FROM \
+     pg_catalog.pg_roles AS r WHERE r.rolname = $1), \
+     pg_catalog.current_setting('pgaudit.log_parameter', true)";
+
 /// One foreign key the database holds.
 struct ForeignKey {
     schema: String,
@@ -68,12 +77,15 @@ impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
     /// sweep or a disposal deletes from that the inventory's relations do
     /// not declare, or declare with another `ON DELETE` action, since
     /// `build`'s order and refusals were computed from the relations; and
-    /// pgcrypto missing from its schema where the layer pseudonymises.
+    /// pgcrypto missing from its schema where the layer pseudonymises; and,
+    /// where the inventory names an access record's role, pgAudit missing,
+    /// `pgaudit.role` unset or set to another role, the role missing or
+    /// able to log in, and `pgaudit.log_parameter` enabled.
     ///
     /// Beside [`completeness`](Self::completeness), an empty list is what a
-    /// program's test against a database migrated to its head asserts. The
-    /// access record's gaps arrive with the access record.
+    /// program's test against a database migrated to its head asserts.
     // [spec:pgorm:req:personal.verify]
+    // [spec:pgorm:req:personal.access-record]
     pub async fn verify<C: Connection>(&self, conn: &C) -> Result<Vec<Gap>, Error> {
         let mut gaps = self.layer_gaps(conn).await?;
         let rows = conn
@@ -114,6 +126,56 @@ impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
                     found,
                 });
             }
+        }
+        gaps.extend(self.access_record_gaps(conn).await?);
+        Ok(gaps)
+    }
+
+    /// What pgAudit's extension, role and settings hold against the
+    /// inventory's configured access record, or nothing when none is
+    /// configured.
+    // [spec:pgorm:req:personal.access-record]
+    // [spec:pgorm:req:personal.verify]
+    async fn access_record_gaps<C: Connection>(&self, conn: &C) -> Result<Vec<Gap>, Error> {
+        let Some(role) = self.access_record.as_deref() else {
+            return Ok(Vec::new());
+        };
+        let row = conn
+            .query_one(&LayerSql::<Reads>::new(PGAUDIT), &[&role.to_owned()])
+            .await?;
+        let installed: bool = row.try_get(0)?;
+        let pgaudit_role: Option<String> = row.try_get(1)?;
+        let role_can_login: Option<bool> = row.try_get(2)?;
+        let log_parameter: Option<String> = row.try_get(3)?;
+        let mut gaps = Vec::new();
+        if !installed {
+            gaps.push(Gap::PgauditMissing {
+                role: role.to_owned(),
+            });
+        }
+        let found_role = pgaudit_role.filter(|value| !value.is_empty());
+        if found_role.as_deref() != Some(role) {
+            gaps.push(Gap::PgauditRole {
+                role: role.to_owned(),
+                found: found_role,
+            });
+        }
+        match role_can_login {
+            None => gaps.push(Gap::AccessRecordRoleMissing {
+                role: role.to_owned(),
+            }),
+            Some(true) => gaps.push(Gap::AccessRecordRoleCanLogin {
+                role: role.to_owned(),
+            }),
+            Some(false) => {}
+        }
+        if log_parameter.as_deref().is_some_and(|value| {
+            matches!(
+                value.trim().to_ascii_lowercase().as_str(),
+                "on" | "true" | "t" | "yes" | "y" | "1"
+            )
+        }) {
+            gaps.push(Gap::PgauditLogParameter);
         }
         Ok(gaps)
     }

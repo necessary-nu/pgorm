@@ -409,6 +409,9 @@ const CHAPTER_NAMES: &[(&str, &[&str])] = &[
             "processor_report",
             "export_scope",
             "dispose_scope",
+            "access_record",
+            "access_record_file",
+            "check_frozen_access_record",
         ],
     ),
 ];
