@@ -1,0 +1,59 @@
+error[E0080]: evaluation panicked: the recipient `missing_recipient_kind` names no CCPA kind: CCPA asks `kind = ServiceProvider`, `Contractor` or `ThirdParty`
+ --> tests/compile-fail/category_and_other_checks.rs:6:12
+  |
+6 | pub struct MissingRecipientKind;
+  |            ^^^^^^^^^^^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the recipient `bad_recipient_kind` has kind `Processor`, which is no CCPA recipient kind: a kind is `ServiceProvider`, `Contractor` or `ThirdParty`
+  --> tests/compile-fail/category_and_other_checks.rs:10:15
+   |
+10 | #[ccpa(kind = Processor)]
+   |               ^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the category `missing_category` names no CCPA category: CCPA asks `category` from §1798.140(v)(1)(A)-(K)
+  --> tests/compile-fail/category_and_other_checks.rs:30:12
+   |
+30 | pub struct MissingCategory;
+   |            ^^^^^^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the category `bad_category` names `ContactInfo`, which is no §1798.140(v)(1)(A)-(K) category: use `Identifiers`, `CustomerRecords`, `ProtectedClassifications`, `Commercial`, `Biometric`, `InternetActivity`, `Geolocation`, `Sensory`, `Professional`, `Education` or `Inferences`
+  --> tests/compile-fail/category_and_other_checks.rs:34:19
+   |
+34 | #[ccpa(category = ContactInfo)]
+   |                   ^^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the category `bad_sensitive_kind` names sensitive kind `Medical`, which is no §1798.140(ae) sensitive personal information kind
+  --> tests/compile-fail/category_and_other_checks.rs:39:44
+   |
+39 | #[ccpa(category = Identifiers, sensitive = Medical)]
+   |                                            ^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the sensitive category `sensitive_missing_activity_use` is processed by the activity `no_sensitive_use`, which does not state `sensitive_use`: CCPA asks `Permitted`, `NotInferring` or `Beyond`
+  --> tests/compile-fail/category_and_other_checks.rs:44:48
+   |
+44 | #[ccpa(category = CustomerRecords, sensitive = Health)]
+   |                                                ^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the sensitive category `sensitive_ungated_beyond` is processed by the activity `ungated_beyond` with `sensitive_use = Beyond` under a gate of `none`: §1798.121 requires an `opt_out` or `opt_in` gate to honour the right to limit
+  --> tests/compile-fail/category_and_other_checks.rs:49:44
+   |
+49 | #[ccpa(category = Geolocation, sensitive = PreciseGeolocation)]
+   |                                            ^^^^^^^^^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the category `missing_retention_criteria` is retained until erasure without `retention_criteria`: §1798.100(a)(3) requires stating the criteria used to determine its retention period
+  --> tests/compile-fail/category_and_other_checks.rs:55:12
+   |
+55 | pub struct MissingRetentionCriteria;
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the hold `missing_exception` names no CCPA deletion exception: CCPA asks `exception` from §1798.105(d)(1)-(8)
+  --> tests/compile-fail/category_and_other_checks.rs:58:12
+   |
+58 | pub struct MissingException;
+   |            ^^^^^^^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the hold `bad_exception` rests on `TaxLaw`, which is no §1798.105(d) deletion exception: use `Transaction`, `Security`, `Debugging`, `FreeSpeech`, `CalEcpa`, `Research`, `InternalUses` or `LegalObligation`
+  --> tests/compile-fail/category_and_other_checks.rs:61:20
+   |
+61 | #[ccpa(exception = TaxLaw)]
+   |                    ^^^^^^ evaluation of `_` failed here

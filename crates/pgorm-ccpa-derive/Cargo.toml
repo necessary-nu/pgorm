@@ -1,0 +1,36 @@
+[package]
+autotests = false
+name = "pgorm-ccpa-derive"
+version = "0.2.0"
+authors = []
+edition = "2024"
+description = "Derive macros for pgorm-ccpa's CCPA personal-data regime"
+license = "MIT OR Apache-2.0"
+documentation = "https://docs.rs/pgorm-ccpa-derive"
+repository = "https://github.com/necessary-nu/pgorm"
+categories = ["database"]
+keywords = ["orm", "postgres", "privacy", "ccpa"]
+
+[lib]
+proc-macro = true
+
+# Every integration suite is a module of tests/it.rs, which links them as
+# one binary.
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+[dependencies]
+proc-macro2 = { version = "1.0.107", default-features = false }
+quote = { version = "1.0.47", default-features = false }
+syn = { version = "3", default-features = false, features = ["parsing", "proc-macro", "derive", "printing", "full"] }
+
+# The derives expand to paths into pgorm-ccpa, which re-exports them,
+# so their suite applies them through it.
+[dev-dependencies]
+pgorm = { path = "../..", features = ["macros", "with-json"] }
+pgorm-ccpa = { path = "../pgorm-ccpa" }
+
+[lints.rust]
+dead_code = "deny"
+unused_variables = "deny"

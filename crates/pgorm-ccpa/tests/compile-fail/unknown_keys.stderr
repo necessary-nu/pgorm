@@ -1,0 +1,23 @@
+error: unknown `ccpa` key: a recipient takes `kind`
+ --> tests/compile-fail/unknown_keys.rs:6:8
+  |
+6 | #[ccpa(contract = true)]
+  |        ^^^^^^^^
+
+error: unknown `ccpa` key: an activity takes `business_purposes`, `commercial_purposes`, `sold`, `shared`, `sensitive_use`, `significant_decisions` and `appeal`
+  --> tests/compile-fail/unknown_keys.rs:11:70
+   |
+11 | #[ccpa(business_purposes = [Security], sold = false, shared = false, basis = Contract)]
+   |                                                                      ^^^^^
+
+error: unknown `ccpa` key: a category takes `category`, `sensitive` and `retention_criteria`
+  --> tests/compile-fail/unknown_keys.rs:16:32
+   |
+16 | #[ccpa(category = Identifiers, portable = true)]
+   |                                ^^^^^^^^
+
+error: unknown `ccpa` key: a hold takes `exception`
+  --> tests/compile-fail/unknown_keys.rs:20:8
+   |
+20 | #[ccpa(ground = Law)]
+   |        ^^^^^^

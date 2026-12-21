@@ -1,0 +1,103 @@
+error[E0277]: `UndecoratedHold` is not a hold declaring the facts of every regime of `(Ccpa,)`
+  --> tests/compile-fail/missing_under.rs:40:37
+   |
+40 |         .evidence(Period::Years(2), UndecoratedHold)
+   |          --------                   ^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |          |
+   |          required by a bound introduced by this call
+   |
+help: the trait `Under<Ccpa>` is not implemented for `UndecoratedHold`
+  --> tests/compile-fail/missing_under.rs:18:1
+   |
+18 | pub struct UndecoratedHold;
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: the evidence's hold is a `HoldDef`, or a type deriving `Hold` and each regime's own hold derive
+help: the trait `IntoHoldDef<R>` is implemented for `HoldDef`
+  --> $WORKSPACE/src/personal/regime.rs
+   |
+   | impl<R: Regimes> IntoHoldDef<R> for HoldDef {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: required for `UndecoratedHold` to implement `UnderAll<(Ccpa,)>`
+   = note: required for `UndecoratedHold` to implement `IntoHoldDef<(Ccpa,)>`
+note: required by a bound in `InventoryBuilder::<R, Cx>::evidence`
+  --> $WORKSPACE/src/personal/inventory/mod.rs
+   |
+   | impl<R: Regimes, Cx: ScopeContext> InventoryBuilder<R, Cx> {
+...
+   |     pub fn evidence(mut self, retain: Period, hold: impl IntoHoldDef<R>) -> Self {
+   |                                                          ^^^^^^^^^^^^^^ required by this bound in `InventoryBuilder::<R, Cx>::evidence`
+
+error[E0277]: `UndecoratedCategory` declares no facts of the regime `Ccpa`
+  --> tests/compile-fail/missing_under.rs:41:10
+   |
+41 |         .entity::<account::Entity>();
+   |          ^^^^^^ an inventory applying `Ccpa` takes only declarations declaring its facts
+   |
+help: the trait `Under<Ccpa>` is not implemented for `UndecoratedCategory`
+  --> tests/compile-fail/missing_under.rs:15:1
+   |
+15 | pub struct UndecoratedCategory;
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: a declaration declares a regime's facts through the regime's derive beside its own, as `#[derive(Activity, gdpr::Activity)]` does
+help: the following other types implement trait `CategoriesUnder<R>`
+  --> $WORKSPACE/src/personal/regime.rs
+   |
+   |   impl<R: Regimes> CategoriesUnder<R> for () {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `()`
+...
+   | / impl<R: Regimes, C, T> CategoriesUnder<R> for (C, T)
+   | | where
+   | |     C: PersonalData + UnderAll<R>,
+   | |     C::Activities: ActivitiesUnder<R>,
+   | |     C::Hold: HoldUnder<R>,
+   | |     T: CategoriesUnder<R>,
+   | |__________________________^ `(C, T)`
+   = note: required for `UndecoratedCategory` to implement `UnderAll<(Ccpa,)>`
+   = note: required for `(UndecoratedCategory, ())` to implement `CategoriesUnder<(Ccpa,)>`
+note: required by a bound in `InventoryBuilder::<R, Cx>::entity`
+  --> $WORKSPACE/src/personal/inventory/mod.rs
+   |
+   | impl<R: Regimes, Cx: ScopeContext> InventoryBuilder<R, Cx> {
+...
+   |     pub fn entity<E: ScopedIn<Cx>>(mut self) -> Self
+   |     where
+   |         <E as EntityPersonal>::Categories: CategoriesUnder<R>,
+   |                                            ^^^^^^^^^^^^^^^^^^ required by this bound in `InventoryBuilder::<R, Cx>::entity`
+
+error[E0277]: `UndecoratedActivity` declares no facts of the regime `Ccpa`
+  --> tests/compile-fail/missing_under.rs:41:10
+   |
+41 |         .entity::<account::Entity>();
+   |          ^^^^^^ an inventory applying `Ccpa` takes only declarations declaring its facts
+   |
+help: the trait `Under<Ccpa>` is not implemented for `UndecoratedActivity`
+  --> tests/compile-fail/missing_under.rs:11:1
+   |
+11 | pub struct UndecoratedActivity;
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: a declaration declares a regime's facts through the regime's derive beside its own, as `#[derive(Activity, gdpr::Activity)]` does
+help: the following other types implement trait `CategoriesUnder<R>`
+  --> $WORKSPACE/src/personal/regime.rs
+   |
+   |   impl<R: Regimes> CategoriesUnder<R> for () {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `()`
+...
+   | / impl<R: Regimes, C, T> CategoriesUnder<R> for (C, T)
+   | | where
+   | |     C: PersonalData + UnderAll<R>,
+   | |     C::Activities: ActivitiesUnder<R>,
+   | |     C::Hold: HoldUnder<R>,
+   | |     T: CategoriesUnder<R>,
+   | |__________________________^ `(C, T)`
+   = note: required for `UndecoratedActivity` to implement `UnderAll<(Ccpa,)>`
+   = note: required for `(UndecoratedActivity, ())` to implement `ActivitiesUnder<(Ccpa,)>`
+   = note: required for `(UndecoratedCategory, ())` to implement `CategoriesUnder<(Ccpa,)>`
+note: required by a bound in `InventoryBuilder::<R, Cx>::entity`
+  --> $WORKSPACE/src/personal/inventory/mod.rs
+   |
+   | impl<R: Regimes, Cx: ScopeContext> InventoryBuilder<R, Cx> {
+...
+   |     pub fn entity<E: ScopedIn<Cx>>(mut self) -> Self
+   |     where
+   |         <E as EntityPersonal>::Categories: CategoriesUnder<R>,
+   |                                            ^^^^^^^^^^^^^^^^^^ required by this bound in `InventoryBuilder::<R, Cx>::entity`
