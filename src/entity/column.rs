@@ -738,8 +738,11 @@ pub trait Column: StaticName + Iterable + FromStr {
     // [spec:pgorm:sem:entity.traits.column.enum-cast+19]
     // [spec:pgorm:def:sql.value.created-range+11]
     // [spec:pgorm:req:sql.ast.cast-shape+3]
+    // [spec:pgorm:req:personal.mask-values]
     fn save_enum_array_as(&self, val: Expr) -> SimpleExpr {
-        save_array_cast(self.def().get_column_type(), val)
+        let def = self.def();
+        let val = mask_expr(def.mask(), val);
+        save_array_cast(def.get_column_type(), val)
     }
 
     /// Cast value of an enum column as enum type; do nothing if `self` is not an enum.
@@ -752,8 +755,11 @@ pub trait Column: StaticName + Iterable + FromStr {
     // [spec:pgorm:sem:entity.traits.column.enum-cast+19]
     // [spec:pgorm:def:sql.value.created-range+11]
     // [spec:pgorm:req:sql.ast.cast-shape+3]
+    // [spec:pgorm:req:personal.mask-values]
     fn save_enum_as(&self, val: Expr) -> SimpleExpr {
-        save_cast(self.def().get_column_type(), val)
+        let def = self.def();
+        let val = mask_expr(def.mask(), val);
+        save_cast(def.get_column_type(), val)
     }
 }
 

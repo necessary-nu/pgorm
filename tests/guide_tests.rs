@@ -424,6 +424,8 @@ const CHAPTER_NAMES: &[(&str, &[&str])] = &[
             "access_record",
             "access_record_file",
             "check_frozen_access_record",
+            "<personal>",
+            "<classified>",
         ],
     ),
 ];

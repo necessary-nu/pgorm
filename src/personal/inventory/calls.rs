@@ -1,17 +1,21 @@
 //! The calls an inventory makes of its layer for one person: export,
-//! erasure, choices, disclosures and recipients, plus scope export and
-//! disposal, each under the digest check and each with a `_for` form taking
-//! a context first, the pseudonymisation key an erasure or scope disposal is
-//! lent, and the choice view lending a statement and who made it.
+//! erasure, choices, restrictions, disclosures and recipients, plus scope
+//! export, disposal and retention sweep, each under the digest check and each
+//! with a `_for` form taking a context first, the pseudonymisation key an
+//! erasure, sweep or scope disposal is lent, and the choice view lending a
+//! statement and who made it.
+
+mod choice_view;
 
 use std::fmt;
 
 use pgorm_driver::error::SqlState;
 use pgorm_driver::types::ToSql;
-use pgorm_query::Value;
+use pgorm_query::{Mask, Value};
 
-use super::super::{Activity, ActivityDef, Gate, LayerSource, PersonalError, Subject};
+use super::super::{Gate, LayerSource, PersonalError, Subject};
 use super::choices::ChoiceReport;
+pub use super::choices::IdentifiesActivity;
 use super::disclosure::Disclosure;
 use super::erasure::ErasureReport;
 use super::exported::SubjectExport;
@@ -20,10 +24,10 @@ use super::records::{DisclosureRecord, Recipients};
 use super::scope::{DisposalReport, ScopeExport};
 use super::sweep::SweepReport;
 use super::{Inventory, PERSONAL, Regimes};
-use crate::database::LayerSql;
+use crate::database::{LayerSql, ScrubbedSql};
 use crate::{
-    Connection, ConnectionMut, CoveredBy, Error, HoldsNoScope, NoContext, Reads, RunsOn,
-    ScopeContext, ValueHolder, Writes,
+    Connection, ConnectionMut, CoveredBy, DynScopeContext, Error, HoldsNoScope, NoContext, Reads,
+    RunsOn, ScopeContext, ValueHolder, Writes,
 };
 
 /// One person, by their subject and the identifier their values are: what
@@ -81,53 +85,6 @@ impl Identifies for SubjectValue {
     }
 }
 
-/// One processing activity, by its name: what [`Inventory::opt_out`] and
-/// [`Inventory::opt_in`] take. A unit struct deriving
-/// [`Activity`](trait@Activity) is one (`Newsletter`), and so is an
-/// [`ActivityDef`] or an activity's name as `&str` or `String`, for an
-/// activity declared as data.
-// [spec:pgorm:req:personal.choices]
-pub trait IdentifiesActivity {
-    /// The activity's name, as the catalog holds it.
-    fn activity(&self) -> &str;
-}
-
-impl<A: Activity> IdentifiesActivity for A {
-    fn activity(&self) -> &str {
-        A::NAME
-    }
-}
-
-impl IdentifiesActivity for &str {
-    fn activity(&self) -> &str {
-        self
-    }
-}
-
-impl IdentifiesActivity for String {
-    fn activity(&self) -> &str {
-        self
-    }
-}
-
-impl IdentifiesActivity for &String {
-    fn activity(&self) -> &str {
-        self
-    }
-}
-
-impl IdentifiesActivity for ActivityDef {
-    fn activity(&self) -> &str {
-        self.name()
-    }
-}
-
-impl IdentifiesActivity for &ActivityDef {
-    fn activity(&self) -> &str {
-        self.name()
-    }
-}
-
 /// The key a pseudonym is computed under: at least 32 bytes, the
 /// program's to keep, rotate and guard, and nothing pgorm stores or
 /// prints. Its `Debug` prints `<redacted>`, and it has no `Display`,
@@ -165,6 +122,20 @@ impl PseudonymKey {
 impl fmt::Debug for PseudonymKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("<redacted>")
+    }
+}
+
+// [spec:pgorm:req:personal.mask-values]
+impl From<&PseudonymKey> for Value {
+    fn from(key: &PseudonymKey) -> Value {
+        Value::redacted(Value::Bytes(Some(Box::new(key.0.to_vec()))))
+    }
+}
+
+// [spec:pgorm:req:personal.mask-values]
+impl From<PseudonymKey> for Value {
+    fn from(key: PseudonymKey) -> Value {
+        Value::redacted(Value::Bytes(Some(Box::new(key.0.into_vec()))))
     }
 }
 
@@ -672,11 +643,92 @@ impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
             .await
     }
 
+    /// Record that the person `subject` identifies requested a restriction on
+    /// processing of their data, appending a `restrict` entry to
+    /// `<layer>.choices_<subject>` under the digest check and returning a
+    /// [`ChoiceReport`] of the recorded entry and the recipients their data
+    /// reached across every activity.
+    ///
+    /// Without [`InventoryBuilder::restrictable`](super::InventoryBuilder::restrictable),
+    /// refused with [`PersonalError::NotRestrictable`] before anything is sent.
+    // [spec:pgorm:req:personal.restriction]
+    // [spec:pgorm:req:personal.calls-for]
+    pub async fn restrict<C, S>(&self, conn: &C, subject: &S) -> Result<ChoiceReport, Error>
+    where
+        C: ConnectionMut,
+        S: Identifies + ?Sized,
+        Cx: HoldsNoScope,
+    {
+        self.record_restriction(conn, &NoContext, subject, "restrict", None, None)
+            .await
+    }
+
+    /// Record that the restriction on processing of the person `subject`'s
+    /// data has been lifted, appending an `unrestrict` entry to
+    /// `<layer>.choices_<subject>` under the digest check and returning a
+    /// [`ChoiceReport`] of the recorded entry and the recipients their data
+    /// reached across every activity.
+    ///
+    /// Without [`InventoryBuilder::restrictable`](super::InventoryBuilder::restrictable),
+    /// refused with [`PersonalError::NotRestrictable`] before anything is sent.
+    // [spec:pgorm:req:personal.restriction]
+    // [spec:pgorm:req:personal.calls-for]
+    pub async fn unrestrict<C, S>(&self, conn: &C, subject: &S) -> Result<ChoiceReport, Error>
+    where
+        C: ConnectionMut,
+        S: Identifies + ?Sized,
+        Cx: HoldsNoScope,
+    {
+        self.record_restriction(conn, &NoContext, subject, "unrestrict", None, None)
+            .await
+    }
+
+    /// [`restrict`](Self::restrict) under the context `cx`, which holds each
+    /// scope of the inventory's context.
+    // [spec:pgorm:req:personal.restriction]
+    // [spec:pgorm:req:personal.calls-for]
+    pub async fn restrict_for<C, X, S>(
+        &self,
+        conn: &C,
+        cx: &X,
+        subject: &S,
+    ) -> Result<ChoiceReport, Error>
+    where
+        C: ConnectionMut,
+        X: ScopeContext,
+        S: Identifies + ?Sized,
+        Cx: CoveredBy<X>,
+    {
+        self.record_restriction(conn, cx, subject, "restrict", None, None)
+            .await
+    }
+
+    /// [`unrestrict`](Self::unrestrict) under the context `cx`, which holds
+    /// each scope of the inventory's context.
+    // [spec:pgorm:req:personal.restriction]
+    // [spec:pgorm:req:personal.calls-for]
+    pub async fn unrestrict_for<C, X, S>(
+        &self,
+        conn: &C,
+        cx: &X,
+        subject: &S,
+    ) -> Result<ChoiceReport, Error>
+    where
+        C: ConnectionMut,
+        X: ScopeContext,
+        S: Identifies + ?Sized,
+        Cx: CoveredBy<X>,
+    {
+        self.record_restriction(conn, cx, subject, "unrestrict", None, None)
+            .await
+    }
+
     /// The inventory lent `statement` (the notice or statement version a
     /// choice was made under) and `by` (who made it), whose `opt_out`,
-    /// `opt_in`, `opt_out_for` and `opt_in_for` record them beside the
-    /// entry. Each argument takes either `&str` or `Option<&str>`.
+    /// `opt_in`, `restrict`, `unrestrict` and their `_for` forms record them
+    /// beside the entry. Each argument takes either `&str` or `Option<&str>`.
     // [spec:pgorm:req:personal.choices]
+    // [spec:pgorm:req:personal.restriction]
     pub fn choice<'a>(
         &'a self,
         statement: impl Into<Option<&'a str>>,
@@ -689,13 +741,58 @@ impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
         }
     }
 
+    /// Record a restriction (`restrict` or `unrestrict`) for `subject` under
+    /// `cx`, optionally carrying `statement` and `by`.
+    // [spec:pgorm:req:personal.restriction]
+    async fn record_restriction<C, S>(
+        &self,
+        conn: &C,
+        cx: &dyn DynScopeContext,
+        subject: &S,
+        verb: &'static str,
+        statement: Option<&str>,
+        by: Option<&str>,
+    ) -> Result<ChoiceReport, Error>
+    where
+        C: ConnectionMut,
+        S: Identifies + ?Sized,
+    {
+        if !self.restrictable {
+            return Err(PersonalError::NotRestrictable { call: verb }.into());
+        }
+        let subject_name = subject.subject();
+        if !self.subjects.iter().any(|held| held.name() == subject_name) {
+            return Err(PersonalError::UnknownSubject {
+                subject: subject_name.to_owned(),
+            }
+            .into());
+        }
+        let trailing = vec![
+            Value::String(statement.map(|text| Box::new(text.to_owned()))),
+            match by {
+                Some(who) => Value::masked(Mask::Personal, who.to_owned()),
+                None => Value::String(None),
+            },
+        ];
+        let call = self.call_with(
+            &format!("{verb}_{subject_name}"),
+            subject.identifier(),
+            Vec::new(),
+            cx,
+            trailing,
+            None,
+        )?;
+        let json = self.run::<C, Writes>(conn, call).await?;
+        self.chosen(json)
+    }
+
     /// Record a choice (`opt_out` or `opt_in`) for `subject` and `activity`
     /// under `cx`, optionally carrying `statement` and `by`.
     #[allow(clippy::too_many_arguments)]
     async fn record_choice<C, S>(
         &self,
         conn: &C,
-        cx: &dyn ScopeContext,
+        cx: &dyn DynScopeContext,
         subject: &S,
         activity: &str,
         verb: &str,
@@ -717,7 +814,10 @@ impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
         let leading = vec![CallArg::Text(Some(activity.to_owned()))];
         let trailing = vec![
             Value::String(statement.map(|text| Box::new(text.to_owned()))),
-            Value::String(by.map(|who| Box::new(who.to_owned()))),
+            match by {
+                Some(who) => Value::masked(Mask::Personal, who.to_owned()),
+                None => Value::String(None),
+            },
         ];
         let call = self.call_with(
             &format!("{verb}_{subject_name}"),
@@ -751,26 +851,26 @@ impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
 
     /// The call of the subject's function `<verb>_<subject>`, refused where
     /// the inventory holds no such subject.
-    fn subject_call<'k, S: Identifies + ?Sized>(
+    fn subject_call<S: Identifies + ?Sized>(
         &self,
         verb: &str,
         subject: &S,
-        cx: &dyn ScopeContext,
-        key: Option<&'k [u8]>,
-    ) -> Result<Call<'k>, Error> {
+        cx: &dyn DynScopeContext,
+        key: Option<&PseudonymKey>,
+    ) -> Result<Call, Error> {
         self.subject_call_args(verb, subject, Vec::new(), cx, key)
     }
 
     /// [`subject_call`](Self::subject_call) with `before` bound between
     /// `id` and the context's scopes.
-    fn subject_call_args<'k, S: Identifies + ?Sized>(
+    fn subject_call_args<S: Identifies + ?Sized>(
         &self,
         verb: &str,
         subject: &S,
         before: Vec<CallArg>,
-        cx: &dyn ScopeContext,
-        key: Option<&'k [u8]>,
-    ) -> Result<Call<'k>, Error> {
+        cx: &dyn DynScopeContext,
+        key: Option<&PseudonymKey>,
+    ) -> Result<Call, Error> {
         let name = subject.subject();
         if !self.subjects.iter().any(|held| held.name() == name) {
             return Err(PersonalError::UnknownSubject {
@@ -806,19 +906,35 @@ impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
     /// function returned, or the drift its digest check found: a layer
     /// missing, or at another digest, read and changed nothing.
     // [spec:pgorm:req:personal.export]
-    async fn run<C, K>(&self, conn: &C, call: Call<'_>) -> Result<serde_json::Value, Error>
+    // [spec:pgorm:req:personal.mask-values]
+    // [spec:pgorm:req:personal.mask-errors]
+    async fn run<C, K>(&self, conn: &C, call: Call) -> Result<serde_json::Value, Error>
     where
         C: Connection,
         K: RunsOn<C>,
     {
         let current = self.digest();
-        let digest = ValueHolder(Value::String(Some(Box::new(current.clone()))));
-        let id = call.id.map(ValueHolder);
-        let scopes: Vec<ValueHolder> = call.scopes.into_iter().map(ValueHolder).collect();
-        let trailing: Vec<ValueHolder> = call.trailing.into_iter().map(ValueHolder).collect();
-        let mut params: Vec<&(dyn ToSql + Sync)> = vec![&digest];
-        if let Some(id) = &id {
-            params.push(id);
+        let mut holders = vec![ValueHolder(Value::String(Some(Box::new(current.clone()))))];
+        let id_idx = call.id.map(|id| {
+            let idx = holders.len();
+            holders.push(ValueHolder(id));
+            idx
+        });
+        let scope_start = holders.len();
+        holders.extend(call.scopes.into_iter().map(ValueHolder));
+        let scope_end = holders.len();
+        let trailing_start = holders.len();
+        holders.extend(call.trailing.into_iter().map(ValueHolder));
+        let trailing_end = holders.len();
+        let key_idx = call.key.map(|key| {
+            let idx = holders.len();
+            holders.push(ValueHolder(key));
+            idx
+        });
+
+        let mut params: Vec<&(dyn ToSql + Sync)> = vec![&holders[0]];
+        if let Some(idx) = id_idx {
+            params.push(&holders[idx]);
         }
         for arg in &call.leading {
             match arg {
@@ -827,13 +943,21 @@ impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
                 CallArg::TextArray(values) => params.push(values),
             }
         }
-        params.extend(scopes.iter().map(|scope| scope as &(dyn ToSql + Sync)));
+        params.extend(
+            holders[scope_start..scope_end]
+                .iter()
+                .map(|scope| scope as &(dyn ToSql + Sync)),
+        );
         if let Some(every) = &call.every {
             params.push(every);
         }
-        params.extend(trailing.iter().map(|value| value as &(dyn ToSql + Sync)));
-        if let Some(key) = &call.key {
-            params.push(key);
+        params.extend(
+            holders[trailing_start..trailing_end]
+                .iter()
+                .map(|value| value as &(dyn ToSql + Sync)),
+        );
+        if let Some(idx) = key_idx {
+            params.push(&holders[idx]);
         }
         let drift = |frozen: Option<String>| -> Error {
             PersonalError::Drift {
@@ -843,10 +967,19 @@ impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
             }
             .into()
         };
-        let row = match conn
-            .query_one(&LayerSql::<K>::new(&call.sql), &params)
-            .await
-        {
+        let masked_cols: Vec<(String, Mask)> = self
+            .tables
+            .iter()
+            .flat_map(|table| {
+                table
+                    .columns
+                    .iter()
+                    .filter_map(|col| col.def.mask().map(|mask| (col.name.to_string(), mask)))
+            })
+            .collect();
+        let layer_sql = LayerSql::<K>::new(&call.sql);
+        let scrubbed = ScrubbedSql::new(&layer_sql, &holders, &masked_cols);
+        let row = match conn.query_one(&scrubbed, &params).await {
             Ok(row) => row,
             Err(Error::Postgres(error))
                 if error
@@ -879,7 +1012,7 @@ impl<R: Regimes, Cx: ScopeContext> Keyed<'_, R, Cx> {
         Cx: HoldsNoScope,
     {
         let inventory = self.inventory;
-        let call = inventory.subject_call("erase", subject, &NoContext, Some(&self.key.0))?;
+        let call = inventory.subject_call("erase", subject, &NoContext, Some(self.key))?;
         let json = inventory.run::<C, Writes>(conn, call).await?;
         inventory.erased(json)
     }
@@ -901,7 +1034,7 @@ impl<R: Regimes, Cx: ScopeContext> Keyed<'_, R, Cx> {
         Cx: CoveredBy<X>,
     {
         let inventory = self.inventory;
-        let call = inventory.subject_call("erase", subject, cx, Some(&self.key.0))?;
+        let call = inventory.subject_call("erase", subject, cx, Some(self.key))?;
         let json = inventory.run::<C, Writes>(conn, call).await?;
         inventory.erased(json)
     }
@@ -918,7 +1051,7 @@ impl<R: Regimes, Cx: ScopeContext> Keyed<'_, R, Cx> {
         Cx: CoveredBy<X>,
     {
         let inventory = self.inventory;
-        let call = inventory.scope_call("dispose_scope", cx, Some(&self.key.0))?;
+        let call = inventory.scope_call("dispose_scope", cx, Some(self.key))?;
         let json = inventory.run::<C, Writes>(conn, call).await?;
         inventory.scope_disposed(json)
     }
@@ -935,7 +1068,7 @@ impl<R: Regimes, Cx: ScopeContext> Keyed<'_, R, Cx> {
         C: ConnectionMut,
     {
         let inventory = self.inventory;
-        let call = inventory.sweep_call(batch, None, Some(&self.key.0))?;
+        let call = inventory.sweep_call(batch, None, Some(self.key))?;
         let json = inventory.run::<C, Writes>(conn, call).await?;
         inventory.swept(json)
     }
@@ -952,7 +1085,7 @@ impl<R: Regimes, Cx: ScopeContext> Keyed<'_, R, Cx> {
         Cx: CoveredBy<X>,
     {
         let inventory = self.inventory;
-        let call = inventory.sweep_call(batch, Some(cx), Some(&self.key.0))?;
+        let call = inventory.sweep_call(batch, Some(cx), Some(self.key))?;
         let json = inventory.run::<C, Writes>(conn, call).await?;
         inventory.swept(json)
     }
@@ -968,122 +1101,4 @@ fn disclosure_args(disclosure: &Disclosure) -> Vec<CallArg> {
         CallArg::Text(disclosure.source().map(str::to_owned)),
         CallArg::Text(disclosure.authority().map(str::to_owned)),
     ]
-}
-
-impl<R: Regimes, Cx: ScopeContext> ChoiceView<'_, R, Cx> {
-    /// [`Inventory::opt_out`] recording the view's `statement` and `by`.
-    // [spec:pgorm:req:personal.choices]
-    // [spec:pgorm:req:personal.calls-for]
-    pub async fn opt_out<C, S, A>(
-        &self,
-        conn: &C,
-        subject: &S,
-        activity: A,
-    ) -> Result<ChoiceReport, Error>
-    where
-        C: ConnectionMut,
-        S: Identifies + ?Sized,
-        A: IdentifiesActivity,
-        Cx: HoldsNoScope,
-    {
-        self.inventory
-            .record_choice(
-                conn,
-                &NoContext,
-                subject,
-                activity.activity(),
-                "opt_out",
-                self.statement,
-                self.by,
-            )
-            .await
-    }
-
-    /// [`Inventory::opt_in`] recording the view's `statement` and `by`.
-    // [spec:pgorm:req:personal.choices]
-    // [spec:pgorm:req:personal.calls-for]
-    pub async fn opt_in<C, S, A>(
-        &self,
-        conn: &C,
-        subject: &S,
-        activity: A,
-    ) -> Result<ChoiceReport, Error>
-    where
-        C: ConnectionMut,
-        S: Identifies + ?Sized,
-        A: IdentifiesActivity,
-        Cx: HoldsNoScope,
-    {
-        self.inventory
-            .record_choice(
-                conn,
-                &NoContext,
-                subject,
-                activity.activity(),
-                "opt_in",
-                self.statement,
-                self.by,
-            )
-            .await
-    }
-
-    /// [`Inventory::opt_out_for`] recording the view's `statement` and `by`.
-    // [spec:pgorm:req:personal.choices]
-    // [spec:pgorm:req:personal.calls-for]
-    pub async fn opt_out_for<C, X, S, A>(
-        &self,
-        conn: &C,
-        cx: &X,
-        subject: &S,
-        activity: A,
-    ) -> Result<ChoiceReport, Error>
-    where
-        C: ConnectionMut,
-        X: ScopeContext,
-        S: Identifies + ?Sized,
-        A: IdentifiesActivity,
-        Cx: CoveredBy<X>,
-    {
-        self.inventory
-            .record_choice(
-                conn,
-                cx,
-                subject,
-                activity.activity(),
-                "opt_out",
-                self.statement,
-                self.by,
-            )
-            .await
-    }
-
-    /// [`Inventory::opt_in_for`] recording the view's `statement` and `by`.
-    // [spec:pgorm:req:personal.choices]
-    // [spec:pgorm:req:personal.calls-for]
-    pub async fn opt_in_for<C, X, S, A>(
-        &self,
-        conn: &C,
-        cx: &X,
-        subject: &S,
-        activity: A,
-    ) -> Result<ChoiceReport, Error>
-    where
-        C: ConnectionMut,
-        X: ScopeContext,
-        S: Identifies + ?Sized,
-        A: IdentifiesActivity,
-        Cx: CoveredBy<X>,
-    {
-        self.inventory
-            .record_choice(
-                conn,
-                cx,
-                subject,
-                activity.activity(),
-                "opt_in",
-                self.statement,
-                self.by,
-            )
-            .await
-    }
 }

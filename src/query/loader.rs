@@ -76,12 +76,17 @@ where
     }
 }
 
-impl<E> EntityOrSelect<E> for Select<E>
+impl<E, Act: ?Sized> EntityOrSelect<E> for Select<E, Act>
 where
-    E: Entity,
+    E: Entity + crate::personal::PurposeAllowed<Act>,
 {
     fn into_select(self) -> Select<E> {
-        self
+        Select {
+            query: self.query,
+            entity: std::marker::PhantomData,
+            refused: self.refused,
+            purpose: self.purpose,
+        }
     }
 }
 
@@ -404,7 +409,12 @@ where
 fn root_graph<R: Entity>(select: Select<R>) -> SelectGraph<R, ()> {
     let mut query = select.query;
     query.clear_selects();
-    SelectGraph::rooted(query, R::default().table_ref(), select.refused)
+    SelectGraph::rooted(
+        query,
+        R::default().table_ref(),
+        select.refused,
+        select.purpose,
+    )
 }
 
 fn key_columns(identity: &Key) -> String {

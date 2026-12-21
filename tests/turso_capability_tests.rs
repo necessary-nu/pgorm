@@ -316,7 +316,8 @@ async fn migration_up_refuses_before_ledger_or_body() -> Result<(), Error> {
     Ok(())
 }
 
-// [spec:pgorm:req:personal.export/test]    a native Turso connection refuses an export, an erasure, choices, a disclosure, `recipients`, `verify`, `export_scope`, `dispose_scope` and `sweep` with the driver's unsupported-operation error, the layer being PostgreSQL's, before anything reaches the engine
+// [spec:pgorm:req:personal.export/test]    a native Turso connection refuses an export, an erasure, choices, restrictions, a disclosure, `recipients`, `verify`, `export_scope`, `dispose_scope` and `sweep` with the driver's unsupported-operation error, the layer being PostgreSQL's, before anything reaches the engine
+// [spec:pgorm:req:personal.restriction/test]    a native Turso connection refuses `restrict` and `unrestrict` with the driver's unsupported-operation error before anything reaches the engine
 #[tokio::test]
 async fn personal_layer_calls_refuse_native_connections() -> Result<(), String> {
     struct Refused {
@@ -326,6 +327,8 @@ async fn personal_layer_calls_refuse_native_connections() -> Result<(), String> 
         opt_in: Result<(), Error>,
         disclose: Result<(), Error>,
         recipients: Result<(), Error>,
+        restrict: Result<(), Error>,
+        unrestrict: Result<(), Error>,
         verify: Result<(), Error>,
         export_scope: Result<(), Error>,
         dispose_scope: Result<(), Error>,
@@ -341,6 +344,15 @@ async fn personal_layer_calls_refuse_native_connections() -> Result<(), String> 
             let inventory = crate::personal_api_tests::club::inventory();
             let member = crate::personal_api_tests::club::privacy::MemberId(1);
             let gated = pgorm_guide_support::privacy::inventory();
+            let restrictable: pgorm::personal::Inventory = pgorm::personal::Inventory::new()
+                .entity::<pgorm_guide_support::privacy::customer::Entity>()
+                .functions(pgorm::personal::FunctionSecurity::Invoker)
+                .evidence(
+                    pgorm::personal::Period::Years(3),
+                    pgorm_guide_support::privacy::declared::ConsentRecords,
+                )
+                .restrictable()
+                .build()?;
             let customer = pgorm_guide_support::privacy::declared::CustomerId(1);
             let platform = crate::personal_layer_tests::platform_inventory();
             let scope = pgorm::tests_cfg::scoped::Member {
@@ -375,6 +387,8 @@ async fn personal_layer_calls_refuse_native_connections() -> Result<(), String> 
                     .await
                     .map(drop),
                 recipients: inventory.recipients(&db, &member).await.map(drop),
+                restrict: restrictable.restrict(&db, &customer).await.map(drop),
+                unrestrict: restrictable.unrestrict(&db, &customer).await.map(drop),
                 verify: inventory.verify(&db).await.map(drop),
                 export_scope: platform.export_scope(&db, &scope).await.map(drop),
                 dispose_scope: platform.dispose_scope(&db, &scope).await.map(drop),
@@ -393,6 +407,8 @@ async fn personal_layer_calls_refuse_native_connections() -> Result<(), String> 
             opt_in,
             disclose,
             recipients,
+            restrict,
+            unrestrict,
             verify,
             export_scope,
             dispose_scope,
@@ -406,6 +422,8 @@ async fn personal_layer_calls_refuse_native_connections() -> Result<(), String> 
             ("opt_in", opt_in),
             ("disclose", disclose),
             ("recipients", recipients),
+            ("restrict", restrict),
+            ("unrestrict", unrestrict),
             ("verify", verify),
             ("export_scope", export_scope),
             ("dispose_scope", dispose_scope),

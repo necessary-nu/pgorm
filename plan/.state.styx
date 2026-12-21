@@ -3719,6 +3719,56 @@ impl_evidence (
         {id pgorm:req:personal.key, version 0}
         {id pgorm:req:personal.verify, version 0}
     )}
+    {id personal-data.app, covered_rules (
+        pgorm:def:app.activity
+        pgorm:def:app.category
+        pgorm:def:app.hold
+        pgorm:def:app.recipient
+        pgorm:def:app.regime
+        pgorm:req:app.checks
+        pgorm:req:app.policy
+    ), covered_claims (
+        {impl_name main, rule pgorm:def:app.activity}
+        {impl_name main, rule pgorm:def:app.category}
+        {impl_name main, rule pgorm:def:app.hold}
+        {impl_name main, rule pgorm:def:app.recipient}
+        {impl_name main, rule pgorm:def:app.regime}
+        {impl_name main, rule pgorm:req:app.checks}
+        {impl_name main, rule pgorm:req:app.policy}
+    ), rule_versions_seen (
+        {id pgorm:def:app.activity, version 0}
+        {id pgorm:def:app.category, version 0}
+        {id pgorm:def:app.hold, version 0}
+        {id pgorm:def:app.recipient, version 0}
+        {id pgorm:def:app.regime, version 0}
+        {id pgorm:req:app.checks, version 0}
+        {id pgorm:req:app.policy, version 0}
+    )}
+    {id personal-data.ccpa, covered_rules (
+        pgorm:def:ccpa.activity
+        pgorm:def:ccpa.category
+        pgorm:def:ccpa.hold
+        pgorm:def:ccpa.recipient
+        pgorm:def:ccpa.regime
+        pgorm:req:ccpa.checks
+        pgorm:req:ccpa.disclosures
+    ), covered_claims (
+        {impl_name main, rule pgorm:def:ccpa.activity}
+        {impl_name main, rule pgorm:def:ccpa.category}
+        {impl_name main, rule pgorm:def:ccpa.hold}
+        {impl_name main, rule pgorm:def:ccpa.recipient}
+        {impl_name main, rule pgorm:def:ccpa.regime}
+        {impl_name main, rule pgorm:req:ccpa.checks}
+        {impl_name main, rule pgorm:req:ccpa.disclosures}
+    ), rule_versions_seen (
+        {id pgorm:def:ccpa.activity, version 0}
+        {id pgorm:def:ccpa.category, version 0}
+        {id pgorm:def:ccpa.hold, version 0}
+        {id pgorm:def:ccpa.recipient, version 0}
+        {id pgorm:def:ccpa.regime, version 0}
+        {id pgorm:req:ccpa.checks, version 0}
+        {id pgorm:req:ccpa.disclosures, version 0}
+    )}
     {id personal-data.choices, covered_rules (
         pgorm:req:personal.choices
         pgorm:req:personal.evidence
@@ -3854,6 +3904,53 @@ impl_evidence (
         {id pgorm:req:personal.disclose, version 0}
         {id pgorm:req:personal.recipients, version 0}
     )}
+    {id personal-data.gates, covered_rules (
+        pgorm:req:personal.gated
+        pgorm:req:personal.purpose
+        pgorm:req:personal.restriction
+        pgorm:sem:personal.derived-consent
+    ), covered_claims (
+        {impl_name main, rule pgorm:req:personal.gated}
+        {impl_name main, rule pgorm:req:personal.purpose}
+        {impl_name main, rule pgorm:req:personal.restriction}
+        {impl_name main, rule pgorm:sem:personal.derived-consent}
+    ), rule_versions_seen (
+        {id pgorm:req:personal.gated, version 0}
+        {id pgorm:req:personal.purpose, version 0}
+        {id pgorm:req:personal.restriction, version 0}
+        {id pgorm:sem:personal.derived-consent, version 0}
+    )}
+    {id personal-data.gdpr, covered_rules (
+        pgorm:def:gdpr.activity
+        pgorm:def:gdpr.category
+        pgorm:def:gdpr.hold
+        pgorm:def:gdpr.recipient
+        pgorm:def:gdpr.regime
+        pgorm:req:gdpr.checks
+        pgorm:req:gdpr.portable
+        pgorm:req:gdpr.processor-records
+        pgorm:req:gdpr.records
+    ), covered_claims (
+        {impl_name main, rule pgorm:def:gdpr.activity}
+        {impl_name main, rule pgorm:def:gdpr.category}
+        {impl_name main, rule pgorm:def:gdpr.hold}
+        {impl_name main, rule pgorm:def:gdpr.recipient}
+        {impl_name main, rule pgorm:def:gdpr.regime}
+        {impl_name main, rule pgorm:req:gdpr.checks}
+        {impl_name main, rule pgorm:req:gdpr.portable}
+        {impl_name main, rule pgorm:req:gdpr.processor-records}
+        {impl_name main, rule pgorm:req:gdpr.records}
+    ), rule_versions_seen (
+        {id pgorm:def:gdpr.activity, version 0}
+        {id pgorm:def:gdpr.category, version 0}
+        {id pgorm:def:gdpr.hold, version 0}
+        {id pgorm:def:gdpr.recipient, version 0}
+        {id pgorm:def:gdpr.regime, version 0}
+        {id pgorm:req:gdpr.checks, version 0}
+        {id pgorm:req:gdpr.portable, version 0}
+        {id pgorm:req:gdpr.processor-records, version 0}
+        {id pgorm:req:gdpr.records, version 0}
+    )}
     {id personal-data.inventory, covered_rules (
         pgorm:def:personal.inventory
         pgorm:req:personal.completeness
@@ -3863,6 +3960,25 @@ impl_evidence (
     ), rule_versions_seen (
         {id pgorm:def:personal.inventory, version 0}
         {id pgorm:req:personal.completeness, version 0}
+    )}
+    {id personal-data.masking, covered_rules (
+        pgorm:def:personal.not-secret
+        pgorm:req:personal.mask-debug
+        pgorm:req:personal.mask-errors
+        pgorm:req:personal.mask-logs
+        pgorm:req:personal.mask-values
+    ), covered_claims (
+        {impl_name main, rule pgorm:def:personal.not-secret}
+        {impl_name main, rule pgorm:req:personal.mask-debug}
+        {impl_name main, rule pgorm:req:personal.mask-errors}
+        {impl_name main, rule pgorm:req:personal.mask-logs}
+        {impl_name main, rule pgorm:req:personal.mask-values}
+    ), rule_versions_seen (
+        {id pgorm:def:personal.not-secret, version 0}
+        {id pgorm:req:personal.mask-debug, version 0}
+        {id pgorm:req:personal.mask-errors, version 0}
+        {id pgorm:req:personal.mask-logs, version 0}
+        {id pgorm:req:personal.mask-values, version 0}
     )}
     {id personal-data.regimes, covered_rules (
         pgorm:def:personal.regime

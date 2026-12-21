@@ -1,0 +1,31 @@
+[package]
+autotests = false
+name = "pgorm-ccpa"
+version = "0.2.0"
+authors = []
+edition = "2024"
+description = "The California Consumer Privacy Act (CCPA/CPRA) personal-data regime for pgorm"
+license = "MIT OR Apache-2.0"
+documentation = "https://docs.rs/pgorm-ccpa"
+repository = "https://github.com/necessary-nu/pgorm"
+categories = ["database"]
+keywords = ["orm", "postgres", "privacy", "ccpa"]
+
+# Every integration suite is a module of tests/it.rs, which links them as
+# one binary.
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+[dependencies]
+pgorm = { version = "0.2.0", path = "../..", features = ["macros", "with-json"] }
+pgorm-ccpa-derive = { version = "0.2.0", path = "../pgorm-ccpa-derive" }
+serde.workspace = true
+serde_json = "1.0.157"
+
+[dev-dependencies]
+trybuild = "1.0.126"
+
+[lints.rust]
+dead_code = "deny"
+unused_variables = "deny"

@@ -1,0 +1,34 @@
+[package]
+autotests = false
+name = "pgorm-gdpr"
+version = "0.2.0"
+authors = []
+edition = "2024"
+description = "GDPR (Regulation (EU) 2016/679) and UK GDPR regimes for pgorm's personal-data layer"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/necessary-nu/pgorm"
+categories = ["database"]
+keywords = ["pgorm", "gdpr", "privacy", "postgres"]
+
+# Every integration suite is a module of tests/it.rs, which links them as
+# one binary.
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+[dependencies]
+pgorm = { version = "0.2.0", path = "../..", features = ["macros", "with-json"] }
+pgorm-gdpr-derive = { version = "0.2.0", path = "../pgorm-gdpr-derive" }
+serde.workspace = true
+serde_json = "1.0.157"
+
+[dev-dependencies]
+dotenvy = "0.15.7"
+jiff = { version = "1.1.0", default-features = false, features = ["std"] }
+pgorm-test-support = { path = "../pgorm-test-support" }
+tokio.workspace = true
+trybuild = "1.0.126"
+
+[lints.rust]
+dead_code = "deny"
+unused_variables = "deny"

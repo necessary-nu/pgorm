@@ -16,13 +16,15 @@ use pgorm_query::Value;
 
 use super::super::super::{Erase, PersonalError};
 use super::super::Inventory;
+use super::super::calls::PseudonymKey;
 use super::model::{Model, Table};
 use super::scope::disposal_pseudonymised;
 use super::sql::qualified;
 use super::sweep::sweep_pseudonymised;
-use crate::{Error, Held, ScopeContext, ScopeError, TableColumn};
+use crate::{DynScopeContext, Error, Held, ScopeError, TableColumn};
 
 /// An extra argument bound to a layer function before the scope parameters.
+#[derive(Debug)]
 pub(in crate::personal::inventory) enum CallArg {
     Int(i32),
     Text(Option<String>),
@@ -30,7 +32,8 @@ pub(in crate::personal::inventory) enum CallArg {
 }
 
 /// A call's statement and the arguments it binds after the digest.
-pub(in crate::personal::inventory) struct Call<'k> {
+#[derive(Debug)]
+pub(in crate::personal::inventory) struct Call {
     pub(in crate::personal::inventory) sql: String,
     pub(in crate::personal::inventory) id: Option<Value>,
     /// Extra arguments bound after `id` and before the context's scopes.
@@ -43,7 +46,10 @@ pub(in crate::personal::inventory) struct Call<'k> {
     pub(in crate::personal::inventory) every: Option<Vec<String>>,
     /// Trailing optional arguments after `every`, such as `statement` and `by`.
     pub(in crate::personal::inventory) trailing: Vec<Value>,
-    pub(in crate::personal::inventory) key: Option<&'k [u8]>,
+    /// The pseudonymisation key as a redacted `bytea` [`Value`], printed
+    /// `<redacted>`.
+    // [spec:pgorm:req:personal.mask-values]
+    pub(in crate::personal::inventory) key: Option<Value>,
 }
 
 impl<R, Cx> Inventory<R, Cx> {
@@ -53,14 +59,14 @@ impl<R, Cx> Inventory<R, Cx> {
     /// value, or `NULL` and its name in `every`.
     // [spec:pgorm:req:personal.calls-for]
     // [spec:pgorm:sem:personal.scoped-functions]
-    pub(in crate::personal::inventory) fn call<'k>(
+    pub(in crate::personal::inventory) fn call(
         &self,
         function: &str,
         id: Value,
         leading: Vec<CallArg>,
-        cx: &dyn ScopeContext,
-        key: Option<&'k [u8]>,
-    ) -> Result<Call<'k>, Error> {
+        cx: &dyn DynScopeContext,
+        key: Option<&PseudonymKey>,
+    ) -> Result<Call, Error> {
         self.call_with(function, id, leading, cx, Vec::new(), key)
     }
 
@@ -69,20 +75,20 @@ impl<R, Cx> Inventory<R, Cx> {
     /// arguments after `every`.
     // [spec:pgorm:req:personal.calls-for]
     // [spec:pgorm:sem:personal.scoped-functions]
-    pub(in crate::personal::inventory) fn call_with<'k>(
+    pub(in crate::personal::inventory) fn call_with(
         &self,
         function: &str,
         id: Value,
         leading: Vec<CallArg>,
-        cx: &dyn ScopeContext,
+        cx: &dyn DynScopeContext,
         trailing: Vec<Value>,
-        key: Option<&'k [u8]>,
-    ) -> Result<Call<'k>, Error> {
+        key: Option<&PseudonymKey>,
+    ) -> Result<Call, Error> {
         let model = Model::of(self);
         let mut scopes = Vec::with_capacity(model.scopes.len());
         let mut every = Vec::new();
         for scope in &model.scopes {
-            match cx.held(scope.id.type_id()) {
+            match cx.dyn_held(scope.id.type_id()) {
                 Some(Held::Every) => {
                     scopes.push(Value::String(None));
                     every.push(scope.parameter.clone());
@@ -131,7 +137,7 @@ impl<R, Cx> Inventory<R, Cx> {
             scopes,
             every: (!model.scopes.is_empty()).then_some(every),
             trailing,
-            key,
+            key: key.map(Value::from),
         })
     }
 
@@ -139,19 +145,19 @@ impl<R, Cx> Inventory<R, Cx> {
     /// inventory with no scopes and any context holding a scope under
     /// [`Every`](crate::Every), before anything is sent.
     // [spec:pgorm:req:personal.offboarding]
-    pub(in crate::personal::inventory) fn scope_call<'k>(
+    pub(in crate::personal::inventory) fn scope_call(
         &self,
         function: &'static str,
-        cx: &dyn ScopeContext,
-        key: Option<&'k [u8]>,
-    ) -> Result<Call<'k>, Error> {
+        cx: &dyn DynScopeContext,
+        key: Option<&PseudonymKey>,
+    ) -> Result<Call, Error> {
         let model = Model::of(self);
         if model.scopes.is_empty() {
             return Err(PersonalError::Unscoped { call: function }.into());
         }
         let mut scopes = Vec::with_capacity(model.scopes.len());
         for scope in &model.scopes {
-            match cx.held(scope.id.type_id()) {
+            match cx.dyn_held(scope.id.type_id()) {
                 Some(Held::Every) => {
                     return Err(PersonalError::EveryScope {
                         call: function,
@@ -199,7 +205,7 @@ impl<R, Cx> Inventory<R, Cx> {
             scopes,
             every: None,
             trailing: Vec::new(),
-            key,
+            key: key.map(Value::from),
         })
     }
 
@@ -226,12 +232,12 @@ impl<R, Cx> Inventory<R, Cx> {
     /// scopes. Refuses `batch == 0` or `batch > i32::MAX` before anything
     /// is sent.
     // [spec:pgorm:sem:personal.sweep]
-    pub(in crate::personal::inventory) fn sweep_call<'k>(
+    pub(in crate::personal::inventory) fn sweep_call(
         &self,
         batch: u32,
-        cx: Option<&dyn ScopeContext>,
-        key: Option<&'k [u8]>,
-    ) -> Result<Call<'k>, Error> {
+        cx: Option<&dyn DynScopeContext>,
+        key: Option<&PseudonymKey>,
+    ) -> Result<Call, Error> {
         let batch_i32 = i32::try_from(batch)
             .ok()
             .filter(|&n| n > 0)
@@ -248,7 +254,7 @@ impl<R, Cx> Inventory<R, Cx> {
             }
             Some(cx) => {
                 for scope in &model.scopes {
-                    match cx.held(scope.id.type_id()) {
+                    match cx.dyn_held(scope.id.type_id()) {
                         Some(Held::Every) => {
                             scopes.push(Value::String(None));
                             every.push(scope.parameter.clone());
@@ -299,7 +305,7 @@ impl<R, Cx> Inventory<R, Cx> {
             scopes,
             every: (!model.scopes.is_empty()).then_some(every),
             trailing: Vec::new(),
-            key,
+            key: key.map(Value::from),
         })
     }
 

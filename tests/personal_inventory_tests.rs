@@ -83,7 +83,7 @@ mod privacy {
 mod educator {
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Entity)]
+    #[derive(Clone, PartialEq, Entity)]
     #[pgorm(table_name = "educator")]
     pub struct Model {
         #[pgorm(primary_key, auto_increment = false)]
@@ -99,7 +99,7 @@ mod educator {
 mod cv_answer {
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Entity)]
+    #[derive(Clone, PartialEq, Entity)]
     #[pgorm(table_name = "cv_answer")]
     pub struct Model {
         #[pgorm(primary_key)]
@@ -1175,6 +1175,8 @@ mod colliding_scopes {
     pub struct DuplicateScope;
 
     impl ScopeContext for DuplicateScope {
+        type Activity = pgorm::personal::NoActivity;
+
         fn held(&self, _: TypeId) -> Option<Held<'_, dyn Any>> {
             None
         }

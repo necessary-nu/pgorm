@@ -1,0 +1,53 @@
+error[E0080]: evaluation panicked: the hold `hold_without_ground` names no Art. 17(3) `ground`: use `Expression`, `LegalObligation`, `PublicHealth`, `ArchivingOrResearch` or `LegalClaims`
+ --> tests/gdpr-fail/category_and_hold_checks.rs:5:12
+  |
+5 | pub struct HoldWithoutGround;
+  |            ^^^^^^^^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the hold `hold_invalid_ground` rests on `Convenience`, which is no Art. 17(3) exception: use `Expression`, `LegalObligation`, `PublicHealth`, `ArchivingOrResearch` or `LegalClaims`
+ --> tests/gdpr-fail/category_and_hold_checks.rs:8:17
+  |
+8 | #[gdpr(ground = Convenience)]
+  |                 ^^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the category `both_special_and_criminal` is marked both `special` (Art. 9) and `criminal` (Art. 10): declare one or neither
+  --> tests/gdpr-fail/category_and_hold_checks.rs:34:18
+   |
+34 | #[gdpr(special = Health, criminal)]
+   |                  ^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the special category `both_special_and_criminal` (Art. 9) is processed by the activity `plain_activity`, which names no Art. 9(2) `special` condition
+  --> tests/gdpr-fail/category_and_hold_checks.rs:34:18
+   |
+34 | #[gdpr(special = Health, criminal)]
+   |                  ^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the criminal category `both_special_and_criminal` (Art. 10) is processed by the activity `plain_activity`, which names no Art. 10 `criminal` authority
+  --> tests/gdpr-fail/category_and_hold_checks.rs:34:26
+   |
+34 | #[gdpr(special = Health, criminal)]
+   |                          ^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the special category `special_without_condition` (Art. 9) is processed by the activity `plain_activity`, which names no Art. 9(2) `special` condition
+  --> tests/gdpr-fail/category_and_hold_checks.rs:39:18
+   |
+39 | #[gdpr(special = Health)]
+   |                  ^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the criminal category `criminal_without_authority` (Art. 10) is processed by the activity `plain_activity`, which names no Art. 10 `criminal` authority
+  --> tests/gdpr-fail/category_and_hold_checks.rs:44:8
+   |
+44 | #[gdpr(criminal)]
+   |        ^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the special category `automated_special_disallowed` is processed by the activity `automated_health_care`, which makes automated decisions under `HealthOrSocialCare`: Art. 22(4) allows automated decisions on special categories only under `ExplicitConsent` or `SubstantialPublicInterest`
+  --> tests/gdpr-fail/category_and_hold_checks.rs:49:18
+   |
+49 | #[gdpr(special = Health)]
+   |                  ^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the special category `uk_activity_missing_special` (Art. 9) is processed by the activity `uk_forgot_special`, which names no Art. 9(2) `special` condition
+  --> tests/gdpr-fail/category_and_hold_checks.rs:54:18
+   |
+54 | #[gdpr(special = Health)]
+   |                  ^^^^^^ evaluation of `_` failed here

@@ -11,7 +11,14 @@ pub fn expand_derive_scope(input: DeriveInput) -> syn::Result<TokenStream> {
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
     Ok(quote! {
         #[automatically_derived]
-        impl #impl_generics pgorm::Scope for #ident #ty_generics #where_clause {}
+        impl #impl_generics pgorm::Scope for #ident #ty_generics #where_clause {
+            fn as_value(&self) -> ::std::option::Option<pgorm::Value> {
+                #[allow(unused_imports)]
+                use pgorm::personal::Unprobed as _;
+                pgorm::personal::Probe::<Self>::SCOPE_VALUE
+                    .map(|to_value| to_value(self as &dyn ::std::any::Any))
+            }
+        }
     })
 }
 
@@ -31,11 +38,14 @@ fn held_scope(ty: &Type) -> &Type {
     ty
 }
 
-/// `#[derive(ScopeContext)]` on a struct of scopes and `Every`s of them: the
-/// struct is a context holding each, with a `Provides<S>` for each scope `S`
-/// a field holds. A struct of generic parameters, a field holding a scope
-/// another field holds, and anything but a struct are refused.
+/// `#[derive(ScopeContext)]` on a struct of scopes, `Every`s of them, and at
+/// most one `#[pgorm(activity)]` field of an `Activity` type: the struct is a
+/// context holding each, with a `Provides<S>` for each scope `S` a field
+/// holds. A struct of generic parameters, a field holding a scope another
+/// field holds, two `#[pgorm(activity)]` fields, and anything but a struct
+/// are refused.
 // [spec:pgorm:def:scope.context]
+// [spec:pgorm:req:personal.gated]
 pub fn expand_derive_scope_context(input: DeriveInput) -> syn::Result<TokenStream> {
     let ident = &input.ident;
     if let Some(param) = input.generics.params.first() {
@@ -44,19 +54,25 @@ pub fn expand_derive_scope_context(input: DeriveInput) -> syn::Result<TokenStrea
             "a scope context names its scopes' types; it has no generic parameters",
         ));
     }
+    if let Some(attr) = input.attrs.iter().find(|a| a.path().is_ident("pgorm")) {
+        return Err(syn::Error::new(
+            attr.span(),
+            "`#[pgorm(activity)]` goes on the field holding the activity, not on the struct",
+        ));
+    }
     let Data::Struct(data) = &input.data else {
         return Err(syn::Error::new(
             ident.span(),
             "a scope context is a struct of scopes, each field a scope or an `Every` of one",
         ));
     };
-    let fields: Vec<(TokenStream, &Type)> = match &data.fields {
+    let raw_fields: Vec<(TokenStream, &syn::Field)> = match &data.fields {
         Fields::Named(named) => named
             .named
             .iter()
             .map(|field| {
                 let name = &field.ident;
-                (quote!(#name), &field.ty)
+                (quote!(#name), field)
             })
             .collect(),
         Fields::Unnamed(unnamed) => unnamed
@@ -65,13 +81,45 @@ pub fn expand_derive_scope_context(input: DeriveInput) -> syn::Result<TokenStrea
             .enumerate()
             .map(|(index, field)| {
                 let index = syn::Index::from(index);
-                (quote!(#index), &field.ty)
+                (quote!(#index), field)
             })
             .collect(),
         Fields::Unit => Vec::new(),
     };
+    let mut scope_fields: Vec<(TokenStream, &Type)> = Vec::new();
+    let mut activity_field: Option<(TokenStream, &Type)> = None;
+    for (name, field) in raw_fields {
+        let mut is_activity = false;
+        for attr in field.attrs.iter().filter(|a| a.path().is_ident("pgorm")) {
+            attr.parse_nested_meta(|meta| {
+                if meta.path.is_ident("activity") {
+                    if is_activity {
+                        return Err(meta.error("`activity` is given twice on one field"));
+                    }
+                    is_activity = true;
+                    Ok(())
+                } else {
+                    Err(meta.error(
+                        "unknown `ScopeContext` field key: a field takes `#[pgorm(activity)]` alone",
+                    ))
+                }
+            })?;
+        }
+        if is_activity {
+            if activity_field.is_some() {
+                return Err(syn::Error::new(
+                    field.span(),
+                    "this context already holds an activity; a context holds at most one \
+                     `#[pgorm(activity)]` field",
+                ));
+            }
+            activity_field = Some((name, &field.ty));
+        } else {
+            scope_fields.push((name, &field.ty));
+        }
+    }
     let mut held: Vec<(String, &Type)> = Vec::new();
-    for (_, ty) in &fields {
+    for (_, ty) in &scope_fields {
         let scope = held_scope(ty);
         let spelled = quote!(#scope).to_string();
         if held.iter().any(|(seen, _)| *seen == spelled) {
@@ -86,11 +134,14 @@ pub fn expand_derive_scope_context(input: DeriveInput) -> syn::Result<TokenStrea
         }
         held.push((spelled, scope));
     }
-    let lookups = fields.iter().map(|(name, _)| {
+    let lookups = scope_fields.iter().map(|(name, _)| {
         quote! { .or_else(|| pgorm::ScopeContext::held(&self.#name, scope)) }
     });
-    let listed = fields.iter().map(|(_, ty)| {
+    let listed = scope_fields.iter().map(|(_, ty)| {
         quote! { .chain(<#ty as pgorm::ScopeContext>::held_scopes()) }
+    });
+    let scope_vals = scope_fields.iter().map(|(name, _)| {
+        quote! { .chain(pgorm::ScopeContext::scope_values(&self.#name)) }
     });
     let provides = held.iter().map(|(_, scope)| {
         quote! {
@@ -98,16 +149,38 @@ pub fn expand_derive_scope_context(input: DeriveInput) -> syn::Result<TokenStrea
             impl pgorm::Provides<#scope> for #ident {}
         }
     });
+    let (activity_type, activity_method) = match activity_field {
+        Some((name, ty)) => (
+            quote!(#ty),
+            quote! {
+                fn activity(&self) -> ::std::option::Option<pgorm::personal::ActivityDef> {
+                    let _ = &self.#name;
+                    ::std::option::Option::Some(<#ty as pgorm::personal::Activity>::def())
+                }
+            },
+        ),
+        None => (quote!(pgorm::personal::NoActivity), TokenStream::new()),
+    };
     let scopes: Vec<&Type> = held.iter().map(|(_, scope)| *scope).collect();
     let calls = inventory_calls(ident, &scopes);
     Ok(quote! {
         #[automatically_derived]
         impl pgorm::ScopeContext for #ident {
+            type Activity = #activity_type;
+
             fn held(
                 &self,
                 scope: ::std::any::TypeId,
             ) -> ::std::option::Option<pgorm::Held<'_, dyn ::std::any::Any>> {
                 ::std::option::Option::None #( #lookups )*
+            }
+
+            #activity_method
+
+            fn scope_values(
+                &self,
+            ) -> ::std::vec::Vec<(::std::string::String, ::std::option::Option<pgorm::Value>)> {
+                ::std::iter::empty() #( #scope_vals )* .collect()
             }
 
             fn held_scopes() -> ::std::vec::Vec<pgorm::ScopeId> {
@@ -220,32 +293,130 @@ fn checking_trait(table_name: Option<&str>) -> Ident {
     }
 }
 
-/// `EntityScopes` and `ScopedIn` for the entity `Entity`, and for a scoped
-/// one the trait of its own its statements' contexts are checked through,
-/// whose message names the entity and its scopes.
+/// Whether an entity can be gated by personal-data choices.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EntityGating {
+    /// No `#[pgorm(gated)]` and no personal fields.
+    None,
+    /// Explicitly marked `#[pgorm(gated)]`.
+    Explicit,
+    /// Holds personal fields; gated if any category's activities declare an
+    /// `opt_out` or `opt_in` gate (checked through `CategoriesGated`).
+    FromCategories,
+}
+
+/// The name of the trait an entity's personal-data gate is checked through.
+fn gating_trait(table_name: Option<&str>) -> Ident {
+    let base: String = table_name
+        .map(|table| {
+            table
+                .to_upper_camel_case()
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .collect()
+        })
+        .unwrap_or_default();
+    match base.chars().next() {
+        Some(first) if first.is_ascii_alphabetic() => format_ident!("{base}Gated"),
+        Some(_) => format_ident!("Table{base}Gated"),
+        None => format_ident!("ModelGated"),
+    }
+}
+
+/// `EntityScopes` and `ScopedIn` for the entity `Entity`, and for a scoped or
+/// gated one the traits of its own its statements' contexts are checked
+/// through, whose messages name the entity and its scopes or gate.
 ///
-/// An unscoped entity's `ScopedIn` holds under every context, and is marked
-/// `do_not_recommend` so that rustc does not offer it where a scoped one's
-/// is missing. A scoped one's holds under a context that is its trait's,
-/// which every context providing each of its scopes is; that impl is the one
-/// marked, so rustc reports the entity's own trait, and its message, rather
-/// than the `Provides` a context lacks.
+/// An unscoped, ungated entity's `ScopedIn` holds under every context, and is
+/// marked `do_not_recommend` so that rustc does not offer it where a scoped or
+/// gated one's is missing. `ScopedIn<Cx, InventoryContext>` checks scopes
+/// alone, since inventory calls are not statements under an activity;
+/// `ScopedIn<Cx, StatementContext>` (the default `ScopedIn<Cx>`) checks both
+/// scopes and personal-data gating.
 // [spec:pgorm:req:scope.compile+1]
 // [spec:pgorm:def:scope.declare+1]
+// [spec:pgorm:req:personal.gated]
 pub(crate) fn expand_entity_scopes(
     scopes: &DeclaredScopes,
     table_name: Option<&str>,
+    gating: EntityGating,
 ) -> TokenStream {
-    if scopes.columns.is_empty() && scopes.written.is_empty() {
+    let has_scopes = !(scopes.columns.is_empty() && scopes.written.is_empty());
+    let gate_items = match gating {
+        EntityGating::None => None,
+        EntityGating::Explicit | EntityGating::FromCategories => {
+            let gated_trait = gating_trait(table_name);
+            let message = "`{E}` holds data whose processing a subject's choice gates, so a \
+                           statement on it names the activity it runs for, which `{Self}` does \
+                           not";
+            let label = "`{E}` needs a context holding an activity";
+            let note = "a statement on `{E}` starts from a `_for` form, given an activity or a \
+                        `ScopeContext` with a `#[pgorm(activity)]` field: `{E}::find_for(&Activity)`";
+            let doc = " The contexts the statements of this module's `Entity` are built under \
+                       when its categories' activities gate processing.";
+            let flag_ty = match gating {
+                EntityGating::Explicit => quote!(pgorm::personal::Gated),
+                EntityGating::FromCategories => {
+                    quote!(<<Entity as pgorm::personal::EntityPersonal>::Categories as pgorm::personal::CategoriesGated>::IsGated)
+                }
+                EntityGating::None => unreachable!(),
+            };
+            let where_cats = match gating {
+                EntityGating::FromCategories => {
+                    quote!(<Entity as pgorm::personal::EntityPersonal>::Categories: pgorm::personal::CategoriesGated,)
+                }
+                _ => TokenStream::new(),
+            };
+            let def = quote! {
+                #[doc = #doc]
+                #[diagnostic::on_unimplemented(message = #message, label = #label, note = #note)]
+                pub trait #gated_trait<E, G> {}
+
+                #[automatically_derived]
+                #[diagnostic::do_not_recommend]
+                impl<Cx: ?Sized> #gated_trait<Entity, pgorm::personal::Ungated> for Cx {}
+
+                #[automatically_derived]
+                #[diagnostic::do_not_recommend]
+                impl<Cx: ?Sized + pgorm::ScopeContext> #gated_trait<Entity, pgorm::personal::Gated> for Cx
+                where
+                    Cx::Activity: pgorm::personal::HasActivity,
+                {}
+            };
+            Some((def, gated_trait, flag_ty, where_cats))
+        }
+    };
+
+    if !has_scopes {
+        let scoped_in = match gate_items {
+            None => quote! {
+                #[automatically_derived]
+                #[diagnostic::do_not_recommend]
+                impl<Cx: pgorm::ScopeContext + ?Sized, Mode> pgorm::ScopedIn<Cx, Mode> for Entity {}
+            },
+            Some((gate_def, gated_trait, flag_ty, where_cats)) => quote! {
+                #gate_def
+
+                #[automatically_derived]
+                #[diagnostic::do_not_recommend]
+                impl<Cx: pgorm::ScopeContext + ?Sized> pgorm::ScopedIn<Cx, pgorm::InventoryContext> for Entity {}
+
+                #[automatically_derived]
+                impl<Cx: ?Sized + pgorm::ScopeContext> pgorm::ScopedIn<Cx, pgorm::StatementContext> for Entity
+                where
+                    #where_cats
+                    Cx: #gated_trait<Entity, #flag_ty>,
+                {}
+            },
+        };
         return quote! {
             #[automatically_derived]
             impl pgorm::EntityScopes for Entity {}
 
-            #[automatically_derived]
-            #[diagnostic::do_not_recommend]
-            impl<Cx: pgorm::ScopeContext + ?Sized> pgorm::ScopedIn<Cx> for Entity {}
+            #scoped_in
         };
     }
+
     let mut types: Vec<&Type> = Vec::new();
     let mut labels: Vec<String> = Vec::new();
     for ty in scopes
@@ -307,6 +478,25 @@ pub(crate) fn expand_entity_scopes(
         " The contexts the statements of this module's `Entity` are built under: those \
          holding {list}."
     );
+    let scoped_in = match gate_items {
+        None => quote! {
+            #[automatically_derived]
+            impl<Cx: ?Sized + pgorm::ScopeContext + #checking<Entity>, Mode> pgorm::ScopedIn<Cx, Mode> for Entity {}
+        },
+        Some((gate_def, gated_trait, flag_ty, where_cats)) => quote! {
+            #gate_def
+
+            #[automatically_derived]
+            impl<Cx: ?Sized + pgorm::ScopeContext + #checking<Entity>> pgorm::ScopedIn<Cx, pgorm::InventoryContext> for Entity {}
+
+            #[automatically_derived]
+            impl<Cx: ?Sized + pgorm::ScopeContext + #checking<Entity>> pgorm::ScopedIn<Cx, pgorm::StatementContext> for Entity
+            where
+                #where_cats
+                Cx: #gated_trait<Entity, #flag_ty>,
+            {}
+        },
+    };
     quote! {
         #[doc = #doc]
         #[diagnostic::on_unimplemented(message = #message, label = #label, note = #note)]
@@ -316,14 +506,13 @@ pub(crate) fn expand_entity_scopes(
         #[diagnostic::do_not_recommend]
         impl<Cx: ?Sized #( + pgorm::Provides<#types> )*> #checking<Entity> for Cx {}
 
-        #[automatically_derived]
-        impl<Cx: ?Sized + pgorm::ScopeContext + #checking<Entity>> pgorm::ScopedIn<Cx> for Entity {}
+        #scoped_in
 
         #[automatically_derived]
         impl pgorm::EntityScopes for Entity {
             fn scopes() -> ::std::option::Option<pgorm::Scopes> {
                 fn condition(
-                    cx: &dyn pgorm::ScopeContext,
+                    cx: &dyn pgorm::DynScopeContext,
                     table: pgorm::pgorm_query::Name,
                 ) -> ::std::result::Result<
                     ::std::option::Option<pgorm::Condition>,
@@ -337,7 +526,7 @@ pub(crate) fn expand_entity_scopes(
                     )
                 }
                 fn piped<'brand>(
-                    cx: &dyn pgorm::ScopeContext,
+                    cx: &dyn pgorm::DynScopeContext,
                     qualifier: ::std::string::String,
                     binder: &mut pgorm::pipeline::Binder<'brand>,
                 ) -> ::std::result::Result<
@@ -363,7 +552,7 @@ pub(crate) fn expand_entity_scopes(
             }
 
             fn fill_scopes(
-                cx: &dyn pgorm::ScopeContext,
+                cx: &dyn pgorm::DynScopeContext,
                 row: &mut <Self as pgorm::Entity>::ActiveModel,
             ) -> ::std::result::Result<(), pgorm::ScopeError>
             where

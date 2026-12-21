@@ -32,6 +32,8 @@ use super::join::join_condition;
 use crate::entity::entity_table;
 use crate::executor::BoundaryCast;
 use crate::executor::result_name::result_column_name;
+use crate::personal::PurposeAllowed;
+use crate::personal::gate::{PurposeCheck, gate_condition};
 use crate::{
     Column, Entity, Error, FromQueryResult, Iterable, NoContext, PrimaryKeyToColumn, QueryFilter,
     QueryOrder, QueryResult, Related, RelationDef, ScopeContext, ScopeError, ScopedIn, Scopes,
@@ -415,6 +417,8 @@ pub struct SelectGraph<E: Entity, S = (), R = Unsliced, Cx = NoContext> {
     /// What a table the context does not cover was refused with, held until
     /// the graph would run.
     pub(crate) refused: Option<ScopeError>,
+    /// Tables with disallowed personal columns under the statement's activity.
+    pub(crate) purpose: PurposeCheck,
     pub(crate) marker: PhantomData<(E, S, R)>,
 }
 
@@ -447,6 +451,7 @@ impl<E: Entity, S, R, Cx: fmt::Debug> fmt::Debug for SelectGraph<E, S, R, Cx> {
             .field("visits", &self.visits)
             .field("cx", &self.cx)
             .field("refused", &self.refused)
+            .field("purpose", &self.purpose)
             .finish()
     }
 }
@@ -459,6 +464,7 @@ impl<E: Entity, S, R, Cx: Clone> Clone for SelectGraph<E, S, R, Cx> {
             visits: self.visits.clone(),
             cx: self.cx.clone(),
             refused: self.refused.clone(),
+            purpose: self.purpose.clone(),
             marker: PhantomData,
         }
     }
@@ -487,22 +493,27 @@ impl<E: Entity> SelectGraph<E, ()> {
         query: SelectStatement,
         table: TableName,
         refused: Option<ScopeError>,
+        purpose: PurposeCheck,
     ) -> Self {
         let mut graph = SelectGraph::rooted_in(query, table, NoContext);
         graph.refused = refused;
+        graph.purpose = purpose;
         graph
     }
 }
 
 impl<E: Entity, Cx: ScopeContext> SelectGraph<E, (), Unsliced, Cx> {
     /// The graph rooted at the table `entity` names, under `cx`: the root's
-    /// scopes in the `WHERE`, or the refusal held.
+    /// scopes and gates in the `WHERE`, or the refusal held.
     // [spec:pgorm:def:query.graph+3]
     // [spec:pgorm:sem:scope.read]
+    // [spec:pgorm:req:personal.gated]
+    // [spec:pgorm:req:personal.purpose]
     pub(crate) fn rooted_under(entity: &E, cx: Cx) -> Self {
         let mut query = SelectStatement::new();
         query.from(entity_table(entity));
         let mut graph = SelectGraph::rooted_in(query, entity.table_ref(), cx);
+        graph.purpose.record_entity::<E>(&graph.cx, None);
         if let Some(scopes) = E::scopes() {
             match scopes.condition(&graph.cx, Name::new(E::default())) {
                 Ok(Some(condition)) => {
@@ -511,6 +522,13 @@ impl<E: Entity, Cx: ScopeContext> SelectGraph<E, (), Unsliced, Cx> {
                 Ok(None) => {}
                 Err(refusal) => graph.refuse(refusal),
             }
+        }
+        match gate_condition::<E>(&graph.cx, Name::new(E::default())) {
+            Ok(Some(condition)) => {
+                graph.query.cond_where(condition);
+            }
+            Ok(None) => {}
+            Err(refusal) => graph.refuse(refusal),
         }
         graph
     }
@@ -530,6 +548,7 @@ impl<E: Entity, Cx> SelectGraph<E, (), Unsliced, Cx> {
             }],
             cx,
             refused: None,
+            purpose: PurposeCheck::none(),
             marker: PhantomData,
         };
         graph.project::<E>(Name::new(E::default()));
@@ -587,6 +606,7 @@ impl<E: Entity, S, R, Cx> SelectGraph<E, S, R, Cx> {
             visits: self.visits,
             cx: self.cx,
             refused: self.refused,
+            purpose: self.purpose,
             marker: PhantomData,
         }
     }
@@ -842,11 +862,22 @@ impl<E: Entity, S, R, Cx: ScopeContext> SelectGraph<E, S, R, Cx> {
                 .add(extra(left, Name::clone(&qualifier)));
         }
         if let Some(scopes) = scopes {
-            match scopes.condition(&self.cx, Name::clone(&qualifier)) {
+            let table_name = to_tbl
+                .table_name()
+                .map(|t| t.table().to_string())
+                .unwrap_or_else(|| qualifier.to_string());
+            let mut added = PurposeCheck::none();
+            match scopes.join_condition(
+                Some(&self.cx),
+                &table_name,
+                Name::clone(&qualifier),
+                &mut added,
+            ) {
                 Ok(Some(scope)) => condition = Condition::all().add(condition).add(scope),
                 Ok(None) => {}
                 Err(refusal) => self.refuse(refusal),
             }
+            self.purpose.merge(&added);
         }
         self.query.join(join, to_tbl, condition);
         qualifier
@@ -855,9 +886,10 @@ impl<E: Entity, S, R, Cx: ScopeContext> SelectGraph<E, S, R, Cx> {
     /// Join a decoded source through [`edge`](Self::edge), then project it
     /// under the next prefix by the identifier the join bound it to.
     // [spec:pgorm:req:query.graph.aliases+2]
-    /// The slot's own table is `F`'s, so its scopes are `F`'s, whatever the
-    /// relation records of its side.
+    /// The slot's own table is `F`'s, so its scopes and gates are `F`'s,
+    /// whatever the relation records of its side.
     // [spec:pgorm:sem:scope.join]
+    // [spec:pgorm:req:personal.gated]
     pub(crate) fn slot_edge<F: Entity>(
         &mut self,
         join: JoinType,
@@ -865,7 +897,7 @@ impl<E: Entity, S, R, Cx: ScopeContext> SelectGraph<E, S, R, Cx> {
         alias: Option<Name>,
         extra: Option<OnCondition>,
     ) {
-        let qualifier = self.edge(join, rel, alias, extra, F::scopes());
+        let qualifier = self.edge(join, rel, alias, extra, Scopes::relation_side::<F>());
         self.project::<F>(qualifier);
     }
 
@@ -918,7 +950,7 @@ macro_rules! grow {
             /// `on_condition` and `condition_type` included.
             // [spec:pgorm:sem:query.graph.slots+2]
             #[doc(alias("select_also", "find_also_linked"))]
-            pub fn join_maybe<F: ScopedIn<Cx>>(
+            pub fn join_maybe<F: ScopedIn<Cx> + PurposeAllowed<Cx::Activity>>(
                 mut self,
                 rel: RelationDef,
             ) -> SelectGraph<E, ( $( $prev, )* Opt<F>, ), R, Cx> {
@@ -936,7 +968,7 @@ macro_rules! grow {
             /// client-side — joining a table the graph already names,
             /// unaliased, renders SQL PostgreSQL refuses.
             // [spec:pgorm:req:query.graph.aliases+2]
-            pub fn join_maybe_as<F: ScopedIn<Cx>>(
+            pub fn join_maybe_as<F: ScopedIn<Cx> + PurposeAllowed<Cx::Activity>>(
                 mut self,
                 rel: RelationDef,
                 alias: impl IntoName,
@@ -971,7 +1003,7 @@ macro_rules! grow {
                 f: C,
             ) -> SelectGraph<E, ( $( $prev, )* Opt<F>, ), R, Cx>
             where
-                F: ScopedIn<Cx>,
+                F: ScopedIn<Cx> + PurposeAllowed<Cx::Activity>,
                 C: Fn(Name, Name) -> Condition + Send + Sync + 'static,
             {
                 self.slot_edge::<F>(<Opt<F> as Slot>::JOIN, rel, None, Some(Box::new(f)));
@@ -981,7 +1013,7 @@ macro_rules! grow {
             /// `INNER JOIN` a source that must match, decoded as a bare
             /// `F::Model` — no `Option` to unwrap for a join that cannot miss.
             // [spec:pgorm:sem:query.graph.slots+2]
-            pub fn join_one<F: ScopedIn<Cx>>(
+            pub fn join_one<F: ScopedIn<Cx> + PurposeAllowed<Cx::Activity>>(
                 mut self,
                 rel: RelationDef,
             ) -> SelectGraph<E, ( $( $prev, )* Req<F>, ), R, Cx> {
@@ -993,7 +1025,7 @@ macro_rules! grow {
             /// caller-supplied alias, on the terms
             /// [`join_maybe_as`](Self::join_maybe_as) states.
             // [spec:pgorm:req:query.graph.aliases+2]
-            pub fn join_one_as<F: ScopedIn<Cx>>(
+            pub fn join_one_as<F: ScopedIn<Cx> + PurposeAllowed<Cx::Activity>>(
                 mut self,
                 rel: RelationDef,
                 alias: impl IntoName,
@@ -1011,7 +1043,7 @@ macro_rules! grow {
             /// one call, junction hop included.
             // [spec:pgorm:sem:query.graph.slots+2]
             #[doc(alias("find_also_related", "find_with_related"))]
-            pub fn related_maybe<F: ScopedIn<Cx>>(
+            pub fn related_maybe<F: ScopedIn<Cx> + PurposeAllowed<Cx::Activity>>(
                 self,
             ) -> SelectGraph<E, ( $( $prev, )* Opt<F>, ), R, Cx>
             where
@@ -1035,7 +1067,7 @@ macro_rules! grow {
             /// that is decodes `F` as a bare `F::Model`.
             $( #[doc = $example] )*
             // [spec:pgorm:sem:query.graph.slots+2]
-            pub fn related_one<F: ScopedIn<Cx>>(
+            pub fn related_one<F: ScopedIn<Cx> + PurposeAllowed<Cx::Activity>>(
                 mut self,
             ) -> SelectGraph<E, ( $( $prev, )* Req<F>, ), R, Cx>
             where

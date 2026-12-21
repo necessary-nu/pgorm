@@ -1,0 +1,23 @@
+error: unknown `gdpr` key: a recipient takes `transfers` and `organisation`
+ --> tests/gdpr-fail/unknown_keys.rs:6:8
+  |
+6 | #[gdpr(vetted = true)]
+  |        ^^^^^^
+
+error: unknown `gdpr` key: an activity takes `basis`, `special`, `criminal`, `direct_marketing`, `automated` and `restricted`
+  --> tests/gdpr-fail/unknown_keys.rs:11:52
+   |
+11 | #[gdpr(basis = Contract, direct_marketing = false, extra = 1)]
+   |                                                    ^^^^^
+
+error: `criminal` is a flag: `#[gdpr(criminal)]`
+  --> tests/gdpr-fail/unknown_keys.rs:21:8
+   |
+21 | #[gdpr(criminal = true)]
+   |        ^^^^^^^^
+
+error: unknown `gdpr` key: a hold takes `ground`
+  --> tests/gdpr-fail/unknown_keys.rs:25:8
+   |
+25 | #[gdpr(reason = LegalObligation)]
+   |        ^^^^^^

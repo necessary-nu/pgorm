@@ -129,7 +129,12 @@ pub struct UniqueKey {
 // [spec:pgorm:req:entity.traits.crud+6]
 // [spec:pgorm:req:scope.compile+1]
 // [spec:pgorm:def:personal.as-data]
-pub trait Entity: EntityName + EntityScopes + crate::personal::EntityPersonal {
+pub trait Entity:
+    EntityName
+    + EntityScopes
+    + crate::personal::EntityPersonal
+    + crate::personal::PurposeAllowed<crate::personal::NoActivity>
+{
     #[allow(missing_docs)]
     type Model: Model<Entity = Self> + FromQueryResult;
 
@@ -239,7 +244,7 @@ pub trait Entity: EntityName + EntityScopes + crate::personal::EntityPersonal {
     /// ```
     // [spec:pgorm:req:entity.traits.crud+6]
     // [spec:pgorm:sem:scope.read]
-    fn find_for<Cx>(cx: &Cx) -> Select<Self>
+    fn find_for<Cx>(cx: &Cx) -> Select<Self, Cx::Activity>
     where
         Cx: ScopeContext,
         Self: ScopedIn<Cx>,
@@ -321,10 +326,11 @@ pub trait Entity: EntityName + EntityScopes + crate::personal::EntityPersonal {
     /// entity `cx` does not hold the scopes of does not compile.
     // [spec:pgorm:def:query.graph+3]
     // [spec:pgorm:sem:scope.join]
+    // [spec:pgorm:req:personal.purpose]
     fn graph_for<Cx>(cx: &Cx) -> SelectGraph<Self, (), Unsliced, Cx>
     where
         Cx: ScopeContext + Clone,
-        Self: ScopedIn<Cx>,
+        Self: ScopedIn<Cx> + crate::personal::PurposeAllowed<Cx::Activity>,
     {
         SelectGraph::rooted_under(&Self::default(), cx.clone())
     }
@@ -398,7 +404,7 @@ pub trait Entity: EntityName + EntityScopes + crate::personal::EntityPersonal {
     /// Panics if arity of input values don't match arity of primary key
     // [spec:pgorm:req:entity.traits.crud+6]
     // [spec:pgorm:sem:scope.read]
-    fn find_by_id_for<Cx, T>(cx: &Cx, values: T) -> Select<Self>
+    fn find_by_id_for<Cx, T>(cx: &Cx, values: T) -> Select<Self, Cx::Activity>
     where
         Cx: ScopeContext,
         T: IntoPrimaryKey<<Self::PrimaryKey as PrimaryKey>::ValueType>,

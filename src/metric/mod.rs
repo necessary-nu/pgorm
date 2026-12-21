@@ -143,6 +143,7 @@ impl MetricsCollector for NoOpMetrics {
 }
 
 /// A simple logging-based metrics collector
+// [spec:pgorm:req:personal.mask-logs]
 #[derive(Clone, Debug)]
 pub struct LoggingMetrics;
 

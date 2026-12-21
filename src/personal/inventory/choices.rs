@@ -5,11 +5,58 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::super::RecipientDef;
+use super::super::{Activity, ActivityDef, RecipientDef};
 use super::Inventory;
 use super::exported::{Named, Person, declared};
 use super::records::{ChoiceRecord, DisclosureRecord, Recipients};
 use crate::Error;
+
+/// One processing activity, by its name: what [`Inventory::opt_out`] and
+/// [`Inventory::opt_in`] take. A unit struct deriving
+/// [`Activity`](trait@Activity) is one (`Newsletter`), and so is an
+/// [`ActivityDef`] or an activity's name as `&str` or `String`, for an
+/// activity declared as data.
+// [spec:pgorm:req:personal.choices]
+pub trait IdentifiesActivity {
+    /// The activity's name, as the catalog holds it.
+    fn activity(&self) -> &str;
+}
+
+impl<A: Activity> IdentifiesActivity for A {
+    fn activity(&self) -> &str {
+        A::NAME
+    }
+}
+
+impl IdentifiesActivity for &str {
+    fn activity(&self) -> &str {
+        self
+    }
+}
+
+impl IdentifiesActivity for String {
+    fn activity(&self) -> &str {
+        self
+    }
+}
+
+impl IdentifiesActivity for &String {
+    fn activity(&self) -> &str {
+        self
+    }
+}
+
+impl IdentifiesActivity for ActivityDef {
+    fn activity(&self) -> &str {
+        self.name()
+    }
+}
+
+impl IdentifiesActivity for &ActivityDef {
+    fn activity(&self) -> &str {
+        self.name()
+    }
+}
 
 /// What recording one person's choice did: the person, the digest of the
 /// layer that recorded it, the append-only entry recorded with its sequence

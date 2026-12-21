@@ -199,7 +199,7 @@ mod customer {
     use super::*;
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    #[derive(Clone, PartialEq, Eq, Entity)]
     #[pgorm(table_name = "customer")]
     pub struct Model {
         #[pgorm(primary_key, auto_increment = false)]
@@ -218,7 +218,7 @@ mod gift {
     use super::*;
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    #[derive(Clone, PartialEq, Eq, Entity)]
     #[pgorm(table_name = "gift")]
     pub struct Model {
         #[pgorm(primary_key)]
@@ -241,7 +241,7 @@ mod invoice {
     use super::*;
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    #[derive(Clone, PartialEq, Eq, Entity)]
     #[pgorm(table_name = "invoice")]
     pub struct Model {
         #[pgorm(primary_key)]
@@ -261,7 +261,7 @@ mod payment_token {
     use super::*;
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    #[derive(Clone, PartialEq, Eq, Entity)]
     #[pgorm(table_name = "payment_token", no_personal_data)]
     pub struct Model {
         #[pgorm(primary_key)]
@@ -798,6 +798,211 @@ assert_eq!(
 # }
 ```
 
+## Gated tables and purpose limitation
+
+A table is **gated** when any of its personal fields belongs to a category
+served by an `opt_out` or `opt_in` activity (including an `opt_in` gate
+carried by a `derived` category), or when its model declares
+`#[pgorm(gated)]`. In the bakery domain, `customer` is gated because
+`Email` is served by `Newsletter` (`gate = opt_in`).
+
+Every statement on a gated table must name the activity it runs for —
+either an activity unit struct (`&Orders`, `&Newsletter`) or a
+`#[derive(ScopeContext)]` struct holding one `#[pgorm(activity)]` field
+beside its scopes. Plain forms (`find`, `graph`, `Insert::one`,
+`Update::one`, `Delete::many`, `Pipeline::from`) and `_for` forms under a
+context holding no activity do not compile on a gated entity:
+
+```rust,compile_fail,E0277
+use pgorm::entity::prelude::*;
+use pgorm_guide_support::privacy::customer;
+
+fn ungated_read() {
+    let _ = customer::Entity::find();
+}
+```
+
+Reads, updates, deletes, joins into a gated table (`ON`), and pipelines
+from [`Pipeline::from_for`](crate::pipeline::Pipeline::from_for) exclude
+every row linked to a subject whose latest choice (after their latest
+`erased` entry, under the statement's scope values) does not allow the
+activity to process them. Inserts are not gated: they record data the
+program received, which later reads under gated activities exclude. A gated
+table read under an activity serving none of its categories is refused at
+run time with [`ScopeError::Purpose`](crate::ScopeError::Purpose), and a
+plain join into a gated table taking no context is refused with
+[`ScopeError::NoActivity`](crate::ScopeError::NoActivity).
+
+**Purpose limitation** rides the activity a statement names: under an
+activity, a statement reads and writes only personal fields whose
+categories serve that activity (classified and non-personal fields are
+outside purposes, as are statements under no activity). Where the types fix
+the fields — a whole `Model` read (`find_for`, `graph_for`, `paginate`,
+`cursor_by`), a `PartialModel`, or `ActiveModel::insert_for` / `update_for`
+— referencing a field outside the activity does not compile, naming the
+field, its category and the activity:
+
+```rust,compile_fail,E0277
+use pgorm::entity::prelude::*;
+use pgorm_guide_support::privacy::{customer, declared::Newsletter};
+
+async fn read_full_customer_for_newsletter(db: &pgorm::DatabaseConnection) {
+    // `customer.name` is `Contact`, which serves `Orders` alone, not `Newsletter`.
+    let _ = customer::Entity::find_for(&Newsletter).all(db).await;
+}
+```
+
+To read `Newsletter`'s share of `customer`, project only the fields
+`Newsletter` serves through a `PartialModel` (or a dynamic projection);
+dynamic column lists, filters, orderings, join conditions, and
+`ActiveModel` `Set` fields that touch a disallowed personal field are
+refused at run time with [`ScopeError::Purpose`](crate::ScopeError::Purpose)
+before anything is sent:
+
+```rust
+# #[tokio::main(flavor = "current_thread")]
+# async fn main() -> Result<(), Box<dyn std::error::Error>> {
+# let scratch = pgorm_guide_support::Scratch::privacy("personal_data_gates").await;
+# let db = scratch.pool.get().await?;
+# db.batch_execute(pgorm_guide_support::privacy::inventory().migration_file("m1").text()).await?;
+use pgorm::entity::prelude::*;
+use pgorm::ScopeError;
+use pgorm_guide_support::privacy::{
+    customer,
+    declared::{CustomerId, Newsletter, Orders},
+    inventory,
+};
+
+#[derive(Debug, PartialEq, Eq, PartialModel)]
+#[pgorm(entity = customer::Entity)]
+struct NewsletterRecipient {
+    id: CustomerId,
+    #[pgorm(from_col = customer::Column::Email)]
+    email: Option<String>,
+}
+
+let inv = inventory();
+
+// Nobody has opted into `Newsletter` yet: `find_for(&Newsletter)` returns nothing,
+// while `find_for(&Orders)` (`gate = none`) reads both customers whole.
+let recipients: Vec<NewsletterRecipient> = customer::Entity::find_for(&Newsletter)
+    .into_partial_model()
+    .all(&db)
+    .await?;
+assert!(recipients.is_empty());
+assert_eq!(customer::Entity::find_for(&Orders).all(&db).await?.len(), 2);
+
+// Once Kim opts in, Kim appears for `Newsletter` (only `id` and `email`).
+inv.opt_in(&db, &CustomerId(1), Newsletter).await?;
+let recipients: Vec<NewsletterRecipient> = customer::Entity::find_for(&Newsletter)
+    .into_partial_model()
+    .all(&db)
+    .await?;
+assert_eq!(recipients.len(), 1);
+assert_eq!(recipients[0].email.as_deref(), Some("kim@example.com"));
+
+// Filtering by `customer.name` under `Newsletter` is refused before anything is sent.
+let refused = customer::Entity::find_for(&Newsletter)
+    .filter(customer::Column::Name.eq("Kim"))
+    .into_partial_model::<NewsletterRecipient>()
+    .all(&db)
+    .await;
+assert!(matches!(
+    refused,
+    Err(Error::Scope(ScopeError::Purpose {
+        table,
+        field: Some(field),
+        category: Some(category),
+        activity,
+    })) if table == "customer" && field == "name" && category == "contact" && activity == "newsletter"
+));
+# drop(db);
+# scratch.finish().await;
+# Ok(())
+# }
+```
+
+A category declared `source = derived` carries every `opt_in` gate of all
+of its activities into every activity serving it: under every serving
+activity, even one whose own gate is `none`, rows are excluded unless the
+subject's latest choice for each such `opt_in` activity is `opt_in`.
+
+## Restriction
+
+An inventory built with
+[`restrictable()`](crate::personal::InventoryBuilder::restrictable) emits
+`<layer>.restrict_<subject>` and `unrestrict_<subject>` and lets a program
+record and lift a restriction on processing
+([`restrict`](crate::personal::Inventory::restrict),
+[`unrestrict`](crate::personal::Inventory::unrestrict), and their `_for`
+and [`ChoiceView`](crate::personal::ChoiceView) forms). Because a
+restriction reaches every statement through its table's gate, `build()`
+refuses a restrictable inventory holding a personal field on any table that
+is not gated (gate each by its activities or `#[pgorm(gated)]`). Without
+`restrictable()`, `restrict` and `unrestrict` are refused with
+[`PersonalError::NotRestrictable`](crate::personal::PersonalError::NotRestrictable)
+before anything is sent.
+
+While a subject's latest `restrict`/`unrestrict` entry (after their latest
+`erased` entry, under the statement's scope values) is `restrict`, every
+statement under an activity excludes their rows unless the activity
+declares `when_restricted = continue`; storage (`Insert`), export, erasure,
+choices and disclosures continue:
+
+```rust
+# #[tokio::main(flavor = "current_thread")]
+# async fn main() -> Result<(), Box<dyn std::error::Error>> {
+# let scratch = pgorm_guide_support::Scratch::privacy("personal_data_restriction").await;
+# let db = scratch.pool.get().await?;
+use pgorm::entity::prelude::*;
+use pgorm::personal::{ChoiceKind, FunctionSecurity, Inventory, Period, PersonalError};
+use pgorm_guide_support::privacy::{
+    customer,
+    declared::{ConsentRecords, CustomerId, Orders},
+    inventory,
+};
+
+let kim = CustomerId(1);
+
+// A non-restrictable inventory refuses `restrict` before sending anything.
+assert!(matches!(
+    inventory().restrict(&db, &kim).await,
+    Err(Error::Personal(PersonalError::NotRestrictable { call: "restrict" }))
+));
+
+// A restrictable inventory over gated tables emits `restrict_customer` and `unrestrict_customer`.
+let restrictable: Inventory = Inventory::new()
+    .entity::<customer::Entity>()
+    .functions(FunctionSecurity::Invoker)
+    .evidence(Period::Years(3), ConsentRecords)
+    .restrictable()
+    .build()?;
+db.batch_execute(restrictable.migration_file("m1").text()).await?;
+
+let report = restrictable
+    .choice("accuracy-dispute", "kim@example.com")
+    .restrict(&db, &kim)
+    .await?;
+assert_eq!(report.entry.kind, ChoiceKind::Restrict);
+assert_eq!(
+    report.recipients.declared.iter().map(|r| r.label()).collect::<Vec<_>>(),
+    ["hosting", "Newsletter service"],
+);
+
+// While Kim is restricted, `Orders` (default `when_restricted = stop`) excludes Kim's row.
+let visible = customer::Entity::find_for(&Orders).all(&db).await?;
+assert_eq!(visible.iter().map(|c| c.id).collect::<Vec<_>>(), [CustomerId(2)]);
+
+// Lifting the restriction restores Kim's row.
+let lifted = restrictable.unrestrict(&db, &kim).await?;
+assert_eq!(lifted.entry.kind, ChoiceKind::Unrestrict);
+assert_eq!(customer::Entity::find_for(&Orders).all(&db).await?.len(), 2);
+# drop(db);
+# scratch.finish().await;
+# Ok(())
+# }
+```
+
 ## Under a context
 
 Each call has a form taking a context first,
@@ -964,6 +1169,122 @@ assert_eq!(inventory.export_scope(&db, &BakeryId(2)).await?.tables[0].rows.len()
 # Ok(())
 # }
 ```
+
+## Masking
+
+Personal data is not secret: a customer's name and email are shown, searched
+and sent, so a personal or classified field keeps its plain Rust type and
+serializes as written. pgorm masks it only where pgorm writes text of its
+own, through the machinery behind [`Redacted<T>`](crate::Redacted), printing
+`<personal>` for a personal column and `<classified>` for a classified one
+where a secret prints `<redacted>`.
+
+- **`Debug` on `Model` and `ActiveModel`**: the composite `Entity` derive
+  implements `Debug` for any `Model` holding a personal or classified field
+  and for its `ActiveModel`, printing each such field as `<personal>` or
+  `<classified>` (`Set(<personal>)`, `Unchanged(<personal>)`, `NotSet` on
+  `ActiveModel`) and every other field as the standard derive does. A field
+  that must never be shown without an explicit `expose()` — a credential or
+  a national identity number — composes with [`Redacted<T>`](crate::Redacted),
+  which wins and prints `<redacted>`.
+- **`Value`, `Values`, statements and `PseudonymKey`**: values converted by
+  a personal or classified column's definition, fields bound by an insert or
+  update, and plain values bound by a column predicate (`Column::Email.eq(..)`,
+  `is_in`, `between`, `starts_with` and the rest) wrap into a redacted
+  [`Value`](crate::Value) bound as its inner value on the wire and printed
+  `<personal>` or `<classified>` in `Value`/`Values`, statement `Debug`,
+  `build()`, and inline SQL. A [`PseudonymKey`](crate::personal::PseudonymKey)
+  bound to a call becomes a redacted value printed `<redacted>`.
+- **Errors, logs and metrics**: [`Error`](crate::Error)'s `Display` and
+  `Debug` scrub echoed personal and classified parameters, drop
+  `Failing row contains ..` details on tables holding such columns, and mask
+  `Key (email_address)=(..)` values while leaving
+  [`as_db_error`](crate::Error::as_db_error) raw. `QueryContext::sql()`
+  carries bound placeholders rather than values, and `LoggingMetrics` and
+  pgorm's `tracing` events print only the scrubbed error.
+
+```rust
+# #[tokio::main(flavor = "current_thread")]
+# async fn main() -> Result<(), Box<dyn std::error::Error>> {
+# let scratch = pgorm_guide_support::Scratch::privacy("personal_data_masking").await;
+# let db = scratch.pool.get().await?;
+# db.batch_execute(pgorm_guide_support::privacy::inventory().migration_file("m1").text()).await?;
+use pgorm::entity::prelude::*;
+use pgorm::personal::PseudonymKey;
+use pgorm_guide_support::privacy::{
+    customer,
+    declared::{CustomerId, Orders},
+    payment_token,
+};
+
+let kim = customer::Entity::find_by_id_for(&Orders, CustomerId(1))
+    .one(&db)
+    .await?;
+assert_eq!(kim.email.as_deref(), Some("kim@example.com"));
+assert_eq!(
+    format!("{kim:?}"),
+    "Model { id: CustomerId(1), name: <personal>, email: <personal> }",
+);
+
+let active = customer::ActiveModel {
+    id: set(CustomerId(1)),
+    name: set(Some("Kim".to_owned())),
+    email: NotSet,
+};
+assert_eq!(
+    format!("{active:?}"),
+    "ActiveModel { id: Set(CustomerId(1)), name: Set(<personal>), email: NotSet }",
+);
+
+let card = payment_token::Entity::find_by_id(1).one(&db).await?;
+assert_eq!(
+    format!("{card:?}"),
+    "Model { id: 1, customer_id: CustomerId(1), token: <classified> }",
+);
+
+let query =
+    customer::Entity::find_for(&Orders).filter(customer::Column::Email.eq("kim@example.com"));
+let rendered = query.as_query().to_string();
+assert!(rendered.contains(r#""customer"."email_address" = <personal>"#));
+assert!(!rendered.contains("kim@example.com"));
+let (_, values) = query.build();
+assert!(format!("{values:?}").contains("<personal>"));
+assert!(!format!("{values:?}").contains("kim@example.com"));
+assert_eq!(query.one(&db).await?.id, CustomerId(1));
+
+let key = PseudonymKey::new([7; 32])?;
+assert_eq!(format!("{:?}", Value::from(&key)), "<redacted>");
+# drop(db);
+# scratch.finish().await;
+# Ok(())
+# }
+```
+
+Writing `#[derive(Debug)]` on a `Model` that holds a personal or classified
+field conflicts with the `Debug` implementation `Entity` writes and does not
+compile, so a forgotten debug print cannot expose a personal field:
+
+```rust,compile_fail,E0119
+use pgorm::entity::prelude::*;
+use pgorm_guide_support::privacy::declared::{Contact, CustomerId};
+
+#[derive(Clone, Debug, PartialEq, Entity)]
+#[pgorm(table_name = "customer")]
+pub struct Model {
+    #[pgorm(primary_key, auto_increment = false)]
+    pub id: CustomerId,
+    #[pgorm(personal = Contact)]
+    pub name: Option<String>,
+}
+
+#[derive(Copy, Clone, Debug, Relation)]
+pub enum Relation {}
+```
+
+A [`PartialModel`](crate::PartialModel), a
+[`FromQueryResult`](crate::FromQueryResult) struct, a tuple or JSON a program
+selects a personal or classified column into belongs to the program and masks
+nothing.
 
 ## PostgreSQL Anonymizer
 

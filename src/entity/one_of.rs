@@ -1,5 +1,5 @@
 use crate::{
-    Connection, Entity, Error, Iterable, Model, NoContext, OneOfShape, PrimaryKey,
+    Connection, DynScopeContext, Entity, Error, Iterable, Model, NoContext, OneOfShape, PrimaryKey,
     PrimaryKeyToColumn, QueryFilter, Related, ScopeContext, Select, StaticName,
     entity::disjoint::table_label, error::query_err,
 };
@@ -178,7 +178,7 @@ pub trait OneOf: Sized + Send + Sync + 'static {
 
     #[doc(hidden)]
     async fn load_under<C>(
-        cx: &(dyn ScopeContext + Sync),
+        cx: &(dyn DynScopeContext + Sync),
         models: &[<Self::Entity as Entity>::Model],
         db: &C,
     ) -> Result<Vec<Self::Model>, Error>
@@ -489,7 +489,7 @@ struct Load<'a, O: OneOf, C> {
     shape: &'a OneOfShape,
     models: &'a [<O::Entity as Entity>::Model],
     keys: &'a [O::Key],
-    cx: &'a (dyn ScopeContext + Sync),
+    cx: &'a (dyn DynScopeContext + Sync),
     db: &'a C,
     index: usize,
     loads: Vec<TargetLoad<'a, O::Model>>,

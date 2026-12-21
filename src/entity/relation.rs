@@ -63,14 +63,14 @@ where
     /// related rows' scopes in the `WHERE`, and the joined tables' in their
     /// `ON`s, so both ends are `cx`'s.
     // [spec:pgorm:sem:scope.join]
-    fn find_related_for<Cx>(cx: &Cx) -> Select<R>
+    fn find_related_for<Cx>(cx: &Cx) -> Select<R, Cx::Activity>
     where
         Cx: ScopeContext,
         Self: ScopedIn<Cx>,
         R: ScopedIn<Cx>,
     {
         join_related_rev(
-            Select::<R>::scoped(&R::default(), cx),
+            Select::<R, Cx::Activity>::scoped(&R::default(), cx),
             Some(cx),
             JoinType::InnerJoin,
             Self::to(),
@@ -576,8 +576,8 @@ where
             enforcement: b.enforcement,
             deferrability: b.deferrability,
             condition_type: b.condition_type,
-            from_scopes: E::scopes(),
-            to_scopes: R::scopes(),
+            from_scopes: Scopes::relation_side::<E>(),
+            to_scopes: Scopes::relation_side::<R>(),
         }
     }
 }

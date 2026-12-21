@@ -1,0 +1,53 @@
+error[E0080]: evaluation panicked: the recipient `unlisted_country` declares a transfer to `US`, which its `countries` does not list
+ --> tests/gdpr-fail/recipient_checks.rs:6:8
+  |
+6 | #[gdpr(transfers = [("US", StandardClauses)])]
+  |        ^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the recipient `eea_not_third_country` declares a transfer to `DE`, which is in the European Economic Area and not a third country under the GDPR
+  --> tests/gdpr-fail/recipient_checks.rs:11:8
+   |
+11 | #[gdpr(transfers = [("DE", Adequacy)])]
+   |        ^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the recipient `uk_not_third_country` declares a transfer to `GB`, which is the United Kingdom and not a third country under the UK GDPR
+  --> tests/gdpr-fail/recipient_checks.rs:16:11
+   |
+16 | #[uk_gdpr(transfers = [("GB", Adequacy)])]
+   |           ^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the recipient `missing_eu_transfer` holds data in `US`, a third country outside the European Economic Area, with no transfer safeguard: add `("US", <safeguard>)` to `transfers`
+  --> tests/gdpr-fail/recipient_checks.rs:21:12
+   |
+21 | pub struct MissingEuTransfer;
+   |            ^^^^^^^^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the recipient `missing_uk_transfer` holds data in `DE`, a third country outside the United Kingdom, with no transfer safeguard: add `("DE", <safeguard>)` to `transfers`
+  --> tests/gdpr-fail/recipient_checks.rs:26:12
+   |
+26 | pub struct MissingUkTransfer;
+   |            ^^^^^^^^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the recipient `uk_safeguard_in_eu`'s transfer to `US` names `Idta`, which is no Chapter V safeguard of the GDPR: use `Adequacy`, `BindingCorporateRules`, `StandardClauses`, `CodeOfConduct`, `Certification`, `AuthorisedClauses` or `Derogation`
+  --> tests/gdpr-fail/recipient_checks.rs:30:8
+   |
+30 | #[gdpr(transfers = [("US", Idta)])]
+   |        ^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the recipient `eu_safeguard_in_uk`'s transfer to `US` names `StandardClauses`, which is no Chapter V safeguard of the UK GDPR: use `Adequacy`, `BindingCorporateRules`, `Idta`, `Addendum` or `Derogation`
+  --> tests/gdpr-fail/recipient_checks.rs:35:11
+   |
+35 | #[uk_gdpr(transfers = [("US", StandardClauses)])]
+   |           ^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the recipient `invalid_org_safeguard`'s `organisation` names `Idta`, which is no Chapter V safeguard of the GDPR: use `Adequacy`, `BindingCorporateRules`, `StandardClauses`, `CodeOfConduct`, `Certification`, `AuthorisedClauses` or `Derogation`
+  --> tests/gdpr-fail/recipient_checks.rs:40:23
+   |
+40 | #[gdpr(organisation = Idta)]
+   |                       ^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the recipient `duplicate_transfer` declares more than one transfer to `US`
+  --> tests/gdpr-fail/recipient_checks.rs:45:8
+   |
+45 | #[gdpr(transfers = [("US", Adequacy), ("US", Derogation)])]
+   |        ^^^^^^^^^ evaluation of `_` failed here

@@ -30,6 +30,7 @@ use std::path::Path;
 
 use sha2::{Digest, Sha256};
 
+pub(super) use super::super::gate::{scope_parameter, scope_parameter as parameter};
 use super::super::{Erase, LayerSource, PersonalError};
 use super::Inventory;
 use crate::MigrationFile;
@@ -37,8 +38,6 @@ pub use access_record::PERSONAL_DATA_AUDIT_LINE;
 pub use anonymizer::PERSONAL_DATA_ANON_LINE;
 pub(super) use call::{Call, CallArg};
 use model::Model;
-pub(super) use model::parameter as scope_parameter;
-pub(super) use model::parameter;
 use sql::{ident, literal, qualified};
 
 /// The start of the line a frozen layer's text opens with, the digest
@@ -151,7 +150,7 @@ impl<R, Cx> Inventory<R, Cx> {
         let mut statements = Vec::new();
         let mut declared = Vec::new();
         for subject in &model.subjects {
-            let made = [
+            let mut made = vec![
                 export::export(&model, subject),
                 erase::erase(
                     &model,
@@ -164,6 +163,11 @@ impl<R, Cx> Inventory<R, Cx> {
                 disclose::disclose(&model, subject),
                 disclose::recipients(&model, subject),
             ];
+            if self.restrictable {
+                // [spec:pgorm:req:personal.restriction]
+                made.push(choices::restrict(&model, subject));
+                made.push(choices::unrestrict(&model, subject));
+            }
             for function in made {
                 declared.push(function.signature(layer));
                 statements.extend(function.statements(layer, self.security));

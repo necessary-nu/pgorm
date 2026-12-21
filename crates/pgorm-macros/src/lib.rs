@@ -950,8 +950,9 @@ pub fn derive_scope(input: TokenStream) -> TokenStream {
 /// }
 /// ```
 // [spec:pgorm:def:scope.context]
+// [spec:pgorm:req:personal.gated]
 #[cfg(feature = "derive")]
-#[proc_macro_derive(ScopeContext)]
+#[proc_macro_derive(ScopeContext, attributes(pgorm))]
 pub fn derive_scope_context(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     derives::expand_derive_scope_context(input)

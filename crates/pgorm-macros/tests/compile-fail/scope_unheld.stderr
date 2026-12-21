@@ -10,7 +10,7 @@ help: the trait `NoteScopes<note::Entity>` is not implemented for `CompanyId`
  5 | pub struct CompanyId(pub i64);
    | ^^^^^^^^^^^^^^^^^^^^
    = note: a statement on `note::Entity` starts from a `_for` form, given a context holding its scopes first: `note::Entity::find_for(&cx)`, `Insert::one_for(&cx, row)`, `Update::one_for(&cx, row)`
-help: the trait `ScopedIn<Cx>` is conditionally implemented for `note::Entity`
+help: the trait `ScopedIn<Cx, Mode>` is conditionally implemented for `note::Entity`
   --> tests/compile-fail/scope_unheld.rs:19:39
    |
 19 |     #[derive(Clone, Debug, PartialEq, Entity)]
@@ -39,7 +39,7 @@ help: the trait `NoteScopes<note::Entity>` is not implemented for `Visitor`
 11 | pub struct Visitor {
    | ^^^^^^^^^^^^^^^^^^
    = note: a statement on `note::Entity` starts from a `_for` form, given a context holding its scopes first: `note::Entity::find_for(&cx)`, `Insert::one_for(&cx, row)`, `Update::one_for(&cx, row)`
-help: the trait `ScopedIn<Cx>` is conditionally implemented for `note::Entity`
+help: the trait `ScopedIn<Cx, Mode>` is conditionally implemented for `note::Entity`
   --> tests/compile-fail/scope_unheld.rs:19:39
    |
 19 |     #[derive(Clone, Debug, PartialEq, Entity)]
@@ -64,7 +64,7 @@ error[E0277]: `note::Entity` is scoped by `CompanyId` and `UserId`, which `NoCon
    |
    = help: the trait `NoteScopes<note::Entity>` is not implemented for `NoContext`
    = note: a statement on `note::Entity` starts from a `_for` form, given a context holding its scopes first: `note::Entity::find_for(&cx)`, `Insert::one_for(&cx, row)`, `Update::one_for(&cx, row)`
-help: the trait `ScopedIn<Cx>` is conditionally implemented for `note::Entity`
+help: the trait `ScopedIn<Cx, Mode>` is conditionally implemented for `note::Entity`
   --> tests/compile-fail/scope_unheld.rs:19:39
    |
 19 |     #[derive(Clone, Debug, PartialEq, Entity)]

@@ -1,11 +1,17 @@
 [workspace]
 members = [
   ".",
+  "crates/pgorm-app",
+  "crates/pgorm-app-derive",
   "crates/pgorm-bindings",
   "crates/pgorm-case-style",
+  "crates/pgorm-ccpa",
+  "crates/pgorm-ccpa-derive",
   "crates/pgorm-codegen",
   "crates/pgorm-driver",
   "crates/pgorm-driver-rustls",
+  "crates/pgorm-gdpr",
+  "crates/pgorm-gdpr-derive",
   "crates/pgorm-guide-support",
   "crates/pgorm-macros",
   "crates/pgorm-migration",

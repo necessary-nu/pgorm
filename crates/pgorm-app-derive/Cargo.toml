@@ -1,0 +1,34 @@
+[package]
+autotests = false
+name = "pgorm-app-derive"
+version = "0.2.0"
+authors = []
+edition = "2024"
+description = "Derive macros for pgorm-app's Australian Privacy Principles regime"
+license = "MIT OR Apache-2.0"
+documentation = "https://docs.rs/pgorm-app-derive"
+repository = "https://github.com/necessary-nu/pgorm"
+categories = ["database"]
+keywords = ["orm", "postgres", "privacy", "app"]
+
+[lib]
+proc-macro = true
+
+# Every integration suite is a module of tests/it.rs, which links them as
+# one binary.
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+[dependencies]
+proc-macro2 = { version = "1.0.107", default-features = false }
+quote = { version = "1.0.47", default-features = false }
+syn = { version = "3", default-features = false, features = ["derive", "full", "parsing", "printing", "proc-macro"] }
+
+[dev-dependencies]
+pgorm = { path = "../..", features = ["macros", "with-json"] }
+pgorm-app = { path = "../pgorm-app" }
+
+[lints.rust]
+dead_code = "deny"
+unused_variables = "deny"

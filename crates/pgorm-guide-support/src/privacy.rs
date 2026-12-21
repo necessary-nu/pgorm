@@ -41,7 +41,7 @@ pub mod declared {
     pub struct Mailer;
 
     /// Taking, baking and delivering orders.
-    #[derive(Activity)]
+    #[derive(Clone, Copy, Debug, Activity)]
     #[pgorm(
         purposes = ["taking, baking and delivering orders"],
         recipients = (Hosting,),
@@ -51,7 +51,7 @@ pub mod declared {
     pub struct Orders;
 
     /// The monthly newsletter, sent only to those who asked for it.
-    #[derive(Activity)]
+    #[derive(Clone, Copy, Debug, Activity)]
     #[pgorm(
         purposes = ["sending the monthly newsletter"],
         recipients = (Hosting, Mailer),
@@ -62,7 +62,7 @@ pub mod declared {
 
     /// Answering messages customers send to a bakery, performed as a
     /// processor on each bakery's behalf.
-    #[derive(Activity)]
+    #[derive(Clone, Copy, Debug, Activity)]
     #[pgorm(
         label = "Bakery messaging",
         purposes = ["answering messages customers send to a bakery"],
@@ -164,7 +164,7 @@ pub mod customer {
     use super::declared::{Contact, CustomerId, Email};
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    #[derive(Clone, PartialEq, Eq, Entity)]
     #[pgorm(table_name = "customer")]
     pub struct Model {
         #[pgorm(primary_key, auto_increment = false)]
@@ -183,7 +183,7 @@ pub mod gift {
     use super::declared::{Contact, CustomerId, Gift};
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    #[derive(Clone, PartialEq, Eq, Entity)]
     #[pgorm(table_name = "gift")]
     pub struct Model {
         #[pgorm(primary_key)]
@@ -206,7 +206,7 @@ pub mod invoice {
     use super::declared::{CustomerId, Invoice};
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    #[derive(Clone, PartialEq, Eq, Entity)]
     #[pgorm(table_name = "invoice")]
     pub struct Model {
         #[pgorm(primary_key)]
@@ -226,7 +226,7 @@ pub mod payment_token {
     use super::declared::{CustomerId, PaymentToken};
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    #[derive(Clone, PartialEq, Eq, Entity)]
     #[pgorm(table_name = "payment_token", no_personal_data)]
     pub struct Model {
         #[pgorm(primary_key)]
@@ -244,7 +244,7 @@ pub mod message {
     use super::declared::{BakeryId, CustomerId, Message};
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    #[derive(Clone, PartialEq, Eq, Entity)]
     #[pgorm(table_name = "message")]
     pub struct Model {
         #[pgorm(primary_key)]
@@ -327,10 +327,13 @@ pub async fn seed<C: ConnectionMut>(db: &C) -> Result<(), Error> {
         name: set(Some(name.to_owned())),
         email: set(Some(email.to_owned())),
     };
-    Insert::many([
-        customer(1, "Kim", "kim@example.com"),
-        customer(2, "Lee", "lee@example.com"),
-    ])
+    Insert::many_for(
+        &declared::Orders,
+        [
+            customer(1, "Kim", "kim@example.com"),
+            customer(2, "Lee", "lee@example.com"),
+        ],
+    )
     .exec(db)
     .await?;
     Insert::one(gift::ActiveModel {

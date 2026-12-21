@@ -1,7 +1,7 @@
 mod note {
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Entity)]
+    #[derive(Clone, PartialEq, Entity)]
     #[pgorm(table_name = "note")]
     pub struct Model {
         #[pgorm(primary_key)]
