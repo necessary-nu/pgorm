@@ -8,6 +8,7 @@
 //! own, so the functions a role is granted are the same under every
 //! regime.
 
+mod call;
 mod catalog;
 mod erase;
 mod export;
@@ -15,14 +16,16 @@ mod functions;
 mod model;
 mod records;
 mod sql;
+mod verify;
 
 use std::path::Path;
 
 use sha2::{Digest, Sha256};
 
-use super::super::{Erase, PersonalError};
+use super::super::{Erase, LayerSource, PersonalError};
 use super::Inventory;
 use crate::MigrationFile;
+pub(super) use call::Call;
 use model::Model;
 use sql::{ident, literal, qualified};
 
@@ -77,7 +80,7 @@ impl<R, Cx> Inventory<R, Cx> {
     /// writes, which its first line and the catalog's `layer` row hold.
     // [spec:pgorm:req:personal.frozen+1]
     pub fn digest(&self) -> String {
-        self.layer_body().1
+        self.digest.get_or_init(|| self.layer_body().1).clone()
     }
 
     /// The drift test: whether the last `.sql` file in `dir` opening with
@@ -107,7 +110,7 @@ impl<R, Cx> Inventory<R, Cx> {
         match frozen {
             Some((file, _)) if file.text() == current.text() => Ok(()),
             frozen => Err(PersonalError::Drift {
-                file: frozen.map(|(file, _)| format!("{}.sql", file.name())),
+                from: LayerSource::File(frozen.map(|(file, _)| format!("{}.sql", file.name()))),
                 frozen: frozen.map(|(_, digest)| digest.to_owned()),
                 current: self.digest(),
             }),

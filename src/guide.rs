@@ -80,3 +80,8 @@ pub mod postgres_releases {}
 
 #[doc = include_str!("../docs/guide/24-bindings.md")]
 pub mod bindings {}
+
+// [spec:pgorm:req:personal.guide]    the personal-data chapter, its examples over the bakery's customers
+// [spec:pgorm:def:personal.boundary]    what stays outside pgorm, said plainly
+#[doc = include_str!("../docs/guide/25-personal-data.md")]
+pub mod personal_data {}

@@ -34,6 +34,7 @@ pub mod customer;
 pub mod notes;
 pub mod order;
 pub mod order_line;
+pub mod privacy;
 
 /// A database of one example's own, dropped by [`Scratch::finish`].
 ///
@@ -88,6 +89,30 @@ impl Scratch {
         notes::seed(&db)
             .await
             .expect("the notes' rows are inserted");
+        drop(db);
+        scratch
+    }
+
+    /// A database holding the personal-data chapter's tables and rows, those
+    /// of [`privacy`], and no layer: an example applies the one its
+    /// inventory generates.
+    ///
+    /// # Panics
+    ///
+    /// When `DATABASE_URL` is unset or the server refuses the schema.
+    pub async fn privacy(label: &str) -> Self {
+        let scratch = Self::empty(label).await;
+        let db = scratch
+            .pool
+            .get()
+            .await
+            .expect("the scratch database accepts a connection");
+        privacy::create_schema(&db)
+            .await
+            .expect("the chapter's tables are created");
+        privacy::seed(&db)
+            .await
+            .expect("the chapter's rows are inserted");
         drop(db);
         scratch
     }

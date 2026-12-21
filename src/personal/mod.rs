@@ -96,6 +96,23 @@
 //! and an inventory names the regimes it applies as a type,
 //! `Inventory::<(Gdpr, Ccpa)>`, refusing a declaration lacking one's facts
 //! (with the `with-json` feature).
+//!
+//! An `Inventory` lists a program's entities, generates the database layer
+//! its declarations compile into, frozen as a migration, and calls it:
+//! `export` and `erase` gather and erase one person's data, each under a
+//! check that the database's layer is the inventory's, and `verify` reads
+//! the database's catalogs for what the inventory cannot see. The user
+//! guide's [Personal data](crate::guide::personal_data) chapter teaches it.
+//!
+//! pgorm supplies an inventory of the personal and classified data a
+//! program's entities and models hold, and the mechanics to act on it.
+//! Whether the inventory is right, and whether the application meets a law
+//! or a standard, are the application's: nothing here makes an application
+//! compliant with the GDPR, the UK GDPR, the CCPA, the Australian Privacy
+//! Principles, the Cyber Resilience Act or the NIS2 Directive, or with SOC 2,
+//! ISO/IEC 27001 or ISO/IEC 27701.
+
+// [spec:pgorm:def:personal.boundary]
 
 mod activity;
 mod category;
@@ -341,7 +358,9 @@ pub trait EntityPersonal {
     type Categories;
 }
 
-/// Why declarations of personal or classified data were refused.
+/// Why declarations of personal or classified data were refused, or a call
+/// of the layer they generate was refused before anything was read or
+/// changed.
 #[derive(thiserror::Error, Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum PersonalError {
@@ -351,15 +370,16 @@ pub enum PersonalError {
     #[error("{}", .0.join("; "))]
     Declaration(Vec<String>),
     /// The layer frozen in a migration file, or holding the database's
-    /// catalog, is not the layer the declarations write: `file` names the
-    /// last file freezing one, `None` where none does or the layer was read
-    /// from a database, `frozen` the digest it holds, `None` where there is
-    /// none, and `current` the digest the declarations write.
+    /// catalog, is not the layer the declarations write: `from` says where
+    /// the frozen layer was read, `frozen` the digest it holds, `None` where
+    /// there is none, and `current` the digest the declarations write. A
+    /// call of the layer refused for it read and changed nothing.
     // [spec:pgorm:req:personal.drift]
-    #[error("{}", drift(.file.as_deref(), .frozen.as_deref(), .current))]
+    // [spec:pgorm:req:personal.export]
+    #[error("{}", drift(.from, .frozen.as_deref(), .current))]
     Drift {
-        /// The file freezing the layer.
-        file: Option<String>,
+        /// Where the frozen layer was read.
+        from: LayerSource,
         /// The digest it holds.
         frozen: Option<String>,
         /// The digest the declarations write.
@@ -374,19 +394,78 @@ pub enum PersonalError {
         /// What reading it refused.
         error: String,
     },
+    /// A call for a subject the inventory holds no field of, which its
+    /// layer has no function for. Nothing was sent.
+    // [spec:pgorm:req:personal.export]
+    #[error(
+        "the inventory holds no subject `{subject}`: its subjects are those its tables' subject \
+         columns identify"
+    )]
+    UnknownSubject {
+        /// The name the call gave.
+        subject: String,
+    },
+    /// An erasure of a subject one of whose categories pseudonymises, given
+    /// no key. Nothing was sent.
+    // [spec:pgorm:req:personal.erase]
+    #[error(
+        "erasing the subject `{subject}` pseudonymises {}, so it is given the key: \
+         `inventory.key(&key).erase(..)`",
+        listed_names(.categories)
+    )]
+    KeyRequired {
+        /// The name of the subject whose erasure was refused.
+        subject: String,
+        /// The categories pseudonymising, by name.
+        categories: Vec<String>,
+    },
+    /// A pseudonymisation key shorter than 32 bytes.
+    // [spec:pgorm:req:personal.key]
+    #[error("a pseudonymisation key holds at least 32 bytes, and this one holds {length}")]
+    KeyTooShort {
+        /// How many bytes it holds, fewer than 32.
+        length: usize,
+    },
+}
+
+/// Where the frozen layer a [`PersonalError::Drift`] names was read.
+// [spec:pgorm:req:personal.drift]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LayerSource {
+    /// The last migration file freezing a layer, by name, `None` where no
+    /// file freezes one: the drift test's.
+    File(Option<String>),
+    /// The database's catalog, which a call of the layer and
+    /// [`Inventory::verify`] read.
+    Database,
+}
+
+/// `names`, each quoted: `` `a` ``, `` `a` and `b` ``.
+fn listed_names(names: &[String]) -> String {
+    let quoted: Vec<String> = names.iter().map(|name| format!("`{name}`")).collect();
+    match quoted.split_last() {
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+        None => String::new(),
+    }
 }
 
 /// What [`PersonalError::Drift`] says.
-fn drift(file: Option<&str>, frozen: Option<&str>, current: &str) -> String {
+fn drift(from: &LayerSource, frozen: Option<&str>, current: &str) -> String {
     let answer = "freeze a new file with `Inventory::migration_file`, never edit the last";
-    match (file, frozen) {
-        (Some(file), Some(frozen)) => format!(
+    match (from, frozen) {
+        (LayerSource::File(Some(file)), Some(frozen)) => format!(
             "`{file}` freezes the personal-data layer at the digest {frozen}, and the declarations \
              write {current}: {answer}"
         ),
-        (None, Some(frozen)) => format!(
-            "the personal-data layer is at the digest {frozen}, and the declarations write \
-             {current}: migrate to the file freezing them"
+        (LayerSource::Database, Some(frozen)) => format!(
+            "the database's personal-data layer is at the digest {frozen}, and the declarations \
+             write {current}: migrate it to the file freezing them, and nothing is read or \
+             changed until then"
+        ),
+        (LayerSource::Database, None) => format!(
+            "the database holds no personal-data layer, and the declarations write {current}: \
+             migrate it to the file freezing them, and nothing is read or changed until then"
         ),
         _ => format!(
             "no file freezes the personal-data layer, and the declarations write {current}: \

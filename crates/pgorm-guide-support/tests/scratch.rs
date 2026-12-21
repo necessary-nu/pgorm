@@ -124,3 +124,84 @@ async fn an_empty_scratch_database_holds_no_table() -> Result<(), Error> {
     scratch.finish().await;
     Ok(())
 }
+
+/// What the personal-data chapter's scratch database holds, read back: each
+/// customer, gift, invoice and payment token, and each bakery's messages.
+struct Privacy {
+    customers: Vec<(i64, Option<String>, Option<String>)>,
+    gifts: Vec<(Option<i64>, Option<i64>)>,
+    invoices: Vec<(i64, Option<i64>, bool)>,
+    tokens: i64,
+    messages: Vec<(i64, i64)>,
+    unaccounted: usize,
+}
+
+async fn privacy_rows() -> Result<Privacy, Error> {
+    use pgorm_guide_support::privacy::{bakery_inventory, inventory};
+
+    let scratch = Scratch::privacy("support_privacy").await;
+    let db = scratch.pool.get().await?;
+    let tuples = |sql: &'static str| {
+        let db = &db;
+        async move { db.query_all(sql, &[]).await }
+    };
+    let customers = tuples("SELECT id, name, email_address FROM customer ORDER BY id")
+        .await?
+        .iter()
+        .map(|row| (row.get(0), row.get(1), row.get(2)))
+        .collect();
+    let gifts = tuples("SELECT giver_id, receiver_id FROM gift ORDER BY id")
+        .await?
+        .iter()
+        .map(|row| (row.get(0), row.get(1)))
+        .collect();
+    let invoices =
+        tuples("SELECT customer_id, total_cents, issued_at IS NULL FROM invoice ORDER BY id")
+            .await?
+            .iter()
+            .map(|row| (row.get(0), row.get(1), row.get(2)))
+            .collect();
+    let tokens = tuples("SELECT count(*) FROM payment_token").await?[0].get(0);
+    let messages = tuples("SELECT bakery_id, customer_id FROM message ORDER BY id")
+        .await?
+        .iter()
+        .map(|row| (row.get(0), row.get(1)))
+        .collect();
+    drop(db);
+    scratch.finish().await;
+    Ok(Privacy {
+        customers,
+        gifts,
+        invoices,
+        tokens,
+        messages,
+        unaccounted: inventory().completeness().len() + bakery_inventory().completeness().len(),
+    })
+}
+
+#[tokio::test]
+async fn the_privacy_domain_holds_the_rows_it_lists() -> Result<(), String> {
+    let Privacy {
+        customers,
+        gifts,
+        invoices,
+        tokens,
+        messages,
+        unaccounted,
+    } = privacy_rows().await.map_err(|error| error.to_string())?;
+    let person =
+        |id: i64, name: &str, email: &str| (id, Some(name.to_owned()), Some(email.to_owned()));
+    assert_eq!(
+        customers,
+        [
+            person(1, "Kim", "kim@example.com"),
+            person(2, "Lee", "lee@example.com")
+        ]
+    );
+    assert_eq!(gifts, [(Some(1), Some(2))]);
+    assert_eq!(invoices, [(1, Some(1220), false), (2, Some(380), true)]);
+    assert_eq!(tokens, 1);
+    assert_eq!(messages, [(1, 1), (2, 1), (1, 2)]);
+    assert_eq!(unaccounted, 0, "both inventories account for every table");
+    Ok(())
+}

@@ -1,0 +1,292 @@
+-- pgorm: personal-data 2c57412c896dcd4a58cf9f4860314550a6778e8b731151592fc9b024b77dae33
+-- the layer's schema
+CREATE SCHEMA IF NOT EXISTS "pgorm_personal";
+-- the catalog
+CREATE TABLE IF NOT EXISTS "pgorm_personal"."regimes" ("name" text PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS "pgorm_personal"."classification" ("scheme" text NOT NULL, "level" text NOT NULL, "label" text NOT NULL, "rank" integer NOT NULL, PRIMARY KEY ("scheme", "level"));
+CREATE TABLE IF NOT EXISTS "pgorm_personal"."subjects" ("name" text PRIMARY KEY, "label" text NOT NULL, "home_schema" text, "home_table" text, "key_type" text NOT NULL);
+CREATE TABLE IF NOT EXISTS "pgorm_personal"."recipients" ("name" text PRIMARY KEY, "label" text NOT NULL, "kind" text NOT NULL, "countries" text[] NOT NULL, "facts" jsonb NOT NULL);
+CREATE TABLE IF NOT EXISTS "pgorm_personal"."activities" ("name" text PRIMARY KEY, "label" text NOT NULL, "purposes" text[] NOT NULL, "recipients" text[] NOT NULL, "gate" text NOT NULL, "automated_decisions" text[] NOT NULL, "when_restricted" text NOT NULL, "processor" boolean NOT NULL, "facts" jsonb NOT NULL);
+CREATE TABLE IF NOT EXISTS "pgorm_personal"."holds" ("name" text PRIMARY KEY, "label" text NOT NULL, "facts" jsonb NOT NULL);
+CREATE TABLE IF NOT EXISTS "pgorm_personal"."categories" ("name" text PRIMARY KEY, "label" text NOT NULL, "personal" boolean NOT NULL, "activities" text[] NOT NULL, "level" text, "retain_for" interval, "retain_from" text, "erasure" text NOT NULL, "replacement" text, "hold" text, "source" text NOT NULL, "facts" jsonb NOT NULL);
+CREATE TABLE IF NOT EXISTS "pgorm_personal"."scopes" ("name" text NOT NULL, "parameter" text NOT NULL, "table_schema" text, "table_name" text, "column_name" text);
+CREATE TABLE IF NOT EXISTS "pgorm_personal"."columns" ("table_schema" text NOT NULL, "table_name" text NOT NULL, "column_name" text NOT NULL, "subject" text, "category" text, "link" text, "label" text, "clock" boolean NOT NULL, PRIMARY KEY ("table_schema", "table_name", "column_name"));
+CREATE TABLE IF NOT EXISTS "pgorm_personal"."layer" ("digest" text, "security" text NOT NULL);
+DELETE FROM "pgorm_personal"."regimes";
+DELETE FROM "pgorm_personal"."classification";
+INSERT INTO "pgorm_personal"."classification" ("scheme", "level", "label", "rank") VALUES
+  ('sensitivity', 'internal', 'internal', 0),
+  ('sensitivity', 'confidential', 'confidential', 1),
+  ('sensitivity', 'restricted', 'restricted', 2);
+DELETE FROM "pgorm_personal"."subjects";
+INSERT INTO "pgorm_personal"."subjects" ("name", "label", "home_schema", "home_table", "key_type") VALUES
+  ('customer', 'Customers', 'public', 'customer', 'bigint');
+DELETE FROM "pgorm_personal"."recipients";
+INSERT INTO "pgorm_personal"."recipients" ("name", "label", "kind", "countries", "facts") VALUES
+  ('hosting', 'hosting', 'processor', ARRAY['NO']::text[], '{}'::jsonb),
+  ('mailer', 'Newsletter service', 'processor', ARRAY['IE']::text[], '{}'::jsonb);
+DELETE FROM "pgorm_personal"."activities";
+INSERT INTO "pgorm_personal"."activities" ("name", "label", "purposes", "recipients", "gate", "automated_decisions", "when_restricted", "processor", "facts") VALUES
+  ('newsletter', 'newsletter', ARRAY['sending the monthly newsletter']::text[], ARRAY['hosting', 'mailer']::text[], 'opt_in', '{}'::text[], 'stop', false, '{}'::jsonb),
+  ('orders', 'orders', ARRAY['taking, baking and delivering orders']::text[], ARRAY['hosting']::text[], 'none', '{}'::text[], 'stop', false, '{}'::jsonb);
+DELETE FROM "pgorm_personal"."holds";
+INSERT INTO "pgorm_personal"."holds" ("name", "label", "facts") VALUES
+  ('bookkeeping', 'Bookkeeping law', '{}'::jsonb),
+  ('consent_records', 'Consent records', '{}'::jsonb);
+DELETE FROM "pgorm_personal"."categories";
+INSERT INTO "pgorm_personal"."categories" ("name", "label", "personal", "activities", "level", "retain_for", "retain_from", "erasure", "replacement", "hold", "source", "facts") VALUES
+  ('contact', 'Contact details', true, ARRAY['orders']::text[], 'confidential', NULL, NULL, 'null', NULL, NULL, 'subject', '{}'::jsonb),
+  ('email', 'Email address', true, ARRAY['orders', 'newsletter']::text[], 'confidential', NULL, NULL, 'pseudonymise', NULL, NULL, 'subject', '{}'::jsonb),
+  ('gift', 'Gift', true, ARRAY['orders']::text[], 'confidential', NULL, NULL, 'null', NULL, NULL, 'subject', '{}'::jsonb),
+  ('invoice', 'Invoice', true, ARRAY['orders']::text[], 'confidential', '5 years'::interval, 'issued_at', 'null', NULL, 'bookkeeping', 'subject', '{}'::jsonb),
+  ('payment_token', 'Payment token', false, '{}'::text[], 'restricted', NULL, NULL, 'null', NULL, NULL, 'subject', '{}'::jsonb);
+DELETE FROM "pgorm_personal"."scopes";
+DELETE FROM "pgorm_personal"."columns";
+INSERT INTO "pgorm_personal"."columns" ("table_schema", "table_name", "column_name", "subject", "category", "link", "label", "clock") VALUES
+  ('public', 'customer', 'id', 'customer', NULL, NULL, NULL, false),
+  ('public', 'customer', 'name', NULL, 'contact', 'id', 'Contact details: name', false),
+  ('public', 'customer', 'email_address', NULL, 'email', 'id', 'Email address: email', false),
+  ('public', 'gift', 'id', NULL, NULL, NULL, NULL, false),
+  ('public', 'gift', 'giver_id', 'customer', 'contact', 'giver_id', 'Contact details: giver_id', false),
+  ('public', 'gift', 'receiver_id', 'customer', 'contact', 'receiver_id', 'Contact details: receiver_id', false),
+  ('public', 'gift', 'card', NULL, 'gift', 'all(giver_id, receiver_id)', 'Gift: card', false),
+  ('public', 'gift', 'delivery_note', NULL, 'gift', 'any(giver_id, receiver_id)', 'Gift: delivery_note', false),
+  ('public', 'invoice', 'id', NULL, NULL, NULL, NULL, false),
+  ('public', 'invoice', 'customer_id', 'customer', NULL, NULL, NULL, false),
+  ('public', 'invoice', 'issued_at', NULL, NULL, NULL, NULL, true),
+  ('public', 'invoice', 'total_cents', NULL, 'invoice', 'customer_id', 'Invoice: total_cents', false),
+  ('public', 'payment_token', 'id', NULL, NULL, NULL, NULL, false),
+  ('public', 'payment_token', 'customer_id', 'customer', NULL, NULL, NULL, false),
+  ('public', 'payment_token', 'token', NULL, 'payment_token', NULL, 'Payment token: token', false);
+DELETE FROM "pgorm_personal"."layer";
+INSERT INTO "pgorm_personal"."layer" ("security") VALUES
+  ('definer');
+-- the records' tables
+CREATE TABLE IF NOT EXISTS "pgorm_personal"."choices_customer" ("seq" bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, "id" bigint NOT NULL, "at" timestamp with time zone NOT NULL DEFAULT pg_catalog.now(), "activity" text, "kind" text NOT NULL CHECK ("kind" IN ('opt_in', 'opt_out', 'restrict', 'unrestrict', 'erased')), "statement" text, "by" text, CHECK (("activity" IS NULL) = ("kind" IN ('restrict', 'unrestrict', 'erased'))));
+DROP INDEX IF EXISTS "pgorm_personal"."choices_customer_latest";
+CREATE INDEX "choices_customer_latest" ON "pgorm_personal"."choices_customer" ("id", "activity", "seq");
+CREATE TABLE IF NOT EXISTS "pgorm_personal"."disclosed_customer" ("seq" bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, "id" bigint NOT NULL, "at" timestamp with time zone NOT NULL DEFAULT pg_catalog.now(), "recipient" text NOT NULL, "activity" text NOT NULL, "categories" text[] NOT NULL, "source" text, "authority" text);
+DROP INDEX IF EXISTS "pgorm_personal"."disclosed_customer_at";
+CREATE INDEX "disclosed_customer_at" ON "pgorm_personal"."disclosed_customer" ("id", "at");
+-- the columns' comments
+COMMENT ON COLUMN "public"."customer"."name" IS 'personal data: contact of customer; classified confidential; erased by null; kept until erasure';
+COMMENT ON COLUMN "public"."customer"."email_address" IS 'personal data: email of customer; classified confidential; erased by pseudonymise; kept until erasure';
+COMMENT ON COLUMN "public"."gift"."giver_id" IS 'personal data: contact of customer; classified confidential; erased by null; kept until erasure';
+COMMENT ON COLUMN "public"."gift"."receiver_id" IS 'personal data: contact of customer; classified confidential; erased by null; kept until erasure';
+COMMENT ON COLUMN "public"."gift"."card" IS 'personal data: gift of customer; classified confidential; erased by null; kept until erasure';
+COMMENT ON COLUMN "public"."gift"."delivery_note" IS 'personal data: gift of customer; classified confidential; erased by null; kept until erasure';
+COMMENT ON COLUMN "public"."invoice"."total_cents" IS 'personal data: invoice of customer; classified confidential; erased by null; kept 5 years from issued_at';
+COMMENT ON COLUMN "public"."payment_token"."token" IS 'classified data: payment_token; classified restricted; erased by null; kept until deleted';
+-- pgcrypto, which pseudonymises
+CREATE EXTENSION IF NOT EXISTS "pgcrypto" WITH SCHEMA "public";
+-- the functions
+CREATE OR REPLACE FUNCTION "pgorm_personal"."export_customer"("id" bigint)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $pgorm$
+#variable_conflict use_variable
+DECLARE
+  _tables jsonb := '[]';
+  _rows jsonb;
+  _categories text[];
+BEGIN
+  IF "id" IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = '22004', MESSAGE = 'pgorm: export_customer was given no subject''s identifier';
+  END IF;
+  IF TRUE THEN
+    SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('key', pg_catalog.jsonb_build_object('id', pg_catalog.to_jsonb(r."id")), 'fields', CASE WHEN r."id" = "id" THEN pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('column', 'name', 'label', 'Contact details: name', 'category', 'contact', 'value', pg_catalog.to_jsonb(r."name"))) ELSE '[]'::jsonb END || CASE WHEN r."id" = "id" THEN pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('column', 'email_address', 'label', 'Email address: email', 'category', 'email', 'value', pg_catalog.to_jsonb(r."email_address"))) ELSE '[]'::jsonb END) ORDER BY r."id")
+      INTO _rows
+      FROM "public"."customer" AS r
+      WHERE (r."id" = "id") AND (TRUE);
+    IF _rows IS NOT NULL THEN
+      _tables := _tables || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('schema', 'public', 'table', 'customer', 'rows', _rows));
+    END IF;
+  END IF;
+  IF TRUE THEN
+    SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('key', pg_catalog.jsonb_build_object('id', pg_catalog.to_jsonb(r."id")), 'fields', CASE WHEN r."giver_id" = "id" THEN pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('column', 'giver_id', 'label', 'Contact details: giver_id', 'category', 'contact', 'value', pg_catalog.to_jsonb(r."giver_id"))) ELSE '[]'::jsonb END || CASE WHEN r."receiver_id" = "id" THEN pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('column', 'receiver_id', 'label', 'Contact details: receiver_id', 'category', 'contact', 'value', pg_catalog.to_jsonb(r."receiver_id"))) ELSE '[]'::jsonb END || CASE WHEN (r."giver_id" = "id") OR (r."receiver_id" = "id") THEN pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('column', 'card', 'label', 'Gift: card', 'category', 'gift', 'value', pg_catalog.to_jsonb(r."card"))) ELSE '[]'::jsonb END || CASE WHEN (r."giver_id" = "id") OR (r."receiver_id" = "id") THEN pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('column', 'delivery_note', 'label', 'Gift: delivery_note', 'category', 'gift', 'value', pg_catalog.to_jsonb(r."delivery_note"))) ELSE '[]'::jsonb END) ORDER BY r."id")
+      INTO _rows
+      FROM "public"."gift" AS r
+      WHERE ((r."giver_id" = "id") OR (r."receiver_id" = "id") OR ((r."giver_id" = "id") OR (r."receiver_id" = "id"))) AND (TRUE);
+    IF _rows IS NOT NULL THEN
+      _tables := _tables || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('schema', 'public', 'table', 'gift', 'rows', _rows));
+    END IF;
+  END IF;
+  IF TRUE THEN
+    SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('key', pg_catalog.jsonb_build_object('id', pg_catalog.to_jsonb(r."id")), 'fields', CASE WHEN r."customer_id" = "id" THEN pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('column', 'total_cents', 'label', 'Invoice: total_cents', 'category', 'invoice', 'value', pg_catalog.to_jsonb(r."total_cents"))) ELSE '[]'::jsonb END) ORDER BY r."id")
+      INTO _rows
+      FROM "public"."invoice" AS r
+      WHERE (r."customer_id" = "id") AND (TRUE);
+    IF _rows IS NOT NULL THEN
+      _tables := _tables || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('schema', 'public', 'table', 'invoice', 'rows', _rows));
+    END IF;
+  END IF;
+  SELECT pg_catalog.array_agg(DISTINCT f.v ->> 'category' ORDER BY f.v ->> 'category')
+    INTO _categories
+    FROM pg_catalog.jsonb_array_elements(_tables) AS t(v),
+      pg_catalog.jsonb_array_elements(t.v -> 'rows') AS r(v),
+      pg_catalog.jsonb_array_elements(r.v -> 'fields') AS f(v);
+  RETURN pg_catalog.jsonb_build_object(
+    'subject', pg_catalog.jsonb_build_object('name', 'customer', 'label', 'Customers', 'id', pg_catalog.to_jsonb("id")),
+    'digest', (SELECT l."digest" FROM "pgorm_personal"."layer" AS l),
+    'categories', (SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.to_jsonb(x) ORDER BY x."name"), '[]'::jsonb) FROM "pgorm_personal"."categories" AS x WHERE x."name" IN (SELECT c."name" FROM "pgorm_personal"."categories" AS c WHERE c."name" = ANY (_categories))),
+    'activities', (SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.to_jsonb(x) ORDER BY x."name"), '[]'::jsonb) FROM "pgorm_personal"."activities" AS x WHERE x."name" IN (SELECT pg_catalog.unnest(c."activities") FROM "pgorm_personal"."categories" AS c WHERE c."name" = ANY (_categories))),
+    'recipients', (SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.to_jsonb(x) ORDER BY x."name"), '[]'::jsonb) FROM "pgorm_personal"."recipients" AS x WHERE x."name" IN (SELECT pg_catalog.unnest(a."recipients") FROM "pgorm_personal"."activities" AS a WHERE a."name" IN (SELECT pg_catalog.unnest(c."activities") FROM "pgorm_personal"."categories" AS c WHERE c."name" = ANY (_categories)))),
+    'holds', (SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.to_jsonb(x) ORDER BY x."name"), '[]'::jsonb) FROM "pgorm_personal"."holds" AS x WHERE x."name" IN (SELECT c."hold" FROM "pgorm_personal"."categories" AS c WHERE c."name" = ANY (_categories))),
+    'tables', _tables,
+    'choices', (SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('seq', c."seq", 'at', c."at", 'activity', c."activity", 'kind', c."kind", 'statement', c."statement", 'by', c."by", 'scopes', pg_catalog.jsonb_build_object()) ORDER BY c."seq"), '[]'::jsonb) FROM "pgorm_personal"."choices_customer" AS c WHERE c."id" = "id" AND (TRUE)),
+    'disclosures', (SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('seq', d."seq", 'at', d."at", 'recipient', d."recipient", 'activity', d."activity", 'categories', d."categories", 'source', d."source", 'authority', d."authority", 'scopes', pg_catalog.jsonb_build_object()) ORDER BY d."seq"), '[]'::jsonb) FROM "pgorm_personal"."disclosed_customer" AS d WHERE d."id" = "id" AND (TRUE))
+  );
+END;
+$pgorm$;
+REVOKE ALL ON FUNCTION "pgorm_personal"."export_customer"(bigint) FROM PUBLIC;
+COMMENT ON FUNCTION "pgorm_personal"."export_customer"(bigint) IS 'pgorm: personal-data layer: the export of the subject customer';
+CREATE OR REPLACE FUNCTION "pgorm_personal"."erase_customer"("id" bigint, "key" bytea DEFAULT NULL)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $pgorm$
+#variable_conflict use_variable
+DECLARE
+  _tables jsonb := '[]';
+  _outside jsonb := '[]';
+  _deleted bigint;
+  _updated bigint;
+  _erased jsonb;
+  _pseudonymised jsonb;
+  _held jsonb;
+  _shared jsonb;
+  _categories text[];
+  _choices bigint;
+  _disclosures bigint;
+BEGIN
+  IF "id" IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = '22004', MESSAGE = 'pgorm: erase_customer was given no subject''s identifier';
+  END IF;
+  IF "key" IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = '22004', MESSAGE = 'pgorm: erase_customer pseudonymises email and was given no key';
+  END IF;
+  PERFORM FROM "public"."customer" AS h WHERE h."id" = "id" FOR UPDATE;
+  IF TRUE THEN
+    _deleted := 0;
+    _updated := 0;
+    _erased := '[]';
+    _pseudonymised := '[]';
+    _held := '[]';
+    _shared := '[]';
+    WITH changed AS (
+      UPDATE "public"."customer" AS r
+        SET "name" = CASE WHEN (r."id" = "id") AND (TRUE) AND (r."name" IS NOT NULL) THEN NULL ELSE r."name" END,
+          "email_address" = CASE WHEN (r."id" = "id") AND (TRUE) AND (r."email_address" IS NOT NULL AND r."email_address" !~ '^pseudonym:[0-9a-f]{64}$') THEN 'pseudonym:' || pg_catalog.encode("public"."hmac"(pg_catalog.convert_to(r."email_address", 'UTF8'), "key", 'sha256'), 'hex') ELSE r."email_address" END
+        WHERE (TRUE) AND (((r."id" = "id") AND (TRUE) AND (r."name" IS NOT NULL)) OR ((r."id" = "id") AND (TRUE) AND (r."email_address" IS NOT NULL AND r."email_address" !~ '^pseudonym:[0-9a-f]{64}$')))
+        RETURNING old."name" IS DISTINCT FROM new."name" AS f0, old."email_address" IS DISTINCT FROM new."email_address" AS f1
+    )
+    SELECT pg_catalog.count(*), _erased || CASE WHEN pg_catalog.count(*) FILTER (WHERE changed.f0) > 0 THEN pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('column', 'name', 'category', 'contact', 'erasure', 'null', 'rows', pg_catalog.count(*) FILTER (WHERE changed.f0))) ELSE '[]'::jsonb END, CASE WHEN pg_catalog.count(*) FILTER (WHERE changed.f1) > 0 THEN pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('column', 'email_address', 'category', 'email', 'rows', pg_catalog.count(*) FILTER (WHERE changed.f1))) ELSE '[]'::jsonb END
+      INTO _updated, _erased, _pseudonymised
+      FROM changed;
+    IF _deleted > 0 OR _updated > 0 OR _held <> '[]' OR _shared <> '[]' THEN
+      _tables := _tables || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('schema', 'public', 'table', 'customer', 'deleted', _deleted, 'updated', _updated, 'erased', _erased, 'pseudonymised', _pseudonymised, 'held', _held, 'shared', _shared));
+    END IF;
+  ELSE
+    _outside := _outside || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('schema', 'public', 'table', 'customer'));
+  END IF;
+  IF TRUE THEN
+    _deleted := 0;
+    _updated := 0;
+    _erased := '[]';
+    _pseudonymised := '[]';
+    _held := '[]';
+    _shared := '[]';
+    SELECT '[]'::jsonb, CASE WHEN pg_catalog.count(*) FILTER (WHERE ((r."giver_id" = "id") OR (r."receiver_id" = "id")) AND (NOT ((r."giver_id" IS NULL OR r."giver_id" = "id") AND (r."receiver_id" IS NULL OR r."receiver_id" = "id"))) AND (r."card" IS NOT NULL)) > 0 THEN pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('column', 'card', 'category', 'gift', 'rows', pg_catalog.count(*) FILTER (WHERE ((r."giver_id" = "id") OR (r."receiver_id" = "id")) AND (NOT ((r."giver_id" IS NULL OR r."giver_id" = "id") AND (r."receiver_id" IS NULL OR r."receiver_id" = "id"))) AND (r."card" IS NOT NULL)), 'links', pg_catalog.to_jsonb(pg_catalog.array_remove(ARRAY[CASE WHEN pg_catalog.bool_or(r."giver_id" IS NOT NULL AND NOT (r."giver_id" = "id")) FILTER (WHERE ((r."giver_id" = "id") OR (r."receiver_id" = "id")) AND (NOT ((r."giver_id" IS NULL OR r."giver_id" = "id") AND (r."receiver_id" IS NULL OR r."receiver_id" = "id"))) AND (r."card" IS NOT NULL)) THEN 'giver_id' END, CASE WHEN pg_catalog.bool_or(r."receiver_id" IS NOT NULL AND NOT (r."receiver_id" = "id")) FILTER (WHERE ((r."giver_id" = "id") OR (r."receiver_id" = "id")) AND (NOT ((r."giver_id" IS NULL OR r."giver_id" = "id") AND (r."receiver_id" IS NULL OR r."receiver_id" = "id"))) AND (r."card" IS NOT NULL)) THEN 'receiver_id' END]::text[], NULL)))) ELSE '[]'::jsonb END
+      INTO _held, _shared
+      FROM "public"."gift" AS r
+      WHERE ((r."giver_id" = "id") OR (r."receiver_id" = "id") OR ((r."giver_id" = "id") OR (r."receiver_id" = "id"))) AND (TRUE);
+    WITH changed AS (
+      UPDATE "public"."gift" AS r
+        SET "giver_id" = CASE WHEN (r."giver_id" = "id") AND (TRUE) AND (r."giver_id" IS NOT NULL) THEN NULL ELSE r."giver_id" END,
+          "receiver_id" = CASE WHEN (r."receiver_id" = "id") AND (TRUE) AND (r."receiver_id" IS NOT NULL) THEN NULL ELSE r."receiver_id" END,
+          "card" = CASE WHEN ((r."giver_id" = "id") OR (r."receiver_id" = "id")) AND ((r."giver_id" IS NULL OR r."giver_id" = "id") AND (r."receiver_id" IS NULL OR r."receiver_id" = "id")) AND (r."card" IS NOT NULL) THEN NULL ELSE r."card" END,
+          "delivery_note" = CASE WHEN ((r."giver_id" = "id") OR (r."receiver_id" = "id")) AND (TRUE) AND (r."delivery_note" IS NOT NULL) THEN NULL ELSE r."delivery_note" END
+        WHERE (TRUE) AND (((r."giver_id" = "id") AND (TRUE) AND (r."giver_id" IS NOT NULL)) OR ((r."receiver_id" = "id") AND (TRUE) AND (r."receiver_id" IS NOT NULL)) OR (((r."giver_id" = "id") OR (r."receiver_id" = "id")) AND ((r."giver_id" IS NULL OR r."giver_id" = "id") AND (r."receiver_id" IS NULL OR r."receiver_id" = "id")) AND (r."card" IS NOT NULL)) OR (((r."giver_id" = "id") OR (r."receiver_id" = "id")) AND (TRUE) AND (r."delivery_note" IS NOT NULL)))
+        RETURNING old."giver_id" IS DISTINCT FROM new."giver_id" AS f0, old."receiver_id" IS DISTINCT FROM new."receiver_id" AS f1, old."card" IS DISTINCT FROM new."card" AS f2, old."delivery_note" IS DISTINCT FROM new."delivery_note" AS f3
+    )
+    SELECT pg_catalog.count(*), _erased || CASE WHEN pg_catalog.count(*) FILTER (WHERE changed.f0) > 0 THEN pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('column', 'giver_id', 'category', 'contact', 'erasure', 'null', 'rows', pg_catalog.count(*) FILTER (WHERE changed.f0))) ELSE '[]'::jsonb END || CASE WHEN pg_catalog.count(*) FILTER (WHERE changed.f1) > 0 THEN pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('column', 'receiver_id', 'category', 'contact', 'erasure', 'null', 'rows', pg_catalog.count(*) FILTER (WHERE changed.f1))) ELSE '[]'::jsonb END || CASE WHEN pg_catalog.count(*) FILTER (WHERE changed.f2) > 0 THEN pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('column', 'card', 'category', 'gift', 'erasure', 'null', 'rows', pg_catalog.count(*) FILTER (WHERE changed.f2))) ELSE '[]'::jsonb END || CASE WHEN pg_catalog.count(*) FILTER (WHERE changed.f3) > 0 THEN pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('column', 'delivery_note', 'category', 'gift', 'erasure', 'null', 'rows', pg_catalog.count(*) FILTER (WHERE changed.f3))) ELSE '[]'::jsonb END, '[]'::jsonb
+      INTO _updated, _erased, _pseudonymised
+      FROM changed;
+    IF _deleted > 0 OR _updated > 0 OR _held <> '[]' OR _shared <> '[]' THEN
+      _tables := _tables || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('schema', 'public', 'table', 'gift', 'deleted', _deleted, 'updated', _updated, 'erased', _erased, 'pseudonymised', _pseudonymised, 'held', _held, 'shared', _shared));
+    END IF;
+  ELSE
+    _outside := _outside || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('schema', 'public', 'table', 'gift'));
+  END IF;
+  IF TRUE THEN
+    _deleted := 0;
+    _updated := 0;
+    _erased := '[]';
+    _pseudonymised := '[]';
+    _held := '[]';
+    _shared := '[]';
+    SELECT CASE WHEN pg_catalog.count(*) FILTER (WHERE (r."customer_id" = "id") AND (TRUE) AND (r."issued_at" IS NULL OR r."issued_at" + '5 years'::interval > pg_catalog.now()) AND (r."total_cents" IS NOT NULL)) > 0 THEN pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('column', 'total_cents', 'category', 'invoice', 'hold', 'bookkeeping', 'rows', pg_catalog.count(*) FILTER (WHERE (r."customer_id" = "id") AND (TRUE) AND (r."issued_at" IS NULL OR r."issued_at" + '5 years'::interval > pg_catalog.now()) AND (r."total_cents" IS NOT NULL)), 'until', CASE WHEN pg_catalog.bool_or(r."issued_at" IS NULL) FILTER (WHERE (r."customer_id" = "id") AND (TRUE) AND (r."issued_at" IS NULL OR r."issued_at" + '5 years'::interval > pg_catalog.now()) AND (r."total_cents" IS NOT NULL)) THEN NULL ELSE pg_catalog.max(r."issued_at" + '5 years'::interval) FILTER (WHERE (r."customer_id" = "id") AND (TRUE) AND (r."issued_at" IS NULL OR r."issued_at" + '5 years'::interval > pg_catalog.now()) AND (r."total_cents" IS NOT NULL)) END)) ELSE '[]'::jsonb END, '[]'::jsonb
+      INTO _held, _shared
+      FROM "public"."invoice" AS r
+      WHERE (r."customer_id" = "id") AND (TRUE);
+    WITH changed AS (
+      UPDATE "public"."invoice" AS r
+        SET "total_cents" = CASE WHEN (r."customer_id" = "id") AND (TRUE) AND (NOT (r."issued_at" IS NULL OR r."issued_at" + '5 years'::interval > pg_catalog.now())) AND (r."total_cents" IS NOT NULL) THEN NULL ELSE r."total_cents" END
+        WHERE (TRUE) AND ((r."customer_id" = "id") AND (TRUE) AND (NOT (r."issued_at" IS NULL OR r."issued_at" + '5 years'::interval > pg_catalog.now())) AND (r."total_cents" IS NOT NULL))
+        RETURNING old."total_cents" IS DISTINCT FROM new."total_cents" AS f0
+    )
+    SELECT pg_catalog.count(*), _erased || CASE WHEN pg_catalog.count(*) FILTER (WHERE changed.f0) > 0 THEN pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('column', 'total_cents', 'category', 'invoice', 'erasure', 'null', 'rows', pg_catalog.count(*) FILTER (WHERE changed.f0))) ELSE '[]'::jsonb END, '[]'::jsonb
+      INTO _updated, _erased, _pseudonymised
+      FROM changed;
+    IF _deleted > 0 OR _updated > 0 OR _held <> '[]' OR _shared <> '[]' THEN
+      _tables := _tables || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('schema', 'public', 'table', 'invoice', 'deleted', _deleted, 'updated', _updated, 'erased', _erased, 'pseudonymised', _pseudonymised, 'held', _held, 'shared', _shared));
+    END IF;
+  ELSE
+    _outside := _outside || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('schema', 'public', 'table', 'invoice'));
+  END IF;
+  INSERT INTO "pgorm_personal"."choices_customer" ("id", "kind") VALUES ("id", 'erased');
+  SELECT pg_catalog.array_agg(DISTINCT e.v ->> 'category' ORDER BY e.v ->> 'category')
+    INTO _categories
+    FROM pg_catalog.jsonb_array_elements(_tables) AS t(v),
+      pg_catalog.jsonb_array_elements((t.v -> 'erased') || (t.v -> 'pseudonymised') || (t.v -> 'held') || (t.v -> 'shared')) AS e(v);
+  SELECT pg_catalog.count(*) INTO _choices FROM "pgorm_personal"."choices_customer" AS c WHERE c."id" = "id" AND (TRUE);
+  SELECT pg_catalog.count(*) INTO _disclosures FROM "pgorm_personal"."disclosed_customer" AS d WHERE d."id" = "id" AND (TRUE);
+  RETURN pg_catalog.jsonb_build_object(
+    'subject', pg_catalog.jsonb_build_object('name', 'customer', 'label', 'Customers', 'id', pg_catalog.to_jsonb("id")),
+    'digest', (SELECT l."digest" FROM "pgorm_personal"."layer" AS l),
+    'tables', _tables,
+    'outside', _outside,
+    'categories', pg_catalog.to_jsonb(COALESCE(_categories, '{}'::text[])),
+    'recipients', (SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.to_jsonb(x) ORDER BY x."name"), '[]'::jsonb) FROM "pgorm_personal"."recipients" AS x WHERE x."name" IN (SELECT pg_catalog.unnest(a."recipients") FROM "pgorm_personal"."activities" AS a WHERE a."name" IN (SELECT pg_catalog.unnest(c."activities") FROM "pgorm_personal"."categories" AS c WHERE c."name" = ANY (_categories)))),
+    'disclosures', (SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('seq', d."seq", 'at', d."at", 'recipient', d."recipient", 'activity', d."activity", 'categories', d."categories", 'source', d."source", 'authority', d."authority", 'scopes', pg_catalog.jsonb_build_object()) ORDER BY d."seq"), '[]'::jsonb) FROM "pgorm_personal"."disclosed_customer" AS d WHERE d."id" = "id" AND (TRUE)),
+    'records', pg_catalog.jsonb_build_object('hold', 'consent_records', 'choices', _choices, 'disclosures', _disclosures, 'until', pg_catalog.now() + '3 years'::interval)
+  );
+END;
+$pgorm$;
+REVOKE ALL ON FUNCTION "pgorm_personal"."erase_customer"(bigint, bytea) FROM PUBLIC;
+COMMENT ON FUNCTION "pgorm_personal"."erase_customer"(bigint, bytea) IS 'pgorm: personal-data layer: the erasure of the subject customer';
+-- the layer's functions it does not declare
+DO $pgorm$
+DECLARE
+  _function regprocedure;
+BEGIN
+  FOR _function IN
+    SELECT p.oid::regprocedure
+      FROM pg_catalog.pg_proc AS p
+      JOIN pg_catalog.pg_description AS d
+        ON d.objoid = p.oid AND d.classoid = 'pg_catalog.pg_proc'::regclass AND d.objsubid = 0
+      WHERE p.pronamespace = '"pgorm_personal"'::regnamespace
+        AND pg_catalog.starts_with(d.description, 'pgorm: personal-data layer')
+        AND p.oid <> ALL (ARRAY['"pgorm_personal"."export_customer"(bigint)', '"pgorm_personal"."erase_customer"(bigint, bytea)']::regprocedure[]::oid[])
+      ORDER BY p.oid::regprocedure::text
+  LOOP
+    EXECUTE pg_catalog.format('DROP FUNCTION %s', _function);
+  END LOOP;
+END;
+$pgorm$;
+UPDATE "pgorm_personal"."layer" SET "digest" = '2c57412c896dcd4a58cf9f4860314550a6778e8b731151592fc9b024b77dae33';

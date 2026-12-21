@@ -22,6 +22,27 @@ pub(super) fn target(relation: &RelationDef) -> Option<String> {
     relation.to_tbl.table_name().map(table_label_of)
 }
 
+/// Which of an inventory's tables erasure, the sweep and a disposal delete
+/// rows from, by the tables' positions.
+pub(super) struct Deleting {
+    /// Erasure deletes from it: a personal field's category deletes the
+    /// row.
+    pub(super) erased: Vec<bool>,
+    /// The sweep deletes from it: a timed category, personal or classified,
+    /// deletes the row.
+    pub(super) swept: Vec<bool>,
+    /// A disposal deletes from it: it is scoped, under a context holding
+    /// scopes.
+    pub(super) disposed: Vec<bool>,
+}
+
+impl Deleting {
+    /// Whether anything deletes from the table at `index`.
+    pub(super) fn any(&self, index: usize) -> bool {
+        self.erased[index] || self.swept[index] || self.disposed[index]
+    }
+}
+
 /// The tables of an inventory, each by the name its refusals give it.
 pub(super) struct Tables<'a> {
     pub(super) shapes: &'a [TableShape],
@@ -35,6 +56,37 @@ impl<'a> Tables<'a> {
             labels: shapes
                 .iter()
                 .map(|shape| table_label_of(&shape.table))
+                .collect(),
+        }
+    }
+
+    /// Which tables erasure, the sweep and a disposal delete from, a
+    /// disposal only where the context holds scopes.
+    pub(super) fn deleting(&self, scoped: bool) -> Deleting {
+        let deletes = |column: &TableColumn, swept: bool| {
+            column.def.get_category().is_some_and(|category| {
+                matches!(category.erase(), Erase::DeleteRow)
+                    && match swept {
+                        true => category.retain().is_timed(),
+                        false => category.is_personal(),
+                    }
+            })
+        };
+        Deleting {
+            erased: self
+                .shapes
+                .iter()
+                .map(|shape| shape.columns.iter().any(|column| deletes(column, false)))
+                .collect(),
+            swept: self
+                .shapes
+                .iter()
+                .map(|shape| shape.columns.iter().any(|column| deletes(column, true)))
+                .collect(),
+            disposed: self
+                .shapes
+                .iter()
+                .map(|shape| scoped && !shape.scopes().is_empty())
                 .collect(),
         }
     }

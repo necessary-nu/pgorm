@@ -10,8 +10,8 @@ use super::super::super::{CategoryDef, Link, Period, Retain, SubjectDef};
 use super::super::Inventory;
 use super::super::tables::home;
 use super::sql::{all_of, any_of, ident, qualified};
-use crate::entity::table_label_of;
-use crate::{TableColumn, TableShape};
+use crate::entity::{ScopeValue, table_label_of};
+use crate::{ScopeId, TableColumn, TableShape};
 
 /// The parameters the layer's functions take beside a subject's key and
 /// their scopes, and the columns of a subject's records, which a scope's
@@ -59,9 +59,13 @@ pub(super) struct Table<'a> {
 /// column holding it in the first table, by name, it scopes, and as `text`
 /// where it scopes none.
 pub(super) struct Scope {
+    pub(super) id: ScopeId,
     pub(super) name: &'static str,
     pub(super) parameter: String,
     sql_type: Option<String>,
+    /// How a context's value of it becomes the value its first table's
+    /// column holds, which a call binds: `None` where it scopes no table.
+    pub(super) value: Option<ScopeValue>,
 }
 
 impl Scope {
@@ -123,9 +127,11 @@ impl<'a> Model<'a> {
             .context
             .iter()
             .map(|scope| Scope {
+                id: *scope,
                 name: scope.name(),
                 parameter: parameter(scope.name()),
                 sql_type: None,
+                value: None,
             })
             .collect();
         scopes.sort_by(|a, b| a.name.cmp(b.name));
@@ -449,7 +455,7 @@ impl<'a> Model<'a> {
 }
 
 impl<'a> Table<'a> {
-    fn of(shape: &'a TableShape) -> Self {
+    pub(super) fn of(shape: &'a TableShape) -> Self {
         Self {
             shape,
             schema: shape
@@ -485,6 +491,7 @@ impl<'a> Table<'a> {
                 && scopes[index].sql_type.is_none()
             {
                 scopes[index].sql_type = Some(def.def.get_column_type().to_sql_string());
+                scopes[index].value = scope.value();
             }
             self.scopes.push((index, column.to_owned()));
         }
