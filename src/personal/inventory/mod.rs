@@ -371,8 +371,10 @@ impl<R: Regimes, Cx: ScopeContext> InventoryBuilder<R, Cx> {
     /// named; a table added twice; two subjects, recipients, activities,
     /// holds, schemes or categories of one name declared differently;
     /// subjects of two layers; categories levelled by two schemes; a
-    /// subject with two home tables; a table scoped by a scope written by
-    /// hand, or by one the context does not hold; a `via` reaching its
+    /// subject with two home tables; a context holding two scopes of one
+    /// name or of one layer parameter, or one scope more than once; a table
+    /// scoped by a scope written by hand, or by one the context does not
+    /// hold; a `via` reaching its
     /// target by more than one relation, or reaching a table the inventory
     /// lacks or one not linking exactly one subject; a pseudonymised column
     /// shorter than a pseudonym; a held category beside a category of the
