@@ -8,6 +8,8 @@ specs ({
             include (
                 crates/pgorm-driver/src/**/*.rs
                 crates/pgorm-driver-rustls/src/**/*.rs
+                crates/pgorm-gdpr/src/**/*.rs
+                crates/pgorm-gdpr-derive/src/**/*.rs
                 src/**/*.rs
                 crates/pgorm-case-style/src/**/*.rs
                 crates/pgorm-macros/src/**/*.rs
@@ -44,6 +46,7 @@ specs ({
             test_include (
                 crates/pgorm-driver/tests/**/*.rs
                 crates/pgorm-driver-rustls/tests/**/*.rs
+                crates/pgorm-gdpr/tests/**/*.rs
                 tests/**/*.rs
                 crates/pgorm-macros/tests/**/*.rs
                 crates/pgorm-codegen/tests/**/*.rs

@@ -1,0 +1,83 @@
+error[E0080]: evaluation panicked: the activity `missing_basis` names no lawful basis: the GDPR requires `basis` (Art. 6(1)), one of `Consent`, `Contract`, `LegalObligation`, `VitalInterests`, `PublicTask` or `LegitimateInterests`
+ --> tests/gdpr-fail/activity_checks.rs:7:12
+  |
+7 | pub struct MissingBasis;
+  |            ^^^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `missing_direct_marketing` does not say whether it is direct marketing: require `direct_marketing = true` or `false` (Art. 21(2))
+  --> tests/gdpr-fail/activity_checks.rs:12:12
+   |
+12 | pub struct MissingDirectMarketing;
+   |            ^^^^^^^^^^^^^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `uk_basis_in_eu` rests on `RecognisedLegitimateInterest`, which is point (ea) of the UK GDPR's Art. 6(1) and not a lawful basis of the GDPR: write it under `#[uk_gdpr(..)]`
+  --> tests/gdpr-fail/activity_checks.rs:16:16
+   |
+16 | #[gdpr(basis = RecognisedLegitimateInterest, direct_marketing = false)]
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `consent_ungated` rests on `Consent` (Art. 6(1)(a)) and its gate is not `opt_in`: the gate records consent and stops processing on withdrawal (Art. 7(3))
+  --> tests/gdpr-fail/activity_checks.rs:21:16
+   |
+21 | #[gdpr(basis = Consent, direct_marketing = false)]
+   |                ^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `consent_opt_out` rests on `Consent` (Art. 6(1)(a)) and its gate is not `opt_in`: the gate records consent and stops processing on withdrawal (Art. 7(3))
+  --> tests/gdpr-fail/activity_checks.rs:26:16
+   |
+26 | #[gdpr(basis = Consent, direct_marketing = false)]
+   |                ^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `direct_marketing_ungated` processes data for direct marketing and its gate is `none`: a subject's objection must end it (Art. 21(3)), so its gate must be `opt_out` or `opt_in`
+  --> tests/gdpr-fail/activity_checks.rs:31:56
+   |
+31 | #[gdpr(basis = LegitimateInterests, direct_marketing = true)]
+   |                                                        ^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `automated_missing_ground` makes automated decisions and names no Art. 22(2) `automated` ground: use `Contract`, `AuthorisedByLaw("..")` or `ExplicitConsent`
+  --> tests/gdpr-fail/activity_checks.rs:37:12
+   |
+37 | pub struct AutomatedMissingGround;
+   |            ^^^^^^^^^^^^^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `automated_consent_ungated`'s automated decisions rest on `ExplicitConsent` (Art. 22(2)(c)) and its gate is not `opt_in`: the gate records consent and stops processing on withdrawal (Art. 7(3))
+  --> tests/gdpr-fail/activity_checks.rs:41:64
+   |
+41 | #[gdpr(basis = Contract, direct_marketing = false, automated = ExplicitConsent)]
+   |                                                                ^^^^^^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `automated_without_decisions` declares an Art. 22(2) `automated` ground, yet its `automated_decisions` is empty
+  --> tests/gdpr-fail/activity_checks.rs:46:64
+   |
+46 | #[gdpr(basis = Contract, direct_marketing = false, automated = Contract)]
+   |                                                                ^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `automated_empty_law`'s Art. 22(2) ground `AuthorisedByLaw` must name the law: `AuthorisedByLaw("..")`
+  --> tests/gdpr-fail/activity_checks.rs:51:64
+   |
+51 | #[gdpr(basis = Contract, direct_marketing = false, automated = AuthorisedByLaw(""))]
+   |                                                                ^^^^^^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `special_explicit_consent_ungated` relies on `ExplicitConsent` (Art. 9(2)(a)) and its gate is not `opt_in`: the gate records consent and stops processing on withdrawal (Art. 7(3))
+  --> tests/gdpr-fail/activity_checks.rs:56:36
+   |
+56 | #[gdpr(basis = Contract, special = ExplicitConsent, direct_marketing = false)]
+   |                                    ^^^^^^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `criminal_empty_law`'s Art. 10 authority `AuthorisedByLaw` must name the law: `AuthorisedByLaw("..")`
+  --> tests/gdpr-fail/activity_checks.rs:61:44
+   |
+61 | #[gdpr(basis = LegalObligation, criminal = AuthorisedByLaw(""), direct_marketing = false)]
+   |                                            ^^^^^^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `restricted_missing_ground` continues under restriction (`when_restricted = continue`) and names no Art. 18(2) `restricted` ground: use `Consent`, `LegalClaims`, `OthersRights` or `PublicInterest`
+  --> tests/gdpr-fail/activity_checks.rs:72:12
+   |
+72 | pub struct RestrictedMissingGround;
+   |            ^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `restricted_consent_not_opt_in` continues under restriction on `Consent` (Art. 18(2)) and its gate is not `opt_in`: the gate records consent and stops processing on withdrawal (Art. 7(3))
+  --> tests/gdpr-fail/activity_checks.rs:81:65
+   |
+81 | #[gdpr(basis = Contract, direct_marketing = false, restricted = Consent)]
+   |                                                                 ^^^^^^^ evaluation of `_` failed here
