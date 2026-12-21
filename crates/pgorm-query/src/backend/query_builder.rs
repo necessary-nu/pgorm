@@ -509,8 +509,9 @@ impl QueryBuilder {
                 write!(sql, "GROUPING").unwrap();
                 self.prepare_tuple(&grouping.args, sql);
             }
+            // [spec:pgorm:req:sql.render.param-vs-inline+1] (Constant is always rendered inline)
             SimpleExpr::Constant(val) => {
-                self.prepare_constant(val, sql);
+                sql.push_constant(val);
             }
             SimpleExpr::LikePattern(like) => {
                 self.prepare_like_expr(like, sql);
@@ -525,11 +526,15 @@ impl QueryBuilder {
     /// `LIKE` / `ILIKE` / `SIMILAR TO`.
     // [spec:pgorm:def:sql.render.operators+8]
     fn prepare_like_expr(&self, like: &LikeExpr, sql: &mut dyn SqlWriter) {
-        sql.push_param(like.pattern().into());
+        let pattern = match like.mask {
+            Some(mask) => Value::masked(mask, like.pattern()),
+            None => like.pattern().into(),
+        };
+        sql.push_param(pattern);
         match like.escape {
             Some(LikeEscape::Char(escape)) => {
                 write!(sql, " ESCAPE ").unwrap();
-                self.prepare_constant(&escape.into(), sql);
+                sql.push_constant(&escape.into());
             }
             Some(LikeEscape::Off) => write!(sql, " ESCAPE ''").unwrap(),
             None => {}
@@ -1051,13 +1056,6 @@ impl QueryBuilder {
         write!(sql, "ELSE {i} END").unwrap();
     }
 
-    /// Write [`Value`] inline.
-    // [spec:pgorm:req:sql.render.param-vs-inline+1] (Constant is always rendered inline)
-    fn prepare_constant(&self, value: &Value, sql: &mut dyn SqlWriter) {
-        let string = self.value_to_string(value);
-        write!(sql, "{string}").unwrap();
-    }
-
     /// Translate a `&[ValueTuple]` into a VALUES list.
     fn prepare_values_list(&self, value_tuples: &[ValueTuple], sql: &mut dyn SqlWriter) {
         write!(sql, "VALUES ").unwrap();
@@ -1216,6 +1214,7 @@ impl QueryBuilder {
             }
             Value::Range(ty, Some(v)) => self.write_range(*ty, v, &mut s),
             Value::Multirange(ty, Some(v)) => self.write_multirange(*ty, v, &mut s),
+            Value::Redacted(mask, _) => write!(s, "{}", mask.label()).unwrap(),
         };
         s
     }
@@ -1342,12 +1341,12 @@ impl QueryBuilder {
 
     /// Write TRUE constant
     pub fn prepare_constant_true(&self, sql: &mut dyn SqlWriter) {
-        self.prepare_constant(&true.into(), sql);
+        sql.push_constant(&true.into());
     }
 
     /// Write FALSE constant
     pub fn prepare_constant_false(&self, sql: &mut dyn SqlWriter) {
-        self.prepare_constant(&false.into(), sql);
+        sql.push_constant(&false.into());
     }
 
     // [spec:pgorm:sem:sql.ddl.panics+4]

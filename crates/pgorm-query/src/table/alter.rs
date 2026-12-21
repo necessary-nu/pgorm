@@ -1019,11 +1019,27 @@ impl TableAlterStatement {
 /// Renders the statement with every value inlined as an escaped SQL literal.
 /// This is its only rendering: it exposes no placeholder-emitting build, so
 /// nothing here is left to bind.
+///
+/// # Panics
+///
+/// Panics if any default, generated expression or `CHECK` constraint carries a
+/// redacted [`Value`](crate::Value). Use [`try_to_string`](Self::try_to_string)
+/// to catch that as an error instead.
 // [spec:pgorm:req:sql.ddl+12]
 impl std::fmt::Display for TableAlterStatement {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut sql = String::with_capacity(256);
-        QueryBuilder.prepare_table_alter_statement(self, &mut sql);
+        QueryBuilder.prepare_table_alter_statement(self, &mut crate::prepare::DdlWriter(&mut sql));
         f.write_str(&sql)
+    }
+}
+
+impl TableAlterStatement {
+    /// Render the statement as SQL, refusing any redacted [`Value`](crate::Value)
+    /// with [`Error::RedactedInDdl`](crate::error::Error::RedactedInDdl).
+    pub fn try_to_string(&self) -> crate::error::Result<String> {
+        let mut sql = crate::prepare::DdlCheckedWriter::new(256);
+        QueryBuilder.prepare_table_alter_statement(self, &mut sql);
+        sql.finish()
     }
 }

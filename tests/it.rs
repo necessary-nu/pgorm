@@ -145,6 +145,7 @@ pub mod range_type_tests;
 pub mod range_value_tests;
 pub mod read_only_compile_fail_tests;
 pub mod read_only_tests;
+pub mod redact_tests;
 pub mod relation_key_check_tests;
 pub mod relational_tests;
 pub mod returning_old_new_tests;

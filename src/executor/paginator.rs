@@ -1,6 +1,8 @@
 use crate::{
     Connection, DecodeRow, Entity, FromQueryResult, RunsOn, ScopeError, Select, SelectModel,
-    Selector, SelectorRaw, database::Kinded, error::*,
+    Selector, SelectorRaw,
+    database::{Kinded, ScrubbedSql},
+    error::*,
 };
 use async_stream::stream;
 use futures::Stream;
@@ -41,6 +43,7 @@ where
     /// What a table the statement's context does not cover was refused with,
     /// which every page and count fails with.
     pub(crate) refused: Option<ScopeError>,
+    pub(crate) masked_columns: Vec<(String, pgorm_query::Mask)>,
 }
 
 /// Define a structure containing the numbers of items and pages of a Paginator
@@ -120,12 +123,15 @@ where
         let (stmt, values) = page_statement(&self.query, self.page_size, page)?.build();
         let values = values.into_iter().map(ValueHolder).collect::<Vec<_>>();
         #[cfg(feature = "turso")]
-        let stmt = crate::database::ValueSql::new(&stmt, &values);
+        let text = &crate::database::ValueSql::new(&stmt, &values);
+        #[cfg(not(feature = "turso"))]
+        let text = stmt.as_str();
+        let scrubbed = ScrubbedSql::new(text, &values, &self.masked_columns);
         let values = values
             .iter()
             .map(|x| x as _)
             .collect::<Vec<&(dyn ToSql + Sync)>>();
-        let rows = self.db.query_all(&Kinded::read(&stmt), &values).await?;
+        let rows = self.db.query_all(&Kinded::read(&scrubbed), &values).await?;
         let mut buffer = Vec::with_capacity(rows.len());
         for row in rows.into_iter() {
             // TODO: Error handling
@@ -155,12 +161,15 @@ where
         let (stmt, values) = count_statement(&self.query)?.build();
         let values = values.into_iter().map(ValueHolder).collect::<Vec<_>>();
         #[cfg(feature = "turso")]
-        let stmt = crate::database::ValueSql::new(&stmt, &values);
+        let text = &crate::database::ValueSql::new(&stmt, &values);
+        #[cfg(not(feature = "turso"))]
+        let text = stmt.as_str();
+        let scrubbed = ScrubbedSql::new(text, &values, &self.masked_columns);
         let values = values
             .iter()
             .map(|x| x as _)
             .collect::<Vec<&(dyn ToSql + Sync)>>();
-        let result = match self.db.query_opt(&Kinded::read(&stmt), &values).await? {
+        let result = match self.db.query_opt(&Kinded::read(&scrubbed), &values).await? {
             Some(res) => res,
             None => return Ok(0),
         };
@@ -341,6 +350,7 @@ where
             db,
             selector: PhantomData,
             refused: self.refused,
+            masked_columns: self.masked_columns,
         }
     }
 }
@@ -398,6 +408,7 @@ where
             db,
             selector: PhantomData,
             refused: None,
+            masked_columns: self.masked_columns,
         })
     }
 

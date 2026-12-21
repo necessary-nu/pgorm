@@ -22518,6 +22518,22 @@ children (
                 id redact.rust
                 title "Redacted<T> binds and decodes as T, masks itself through Value::Redacted, and scrubs its values out of PostgreSQL's errors"
                 deps (read-only.rust)
+                sealed true
+                log (
+                    {
+                        at 2026-12-21T16:07:42.861554Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
+
+                    {
+                        at 2026-12-21T17:41:15.738056Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
             }
 
             {

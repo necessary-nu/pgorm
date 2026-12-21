@@ -443,7 +443,9 @@ where
         stmt.foreign_key(foreign_key_of(&relation.def));
     }
 
-    Ok(stmt.take())
+    let stmt = stmt.take();
+    stmt.try_to_string()?;
+    Ok(stmt)
 }
 
 /// The unique key of the table `label` over `columns`, in key order, named

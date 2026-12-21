@@ -541,7 +541,7 @@ rule_versions (
     {id pgorm:req:sql.render.update-delete, version 3}
     {id pgorm:req:sql.render.window, version 8}
     {id pgorm:req:sql.scope, version 25}
-    {id pgorm:req:sql.surface, version 42}
+    {id pgorm:req:sql.surface, version 43}
     {id pgorm:req:sql.token.quoted, version 3}
     {id pgorm:req:sql.token.scan, version 0}
     {id pgorm:req:sql.token.space, version 1}
@@ -1985,6 +1985,7 @@ assertions (
     {id range-arrays-and-overlap, kind @complete, author "brendan@necessary.nu", at 2026-10-07T11:09:47.153279Z}
     {id raw-identifier-casts, kind @complete, author "brendan@necessary.nu", at 2026-09-08T13:14:34.249448Z}
     {id raw-pagination-placeholder-lexing, kind @complete, author "brendan@necessary.nu", at 2026-09-06T12:29:03.688424Z}
+    {id redact.rust, kind @complete, author "brendan@necessary.nu", at 2026-12-21T17:41:15.738056Z}
     {id relation-def-rev, kind @complete, author "brendan@necessary.nu", at 2026-09-07T14:13:12.176232Z}
     {id repair.cursor-tosql, kind @complete, author "brendan@necessary.nu", at 2026-09-01T21:16:54.2968Z}
     {id repair.doctests, kind @complete, author "brendan@necessary.nu", at 2026-09-02T00:16:51.409375Z}

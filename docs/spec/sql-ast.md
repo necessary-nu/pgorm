@@ -54,7 +54,7 @@ today, including panicking edges and deliberate failsafes.
 > `MergeStatement` do not, and a caller who wants a second copy of one writes
 > `.to_owned()`.
 
-> [spec:pgorm:req:sql.surface+42]
+> [spec:pgorm:req:sql.surface+43]
 > The crate's exports are an explicit list, not a set of module globs.
 > `pgorm-query/src/lib.rs` MUST name every exported item in `pub use` statements
 > grouped by what the items are for — names, expressions, values, query
@@ -121,7 +121,9 @@ today, including panicking edges and deliberate failsafes.
 > (`IntervalPrecision`, the microsecond's six digits; `PgInterval`, the field
 > ranges an interval has; `JsonKind`, the values JSON defines and their union),
 > `JoinType`, whose variants are the four answers to which sides keep their
-> unmatched rows, and the uninhabited frame-side markers `FramePreceding`,
+> unmatched rows, `Mask`, whose three variants are the labels pgorm writes for
+> redacted, personal and classified values, and the uninhabited frame-side
+> markers `FramePreceding`,
 > `FrameCurrentRow` and `FrameFollowing`. A match on an open
 > enum outside the crate ends in an arm for a member it does not know, and in
 > this workspace that arm refuses it with the matching crate's own typed error
@@ -239,8 +241,10 @@ today, including panicking edges and deliberate failsafes.
 > `base_type`, the type a value of a domain travels as, every domain
 > looked through to the type at the bottom (`sql.value.base-type`);
 > `Expression`, the operator vocabulary every expression type implements
-> (`sql.ast.expr.operators`); and `ArrayElement`, what an array parameter's
-> element type is read from (`sql.value.array`). An
+> (`sql.ast.expr.operators`); `ArrayElement`, what an array parameter's
+> element type is read from (`sql.value.array`); and `Redacted` and `Mask`,
+> the redacted wrapper type and the mask label a redacted `Value` prints
+> (`sql.value`). An
 > item leaves the list with the state it described: `Frame` went when a
 > frame's bounds stopped being one enum, the frame builder replacing it
 > (`sql.ast.window-statement`), `StandaloneIndexKind` when the primary-key

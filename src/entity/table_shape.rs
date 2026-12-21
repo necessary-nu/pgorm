@@ -14,8 +14,8 @@ use pgorm_query::{
 };
 
 use super::{
-    ColumnDefault, cast_of, compared_enum, compared_value_as, save_array_cast, save_cast,
-    select_cast,
+    ColumnDefault, cast_of, compared_enum, compared_value_as, mask_expr, save_array_cast,
+    save_cast, select_cast,
 };
 use crate::{
     Column, ColumnDef, DisjointTable, Entity, Error, Iterable, PrimaryKey, PrimaryKeyToColumn,
@@ -127,6 +127,7 @@ impl TableColumn {
     /// its text, and as it is otherwise.
     // [spec:pgorm:sem:schema.shape-casts+1]
     pub fn save(&self, value: Expr) -> SimpleExpr {
+        let value = mask_expr(self.def.mask(), value);
         match &self.save_as {
             Some(type_name) => value.cast_as_type(type_name.clone()),
             None => save_cast(self.def.get_column_type(), value),
@@ -158,6 +159,7 @@ impl TableColumn {
     /// [`save`](Self::save) writes it otherwise.
     // [spec:pgorm:sem:schema.shape-casts+1]
     pub fn compared_value(&self, value: Expr) -> SimpleExpr {
+        let value = mask_expr(self.def.mask(), value);
         compared_value_as(self.def.get_column_type(), value, |value| self.save(value))
     }
 
@@ -169,6 +171,7 @@ impl TableColumn {
     /// array through its text — or as it is.
     // [spec:pgorm:sem:schema.shape-casts+1]
     pub fn compared_array(&self, array: Expr) -> SimpleExpr {
+        let array = mask_expr(self.def.mask(), array);
         let col_type = self.def.get_column_type();
         if let Some(enum_type) = compared_enum(col_type) {
             return array.cast_as_type(enum_type.array());

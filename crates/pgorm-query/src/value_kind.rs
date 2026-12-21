@@ -83,6 +83,7 @@ macro_rules! value_kinds {
                     Self::Array(kind, _) => kind.clone(),
                     Self::Range(range, _) => ArrayType::Range(*range),
                     Self::Multirange(range, _) => ArrayType::Multirange(*range),
+                    Self::Redacted(_, inner) => inner.array_type(),
                 }
             }
 
@@ -94,6 +95,7 @@ macro_rules! value_kinds {
                     Self::Array(_, value) => value.is_none(),
                     Self::Range(_, value) => value.is_none(),
                     Self::Multirange(_, value) => value.is_none(),
+                    Self::Redacted(_, inner) => inner.is_null(),
                 }
             }
         }

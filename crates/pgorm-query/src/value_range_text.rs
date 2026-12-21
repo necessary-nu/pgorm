@@ -150,6 +150,7 @@ pub(crate) fn value_text(value: &Value) -> Option<String> {
         Value::Array(_, v) => array_text(v.as_deref()?),
         Value::Range(_, v) => range_text(v.as_deref()?),
         Value::Multirange(_, v) => multirange_text(v.as_deref()?),
+        Value::Redacted(_, inner) => value_text(inner)?,
     })
 }
 

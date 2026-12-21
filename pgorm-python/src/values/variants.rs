@@ -34,7 +34,7 @@ fn no_value_kind_reaches_a_conversions_wildcard_arm() -> PyResult<()> {
             let python = convert::to_python(py, &value)?;
             if !value.is_array() {
                 let back = convert::from_python(python.bind(py), &value.array_type())?;
-                assert_eq!(back, value);
+                assert_eq!(back, value.clone().into_unmasked());
             }
             snapshot::encode(&PyValue::from_rust(value))?;
         }

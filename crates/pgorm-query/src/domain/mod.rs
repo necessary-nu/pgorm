@@ -267,8 +267,19 @@ macro_rules! impl_domain_display {
             impl std::fmt::Display for $struct_name {
                 fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                     let mut sql = String::with_capacity(128);
-                    QueryBuilder.$func_name(self, &mut sql);
+                    QueryBuilder.$func_name(self, &mut crate::prepare::DdlWriter(&mut sql));
                     f.write_str(&sql)
+                }
+            }
+
+            impl $struct_name {
+                /// Render the statement as SQL, refusing any redacted
+                /// [`Value`](crate::Value) with
+                /// [`Error::RedactedInDdl`](crate::error::Error::RedactedInDdl).
+                pub fn try_to_string(&self) -> crate::error::Result<String> {
+                    let mut sql = crate::prepare::DdlCheckedWriter::new(128);
+                    QueryBuilder.$func_name(self, &mut sql);
+                    sql.finish()
                 }
             }
         )*

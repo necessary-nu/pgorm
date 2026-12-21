@@ -31,6 +31,7 @@ showed. The full vocabulary is:
 | `IpNetwork`, `MacAddress` | `inet`, `macaddr` |
 | `Vector` | pgvector's `vector` |
 | a `ValueType` newtype | the type it wraps |
+| `Redacted<T>` | `T`'s type, masked in every text pgorm writes |
 | `Option<T>` | `T`'s type, nullable, for every `T` above |
 
 Every name in the left column is in the prelude. The date and time types are
@@ -973,6 +974,101 @@ assert_eq!(
 );
 # }
 ```
+
+## Redacted values
+
+A secret — an API key, a webhook token, a credential — needs its mask to stay
+on the value even after it leaves a model. Wrap the field's type in
+[`Redacted<T>`](crate::Redacted):
+
+- In PostgreSQL, the column has `T`'s type (`Option<Redacted<T>>` is nullable),
+  binds as `T`, and decodes back as `Redacted<T>`.
+- In Rust, `Debug` prints `<redacted>`, so `Model` and `ActiveModel` mask the
+  field with no attribute. Reading the inner value takes an explicit
+  [`expose`](crate::Redacted::expose) or
+  [`into_inner`](crate::Redacted::into_inner) call. There is deliberately no
+  `Display`, no `Deref`, and no `Serialize` — a `#[derive(Serialize)]` model
+  must choose `#[serde(skip)]` or
+  `#[serde(serialize_with = "pgorm::redacted::expose")]` per field.
+  `Deserialize` is implemented.
+- Converting a `Redacted<T>` into [`Value`](crate::Value) produces
+  `Value::Redacted`, and a redacted column's predicates (`eq`, `is_in`,
+  `eq_any`, `between`, `like`, `starts_with`, and the rest) wrap plain values
+  the same way: `Value` and `Values` `Debug`/`Display`, statement `Debug`, and
+  inline rendering all print `<redacted>`, while DDL refuses redacted values
+  rather than writing them into schema SQL.
+- PostgreSQL errors touching a redacted parameter or a table with a redacted
+  column scrub redacted parameter text, drop row-echoing `DETAIL` lines
+  (`Failing row contains ...`), and mask `Key (..)=(..)` values for redacted
+  columns in `Error`'s `Display` and `Debug`. [`Error::as_db_error`](crate::Error::as_db_error)
+  stays the explicit raw route to PostgreSQL's `DbError`.
+
+```rust
+mod api_client {
+    use pgorm::entity::prelude::*;
+
+    #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    #[pgorm(table_name = "api_client")]
+    pub struct Model {
+        #[pgorm(primary_key)]
+        pub id: i32,
+        pub name: String,
+        #[pgorm(unique)]
+        pub api_key: Redacted<String>,
+    }
+
+    #[derive(Copy, Clone, Debug, Relation)]
+    pub enum Relation {}
+}
+
+# #[tokio::main(flavor = "current_thread")]
+# async fn main() -> Result<(), Box<dyn std::error::Error>> {
+# let scratch = pgorm_guide_support::Scratch::empty("values_redacted").await;
+# let db = scratch.pool.get().await?;
+use pgorm::entity::prelude::*;
+# db.batch_execute(&pgorm::Schema::new().create_table_from_entity(api_client::Entity)?.to_string()).await?;
+
+let inserted = api_client::ActiveModel {
+    name: set("pos"),
+    api_key: set(Redacted::new("sk_live_bakery_123".to_owned())),
+    ..Default::default()
+}
+.insert(&db)
+.await?;
+
+assert!(!format!("{inserted:?}").contains("sk_live_bakery_123"));
+assert_eq!(inserted.api_key.expose(), "sk_live_bakery_123");
+
+let lookup = api_client::Entity::find()
+    .filter(api_client::Column::ApiKey.eq("sk_live_bakery_123"));
+assert_eq!(
+    lookup.as_query().to_string(),
+    r#"SELECT "api_client"."id", "api_client"."name", "api_client"."api_key" FROM "api_client" WHERE "api_client"."api_key" = <redacted>"#
+);
+assert_eq!(lookup.one(&db).await?, inserted);
+
+let dup = api_client::ActiveModel {
+    name: set("pos-2"),
+    api_key: set(Redacted::new("sk_live_bakery_123".to_owned())),
+    ..Default::default()
+}
+.insert(&db)
+.await
+.expect_err("duplicate api_key");
+assert!(!dup.to_string().contains("sk_live_bakery_123"));
+assert!(dup.to_string().contains("<redacted>"));
+# drop(db);
+# scratch.finish().await;
+# Ok(())
+# }
+```
+
+Outside pgorm's boundary: selecting a redacted column into a plain Rust type
+(a tuple, `serde_json::Value`, or a `FromQueryResult` struct with a `String`
+field) returns the unmasked value; PostgreSQL's own server logs are configured
+on the server (`log_parameter_max_length = 0`,
+`log_parameter_max_length_on_error = 0`); and `Redacted<T>` does not zeroize
+memory on drop.
 
 [jiff]: https://docs.rs/jiff
 [rust_decimal]: https://docs.rs/rust_decimal
