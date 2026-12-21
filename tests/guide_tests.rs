@@ -414,6 +414,8 @@ const CHAPTER_NAMES: &[(&str, &[&str])] = &[
             "processor_report",
             "export_scope",
             "dispose_scope",
+            "<personal>",
+            "<classified>",
         ],
     ),
 ];

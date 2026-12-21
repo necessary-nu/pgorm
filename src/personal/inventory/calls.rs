@@ -8,7 +8,7 @@ use std::fmt;
 
 use pgorm_driver::error::SqlState;
 use pgorm_driver::types::ToSql;
-use pgorm_query::Value;
+use pgorm_query::{Mask, Value};
 
 use super::super::{Activity, ActivityDef, Gate, LayerSource, PersonalError, Subject};
 use super::choices::ChoiceReport;
@@ -19,7 +19,7 @@ use super::layer::{Call, CallArg};
 use super::records::{DisclosureRecord, Recipients};
 use super::scope::{DisposalReport, ScopeExport};
 use super::{Inventory, PERSONAL, Regimes};
-use crate::database::LayerSql;
+use crate::database::{LayerSql, ScrubbedSql};
 use crate::{
     Connection, ConnectionMut, CoveredBy, Error, HoldsNoScope, NoContext, Reads, RunsOn,
     ScopeContext, ValueHolder, Writes,
@@ -164,6 +164,20 @@ impl PseudonymKey {
 impl fmt::Debug for PseudonymKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("<redacted>")
+    }
+}
+
+// [spec:pgorm:req:personal.mask-values]
+impl From<&PseudonymKey> for Value {
+    fn from(key: &PseudonymKey) -> Value {
+        Value::redacted(Value::Bytes(Some(Box::new(key.0.to_vec()))))
+    }
+}
+
+// [spec:pgorm:req:personal.mask-values]
+impl From<PseudonymKey> for Value {
+    fn from(key: PseudonymKey) -> Value {
+        Value::redacted(Value::Bytes(Some(Box::new(key.0.into_vec()))))
     }
 }
 
@@ -668,7 +682,10 @@ impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
         let leading = vec![CallArg::Text(Some(activity.to_owned()))];
         let trailing = vec![
             Value::String(statement.map(|text| Box::new(text.to_owned()))),
-            Value::String(by.map(|who| Box::new(who.to_owned()))),
+            match by {
+                Some(who) => Value::masked(Mask::Personal, who.to_owned()),
+                None => Value::String(None),
+            },
         ];
         let call = self.call_with(
             &format!("{verb}_{subject_name}"),
@@ -702,26 +719,26 @@ impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
 
     /// The call of the subject's function `<verb>_<subject>`, refused where
     /// the inventory holds no such subject.
-    fn subject_call<'k, S: Identifies + ?Sized>(
+    fn subject_call<S: Identifies + ?Sized>(
         &self,
         verb: &str,
         subject: &S,
         cx: &dyn ScopeContext,
-        key: Option<&'k [u8]>,
-    ) -> Result<Call<'k>, Error> {
+        key: Option<&PseudonymKey>,
+    ) -> Result<Call, Error> {
         self.subject_call_args(verb, subject, Vec::new(), cx, key)
     }
 
     /// [`subject_call`](Self::subject_call) with `before` bound between
     /// `id` and the context's scopes.
-    fn subject_call_args<'k, S: Identifies + ?Sized>(
+    fn subject_call_args<S: Identifies + ?Sized>(
         &self,
         verb: &str,
         subject: &S,
         before: Vec<CallArg>,
         cx: &dyn ScopeContext,
-        key: Option<&'k [u8]>,
-    ) -> Result<Call<'k>, Error> {
+        key: Option<&PseudonymKey>,
+    ) -> Result<Call, Error> {
         let name = subject.subject();
         if !self.subjects.iter().any(|held| held.name() == name) {
             return Err(PersonalError::UnknownSubject {
@@ -757,19 +774,35 @@ impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
     /// function returned, or the drift its digest check found: a layer
     /// missing, or at another digest, read and changed nothing.
     // [spec:pgorm:req:personal.export]
-    async fn run<C, K>(&self, conn: &C, call: Call<'_>) -> Result<serde_json::Value, Error>
+    // [spec:pgorm:req:personal.mask-values]
+    // [spec:pgorm:req:personal.mask-errors]
+    async fn run<C, K>(&self, conn: &C, call: Call) -> Result<serde_json::Value, Error>
     where
         C: Connection,
         K: RunsOn<C>,
     {
         let current = self.digest();
-        let digest = ValueHolder(Value::String(Some(Box::new(current.clone()))));
-        let id = call.id.map(ValueHolder);
-        let scopes: Vec<ValueHolder> = call.scopes.into_iter().map(ValueHolder).collect();
-        let trailing: Vec<ValueHolder> = call.trailing.into_iter().map(ValueHolder).collect();
-        let mut params: Vec<&(dyn ToSql + Sync)> = vec![&digest];
-        if let Some(id) = &id {
-            params.push(id);
+        let mut holders = vec![ValueHolder(Value::String(Some(Box::new(current.clone()))))];
+        let id_idx = call.id.map(|id| {
+            let idx = holders.len();
+            holders.push(ValueHolder(id));
+            idx
+        });
+        let scope_start = holders.len();
+        holders.extend(call.scopes.into_iter().map(ValueHolder));
+        let scope_end = holders.len();
+        let trailing_start = holders.len();
+        holders.extend(call.trailing.into_iter().map(ValueHolder));
+        let trailing_end = holders.len();
+        let key_idx = call.key.map(|key| {
+            let idx = holders.len();
+            holders.push(ValueHolder(key));
+            idx
+        });
+
+        let mut params: Vec<&(dyn ToSql + Sync)> = vec![&holders[0]];
+        if let Some(idx) = id_idx {
+            params.push(&holders[idx]);
         }
         for arg in &call.leading {
             match arg {
@@ -777,13 +810,21 @@ impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
                 CallArg::TextArray(values) => params.push(values),
             }
         }
-        params.extend(scopes.iter().map(|scope| scope as &(dyn ToSql + Sync)));
+        params.extend(
+            holders[scope_start..scope_end]
+                .iter()
+                .map(|scope| scope as &(dyn ToSql + Sync)),
+        );
         if let Some(every) = &call.every {
             params.push(every);
         }
-        params.extend(trailing.iter().map(|value| value as &(dyn ToSql + Sync)));
-        if let Some(key) = &call.key {
-            params.push(key);
+        params.extend(
+            holders[trailing_start..trailing_end]
+                .iter()
+                .map(|value| value as &(dyn ToSql + Sync)),
+        );
+        if let Some(idx) = key_idx {
+            params.push(&holders[idx]);
         }
         let drift = |frozen: Option<String>| -> Error {
             PersonalError::Drift {
@@ -793,10 +834,19 @@ impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
             }
             .into()
         };
-        let row = match conn
-            .query_one(&LayerSql::<K>::new(&call.sql), &params)
-            .await
-        {
+        let masked_cols: Vec<(String, Mask)> = self
+            .tables
+            .iter()
+            .flat_map(|table| {
+                table
+                    .columns
+                    .iter()
+                    .filter_map(|col| col.def.mask().map(|mask| (col.name.to_string(), mask)))
+            })
+            .collect();
+        let layer_sql = LayerSql::<K>::new(&call.sql);
+        let scrubbed = ScrubbedSql::new(&layer_sql, &holders, &masked_cols);
+        let row = match conn.query_one(&scrubbed, &params).await {
             Ok(row) => row,
             Err(Error::Postgres(error))
                 if error
@@ -829,7 +879,7 @@ impl<R: Regimes, Cx: ScopeContext> Keyed<'_, R, Cx> {
         Cx: HoldsNoScope,
     {
         let inventory = self.inventory;
-        let call = inventory.subject_call("erase", subject, &NoContext, Some(&self.key.0))?;
+        let call = inventory.subject_call("erase", subject, &NoContext, Some(self.key))?;
         let json = inventory.run::<C, Writes>(conn, call).await?;
         inventory.erased(json)
     }
@@ -851,7 +901,7 @@ impl<R: Regimes, Cx: ScopeContext> Keyed<'_, R, Cx> {
         Cx: CoveredBy<X>,
     {
         let inventory = self.inventory;
-        let call = inventory.subject_call("erase", subject, cx, Some(&self.key.0))?;
+        let call = inventory.subject_call("erase", subject, cx, Some(self.key))?;
         let json = inventory.run::<C, Writes>(conn, call).await?;
         inventory.erased(json)
     }
@@ -868,7 +918,7 @@ impl<R: Regimes, Cx: ScopeContext> Keyed<'_, R, Cx> {
         Cx: CoveredBy<X>,
     {
         let inventory = self.inventory;
-        let call = inventory.scope_call("dispose_scope", cx, Some(&self.key.0))?;
+        let call = inventory.scope_call("dispose_scope", cx, Some(self.key))?;
         let json = inventory.run::<C, Writes>(conn, call).await?;
         inventory.scope_disposed(json)
     }

@@ -23836,6 +23836,14 @@ children (
                     )
                 }
                 deps (personal-data.api redact.rust)
+                log (
+                    {
+                        at 2026-12-21T19:10:09.022924Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
+                )
             }
 
             {

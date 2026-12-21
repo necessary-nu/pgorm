@@ -16,19 +16,22 @@ use pgorm_query::Value;
 
 use super::super::super::{Erase, PersonalError};
 use super::super::Inventory;
+use super::super::calls::PseudonymKey;
 use super::model::{Model, Table};
 use super::scope::disposal_pseudonymised;
 use super::sql::qualified;
 use crate::{Error, Held, ScopeContext, ScopeError, TableColumn};
 
 /// An extra argument bound to a layer function before the scope parameters.
+#[derive(Debug)]
 pub(in crate::personal::inventory) enum CallArg {
     Text(Option<String>),
     TextArray(Vec<String>),
 }
 
 /// A call's statement and the arguments it binds after the digest.
-pub(in crate::personal::inventory) struct Call<'k> {
+#[derive(Debug)]
+pub(in crate::personal::inventory) struct Call {
     pub(in crate::personal::inventory) sql: String,
     pub(in crate::personal::inventory) id: Option<Value>,
     /// Extra arguments bound after `id` and before the context's scopes.
@@ -41,7 +44,10 @@ pub(in crate::personal::inventory) struct Call<'k> {
     pub(in crate::personal::inventory) every: Option<Vec<String>>,
     /// Trailing optional arguments after `every`, such as `statement` and `by`.
     pub(in crate::personal::inventory) trailing: Vec<Value>,
-    pub(in crate::personal::inventory) key: Option<&'k [u8]>,
+    /// The pseudonymisation key as a redacted `bytea` [`Value`], printed
+    /// `<redacted>`.
+    // [spec:pgorm:req:personal.mask-values]
+    pub(in crate::personal::inventory) key: Option<Value>,
 }
 
 impl<R, Cx> Inventory<R, Cx> {
@@ -51,14 +57,14 @@ impl<R, Cx> Inventory<R, Cx> {
     /// value, or `NULL` and its name in `every`.
     // [spec:pgorm:req:personal.calls-for]
     // [spec:pgorm:sem:personal.scoped-functions]
-    pub(in crate::personal::inventory) fn call<'k>(
+    pub(in crate::personal::inventory) fn call(
         &self,
         function: &str,
         id: Value,
         leading: Vec<CallArg>,
         cx: &dyn ScopeContext,
-        key: Option<&'k [u8]>,
-    ) -> Result<Call<'k>, Error> {
+        key: Option<&PseudonymKey>,
+    ) -> Result<Call, Error> {
         self.call_with(function, id, leading, cx, Vec::new(), key)
     }
 
@@ -67,15 +73,15 @@ impl<R, Cx> Inventory<R, Cx> {
     /// arguments after `every`.
     // [spec:pgorm:req:personal.calls-for]
     // [spec:pgorm:sem:personal.scoped-functions]
-    pub(in crate::personal::inventory) fn call_with<'k>(
+    pub(in crate::personal::inventory) fn call_with(
         &self,
         function: &str,
         id: Value,
         leading: Vec<CallArg>,
         cx: &dyn ScopeContext,
         trailing: Vec<Value>,
-        key: Option<&'k [u8]>,
-    ) -> Result<Call<'k>, Error> {
+        key: Option<&PseudonymKey>,
+    ) -> Result<Call, Error> {
         let model = Model::of(self);
         let mut scopes = Vec::with_capacity(model.scopes.len());
         let mut every = Vec::new();
@@ -129,7 +135,7 @@ impl<R, Cx> Inventory<R, Cx> {
             scopes,
             every: (!model.scopes.is_empty()).then_some(every),
             trailing,
-            key,
+            key: key.map(Value::from),
         })
     }
 
@@ -137,12 +143,12 @@ impl<R, Cx> Inventory<R, Cx> {
     /// inventory with no scopes and any context holding a scope under
     /// [`Every`](crate::Every), before anything is sent.
     // [spec:pgorm:req:personal.offboarding]
-    pub(in crate::personal::inventory) fn scope_call<'k>(
+    pub(in crate::personal::inventory) fn scope_call(
         &self,
         function: &'static str,
         cx: &dyn ScopeContext,
-        key: Option<&'k [u8]>,
-    ) -> Result<Call<'k>, Error> {
+        key: Option<&PseudonymKey>,
+    ) -> Result<Call, Error> {
         let model = Model::of(self);
         if model.scopes.is_empty() {
             return Err(PersonalError::Unscoped { call: function }.into());
@@ -197,7 +203,7 @@ impl<R, Cx> Inventory<R, Cx> {
             scopes,
             every: None,
             trailing: Vec::new(),
-            key,
+            key: key.map(Value::from),
         })
     }
 

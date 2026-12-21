@@ -130,6 +130,7 @@ pub mod personal_disclosures_tests;
 pub mod personal_inventory_tests;
 pub mod personal_layer_live_tests;
 pub mod personal_layer_tests;
+pub mod personal_masking_tests;
 pub mod personal_regime_tests;
 pub mod pi_tests;
 pub mod pipeline_live_tests;

@@ -129,7 +129,7 @@ mod privacy {
 mod educator {
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Entity)]
+    #[derive(Clone, PartialEq, Entity)]
     #[pgorm(table_name = "educator")]
     pub struct Model {
         #[pgorm(primary_key, auto_increment = false)]
@@ -145,7 +145,7 @@ mod educator {
 mod message {
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Entity)]
+    #[derive(Clone, PartialEq, Entity)]
     #[pgorm(table_name = "message")]
     pub struct Model {
         #[pgorm(primary_key)]
@@ -166,7 +166,7 @@ mod message {
 mod joint_note {
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Entity)]
+    #[derive(Clone, PartialEq, Entity)]
     #[pgorm(table_name = "joint_note", gated)]
     pub struct Model {
         #[pgorm(primary_key)]
@@ -198,7 +198,7 @@ mod joint_note {
 mod invoice {
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Entity)]
+    #[derive(Clone, PartialEq, Entity)]
     #[pgorm(table_name = "invoice")]
     pub struct Model {
         #[pgorm(primary_key)]
@@ -218,7 +218,7 @@ mod invoice {
 mod contract {
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Entity)]
+    #[derive(Clone, PartialEq, Entity)]
     #[pgorm(table_name = "contract", of = educator_id)]
     pub struct Model {
         #[pgorm(primary_key)]
@@ -240,7 +240,7 @@ mod contract {
 mod api_token {
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Entity)]
+    #[derive(Clone, PartialEq, Entity)]
     #[pgorm(table_name = "api_token", no_personal_data)]
     pub struct Model {
         #[pgorm(primary_key)]
@@ -271,7 +271,7 @@ mod tenant_note {
         }
     }
 
-    #[derive(Clone, Debug, PartialEq, Entity)]
+    #[derive(Clone, PartialEq, Entity)]
     #[pgorm(gated)]
     pub struct Model {
         #[pgorm(primary_key)]

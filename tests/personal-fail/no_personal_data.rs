@@ -1,7 +1,7 @@
 mod login {
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Entity)]
+    #[derive(Clone, PartialEq, Entity)]
     #[pgorm(table_name = "login", no_personal_data)]
     pub struct Model {
         #[pgorm(primary_key)]
