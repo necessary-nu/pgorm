@@ -1,6 +1,7 @@
-//! The calls an inventory makes of its layer for one person: the export and
-//! the erasure, each under the digest check and each with a `_for` form
-//! taking a context first, and the pseudonymisation key an erasure is lent.
+//! The calls an inventory makes of its layer for one person: export,
+//! erasure, disclosures and recipients, each under the digest check and
+//! each with a `_for` form taking a context first, and the pseudonymisation
+//! key an erasure is lent.
 
 use std::fmt;
 
@@ -9,9 +10,11 @@ use pgorm_driver::types::ToSql;
 use pgorm_query::Value;
 
 use super::super::{LayerSource, PersonalError, Subject};
+use super::disclosure::Disclosure;
 use super::erasure::ErasureReport;
 use super::exported::SubjectExport;
-use super::layer::Call;
+use super::layer::{Call, CallArg};
+use super::records::{DisclosureRecord, Recipients};
 use super::{Inventory, Regimes};
 use crate::database::LayerSql;
 use crate::{
@@ -246,6 +249,119 @@ impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
         self.erased(json)
     }
 
+    /// Record that the subject's data of the categories `disclosure` names
+    /// went to its recipient under its activity, optionally from where and
+    /// on what authority, and return the [`DisclosureRecord`] appended to
+    /// `<layer>.disclosed_<subject>`.
+    ///
+    /// Runs on a [`ConnectionMut`] under the digest check
+    /// [`export`](Self::export) makes. Refused before anything is sent with
+    /// [`PersonalError::Undeclared`] when the activity, recipient or a
+    /// category is not declared for it in the inventory, and with
+    /// [`PersonalError::UnknownSubject`] when the inventory holds no such
+    /// subject.
+    ///
+    /// It takes no context, so it exists only for an inventory under
+    /// [`NoContext`]: one over scoped tables calls
+    /// [`disclose_for`](Self::disclose_for).
+    // [spec:pgorm:req:personal.disclose]
+    // [spec:pgorm:req:personal.calls-for]
+    pub async fn disclose<C, S>(
+        &self,
+        conn: &C,
+        subject: &S,
+        disclosure: &Disclosure,
+    ) -> Result<DisclosureRecord, Error>
+    where
+        C: ConnectionMut,
+        S: Identifies + ?Sized,
+        Cx: HoldsNoScope,
+    {
+        self.validate_disclosure(disclosure)?;
+        let call = self.subject_call_args(
+            "disclose",
+            subject,
+            disclosure_args(disclosure),
+            &NoContext,
+            None,
+        )?;
+        let json = self.run::<C, Writes>(conn, call).await?;
+        self.disclosed(json)
+    }
+
+    /// [`disclose`](Self::disclose) under the context `cx`, which holds
+    /// each scope of the inventory's context: the recorded entry holds the
+    /// context's scope values, `NULL` for each scope `cx` holds under
+    /// [`Every`](crate::Every).
+    // [spec:pgorm:req:personal.disclose]
+    // [spec:pgorm:req:personal.calls-for]
+    pub async fn disclose_for<C, X, S>(
+        &self,
+        conn: &C,
+        cx: &X,
+        subject: &S,
+        disclosure: &Disclosure,
+    ) -> Result<DisclosureRecord, Error>
+    where
+        C: ConnectionMut,
+        X: ScopeContext,
+        S: Identifies + ?Sized,
+        Cx: CoveredBy<X>,
+    {
+        self.validate_disclosure(disclosure)?;
+        let call =
+            self.subject_call_args("disclose", subject, disclosure_args(disclosure), cx, None)?;
+        let json = self.run::<C, Writes>(conn, call).await?;
+        self.disclosed(json)
+    }
+
+    /// The recipients the person `subject` identifies's data reached: those
+    /// declared on every activity serving a category the subject holds a
+    /// field of, each with its kind and countries, and those recorded by a
+    /// disclosure of the subject, each with its times and categories.
+    ///
+    /// Runs on any [`Connection`], one that may only read included, under
+    /// the digest check [`export`](Self::export) makes.
+    ///
+    /// It takes no context, so it exists only for an inventory under
+    /// [`NoContext`]: one over scoped tables calls
+    /// [`recipients_for`](Self::recipients_for).
+    // [spec:pgorm:req:personal.recipients]
+    // [spec:pgorm:req:personal.calls-for]
+    pub async fn recipients<C, S>(&self, conn: &C, subject: &S) -> Result<Recipients, Error>
+    where
+        C: Connection,
+        S: Identifies + ?Sized,
+        Cx: HoldsNoScope,
+    {
+        let call = self.subject_call("recipients", subject, &NoContext, None)?;
+        let json = self.run::<C, Reads>(conn, call).await?;
+        self.read_recipients(json)
+    }
+
+    /// [`recipients`](Self::recipients) under the context `cx`, which holds
+    /// each scope of the inventory's context: declared recipients cover the
+    /// tables within `cx`'s reach, and disclosed recipients the disclosures
+    /// recorded under `cx`'s scope values.
+    // [spec:pgorm:req:personal.recipients]
+    // [spec:pgorm:req:personal.calls-for]
+    pub async fn recipients_for<C, X, S>(
+        &self,
+        conn: &C,
+        cx: &X,
+        subject: &S,
+    ) -> Result<Recipients, Error>
+    where
+        C: Connection,
+        X: ScopeContext,
+        S: Identifies + ?Sized,
+        Cx: CoveredBy<X>,
+    {
+        let call = self.subject_call("recipients", subject, cx, None)?;
+        let json = self.run::<C, Reads>(conn, call).await?;
+        self.read_recipients(json)
+    }
+
     /// The inventory lent `key`, whose erasure binds it to the layer's
     /// function as a `bytea` parameter, and keeps nothing of it past the
     /// call.
@@ -266,6 +382,19 @@ impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
         cx: &dyn ScopeContext,
         key: Option<&'k [u8]>,
     ) -> Result<Call<'k>, Error> {
+        self.subject_call_args(verb, subject, Vec::new(), cx, key)
+    }
+
+    /// [`subject_call`](Self::subject_call) with `before` bound between
+    /// `id` and the context's scopes.
+    fn subject_call_args<'k, S: Identifies + ?Sized>(
+        &self,
+        verb: &str,
+        subject: &S,
+        before: Vec<CallArg>,
+        cx: &dyn ScopeContext,
+        key: Option<&'k [u8]>,
+    ) -> Result<Call<'k>, Error> {
         let name = subject.subject();
         if !self.subjects.iter().any(|held| held.name() == name) {
             return Err(PersonalError::UnknownSubject {
@@ -273,7 +402,13 @@ impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
             }
             .into());
         }
-        self.call(&format!("{verb}_{name}"), subject.identifier(), cx, key)
+        self.call(
+            &format!("{verb}_{name}"),
+            subject.identifier(),
+            before,
+            cx,
+            key,
+        )
     }
 
     /// Refuse an erasure given no key of a subject one of whose categories
@@ -304,6 +439,12 @@ impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
         let id = ValueHolder(call.id);
         let scopes: Vec<ValueHolder> = call.scopes.into_iter().map(ValueHolder).collect();
         let mut params: Vec<&(dyn ToSql + Sync)> = vec![&digest, &id];
+        for arg in &call.before {
+            match arg {
+                CallArg::Text(value) => params.push(value),
+                CallArg::TextArray(values) => params.push(values),
+            }
+        }
         params.extend(scopes.iter().map(|scope| scope as &(dyn ToSql + Sync)));
         if let Some(every) = &call.every {
             params.push(every);
@@ -381,4 +522,16 @@ impl<R: Regimes, Cx: ScopeContext> Keyed<'_, R, Cx> {
         let json = inventory.run::<C, Writes>(conn, call).await?;
         inventory.erased(json)
     }
+}
+
+/// The five arguments `disclose_<subject>` takes between `id` and its
+/// scopes: `recipient`, `activity`, `categories`, `source`, `authority`.
+fn disclosure_args(disclosure: &Disclosure) -> Vec<CallArg> {
+    vec![
+        CallArg::Text(Some(disclosure.recipient().to_owned())),
+        CallArg::Text(Some(disclosure.activity().to_owned())),
+        CallArg::TextArray(disclosure.categories().to_vec()),
+        CallArg::Text(disclosure.source().map(str::to_owned)),
+        CallArg::Text(disclosure.authority().map(str::to_owned)),
+    ]
 }

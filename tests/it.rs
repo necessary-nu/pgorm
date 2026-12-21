@@ -124,6 +124,7 @@ pub mod partial_model_tests;
 pub mod personal_api_tests;
 pub mod personal_compile_fail_tests;
 pub mod personal_declare_tests;
+pub mod personal_disclosures_tests;
 pub mod personal_inventory_tests;
 pub mod personal_layer_live_tests;
 pub mod personal_layer_tests;

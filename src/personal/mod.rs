@@ -426,6 +426,11 @@ pub enum PersonalError {
         /// How many bytes it holds, fewer than 32.
         length: usize,
     },
+    /// A disclosure naming an activity, recipient or category not declared
+    /// for it, or naming no category. Nothing was sent.
+    // [spec:pgorm:req:personal.disclose]
+    #[error("{0}")]
+    Undeclared(String),
 }
 
 /// Where the frozen layer a [`PersonalError::Drift`] names was read.

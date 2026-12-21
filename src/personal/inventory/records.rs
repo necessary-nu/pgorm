@@ -69,6 +69,7 @@ impl fmt::Debug for ChoiceRecord {
 /// went to which recipient, when, for which activity, from where and on
 /// what authority, and never a value.
 // [spec:pgorm:req:personal.export]
+// [spec:pgorm:req:personal.disclose]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct DisclosureRecord {
@@ -95,6 +96,7 @@ pub struct DisclosureRecord {
 /// a restriction or a withdrawal is passed on to. Telling them is the
 /// program's.
 // [spec:pgorm:req:personal.erase]
+// [spec:pgorm:req:personal.recipients]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[non_exhaustive]
 pub struct Recipients {
@@ -109,6 +111,7 @@ pub struct Recipients {
 
 /// A recipient disclosures of a subject name, and what they disclosed.
 // [spec:pgorm:req:personal.erase]
+// [spec:pgorm:req:personal.recipients]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[non_exhaustive]
 pub struct Disclosed {
@@ -123,18 +126,35 @@ pub struct Disclosed {
 impl Recipients {
     /// `declared`, and the recipients of those of `disclosures` naming a
     /// category of `categories`, each once, in the order first disclosed to.
+    // [spec:pgorm:req:personal.recipients]
     pub(super) fn reached(
         declared: Vec<RecipientDef>,
         disclosures: &[DisclosureRecord],
         categories: &[String],
     ) -> Self {
-        let mut disclosed: Vec<Disclosed> = Vec::new();
-        for disclosure in disclosures {
-            if !disclosure
+        Self::grouped(declared, disclosures, |disclosure| {
+            disclosure
                 .categories
                 .iter()
                 .any(|category| categories.contains(category))
-            {
+        })
+    }
+
+    /// `declared`, and every recipient named by `disclosures`, each once, in
+    /// the order first disclosed to.
+    // [spec:pgorm:req:personal.recipients]
+    pub(super) fn all(declared: Vec<RecipientDef>, disclosures: &[DisclosureRecord]) -> Self {
+        Self::grouped(declared, disclosures, |_| true)
+    }
+
+    fn grouped(
+        declared: Vec<RecipientDef>,
+        disclosures: &[DisclosureRecord],
+        include: impl Fn(&DisclosureRecord) -> bool,
+    ) -> Self {
+        let mut disclosed: Vec<Disclosed> = Vec::new();
+        for disclosure in disclosures {
+            if !include(disclosure) {
                 continue;
             }
             let at = match disclosed

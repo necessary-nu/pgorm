@@ -391,7 +391,7 @@ fn an_entity_carries_its_regimes_facts() -> Result<(), String> {
                 .collect()
         };
         let mut carried = Vec::new();
-        for recipient in inventory.recipients() {
+        for recipient in inventory.declared_recipients() {
             carried.push((recipient.name().to_owned(), regimes(recipient.facts())));
         }
         for activity in inventory.activities() {

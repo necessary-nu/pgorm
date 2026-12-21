@@ -789,8 +789,12 @@ fn each_function_runs_under_the_chosen_security() -> Result<(), String> {
             for signature in [
                 "\"pgorm_personal\".\"export_educator\"(bigint)",
                 "\"pgorm_personal\".\"erase_educator\"(bigint, bytea)",
+                "\"pgorm_personal\".\"disclose_educator\"(bigint, text, text, text[], text, text)",
+                "\"pgorm_personal\".\"recipients_educator\"(bigint)",
                 "\"pgorm_personal\".\"export_student\"(bigint)",
                 "\"pgorm_personal\".\"erase_student\"(bigint, bytea)",
+                "\"pgorm_personal\".\"disclose_student\"(bigint, text, text, text[], text, text)",
+                "\"pgorm_personal\".\"recipients_student\"(bigint)",
             ] {
                 let created = text.find(&format!(
                     "CREATE OR REPLACE FUNCTION {}",
@@ -835,18 +839,18 @@ fn each_function_runs_under_the_chosen_security() -> Result<(), String> {
             "the functions' security",
             headers,
             vec![
-                (definer.clone(), 4),
+                (definer.clone(), 8),
                 (invoker.clone(), 0),
                 (definer, 0),
-                (invoker, 4),
+                (invoker, 8),
             ],
         )?;
         same(
             "each function revoked after it is created",
             revoked,
-            vec![true; 8],
+            vec![true; 16],
         )?;
-        same("each function the drop keeps", declared, vec![true; 8])?;
+        same("each function the drop keeps", declared, vec![true; 16])?;
         same("the tables named unqualified", unqualified, Vec::new())
     }
     under_the_chosen_security(security())

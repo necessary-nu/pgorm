@@ -341,7 +341,10 @@ fn an_inventory_collects_what_its_tables_declare() -> Result<(), String> {
                 names(inventory.subjects(), SubjectDef::name),
                 names(inventory.categories(), CategoryDef::name),
                 names(inventory.activities(), ActivityDef::name),
-                names(inventory.recipients(), pgorm::personal::RecipientDef::name),
+                names(
+                    inventory.declared_recipients(),
+                    pgorm::personal::RecipientDef::name,
+                ),
                 names(inventory.holds(), HoldDef::name),
             ],
             scheme: inventory.scheme().map(|scheme| {

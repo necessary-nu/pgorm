@@ -40,14 +40,31 @@ impl Function {
         verb: &str,
         extra: &[(&str, &str, Option<&'static str>)],
     ) -> FunctionBuilder {
+        Self::of_subject_args(model, subject, verb, &[], extra)
+    }
+
+    /// A function of `subject` named `<verb>_<subject>`, taking its key,
+    /// then `before_scopes`, then each scope of the context and `every`,
+    /// then `after_scopes`.
+    // [spec:pgorm:sem:personal.scoped-functions]
+    pub(super) fn of_subject_args(
+        model: &Model<'_>,
+        subject: &Subject<'_>,
+        verb: &str,
+        before_scopes: &[(&str, &str)],
+        after_scopes: &[(&str, &str, Option<&'static str>)],
+    ) -> FunctionBuilder {
         let mut parameters = vec![("id".to_owned(), subject.key_type.clone(), None)];
+        for (name, sql_type) in before_scopes {
+            parameters.push(((*name).to_owned(), (*sql_type).to_owned(), None));
+        }
         for scope in &model.scopes {
             parameters.push((scope.parameter.clone(), scope.sql_type().to_owned(), None));
         }
         if !model.scopes.is_empty() {
             parameters.push(("every".to_owned(), "text[]".to_owned(), Some("'{}'")));
         }
-        for (name, sql_type, default) in extra {
+        for (name, sql_type, default) in after_scopes {
             parameters.push(((*name).to_owned(), (*sql_type).to_owned(), *default));
         }
         FunctionBuilder {
