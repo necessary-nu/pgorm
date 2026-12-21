@@ -789,8 +789,16 @@ fn each_function_runs_under_the_chosen_security() -> Result<(), String> {
             for signature in [
                 "\"pgorm_personal\".\"export_educator\"(bigint)",
                 "\"pgorm_personal\".\"erase_educator\"(bigint, bytea)",
+                "\"pgorm_personal\".\"opt_out_educator\"(bigint, text, text, text)",
+                "\"pgorm_personal\".\"opt_in_educator\"(bigint, text, text, text)",
+                "\"pgorm_personal\".\"disclose_educator\"(bigint, text, text, text[], text, text)",
+                "\"pgorm_personal\".\"recipients_educator\"(bigint)",
                 "\"pgorm_personal\".\"export_student\"(bigint)",
                 "\"pgorm_personal\".\"erase_student\"(bigint, bytea)",
+                "\"pgorm_personal\".\"opt_out_student\"(bigint, text, text, text)",
+                "\"pgorm_personal\".\"opt_in_student\"(bigint, text, text, text)",
+                "\"pgorm_personal\".\"disclose_student\"(bigint, text, text, text[], text, text)",
+                "\"pgorm_personal\".\"recipients_student\"(bigint)",
             ] {
                 let created = text.find(&format!(
                     "CREATE OR REPLACE FUNCTION {}",
@@ -835,18 +843,18 @@ fn each_function_runs_under_the_chosen_security() -> Result<(), String> {
             "the functions' security",
             headers,
             vec![
-                (definer.clone(), 4),
+                (definer.clone(), 12),
                 (invoker.clone(), 0),
                 (definer, 0),
-                (invoker, 4),
+                (invoker, 12),
             ],
         )?;
         same(
             "each function revoked after it is created",
             revoked,
-            vec![true; 8],
+            vec![true; 24],
         )?;
-        same("each function the drop keeps", declared, vec![true; 8])?;
+        same("each function the drop keeps", declared, vec![true; 24])?;
         same("the tables named unqualified", unqualified, Vec::new())
     }
     under_the_chosen_security(security())
@@ -858,6 +866,8 @@ fn scoped_functions_take_each_scope_by_name() -> Result<(), String> {
     struct Scoped {
         export: bool,
         erase: bool,
+        opt_out: bool,
+        opt_in: bool,
         records: Vec<bool>,
         catalog: bool,
         renamed: bool,
@@ -892,6 +902,16 @@ fn scoped_functions_take_each_scope_by_name() -> Result<(), String> {
                  bigint, \"user_id\" bigint, \"every\" text[] DEFAULT '{}', \"key\" bytea DEFAULT \
                  NULL)\nRETURNS jsonb",
             ),
+            opt_out: text.contains(
+                "FUNCTION \"pgorm_personal\".\"opt_out_educator\"(\"id\" bigint, \"activity\" \
+                 text, \"company_id\" bigint, \"user_id\" bigint, \"every\" text[] DEFAULT '{}', \
+                 \"statement\" text DEFAULT NULL, \"by\" text DEFAULT NULL)\nRETURNS jsonb",
+            ),
+            opt_in: text.contains(
+                "FUNCTION \"pgorm_personal\".\"opt_in_educator\"(\"id\" bigint, \"activity\" \
+                 text, \"company_id\" bigint, \"user_id\" bigint, \"every\" text[] DEFAULT '{}', \
+                 \"statement\" text DEFAULT NULL, \"by\" text DEFAULT NULL)\nRETURNS jsonb",
+            ),
             records: ["choices_educator", "disclosed_educator"]
                 .iter()
                 .flat_map(|table| {
@@ -919,6 +939,8 @@ fn scoped_functions_take_each_scope_by_name() -> Result<(), String> {
         Scoped {
             export,
             erase,
+            opt_out,
+            opt_in,
             records,
             catalog,
             renamed,
@@ -926,6 +948,8 @@ fn scoped_functions_take_each_scope_by_name() -> Result<(), String> {
     ) -> Result<(), String> {
         same("the export's parameters", export, true)?;
         same("the erasure's parameters", erase, true)?;
+        same("the opt_out's parameters", opt_out, true)?;
+        same("the opt_in's parameters", opt_in, true)?;
         same("the records' scope columns", records, vec![true; 4])?;
         same("the catalog's scopes", catalog, true)?;
         same("a scope renamed past `key`", renamed, true)

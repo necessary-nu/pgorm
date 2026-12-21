@@ -3702,6 +3702,16 @@ impl_evidence (
         {id pgorm:req:personal.key, version 0}
         {id pgorm:req:personal.verify, version 0}
     )}
+    {id personal-data.choices, covered_rules (
+        pgorm:req:personal.choices
+        pgorm:req:personal.evidence
+    ), covered_claims (
+        {impl_name main, rule pgorm:req:personal.choices}
+        {impl_name main, rule pgorm:req:personal.evidence}
+    ), rule_versions_seen (
+        {id pgorm:req:personal.choices, version 0}
+        {id pgorm:req:personal.evidence, version 0}
+    )}
     {id personal-data.component-security, covered_rules (
         pgorm:def:security.steward
         pgorm:req:security.advisories
@@ -3729,6 +3739,16 @@ impl_evidence (
         {id pgorm:req:security.sbom, version 0}
         {id pgorm:req:security.sbom.release, version 0}
         {id pgorm:req:security.support, version 0}
+    )}
+    {id personal-data.customers, covered_rules (
+        pgorm:req:personal.offboarding
+        pgorm:req:personal.processor-report
+    ), covered_claims (
+        {impl_name main, rule pgorm:req:personal.offboarding}
+        {impl_name main, rule pgorm:req:personal.processor-report}
+    ), rule_versions_seen (
+        {id pgorm:req:personal.offboarding, version 0}
+        {id pgorm:req:personal.processor-report, version 0}
     )}
     {id personal-data.database, covered_rules (
         pgorm:def:personal.catalog
@@ -3806,6 +3826,16 @@ impl_evidence (
         {id pgorm:req:personal.checks, version 0}
         {id pgorm:req:personal.no-personal-data, version 0}
         {id pgorm:req:personal.retention-clock, version 0}
+    )}
+    {id personal-data.disclosures, covered_rules (
+        pgorm:req:personal.disclose
+        pgorm:req:personal.recipients
+    ), covered_claims (
+        {impl_name main, rule pgorm:req:personal.disclose}
+        {impl_name main, rule pgorm:req:personal.recipients}
+    ), rule_versions_seen (
+        {id pgorm:req:personal.disclose, version 0}
+        {id pgorm:req:personal.recipients, version 0}
     )}
     {id personal-data.inventory, covered_rules (
         pgorm:def:personal.inventory

@@ -316,13 +316,19 @@ async fn migration_up_refuses_before_ledger_or_body() -> Result<(), Error> {
     Ok(())
 }
 
-// [spec:pgorm:req:personal.export/test]    a native Turso connection refuses an export, an erasure and `verify` with the driver's unsupported-operation error, the layer being PostgreSQL's, before anything reaches the engine
+// [spec:pgorm:req:personal.export/test]    a native Turso connection refuses an export, an erasure, choices, a disclosure, `recipients`, `verify`, `export_scope` and `dispose_scope` with the driver's unsupported-operation error, the layer being PostgreSQL's, before anything reaches the engine
 #[tokio::test]
 async fn personal_layer_calls_refuse_native_connections() -> Result<(), String> {
     struct Refused {
         export: Result<(), Error>,
         erase: Result<(), Error>,
+        opt_out: Result<(), Error>,
+        opt_in: Result<(), Error>,
+        disclose: Result<(), Error>,
+        recipients: Result<(), Error>,
         verify: Result<(), Error>,
+        export_scope: Result<(), Error>,
+        dispose_scope: Result<(), Error>,
         items: Result<i64, Error>,
     }
     async fn refused() -> Result<Refused, String> {
@@ -333,10 +339,44 @@ async fn personal_layer_calls_refuse_native_connections() -> Result<(), String> 
                 .await?;
             let inventory = crate::personal_api_tests::club::inventory();
             let member = crate::personal_api_tests::club::privacy::MemberId(1);
+            let gated = pgorm_guide_support::privacy::inventory();
+            let customer = pgorm_guide_support::privacy::declared::CustomerId(1);
+            let platform = crate::personal_layer_tests::platform_inventory();
+            let scope = pgorm::tests_cfg::scoped::Member {
+                company: pgorm::tests_cfg::scoped::CompanyId(7),
+                user: pgorm::tests_cfg::scoped::UserId(3),
+            };
+            let disclosure = pgorm::personal::Disclosure::new::<
+                crate::personal_api_tests::club::privacy::Membership,
+                crate::personal_api_tests::club::privacy::Hosting,
+            >(crate::personal_api_tests::club::privacy::Contact)?;
             Ok(Refused {
                 export: inventory.export(&db, &member).await.map(drop),
                 erase: inventory.erase(&db, &member).await.map(drop),
+                opt_out: gated
+                    .opt_out(
+                        &db,
+                        &customer,
+                        pgorm_guide_support::privacy::declared::Newsletter,
+                    )
+                    .await
+                    .map(drop),
+                opt_in: gated
+                    .opt_in(
+                        &db,
+                        &customer,
+                        pgorm_guide_support::privacy::declared::Newsletter,
+                    )
+                    .await
+                    .map(drop),
+                disclose: inventory
+                    .disclose(&db, &member, &disclosure)
+                    .await
+                    .map(drop),
+                recipients: inventory.recipients(&db, &member).await.map(drop),
                 verify: inventory.verify(&db).await.map(drop),
+                export_scope: platform.export_scope(&db, &scope).await.map(drop),
+                dispose_scope: platform.dispose_scope(&db, &scope).await.map(drop),
                 items: count(&db).await,
             })
         }
@@ -347,10 +387,26 @@ async fn personal_layer_calls_refuse_native_connections() -> Result<(), String> 
         let Refused {
             export,
             erase,
+            opt_out,
+            opt_in,
+            disclose,
+            recipients,
             verify,
+            export_scope,
+            dispose_scope,
             items,
         } = refused?;
-        for (call, result) in [("export", export), ("erase", erase), ("verify", verify)] {
+        for (call, result) in [
+            ("export", export),
+            ("erase", erase),
+            ("opt_out", opt_out),
+            ("opt_in", opt_in),
+            ("disclose", disclose),
+            ("recipients", recipients),
+            ("verify", verify),
+            ("export_scope", export_scope),
+            ("dispose_scope", dispose_scope),
+        ] {
             match result {
                 Err(error) => unsupported(&error, "the personal-data layer"),
                 Ok(()) => return Err(format!("native Turso ran the layer's {call}")),

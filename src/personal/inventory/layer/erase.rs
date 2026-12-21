@@ -104,12 +104,17 @@ fn key_check(subject: &Subject<'_>, function: &str) -> String {
     }
 }
 
-/// What erasing `field` writes in place of its value on the row `r`.
+/// What erasing `column` of `category` writes in place of its value on the
+/// row `r`.
 // [spec:pgorm:sem:personal.erasure]
 // [spec:pgorm:req:personal.pseudonymise]
-fn erased_value(field: &Field<'_>, pgcrypto: &str) -> String {
-    let column = format!("r.{}", ident(&field.name));
-    match field.category.erase() {
+pub(super) fn erased_value_of(
+    column: &str,
+    category: &super::super::super::CategoryDef,
+    pgcrypto: &str,
+) -> String {
+    let column = format!("r.{}", ident(column));
+    match category.erase() {
         Erase::Null | Erase::DeleteRow => "NULL".to_owned(),
         Erase::Replace(value) => value.to_string(),
         Erase::Pseudonymise => format!(
@@ -120,15 +125,15 @@ fn erased_value(field: &Field<'_>, pgcrypto: &str) -> String {
     }
 }
 
-/// Whether the field still holds something to erase on the row `r`: a
-/// value where it erases to `NULL`, another value where it replaces, a
-/// value not yet a pseudonym where it pseudonymises, and the row where it
+/// Whether `column` of `category` still holds something to erase on the row
+/// `r`: a value where it erases to `NULL`, another value where it replaces,
+/// a value not yet a pseudonym where it pseudonymises, and the row where it
 /// deletes.
 // [spec:pgorm:sem:personal.erase-function]
 // [spec:pgorm:req:personal.pseudonymise]
-fn left(field: &Field<'_>) -> String {
-    let column = format!("r.{}", ident(&field.name));
-    match field.category.erase() {
+pub(super) fn left_of(column: &str, category: &super::super::super::CategoryDef) -> String {
+    let column = format!("r.{}", ident(column));
+    match category.erase() {
         Erase::Null => format!("{column} IS NOT NULL"),
         Erase::Replace(value) => format!("{column} IS DISTINCT FROM {value}"),
         Erase::Pseudonymise => {
@@ -162,7 +167,7 @@ fn erases(field: &Field<'_>) -> String {
     if let Some(held) = &field.held {
         each.push(format!("NOT ({})", held.runs));
     }
-    each.push(left(field));
+    each.push(left_of(&field.name, field.category));
     all_of(&each)
 }
 
@@ -210,7 +215,7 @@ fn kept(fields: &[Field<'_>], name: &str, scoped: &str) -> String {
                 field.matches.clone(),
                 last(field),
                 period.runs.clone(),
-                left(field),
+                left_of(&field.name, field.category),
             ]);
             held.push(format!(
                 "CASE WHEN pg_catalog.count(*) FILTER (WHERE {filter}) > 0 THEN \
@@ -229,7 +234,7 @@ fn kept(fields: &[Field<'_>], name: &str, scoped: &str) -> String {
             let filter = all_of(&[
                 field.matches.clone(),
                 format!("NOT ({})", last(field)),
-                left(field),
+                left_of(&field.name, field.category),
             ]);
             let holding: Vec<String> = links
                 .iter()
@@ -290,7 +295,7 @@ fn deleted(fields: &[Field<'_>], name: &str, scoped: &str) -> String {
     let reported: Vec<String> = deleting
         .iter()
         .enumerate()
-        .map(|(n, field)| changed(field, &format!("gone.f{n}"), true))
+        .map(|(n, field)| changed_of(&field.name, field.category, &format!("gone.f{n}"), true))
         .collect();
     format!(
         "    WITH gone AS (\n      DELETE FROM {name} AS r\n        WHERE ({scoped}) AND ({})\n        \
@@ -325,7 +330,7 @@ fn updated(fields: &[Field<'_>], name: &str, scoped: &str, pgcrypto: &str) -> St
             let column = ident(&field.name);
             format!(
                 "{column} = CASE WHEN {erases} THEN {} ELSE r.{column} END",
-                erased_value(field, pgcrypto)
+                erased_value_of(&field.name, field.category, pgcrypto)
             )
         })
         .collect();
@@ -343,11 +348,11 @@ fn updated(fields: &[Field<'_>], name: &str, scoped: &str, pgcrypto: &str) -> St
         .partition(|(_, field)| !matches!(field.category.erase(), Erase::Pseudonymise));
     let erased: Vec<String> = erased
         .iter()
-        .map(|(n, field)| changed(field, &format!("changed.f{n}"), true))
+        .map(|(n, field)| changed_of(&field.name, field.category, &format!("changed.f{n}"), true))
         .collect();
     let pseudonymised: Vec<String> = pseudonymised
         .iter()
-        .map(|(n, field)| changed(field, &format!("changed.f{n}"), false))
+        .map(|(n, field)| changed_of(&field.name, field.category, &format!("changed.f{n}"), false))
         .collect();
     format!(
         "    WITH changed AS (\n      UPDATE {name} AS r\n        SET {}\n        WHERE ({scoped}) AND \
@@ -361,20 +366,25 @@ fn updated(fields: &[Field<'_>], name: &str, scoped: &str, pgcrypto: &str) -> St
     )
 }
 
-/// The report of `field`, the rows `flag` marks, where any is: its
-/// category, and its erasure where `erasure` says, a pseudonymised field
-/// naming none.
-fn changed(field: &Field<'_>, flag: &str, erasure: bool) -> String {
+/// The report of `column` of `category`, the rows `flag` marks, where any
+/// is: its category, and its erasure where `erasure` says, a pseudonymised
+/// field naming none.
+pub(super) fn changed_of(
+    column: &str,
+    category: &super::super::super::CategoryDef,
+    flag: &str,
+    erasure: bool,
+) -> String {
     let erasure = match erasure {
-        true => format!(", 'erasure', {}", literal(field.category.erase().as_str())),
+        true => format!(", 'erasure', {}", literal(category.erase().as_str())),
         false => String::new(),
     };
     format!(
         "CASE WHEN pg_catalog.count(*) FILTER (WHERE {flag}) > 0 THEN pg_catalog.jsonb_build_array(\
          pg_catalog.jsonb_build_object('column', {}, 'category', {}{erasure}, 'rows', \
          pg_catalog.count(*) FILTER (WHERE {flag}))) ELSE '[]'::jsonb END",
-        literal(&field.name),
-        literal(field.category.name()),
+        literal(column),
+        literal(category.name()),
     )
 }
 
@@ -382,6 +392,7 @@ fn changed(field: &Field<'_>, flag: &str, erasure: bool) -> String {
 /// scope values, `NULL` for each the call holds every value of.
 // [spec:pgorm:sem:personal.erase-function]
 // [spec:pgorm:sem:personal.scoped-functions]
+// [spec:pgorm:req:personal.evidence]
 fn record(model: &Model<'_>, subject: &Subject<'_>) -> String {
     let mut columns = vec![ident("id")];
     let mut values = vec![ident("id")];
@@ -407,6 +418,7 @@ fn record(model: &Model<'_>, subject: &Subject<'_>) -> String {
 /// reported, their activities' recipients, the subject's disclosures, and
 /// the records kept with their hold and the end of their period.
 // [spec:pgorm:sem:personal.erase-function]
+// [spec:pgorm:req:personal.evidence]
 fn report(model: &Model<'_>, subject: &Subject<'_>, (period, hold): (Period, &str)) -> String {
     let name = subject.def.name();
     format!(

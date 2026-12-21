@@ -23830,6 +23830,14 @@ children (
                     main ([spec:pgorm:sem:personal.sweep] [spec:pgorm:req:personal.report])
                 }
                 deps (personal-data.api personal-data.choices personal-data.disclosures)
+                log (
+                    {
+                        at 2026-12-21T16:18:53.160091Z
+                        author "brendan@necessary.nu"
+                        kind @note
+                        text "personal.evidence is marked covered by personal-data.choices for Inventory::evidence(retain, hold), append-only preservation of choices and disclosures across erasure with an erased entry ending prior choices, and ErasureReport::records (KeptRecords). The sweep's deletion of expired disclosure records (own time plus period) and expired choices/restrictions (once the latest entry for an activity or restriction under those scope values is older than the period) slots into this node alongside personal.sweep."
+                    }
+                )
             }
 
             {
@@ -24130,6 +24138,14 @@ children (
                     main ([spec:pgorm:req:personal.choices] [spec:pgorm:req:personal.evidence])
                 }
                 deps (personal-data.api)
+                log (
+                    {
+                        at 2026-12-21T16:07:41.003084Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
+                )
             }
 
             {
@@ -24140,6 +24156,14 @@ children (
                     main ([spec:pgorm:req:personal.disclose] [spec:pgorm:req:personal.recipients])
                 }
                 deps (personal-data.api)
+                log (
+                    {
+                        at 2026-12-21T16:07:41.615379Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
+                )
             }
 
             {
@@ -24173,6 +24197,14 @@ children (
                     main ([spec:pgorm:req:personal.processor-report] [spec:pgorm:req:personal.offboarding])
                 }
                 deps (personal-data.api)
+                log (
+                    {
+                        at 2026-12-21T16:07:42.240071Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
+                )
             }
 
             {

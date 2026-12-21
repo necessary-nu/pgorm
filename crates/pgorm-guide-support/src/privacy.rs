@@ -60,6 +60,19 @@ pub mod declared {
     )]
     pub struct Newsletter;
 
+    /// Answering messages customers send to a bakery, performed as a
+    /// processor on each bakery's behalf.
+    #[derive(Activity)]
+    #[pgorm(
+        label = "Bakery messaging",
+        purposes = ["answering messages customers send to a bakery"],
+        recipients = (Hosting,),
+        gate = none,
+        automated_decisions = [],
+        processor,
+    )]
+    pub struct Messaging;
+
     /// The bookkeeping law an invoice is kept for.
     #[derive(Hold)]
     #[pgorm(label = "Bookkeeping law")]
@@ -116,7 +129,7 @@ pub mod declared {
     #[derive(PersonalData)]
     #[pgorm(
         label = "Message",
-        activity = Orders,
+        activity = Messaging,
         retain = until_erasure,
         erase = null,
         level = Sensitivity::Internal,

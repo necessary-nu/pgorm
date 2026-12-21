@@ -400,6 +400,7 @@ fn fixture_shapes() -> Vec<(TableShape, usize)> {
 // [spec:pgorm:def:personal.as-data/test]    a shape is refused at run time in the words a compile-time snapshot holds for the same declaration
 // [spec:pgorm:def:personal.inventory/test]    a scoped entity added to an inventory whose context does not hold its scopes does not compile, refused in the entity's own words
 // [spec:pgorm:req:personal.calls-for/test]    a call taking no context on an inventory under a context of scopes does not compile, refused in pgorm's words naming the scopes, a derived context's each, and pointing to the `_for` forms; and a `_for` call given a context not holding each of the inventory's scopes does not compile, naming both contexts
+// [spec:pgorm:req:personal.choices/test]    `opt_out`, `opt_in` and `choice(..)`'s forms taking no context on a scoped inventory, `_for` forms under an incomplete context, and choice calls on a read-only connection do not compile
 // [spec:pgorm:req:personal.key/test]    a `PseudonymKey` has no `Display`, `Deref` or `Serialize`
 #[test]
 fn personal_compile_fail_tests() -> Result<(), String> {

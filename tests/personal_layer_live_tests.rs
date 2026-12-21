@@ -944,10 +944,18 @@ async fn function_security_decides_whom_a_function_reaches() -> Result<(), Strin
         let path = "search_path=pg_catalog, pg_temp";
         let listed = |security: bool| {
             [
+                ("disclose_educator", false),
+                ("disclose_student", false),
                 ("erase_educator", false),
                 ("erase_student", false),
                 ("export_educator", true),
                 ("export_student", false),
+                ("opt_in_educator", false),
+                ("opt_in_student", false),
+                ("opt_out_educator", false),
+                ("opt_out_student", false),
+                ("recipients_educator", false),
+                ("recipients_student", false),
             ]
             .map(|(name, granted)| format!("{name} {security} {path} {granted}"))
             .to_vec()
@@ -1116,9 +1124,17 @@ async fn a_new_file_replaces_the_catalog_whole() -> Result<(), String> {
         same(
             "the functions left",
             functions,
-            ["erase_educator", "export_educator", "helper"]
-                .map(str::to_owned)
-                .to_vec(),
+            [
+                "disclose_educator",
+                "erase_educator",
+                "export_educator",
+                "helper",
+                "opt_in_educator",
+                "opt_out_educator",
+                "recipients_educator",
+            ]
+            .map(str::to_owned)
+            .to_vec(),
         )
     }
     let ctx = TestContext::new("personal_layer_catalog").await;

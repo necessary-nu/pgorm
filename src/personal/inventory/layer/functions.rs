@@ -40,18 +40,58 @@ impl Function {
         verb: &str,
         extra: &[(&str, &str, Option<&'static str>)],
     ) -> FunctionBuilder {
+        Self::of_subject_with(model, subject, verb, &[], extra)
+    }
+
+    /// A function of `subject` named `<verb>_<subject>`, taking its key,
+    /// `leading` required parameters, one parameter per scope of the context
+    /// in the order of their names and `every`, and then `trailing`
+    /// parameters (each carrying a default where the context holds scopes).
+    // [spec:pgorm:sem:personal.scoped-functions]
+    pub(super) fn of_subject_with(
+        model: &Model<'_>,
+        subject: &Subject<'_>,
+        verb: &str,
+        leading: &[(&str, &str)],
+        trailing: &[(&str, &str, Option<&'static str>)],
+    ) -> FunctionBuilder {
         let mut parameters = vec![("id".to_owned(), subject.key_type.clone(), None)];
+        for (name, sql_type) in leading {
+            parameters.push(((*name).to_owned(), (*sql_type).to_owned(), None));
+        }
         for scope in &model.scopes {
             parameters.push((scope.parameter.clone(), scope.sql_type().to_owned(), None));
         }
         if !model.scopes.is_empty() {
             parameters.push(("every".to_owned(), "text[]".to_owned(), Some("'{}'")));
         }
-        for (name, sql_type, default) in extra {
+        for (name, sql_type, default) in trailing {
             parameters.push(((*name).to_owned(), (*sql_type).to_owned(), *default));
         }
         FunctionBuilder {
             name: format!("{verb}_{}", subject.def.name()),
+            parameters,
+        }
+    }
+
+    /// A function of the inventory's scopes named `name`, taking one
+    /// parameter per scope of the context, in the order of their names,
+    /// with no `every`, and then `extra`.
+    // [spec:pgorm:req:personal.offboarding]
+    pub(super) fn of_scope(
+        model: &Model<'_>,
+        name: &str,
+        extra: &[(&str, &str, Option<&'static str>)],
+    ) -> FunctionBuilder {
+        let mut parameters = Vec::new();
+        for scope in &model.scopes {
+            parameters.push((scope.parameter.clone(), scope.sql_type().to_owned(), None));
+        }
+        for (param, sql_type, default) in extra {
+            parameters.push(((*param).to_owned(), (*sql_type).to_owned(), *default));
+        }
+        FunctionBuilder {
+            name: name.to_owned(),
             parameters,
         }
     }
@@ -195,6 +235,28 @@ pub(super) fn checks(model: &Model<'_>, function: &str) -> String {
         ));
     }
     checks
+}
+
+/// The checks a scope function makes before anything is read or changed: a
+/// non-null value of every scope the layer holds, each refusal raising
+/// `22004`.
+// [spec:pgorm:req:personal.offboarding]
+pub(super) fn scope_checks(model: &Model<'_>, function: &str) -> String {
+    model
+        .scopes
+        .iter()
+        .map(|scope| {
+            raise_if(
+                &format!("{} IS NULL", ident(&scope.parameter)),
+                "22004",
+                &format!(
+                    "pgorm: {function} was given no {}: a scope call takes a single value of \
+                     every scope",
+                    scope.parameter
+                ),
+            )
+        })
+        .collect()
 }
 
 /// `IF condition THEN RAISE .. END IF`, raising `message` under `code`.

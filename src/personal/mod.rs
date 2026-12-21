@@ -99,10 +99,11 @@
 //!
 //! An `Inventory` lists a program's entities, generates the database layer
 //! its declarations compile into, frozen as a migration, and calls it:
-//! `export` and `erase` gather and erase one person's data, each under a
-//! check that the database's layer is the inventory's, and `verify` reads
-//! the database's catalogs for what the inventory cannot see. The user
-//! guide's [Personal data](crate::guide::personal_data) chapter teaches it.
+//! `export` and `erase` gather and erase one person's data, `opt_out` and
+//! `opt_in` record their choices for gated activities, each under a check
+//! that the database's layer is the inventory's, and `verify` reads the
+//! database's catalogs for what the inventory cannot see. The user guide's
+//! [Personal data](crate::guide::personal_data) chapter teaches it.
 //!
 //! pgorm supplies an inventory of the personal and classified data a
 //! program's entities and models hold, and the mechanics to act on it.
@@ -405,17 +406,17 @@ pub enum PersonalError {
         /// The name the call gave.
         subject: String,
     },
-    /// An erasure of a subject one of whose categories pseudonymises, given
-    /// no key. Nothing was sent.
+    /// A call that pseudonymises — erasing a subject or disposing of a
+    /// scope — given no key. Nothing was sent.
     // [spec:pgorm:req:personal.erase]
-    #[error(
-        "erasing the subject `{subject}` pseudonymises {}, so it is given the key: \
-         `inventory.key(&key).erase(..)`",
-        listed_names(.categories)
-    )]
+    // [spec:pgorm:req:personal.offboarding]
+    #[error("{}", key_required(.call, .subject.as_deref(), .categories))]
     KeyRequired {
-        /// The name of the subject whose erasure was refused.
-        subject: String,
+        /// The call refused, `erase` or `dispose_scope`.
+        call: &'static str,
+        /// The name of the subject whose erasure was refused, `None` for a
+        /// call not naming one subject.
+        subject: Option<String>,
         /// The categories pseudonymising, by name.
         categories: Vec<String>,
     },
@@ -425,6 +426,55 @@ pub enum PersonalError {
     KeyTooShort {
         /// How many bytes it holds, fewer than 32.
         length: usize,
+    },
+    /// A call for an activity the inventory does not declare. Nothing was
+    /// sent.
+    // [spec:pgorm:req:personal.choices]
+    #[error(
+        "the inventory holds no activity `{activity}`: its activities are those serving its \
+         tables' personal categories"
+    )]
+    UnknownActivity {
+        /// The name the call gave.
+        activity: String,
+    },
+    /// A choice for an activity whose gate is `none`, which no subject's
+    /// choice gates. Nothing was sent.
+    // [spec:pgorm:req:personal.choices]
+    #[error("the activity `{activity}` has gate `none`, so no subject's choice gates it")]
+    Ungated {
+        /// The activity's name.
+        activity: String,
+    },
+    /// A disclosure naming an activity, recipient or category not declared
+    /// for it, or naming no category. Nothing was sent.
+    // [spec:pgorm:req:personal.disclose]
+    #[error("{0}")]
+    Undeclared(String),
+    /// A scope's export or disposal called on an inventory whose context
+    /// holds no scope. Nothing was sent.
+    // [spec:pgorm:req:personal.offboarding]
+    #[error(
+        "the inventory holds no scope, so `{call}` has no customer scope to act on: declare the \
+         inventory under a scoped context"
+    )]
+    Unscoped {
+        /// The call refused, `export_scope` or `dispose_scope`.
+        call: &'static str,
+    },
+    /// A scope's export or disposal called with a context holding a scope
+    /// of the inventory under [`Every`](crate::Every), which reaches every
+    /// customer rather than one. Nothing was sent.
+    // [spec:pgorm:req:personal.offboarding]
+    #[error(
+        "`{call}` acts on one customer's scope, and the context holds `{scope}` under `Every`: \
+         give it one value of `{scope}` instead"
+    )]
+    EveryScope {
+        /// The call refused, `export_scope` or `dispose_scope`.
+        call: &'static str,
+        /// The scope held under `Every`.
+        scope: &'static str,
     },
 }
 
@@ -438,6 +488,21 @@ pub enum LayerSource {
     /// The database's catalog, which a call of the layer and
     /// [`Inventory::verify`] read.
     Database,
+}
+
+/// What [`PersonalError::KeyRequired`] says.
+fn key_required(call: &str, subject: Option<&str>, categories: &[String]) -> String {
+    let names = listed_names(categories);
+    match subject {
+        Some(subject) => format!(
+            "erasing the subject `{subject}` pseudonymises {names}, so it is given the key: \
+             `inventory.key(&key).{call}(..)`"
+        ),
+        None => format!(
+            "disposing of a scope pseudonymises {names}, so it is given the key: \
+             `inventory.key(&key).{call}(..)`"
+        ),
+    }
 }
 
 /// `names`, each quoted: `` `a` ``, `` `a` and `b` ``.
