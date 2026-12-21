@@ -12,15 +12,16 @@
 //! words. What one derive can see alone, a key missing or written in a form
 //! no declaration takes, is refused here at the key.
 
-use heck::ToSnakeCase;
+use heck::{ToSnakeCase, ToUpperCamelCase};
 use proc_macro2::{Span, TokenStream};
-use quote::{quote, quote_spanned};
+use quote::{format_ident, quote, quote_spanned};
 use syn::{
     Data, DeriveInput, Expr, ExprLit, Fields, Ident, Lit, LitStr, Path, Token, Type, UnOp,
     ext::IdentExt, meta::ParseNestedMeta, parse::ParseStream, punctuated::Punctuated,
     spanned::Spanned, token::Paren,
 };
 
+use super::scope::EntityGating;
 use super::util::{spell_type, unknown_pgorm_key};
 
 /// A `const` that refuses, with its message, when `refusal`, an expression
@@ -445,6 +446,11 @@ pub fn expand_derive_activity(input: DeriveInput) -> syn::Result<TokenStream> {
             quote!(pgorm::personal::check::purposes(#name, #count)),
         ),
     ];
+    let gate_type = match gate.to_string().as_str() {
+        "OptOut" => quote!(pgorm::personal::GateOptOut),
+        "OptIn" => quote!(pgorm::personal::GateOptIn),
+        _ => quote!(pgorm::personal::GateNone),
+    };
     Ok(quote! {
         #[automatically_derived]
         impl pgorm::personal::Activity for #ident {
@@ -453,6 +459,7 @@ pub fn expand_derive_activity(input: DeriveInput) -> syn::Result<TokenStream> {
             const AUTOMATED_DECISIONS: &'static [&'static str] = &[#( #automated ),*];
             const WHEN_RESTRICTED: pgorm::personal::WhenRestricted =
                 pgorm::personal::WhenRestricted::#when_restricted;
+            type GateType = #gate_type;
             type Recipients = #recipient_list;
 
             fn def() -> pgorm::personal::ActivityDef {
@@ -471,6 +478,8 @@ pub fn expand_derive_activity(input: DeriveInput) -> syn::Result<TokenStream> {
 
         #[automatically_derived]
         impl pgorm::ScopeContext for #ident {
+            type Activity = Self;
+
             fn held(
                 &self,
                 _scope: ::std::any::TypeId,
@@ -992,12 +1001,27 @@ pub fn expand_derive_category(input: DeriveInput, personal: bool) -> syn::Result
             None => quote!(()),
         };
         let activity_list = type_list(activities.iter());
+        let mut distinct_activities: Vec<(&Path, String)> = Vec::new();
+        for act in &activities {
+            let spelled = spell_path(act);
+            if !distinct_activities.iter().any(|(_, s)| *s == spelled) {
+                distinct_activities.push((act, spelled));
+            }
+        }
+        let serves = distinct_activities.iter().map(|(act, _)| {
+            quote! {
+                #[automatically_derived]
+                impl pgorm::personal::Serves<#act> for #ident {}
+            }
+        });
         quote! {
             #[automatically_derived]
             impl pgorm::personal::PersonalData for #ident {
                 type Activities = #activity_list;
                 type Hold = #hold;
             }
+
+            #( #serves )*
         }
     });
     Ok(quote! {
@@ -1270,6 +1294,8 @@ pub(crate) struct PersonalField {
     /// The field's name, raw prefix trimmed, which a default label names.
     pub(crate) field: String,
     pub(crate) column: String,
+    /// The `Column` enum variant for this field (`None` when `ignore`d).
+    pub(crate) variant: Option<Ident>,
     pub(crate) ty: Type,
     /// Its type, `Option` unwrapped: what a `replace` literal converts into.
     pub(crate) inner: Type,
@@ -1301,6 +1327,7 @@ pub(crate) struct PersonalContainer {
 pub(crate) struct PersonalExpansion {
     pub(crate) items: TokenStream,
     pub(crate) column_parts: Vec<TokenStream>,
+    pub(crate) gating: EntityGating,
 }
 
 const FACTS: &str = "__PGORM_PERSONAL_FACTS";
@@ -1374,6 +1401,53 @@ fn some_or_none(value: Option<TokenStream>) -> TokenStream {
     match value {
         Some(value) => quote!(::std::option::Option::Some(#value)),
         None => quote!(::std::option::Option::None),
+    }
+}
+
+/// Masked `Debug` implementation for a `Model` holding any personal or
+/// classified field: plain Rust field types are preserved while `Debug`
+/// prints `<personal>`, `<classified>`, or `<redacted>`.
+// [spec:pgorm:req:personal.mask-debug]
+fn expand_model_debug(model_ident: &Ident, fields: &[PersonalField]) -> TokenStream {
+    if !fields.iter().any(|field| field.data.is_some()) {
+        return TokenStream::new();
+    }
+    let debug_fields = fields.iter().map(|field| {
+        let name = &field.field;
+        if let Some((personal, _)) = &field.data {
+            let ty = &field.ty;
+            let mask = if *personal {
+                quote!(pgorm::pgorm_query::Mask::Personal)
+            } else {
+                quote!(pgorm::pgorm_query::Mask::Classified)
+            };
+            quote! {
+                .field(#name, &pgorm::redacted::__private::MaskedDebug(
+                    if pgorm::redacted::__private::RedactedProbe::<#ty>::IS_REDACTED {
+                        pgorm::pgorm_query::Mask::Redacted
+                    } else {
+                        #mask
+                    }
+                ))
+            }
+        } else {
+            let ident = &field.ident;
+            quote! {
+                .field(#name, &self.#ident)
+            }
+        }
+    });
+    quote! {
+        #[automatically_derived]
+        impl ::std::fmt::Debug for #model_ident {
+            fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                #[allow(unused_imports)]
+                use pgorm::redacted::__private::NotRedacted as _;
+                f.debug_struct(stringify!(#model_ident))
+                    #( #debug_fields )*
+                    .finish()
+            }
+        }
     }
 }
 
@@ -1468,62 +1542,156 @@ pub(crate) fn expand_entity_personal(
         }
     }
     let category_list = type_list(categories.iter().map(|(path, _)| *path));
+    let mut via_paths: Vec<(&Path, String)> = Vec::new();
+    fn collect_vias<'a>(link: &'a LinkSyntax, out: &mut Vec<(&'a Path, String)>) {
+        match link {
+            LinkSyntax::Via(path) => {
+                let spelled = spell_path(path);
+                if !out.iter().any(|(_, s)| *s == spelled) {
+                    out.push((path, spelled));
+                }
+            }
+            LinkSyntax::Any(links) => {
+                for l in links {
+                    collect_vias(l, out);
+                }
+            }
+            LinkSyntax::Field(_) | LinkSyntax::All(_) => {}
+        }
+    }
+    if let Some(of) = &container.of {
+        collect_vias(of, &mut via_paths);
+    }
+    for field in fields {
+        if let Some(of) = &field.of {
+            collect_vias(of, &mut via_paths);
+        }
+    }
+    let via_targets_impl = (!via_paths.is_empty()).then(|| {
+        let targets = via_paths.iter().map(|(path, _)| {
+            quote! {
+                if let ::std::option::Option::Some(target) =
+                    pgorm::personal::Probe::<#path>::VIA_TARGET.and_then(|f| f())
+                {
+                    targets.push(target);
+                }
+            }
+        });
+        quote! {
+            fn via_targets() -> ::std::vec::Vec<pgorm::personal::ViaTarget> {
+                #[allow(unused_imports)]
+                use pgorm::personal::Unprobed as _;
+                let mut targets = ::std::vec::Vec::new();
+                #( #targets )*
+                targets
+            }
+        }
+    });
     let entity_personal = quote! {
         #[automatically_derived]
         impl pgorm::personal::EntityPersonal for Entity {
             const NO_PERSONAL_DATA: bool = #no_personal_data;
             const GATED: bool = #gated;
             type Categories = #category_list;
+            #via_targets_impl
         }
     };
-    let model_debug = if fields.iter().any(|field| field.data.is_some()) {
-        let debug_fields = fields.iter().map(|field| {
-            let name = &field.field;
-            if let Some((personal, _)) = &field.data {
-                let ty = &field.ty;
-                let mask = if *personal {
-                    quote!(pgorm::pgorm_query::Mask::Personal)
-                } else {
-                    quote!(pgorm::pgorm_query::Mask::Classified)
-                };
-                quote! {
-                    .field(#name, &pgorm::redacted::__private::MaskedDebug(
-                        if pgorm::redacted::__private::RedactedProbe::<#ty>::IS_REDACTED {
-                            pgorm::pgorm_query::Mask::Redacted
-                        } else {
-                            #mask
-                        }
-                    ))
-                }
-            } else {
-                let ident = &field.ident;
-                quote! {
-                    .field(#name, &self.#ident)
-                }
-            }
-        });
+    let model_debug = expand_model_debug(model_ident, fields);
+
+    // Compile-time purpose limitation traits (`PurposeAllowed` and `ColumnPurpose`).
+    // [spec:pgorm:req:personal.purpose]
+    let personal_non_ignored: Vec<(&PersonalField, &Ident, &Path)> = fields
+        .iter()
+        .filter_map(|field| {
+            let variant = field.variant.as_ref()?;
+            let (true, cat) = field.data.as_ref()? else {
+                return None;
+            };
+            Some((field, variant, cat))
+        })
+        .collect();
+    let purpose_items = if personal_non_ignored.is_empty() {
         quote! {
             #[automatically_derived]
-            impl ::std::fmt::Debug for #model_ident {
-                fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-                    #[allow(unused_imports)]
-                    use pgorm::redacted::__private::NotRedacted as _;
-                    f.debug_struct(stringify!(#model_ident))
-                        #( #debug_fields )*
-                        .finish()
-                }
-            }
+            impl<Act: ?Sized> pgorm::personal::PurposeAllowed<Act> for Entity {}
+
+            #[automatically_derived]
+            impl<const COLUMN: usize, Act: ?Sized> pgorm::personal::ColumnPurpose<COLUMN, Act> for Entity {}
         }
     } else {
-        TokenStream::new()
+        let mut field_traits = TokenStream::new();
+        let mut model_bounds: Vec<TokenStream> = Vec::new();
+        let mut col_impls = TokenStream::new();
+        for field in fields {
+            let Some(variant) = &field.variant else {
+                continue;
+            };
+            if let Some((true, cat)) = &field.data {
+                let trait_name =
+                    format_ident!("__PgormPurposeField{}", field.field.to_upper_camel_case());
+                let field_label = format!("{model}.{}", field.field);
+                let message = format!(
+                    "`{field_label}`, personal in `{{C}}`, does not serve the activity `{{A}}`"
+                );
+                let label = "`{C}` does not serve `{A}`";
+                let note = "read only the fields whose categories serve `{A}`, through a \
+                            `PartialModel`, or run under an activity serving `{C}`";
+                field_traits.extend(quote! {
+                    #[doc(hidden)]
+                    #[diagnostic::on_unimplemented(message = #message, label = #label, note = #note)]
+                    pub trait #trait_name<C: ?Sized, A: ?Sized> {}
+
+                    #[automatically_derived]
+                    #[diagnostic::do_not_recommend]
+                    impl<C: ?Sized, A: ?Sized> #trait_name<C, A> for Entity
+                    where
+                        C: pgorm::personal::Serves<A>,
+                    {}
+                });
+                model_bounds.push(quote!(Entity: #trait_name<#cat, Act>));
+                col_impls.extend(quote! {
+                    #[automatically_derived]
+                    impl<Act: ?Sized> pgorm::personal::ColumnPurpose<{ Column::#variant as usize }, Act> for Entity
+                    where
+                        Entity: #trait_name<#cat, Act>,
+                    {}
+                });
+            } else {
+                col_impls.extend(quote! {
+                    #[automatically_derived]
+                    impl<Act: ?Sized> pgorm::personal::ColumnPurpose<{ Column::#variant as usize }, Act> for Entity {}
+                });
+            }
+        }
+        quote! {
+            #field_traits
+
+            #[automatically_derived]
+            impl<Act: ?Sized> pgorm::personal::PurposeAllowed<Act> for Entity
+            where
+                #( #model_bounds ),*
+            {}
+
+            #col_impls
+        }
+    };
+
+    let gating = if gated {
+        EntityGating::Explicit
+    } else if !categories.is_empty() {
+        EntityGating::FromCategories
+    } else {
+        EntityGating::None
     };
     if !declares {
         return PersonalExpansion {
             items: quote! {
                 #entity_personal
                 #model_debug
+                #purpose_items
             },
             column_parts,
+            gating,
         };
     }
     let columns = fields.iter().map(|field| {
@@ -1596,6 +1764,7 @@ pub(crate) fn expand_entity_personal(
         items: quote! {
             #entity_personal
             #model_debug
+            #purpose_items
 
             #[doc(hidden)]
             const #facts: pgorm::personal::check::TableFacts<'static> = {
@@ -1612,5 +1781,6 @@ pub(crate) fn expand_entity_personal(
             #( #checks )*
         },
         column_parts,
+        gating,
     }
 }

@@ -1,0 +1,303 @@
+error[E0277]: the inventory's context `Member` holds `CompanyId` and `UserId`, so each of its calls is given a context holding them
+  --> tests/personal-fail/restriction.rs:13:17
+   |
+13 |     drop(member.restrict(db, &ada));
+   |                 ^^^^^^^^ this call takes no context
+   |
+   = help: the trait `pgorm::tests_cfg::scoped::_::HoldsScopes` is not implemented for `()`
+   = note: call the `_for` form, given a context first: `inventory.export_for(&db, &cx, &subject)`, `inventory.erase_for(&db, &cx, &subject)`
+help: the trait `HoldsNoScope<T>` is conditionally implemented for `pgorm::tests_cfg::scoped::Member`
+  --> src/tests_cfg/scoped.rs
+   |
+   | #[derive(Clone, Copy, Debug, ScopeContext)]
+   |                              ^^^^^^^^^^^^ unsatisfied requirement introduced here: `(): pgorm::tests_cfg::scoped::_::HoldsScopes`
+   = note: required for `pgorm::tests_cfg::scoped::Member` to implement `HoldsNoScope`
+note: required by a bound in `personal::inventory::calls::<impl Inventory<R, Cx>>::restrict`
+  --> src/personal/inventory/calls.rs
+   |
+   | impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
+...
+   |     pub async fn restrict<C, S>(&self, conn: &C, subject: &S) -> Result<ChoiceReport, Error>
+...
+   |         Cx: HoldsNoScope,
+   |             ^^^^^^^^^^^^ required by this bound in `personal::inventory::calls::<impl Inventory<R, Cx>>::restrict`
+   = note: this error originates in the derive macro `ScopeContext` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the inventory's context `Member` holds `CompanyId` and `UserId`, so each of its calls is given a context holding them
+  --> tests/personal-fail/restriction.rs:13:5
+   |
+13 |     drop(member.restrict(db, &ada));
+   |     ^^^^ this call takes no context
+   |
+   = help: the trait `pgorm::tests_cfg::scoped::_::HoldsScopes` is not implemented for `()`
+   = note: call the `_for` form, given a context first: `inventory.export_for(&db, &cx, &subject)`, `inventory.erase_for(&db, &cx, &subject)`
+help: the trait `HoldsNoScope<T>` is conditionally implemented for `pgorm::tests_cfg::scoped::Member`
+  --> src/tests_cfg/scoped.rs
+   |
+   | #[derive(Clone, Copy, Debug, ScopeContext)]
+   |                              ^^^^^^^^^^^^ unsatisfied requirement introduced here: `(): pgorm::tests_cfg::scoped::_::HoldsScopes`
+   = note: required for `pgorm::tests_cfg::scoped::Member` to implement `HoldsNoScope`
+note: required by a bound in `personal::inventory::calls::<impl Inventory<R, Cx>>::restrict`
+  --> src/personal/inventory/calls.rs
+   |
+   | impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
+...
+   |     pub async fn restrict<C, S>(&self, conn: &C, subject: &S) -> Result<ChoiceReport, Error>
+...
+   |         Cx: HoldsNoScope,
+   |             ^^^^^^^^^^^^ required by this bound in `personal::inventory::calls::<impl Inventory<R, Cx>>::restrict`
+   = note: this error originates in the derive macro `ScopeContext` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the inventory's context `pgorm::tests_cfg::scoped::CompanyId` holds a scope, so each of its calls is given a context holding it
+  --> tests/personal-fail/restriction.rs:14:18
+   |
+14 |     drop(company.unrestrict(db, &ada));
+   |                  ^^^^^^^^^^ this call takes no context
+   |
+   = help: the trait `HoldsNoScope` is not implemented for `pgorm::tests_cfg::scoped::CompanyId`
+   = note: call the `_for` form, given a context first: `inventory.export_for(&db, &cx, &subject)`, `inventory.erase_for(&db, &cx, &subject)`
+help: the trait `HoldsNoScope<T>` is implemented for `NoContext`
+  --> src/entity/scope.rs
+   |
+   | impl<T: ?Sized> HoldsNoScope<T> for NoContext {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `personal::inventory::calls::<impl Inventory<R, Cx>>::unrestrict`
+  --> src/personal/inventory/calls.rs
+   |
+   | impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
+...
+   |     pub async fn unrestrict<C, S>(&self, conn: &C, subject: &S) -> Result<ChoiceReport, Error>
+...
+   |         Cx: HoldsNoScope,
+   |             ^^^^^^^^^^^^ required by this bound in `personal::inventory::calls::<impl Inventory<R, Cx>>::unrestrict`
+
+error[E0277]: the inventory's context `pgorm::tests_cfg::scoped::CompanyId` holds a scope, so each of its calls is given a context holding it
+  --> tests/personal-fail/restriction.rs:14:5
+   |
+14 |     drop(company.unrestrict(db, &ada));
+   |     ^^^^ this call takes no context
+   |
+   = help: the trait `HoldsNoScope` is not implemented for `pgorm::tests_cfg::scoped::CompanyId`
+   = note: call the `_for` form, given a context first: `inventory.export_for(&db, &cx, &subject)`, `inventory.erase_for(&db, &cx, &subject)`
+help: the trait `HoldsNoScope<T>` is implemented for `NoContext`
+  --> src/entity/scope.rs
+   |
+   | impl<T: ?Sized> HoldsNoScope<T> for NoContext {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `personal::inventory::calls::<impl Inventory<R, Cx>>::unrestrict`
+  --> src/personal/inventory/calls.rs
+   |
+   | impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
+...
+   |     pub async fn unrestrict<C, S>(&self, conn: &C, subject: &S) -> Result<ChoiceReport, Error>
+...
+   |         Cx: HoldsNoScope,
+   |             ^^^^^^^^^^^^ required by this bound in `personal::inventory::calls::<impl Inventory<R, Cx>>::unrestrict`
+
+error[E0277]: the inventory's context `Member` holds `CompanyId` and `UserId`, so each of its calls is given a context holding them
+  --> tests/personal-fail/restriction.rs:15:37
+   |
+15 |     drop(member.choice("v1", "ada").restrict(db, &ada));
+   |                                     ^^^^^^^^ this call takes no context
+   |
+   = help: the trait `pgorm::tests_cfg::scoped::_::HoldsScopes` is not implemented for `()`
+   = note: call the `_for` form, given a context first: `inventory.export_for(&db, &cx, &subject)`, `inventory.erase_for(&db, &cx, &subject)`
+help: the trait `HoldsNoScope<T>` is conditionally implemented for `pgorm::tests_cfg::scoped::Member`
+  --> src/tests_cfg/scoped.rs
+   |
+   | #[derive(Clone, Copy, Debug, ScopeContext)]
+   |                              ^^^^^^^^^^^^ unsatisfied requirement introduced here: `(): pgorm::tests_cfg::scoped::_::HoldsScopes`
+   = note: required for `pgorm::tests_cfg::scoped::Member` to implement `HoldsNoScope`
+note: required by a bound in `personal::inventory::calls::choice_view::<impl ChoiceView<'_, R, Cx>>::restrict`
+  --> src/personal/inventory/calls/choice_view.rs
+   |
+   | impl<R: Regimes, Cx: ScopeContext> ChoiceView<'_, R, Cx> {
+...
+   |     pub async fn restrict<C, S>(&self, conn: &C, subject: &S) -> Result<ChoiceReport, Error>
+...
+   |         Cx: HoldsNoScope,
+   |             ^^^^^^^^^^^^ required by this bound in `personal::inventory::calls::choice_view::<impl ChoiceView<'_, R, Cx>>::restrict`
+   = note: this error originates in the derive macro `ScopeContext` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the inventory's context `Member` holds `CompanyId` and `UserId`, so each of its calls is given a context holding them
+  --> tests/personal-fail/restriction.rs:15:5
+   |
+15 |     drop(member.choice("v1", "ada").restrict(db, &ada));
+   |     ^^^^ this call takes no context
+   |
+   = help: the trait `pgorm::tests_cfg::scoped::_::HoldsScopes` is not implemented for `()`
+   = note: call the `_for` form, given a context first: `inventory.export_for(&db, &cx, &subject)`, `inventory.erase_for(&db, &cx, &subject)`
+help: the trait `HoldsNoScope<T>` is conditionally implemented for `pgorm::tests_cfg::scoped::Member`
+  --> src/tests_cfg/scoped.rs
+   |
+   | #[derive(Clone, Copy, Debug, ScopeContext)]
+   |                              ^^^^^^^^^^^^ unsatisfied requirement introduced here: `(): pgorm::tests_cfg::scoped::_::HoldsScopes`
+   = note: required for `pgorm::tests_cfg::scoped::Member` to implement `HoldsNoScope`
+note: required by a bound in `personal::inventory::calls::choice_view::<impl ChoiceView<'_, R, Cx>>::restrict`
+  --> src/personal/inventory/calls/choice_view.rs
+   |
+   | impl<R: Regimes, Cx: ScopeContext> ChoiceView<'_, R, Cx> {
+...
+   |     pub async fn restrict<C, S>(&self, conn: &C, subject: &S) -> Result<ChoiceReport, Error>
+...
+   |         Cx: HoldsNoScope,
+   |             ^^^^^^^^^^^^ required by this bound in `personal::inventory::calls::choice_view::<impl ChoiceView<'_, R, Cx>>::restrict`
+   = note: this error originates in the derive macro `ScopeContext` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `pgorm::tests_cfg::scoped::CompanyId` does not hold every scope of `pgorm::tests_cfg::scoped::Member`, the inventory's context
+  --> tests/personal-fail/restriction.rs:16:17
+   |
+16 |     drop(member.unrestrict_for(db, &CompanyId(7), &ada));
+   |                 ^^^^^^^^^^^^^^ a call under an inventory whose context is `pgorm::tests_cfg::scoped::Member` takes a context holding each of its scopes
+   |
+   = help: the trait `CoveredBy<pgorm::tests_cfg::scoped::CompanyId>` is not implemented for `pgorm::tests_cfg::scoped::Member`
+   = note: give the `_for` call a context holding each scope of `pgorm::tests_cfg::scoped::Member`, one value or every value of each
+help: the trait `CoveredBy<C>` is implemented for `NoContext`
+  --> src/entity/scope.rs
+   |
+   | impl<C: ?Sized> CoveredBy<C> for NoContext {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `personal::inventory::calls::<impl Inventory<R, Cx>>::unrestrict_for`
+  --> src/personal/inventory/calls.rs
+   |
+   | impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
+...
+   |     pub async fn unrestrict_for<C, X, S>(
+...
+   |         Cx: CoveredBy<X>,
+   |             ^^^^^^^^^^^^ required by this bound in `personal::inventory::calls::<impl Inventory<R, Cx>>::unrestrict_for`
+
+error[E0277]: `pgorm::tests_cfg::scoped::CompanyId` does not hold every scope of `pgorm::tests_cfg::scoped::Member`, the inventory's context
+  --> tests/personal-fail/restriction.rs:16:5
+   |
+16 |     drop(member.unrestrict_for(db, &CompanyId(7), &ada));
+   |     ^^^^ a call under an inventory whose context is `pgorm::tests_cfg::scoped::Member` takes a context holding each of its scopes
+   |
+   = help: the trait `CoveredBy<pgorm::tests_cfg::scoped::CompanyId>` is not implemented for `pgorm::tests_cfg::scoped::Member`
+   = note: give the `_for` call a context holding each scope of `pgorm::tests_cfg::scoped::Member`, one value or every value of each
+help: the trait `CoveredBy<C>` is implemented for `NoContext`
+  --> src/entity/scope.rs
+   |
+   | impl<C: ?Sized> CoveredBy<C> for NoContext {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `personal::inventory::calls::<impl Inventory<R, Cx>>::unrestrict_for`
+  --> src/personal/inventory/calls.rs
+   |
+   | impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
+...
+   |     pub async fn unrestrict_for<C, X, S>(
+...
+   |         Cx: CoveredBy<X>,
+   |             ^^^^^^^^^^^^ required by this bound in `personal::inventory::calls::<impl Inventory<R, Cx>>::unrestrict_for`
+
+error[E0277]: `ReadOnlyConnection` may only read, so it cannot run this write
+  --> tests/personal-fail/restriction.rs:17:25
+   |
+17 |     drop(plain.restrict(ro, &ada));
+   |                -------- ^^ this writes, which needs a `ConnectionMut`
+   |                |
+   |                required by a bound introduced by this call
+   |
+   = help: the trait `ConnectionMut` is not implemented for `ReadOnlyConnection`
+   = note: a `DatabaseConnection` or `DatabaseTransaction`, and the metrics wrappers around them, may write; a `ReadOnlyConnection`, a `ReadOnlyTransaction`, a connection's `read_only()`, and code generic over `Connection` may only read
+   = help: the following other types implement trait `ConnectionMut`:
+             &DatabaseConnection
+             &mut C
+             DatabaseConnection
+             DatabaseRef<'_, M>
+             DatabaseTransaction<'_>
+             HookConnection<'_>
+             pgorm::metric::InstrumentedConnection<M, C>
+             pgorm::metric::InstrumentedTransaction<'_, M, T>
+note: required by a bound in `personal::inventory::calls::<impl Inventory<R, Cx>>::restrict`
+  --> src/personal/inventory/calls.rs
+   |
+   | impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
+...
+   |     pub async fn restrict<C, S>(&self, conn: &C, subject: &S) -> Result<ChoiceReport, Error>
+   |     where
+   |         C: ConnectionMut,
+   |            ^^^^^^^^^^^^^ required by this bound in `personal::inventory::calls::<impl Inventory<R, Cx>>::restrict`
+
+error[E0277]: `ReadOnlyConnection` may only read, so it cannot run this write
+  --> tests/personal-fail/restriction.rs:17:5
+   |
+17 |     drop(plain.restrict(ro, &ada));
+   |     ^^^^ this writes, which needs a `ConnectionMut`
+   |
+   = help: the trait `ConnectionMut` is not implemented for `ReadOnlyConnection`
+   = note: a `DatabaseConnection` or `DatabaseTransaction`, and the metrics wrappers around them, may write; a `ReadOnlyConnection`, a `ReadOnlyTransaction`, a connection's `read_only()`, and code generic over `Connection` may only read
+   = help: the following other types implement trait `ConnectionMut`:
+             &DatabaseConnection
+             &mut C
+             DatabaseConnection
+             DatabaseRef<'_, M>
+             DatabaseTransaction<'_>
+             HookConnection<'_>
+             pgorm::metric::InstrumentedConnection<M, C>
+             pgorm::metric::InstrumentedTransaction<'_, M, T>
+note: required by a bound in `personal::inventory::calls::<impl Inventory<R, Cx>>::restrict`
+  --> src/personal/inventory/calls.rs
+   |
+   | impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
+...
+   |     pub async fn restrict<C, S>(&self, conn: &C, subject: &S) -> Result<ChoiceReport, Error>
+   |     where
+   |         C: ConnectionMut,
+   |            ^^^^^^^^^^^^^ required by this bound in `personal::inventory::calls::<impl Inventory<R, Cx>>::restrict`
+
+error[E0277]: `ReadOnlyConnection` may only read, so it cannot run this write
+  --> tests/personal-fail/restriction.rs:18:27
+   |
+18 |     drop(plain.unrestrict(ro, &ada));
+   |                ---------- ^^ this writes, which needs a `ConnectionMut`
+   |                |
+   |                required by a bound introduced by this call
+   |
+   = help: the trait `ConnectionMut` is not implemented for `ReadOnlyConnection`
+   = note: a `DatabaseConnection` or `DatabaseTransaction`, and the metrics wrappers around them, may write; a `ReadOnlyConnection`, a `ReadOnlyTransaction`, a connection's `read_only()`, and code generic over `Connection` may only read
+   = help: the following other types implement trait `ConnectionMut`:
+             &DatabaseConnection
+             &mut C
+             DatabaseConnection
+             DatabaseRef<'_, M>
+             DatabaseTransaction<'_>
+             HookConnection<'_>
+             pgorm::metric::InstrumentedConnection<M, C>
+             pgorm::metric::InstrumentedTransaction<'_, M, T>
+note: required by a bound in `personal::inventory::calls::<impl Inventory<R, Cx>>::unrestrict`
+  --> src/personal/inventory/calls.rs
+   |
+   | impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
+...
+   |     pub async fn unrestrict<C, S>(&self, conn: &C, subject: &S) -> Result<ChoiceReport, Error>
+   |     where
+   |         C: ConnectionMut,
+   |            ^^^^^^^^^^^^^ required by this bound in `personal::inventory::calls::<impl Inventory<R, Cx>>::unrestrict`
+
+error[E0277]: `ReadOnlyConnection` may only read, so it cannot run this write
+  --> tests/personal-fail/restriction.rs:18:5
+   |
+18 |     drop(plain.unrestrict(ro, &ada));
+   |     ^^^^ this writes, which needs a `ConnectionMut`
+   |
+   = help: the trait `ConnectionMut` is not implemented for `ReadOnlyConnection`
+   = note: a `DatabaseConnection` or `DatabaseTransaction`, and the metrics wrappers around them, may write; a `ReadOnlyConnection`, a `ReadOnlyTransaction`, a connection's `read_only()`, and code generic over `Connection` may only read
+   = help: the following other types implement trait `ConnectionMut`:
+             &DatabaseConnection
+             &mut C
+             DatabaseConnection
+             DatabaseRef<'_, M>
+             DatabaseTransaction<'_>
+             HookConnection<'_>
+             pgorm::metric::InstrumentedConnection<M, C>
+             pgorm::metric::InstrumentedTransaction<'_, M, T>
+note: required by a bound in `personal::inventory::calls::<impl Inventory<R, Cx>>::unrestrict`
+  --> src/personal/inventory/calls.rs
+   |
+   | impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
+...
+   |     pub async fn unrestrict<C, S>(&self, conn: &C, subject: &S) -> Result<ChoiceReport, Error>
+   |     where
+   |         C: ConnectionMut,
+   |            ^^^^^^^^^^^^^ required by this bound in `personal::inventory::calls::<impl Inventory<R, Cx>>::unrestrict`

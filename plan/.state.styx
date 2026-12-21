@@ -3854,6 +3854,22 @@ impl_evidence (
         {id pgorm:req:personal.disclose, version 0}
         {id pgorm:req:personal.recipients, version 0}
     )}
+    {id personal-data.gates, covered_rules (
+        pgorm:req:personal.gated
+        pgorm:req:personal.purpose
+        pgorm:req:personal.restriction
+        pgorm:sem:personal.derived-consent
+    ), covered_claims (
+        {impl_name main, rule pgorm:req:personal.gated}
+        {impl_name main, rule pgorm:req:personal.purpose}
+        {impl_name main, rule pgorm:req:personal.restriction}
+        {impl_name main, rule pgorm:sem:personal.derived-consent}
+    ), rule_versions_seen (
+        {id pgorm:req:personal.gated, version 0}
+        {id pgorm:req:personal.purpose, version 0}
+        {id pgorm:req:personal.restriction, version 0}
+        {id pgorm:sem:personal.derived-consent, version 0}
+    )}
     {id personal-data.inventory, covered_rules (
         pgorm:def:personal.inventory
         pgorm:req:personal.completeness

@@ -196,5 +196,11 @@ pub use sources::{Named, named_runtime};
 pub use sources::{SelectableSource, SelectedSources, SourceList};
 pub use window::{Over, by, over, sort_by};
 
+pub(crate) use adapter::Piece;
+
+pub(crate) fn assembled_expr<'brand>(pieces: Vec<Piece>) -> Expr<'brand> {
+    expr::branded(adapter::assembled(pieces, None))
+}
+
 #[cfg(test)]
 mod tests;

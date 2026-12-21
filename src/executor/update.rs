@@ -1,3 +1,4 @@
+use crate::personal::PurposeAllowed;
 use crate::{
     ActiveModel, Column, ConnectionMut, Entity, IntoActiveModel, Iterable, QueryFilter,
     SelectModel, SelectorRaw, UpdateMany, UpdateOne, error::*,
@@ -8,7 +9,7 @@ use pgorm_query::{Query, UpdateStatement};
 use super::ValueHolder;
 
 // [spec:pgorm:req:read-only.writes]    every update terminal takes a connection that may write
-impl<A> UpdateOne<A>
+impl<A, Act: ?Sized> UpdateOne<A, Act>
 where
     A: ActiveModel,
 {
@@ -25,12 +26,14 @@ where
     /// [`Error::NothingToSet`](crate::Error::NothingToSet) instead.
     // [spec:pgorm:sem:exec.crud.update+8]
     // [spec:pgorm:req:exec.crud.exec-vocabulary+2]
+    // [spec:pgorm:req:personal.purpose]
     pub async fn exec_returning_model<C>(
         mut self,
         db: &C,
     ) -> Result<<A::Entity as Entity>::Model, Error>
     where
         <A::Entity as Entity>::Model: IntoActiveModel<A>,
+        A::Entity: PurposeAllowed<Act>,
         C: ConnectionMut,
     {
         self.refusal()?;
@@ -57,7 +60,7 @@ where
     }
 }
 
-impl<E> UpdateMany<E>
+impl<E, Act: ?Sized> UpdateMany<E, Act>
 where
     E: Entity,
 {
@@ -108,9 +111,11 @@ where
     /// whether the statement was sent.
     // [spec:pgorm:sem:exec.crud.update+8]
     // [spec:pgorm:req:exec.crud.exec-vocabulary+2]
+    // [spec:pgorm:req:personal.purpose]
     #[doc(alias = "exec_with_returning")]
     pub async fn exec_returning_models<C>(mut self, db: &C) -> Result<Vec<E::Model>, Error>
     where
+        E: PurposeAllowed<Act>,
         C: ConnectionMut,
     {
         self.refusal()?;

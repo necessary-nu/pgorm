@@ -41,6 +41,8 @@ const OPERATOR: Operator = Operator {
 struct Unheld;
 
 impl ScopeContext for Unheld {
+    type Activity = pgorm::personal::NoActivity;
+
     fn held(&self, _scope: TypeId) -> Option<Held<'_, dyn Any>> {
         None
     }

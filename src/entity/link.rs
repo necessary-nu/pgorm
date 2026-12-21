@@ -1,5 +1,7 @@
 use crate::query::join::{Joined, join_side};
-use crate::{Entity, NoContext, Related, RelationDef, ScopeContext, ScopedIn, Select};
+use crate::{
+    DynScopeContext, Entity, NoContext, Related, RelationDef, ScopeContext, ScopedIn, Select,
+};
 use pgorm_query::{IntoName, JoinType, SqlName};
 use std::{
     fmt::{self, Debug},
@@ -116,7 +118,7 @@ pub trait Linked {
     /// rows' scopes in the `WHERE`, and each hop's table's under its alias in
     /// that hop's `ON`.
     // [spec:pgorm:sem:scope.join]
-    fn find_linked_for<Cx>(&self, cx: &Cx) -> Select<Self::ToEntity>
+    fn find_linked_for<Cx>(&self, cx: &Cx) -> Select<Self::ToEntity, Cx::Activity>
     where
         Cx: ScopeContext,
         Self::ToEntity: ScopedIn<Cx>,
@@ -129,11 +131,11 @@ pub trait Linked {
 /// `select` joined to each relation of a link, walked backwards from its
 /// target, each hop under the alias its position gives it and scoped by `cx`.
 // [spec:pgorm:req:entity.relation.linked+5]
-fn walk<E: Entity>(
-    mut select: Select<E>,
-    cx: Option<&dyn ScopeContext>,
+fn walk<E: Entity, Act: ?Sized>(
+    mut select: Select<E, Act>,
+    cx: Option<&dyn DynScopeContext>,
     link: Vec<RelationDef>,
-) -> Select<E> {
+) -> Select<E, Act> {
     for (i, mut rel) in link.into_iter().rev().enumerate() {
         if i > 0 {
             rel.to_tbl = rel.to_tbl.alias(LinkedAlias::hop(i - 1));

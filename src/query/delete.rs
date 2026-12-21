@@ -1,5 +1,6 @@
 use crate::entity::entity_table;
 use crate::entity::{hold_statement, scope_condition};
+use crate::personal::gate::PurposeCheck;
 use crate::{
     ActiveModel, ActiveValue, Column, Entity, Error, IntoActiveModel, Iterable, NoContext,
     PrimaryKeyToColumn, QueryFilter, ScopeContext, ScopeError, ScopedIn, Statement,
@@ -20,6 +21,8 @@ where
 {
     pub(crate) query: DeleteStatement,
     pub(crate) model: A,
+    /// Purpose-limitation checks collected from the entity under its activity.
+    pub(crate) purpose: PurposeCheck,
 }
 
 /// Perform a delete operation on multiple models
@@ -33,6 +36,8 @@ where
     /// What a context that does not hold a scope of `E` was refused with,
     /// held until the statement would run.
     pub(crate) refused: Option<ScopeError>,
+    /// Purpose-limitation checks collected from every entity under an activity.
+    pub(crate) purpose: PurposeCheck,
 }
 
 // [spec:pgorm:sem:query.build.delete+5]
@@ -100,6 +105,8 @@ impl Delete {
     /// deletes nothing.
     // [spec:pgorm:sem:query.build.delete+5]
     // [spec:pgorm:sem:scope.write]
+    // [spec:pgorm:req:personal.gated]
+    // [spec:pgorm:req:personal.purpose]
     pub fn one_for<Cx, E, A, M>(cx: &Cx, model: M) -> Result<DeleteOne<A>, Error>
     where
         Cx: ScopeContext,
@@ -108,6 +115,7 @@ impl Delete {
         M: IntoActiveModel<A>,
     {
         let mut one = Self::one_unscoped(E::default(), model)?;
+        one.purpose.record_entity::<E>(cx, None);
         if let Some(condition) = scope_condition::<E>(cx)? {
             one.query.cond_where(condition);
         }
@@ -160,6 +168,7 @@ impl Delete {
                 .from_table(entity_table(&entity))
                 .to_owned(),
             model: model.into_active_model(),
+            purpose: PurposeCheck::none(),
         };
         myself.prepare_filters()
     }
@@ -189,13 +198,15 @@ impl Delete {
     /// ANDed into the `WHERE`, so only rows they hold are deleted.
     // [spec:pgorm:sem:query.build.delete+5]
     // [spec:pgorm:sem:scope.write]
+    // [spec:pgorm:req:personal.gated]
+    // [spec:pgorm:req:personal.purpose]
     pub fn many_for<Cx, E>(cx: &Cx, entity: E) -> DeleteMany<E>
     where
         Cx: ScopeContext,
         E: Entity + ScopedIn<Cx>,
     {
         let mut many = Self::many_unscoped(&entity);
-        hold_statement::<E>(cx, &mut many.query, &mut many.refused);
+        hold_statement::<E>(cx, &mut many.query, &mut many.refused, &mut many.purpose);
         many
     }
 
@@ -209,6 +220,7 @@ impl Delete {
                 .to_owned(),
             entity: PhantomData,
             refused: None,
+            purpose: PurposeCheck::none(),
         }
     }
 }
@@ -229,6 +241,15 @@ where
             }
         }
         Ok(self)
+    }
+
+    // [spec:pgorm:req:personal.purpose]
+    pub(crate) fn refusal(&self) -> Result<(), Error> {
+        if !self.purpose.is_empty() {
+            let (stmt, _) = self.query.build();
+            self.purpose.check_sql(&stmt).map_err(Error::Scope)?;
+        }
+        Ok(())
     }
 }
 
@@ -298,13 +319,19 @@ where
     E: Entity,
 {
     /// What every execution path asks before sending anything: a context
-    /// refused for its scopes.
+    /// refused for its scopes or gate, and any personal column outside the
+    /// activity's categories.
     // [spec:pgorm:req:scope.refusals+1]
+    // [spec:pgorm:req:personal.purpose]
     pub(crate) fn refusal(&self) -> Result<(), Error> {
-        match &self.refused {
-            Some(refused) => Err(Error::Scope(refused.clone())),
-            None => Ok(()),
+        if let Some(refused) = &self.refused {
+            return Err(Error::Scope(refused.clone()));
         }
+        if !self.purpose.is_empty() {
+            let (stmt, _) = self.query.build();
+            self.purpose.check_sql(&stmt).map_err(Error::Scope)?;
+        }
+        Ok(())
     }
 
     /// Add a relation to the statement's `USING` clause, so the `QueryFilter`
@@ -369,13 +396,15 @@ where
     /// );
     /// ```
     // [spec:pgorm:sem:scope.from-using]
+    // [spec:pgorm:req:personal.gated]
+    // [spec:pgorm:req:personal.purpose]
     pub fn using_for<Cx, R>(mut self, cx: &Cx, entity: R) -> Self
     where
         Cx: ScopeContext,
         R: ScopedIn<Cx>,
     {
         self.query.using(entity_table(&entity));
-        hold_statement::<R>(cx, &mut self.query, &mut self.refused);
+        hold_statement::<R>(cx, &mut self.query, &mut self.refused, &mut self.purpose);
         self
     }
 }

@@ -462,7 +462,7 @@ fn an_activity_is_a_context_holding_itself() -> Result<(), String> {
             holds_a_scope: privacy::Teaching.held(TypeId::of::<i64>()).is_some(),
             held: [
                 statements_under::<message::Entity, _>(&privacy::Teaching),
-                statements_under::<message::Entity, _>(&pgorm::NoContext),
+                statements_under::<invoice::Entity, _>(&pgorm::NoContext),
             ],
         }
     }

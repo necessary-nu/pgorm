@@ -41,7 +41,7 @@ pub mod declared {
     pub struct Mailer;
 
     /// Taking, baking and delivering orders.
-    #[derive(Activity)]
+    #[derive(Clone, Copy, Debug, Activity)]
     #[pgorm(
         purposes = ["taking, baking and delivering orders"],
         recipients = (Hosting,),
@@ -51,7 +51,7 @@ pub mod declared {
     pub struct Orders;
 
     /// The monthly newsletter, sent only to those who asked for it.
-    #[derive(Activity)]
+    #[derive(Clone, Copy, Debug, Activity)]
     #[pgorm(
         purposes = ["sending the monthly newsletter"],
         recipients = (Hosting, Mailer),
@@ -62,7 +62,7 @@ pub mod declared {
 
     /// Answering messages customers send to a bakery, performed as a
     /// processor on each bakery's behalf.
-    #[derive(Activity)]
+    #[derive(Clone, Copy, Debug, Activity)]
     #[pgorm(
         label = "Bakery messaging",
         purposes = ["answering messages customers send to a bakery"],
@@ -327,10 +327,13 @@ pub async fn seed<C: ConnectionMut>(db: &C) -> Result<(), Error> {
         name: set(Some(name.to_owned())),
         email: set(Some(email.to_owned())),
     };
-    Insert::many([
-        customer(1, "Kim", "kim@example.com"),
-        customer(2, "Lee", "lee@example.com"),
-    ])
+    Insert::many_for(
+        &declared::Orders,
+        [
+            customer(1, "Kim", "kim@example.com"),
+            customer(2, "Lee", "lee@example.com"),
+        ],
+    )
     .exec(db)
     .await?;
     Insert::one(gift::ActiveModel {

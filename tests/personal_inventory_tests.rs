@@ -1175,6 +1175,8 @@ mod colliding_scopes {
     pub struct DuplicateScope;
 
     impl ScopeContext for DuplicateScope {
+        type Activity = pgorm::personal::NoActivity;
+
         fn held(&self, _: TypeId) -> Option<Held<'_, dyn Any>> {
             None
         }

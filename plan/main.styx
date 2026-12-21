@@ -24233,6 +24233,13 @@ children (
                         kind @decision
                         text "supersedes personal-data.opt-outs: 2026-12-19, operator: \"In the first build, why are you so lazy?\" Opt-outs move into the core and the first build's chain. They are specified as activity gates with a choice history (personal-data.choices) and gated, purpose-limited statements with restriction (personal-data.gates)."
                     }
+
+                    {
+                        at 2026-12-21T18:06:09.527194Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
                 )
             }
 

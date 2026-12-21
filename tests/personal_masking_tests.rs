@@ -632,7 +632,7 @@ fn values_statements_predicates_and_pseudonym_key_masking() -> Result<(), String
         key_unmasked_bytes: Option<Vec<u8>>,
     }
 
-    fn capture_predicates(queries: Vec<Select<Entity>>) -> Vec<PredicateView> {
+    fn capture_predicates(queries: Vec<Select<Entity, privacy::Accounts>>) -> Vec<PredicateView> {
         queries
             .into_iter()
             .map(|query| {
@@ -714,16 +714,19 @@ fn values_statements_predicates_and_pseudonym_key_masking() -> Result<(), String
             ),
         ];
 
-        let insert = Insert::one(ActiveModel {
-            id: set(privacy::MemberId(1)),
-            tenant_id: set(10),
-            label: set("regular"),
-            full_name: set(Some(NAME.to_owned())),
-            email: set(Some(EMAIL.to_owned())),
-            api_token: set(Some(TOKEN.to_owned())),
-            national_id: set(Some(Redacted::new(NAT_ID.to_owned()))),
-            backup_id: set(None),
-        });
+        let insert = Insert::one_for(
+            &privacy::Accounts,
+            ActiveModel {
+                id: set(privacy::MemberId(1)),
+                tenant_id: set(10),
+                label: set("regular"),
+                full_name: set(Some(NAME.to_owned())),
+                email: set(Some(EMAIL.to_owned())),
+                api_token: set(Some(TOKEN.to_owned())),
+                national_id: set(Some(Redacted::new(NAT_ID.to_owned()))),
+                backup_id: set(None),
+            },
+        );
         let insert_inline = insert.as_query().to_string();
         let insert_dbg = format!("{insert:?}");
         let (insert_sql, insert_values) = insert.build();
@@ -731,17 +734,20 @@ fn values_statements_predicates_and_pseudonym_key_masking() -> Result<(), String
         let insert_injected =
             inject_parameters(&insert_sql, insert_values.0.clone()).expect("injects");
 
-        let update_one = Update::one(ActiveModel {
-            id: set(privacy::MemberId(1)),
-            email: set(Some(EMAIL.to_owned())),
-            api_token: set(Some(TOKEN.to_owned())),
-            ..Default::default()
-        })
+        let update_one = Update::one_for(
+            &privacy::Accounts,
+            ActiveModel {
+                id: set(privacy::MemberId(1)),
+                email: set(Some(EMAIL.to_owned())),
+                api_token: set(Some(TOKEN.to_owned())),
+                ..Default::default()
+            },
+        )
         .expect("pk is set");
         let u1_inline = update_one.as_query().to_string();
         let (_, u1_values) = update_one.build();
 
-        let update_many = Update::many(Entity)
+        let update_many = Update::many_for(&privacy::Accounts, Entity)
             .col_expr(Column::Email, Expr::val(EMAIL).into())
             .col_expr(Column::ApiToken, Expr::val(TOKEN).into())
             .filter(Column::FullName.eq(NAME));
@@ -749,29 +755,32 @@ fn values_statements_predicates_and_pseudonym_key_masking() -> Result<(), String
         let (_, um_values) = update_many.build();
 
         let personal_predicates = capture_predicates(vec![
-            Entity::find().filter(Column::Email.eq(EMAIL)),
-            Entity::find().filter(Column::Email.ne(EMAIL)),
-            Entity::find().filter(Column::Email.is_in([EMAIL, "other@example.com"])),
-            Entity::find().filter(Column::Email.is_not_in([EMAIL])),
-            Entity::find().filter(Column::Email.eq_any([EMAIL, "other@example.com"])),
-            Entity::find().filter(Column::Email.ne_all([EMAIL])),
-            Entity::find().filter(Column::Email.between(EMAIL, "zzz@example.com")),
-            Entity::find().filter(Column::Email.is_distinct_from(EMAIL)),
-            Entity::find().filter(Column::Email.like(EMAIL)),
-            Entity::find().filter(Column::Email.not_like(EMAIL)),
-            Entity::find().filter(Column::Email.starts_with(EMAIL)),
-            Entity::find().filter(Column::Email.ends_with(EMAIL)),
-            Entity::find().filter(Column::Email.contains(EMAIL)),
+            Entity::find_for(&privacy::Accounts).filter(Column::Email.eq(EMAIL)),
+            Entity::find_for(&privacy::Accounts).filter(Column::Email.ne(EMAIL)),
+            Entity::find_for(&privacy::Accounts)
+                .filter(Column::Email.is_in([EMAIL, "other@example.com"])),
+            Entity::find_for(&privacy::Accounts).filter(Column::Email.is_not_in([EMAIL])),
+            Entity::find_for(&privacy::Accounts)
+                .filter(Column::Email.eq_any([EMAIL, "other@example.com"])),
+            Entity::find_for(&privacy::Accounts).filter(Column::Email.ne_all([EMAIL])),
+            Entity::find_for(&privacy::Accounts)
+                .filter(Column::Email.between(EMAIL, "zzz@example.com")),
+            Entity::find_for(&privacy::Accounts).filter(Column::Email.is_distinct_from(EMAIL)),
+            Entity::find_for(&privacy::Accounts).filter(Column::Email.like(EMAIL)),
+            Entity::find_for(&privacy::Accounts).filter(Column::Email.not_like(EMAIL)),
+            Entity::find_for(&privacy::Accounts).filter(Column::Email.starts_with(EMAIL)),
+            Entity::find_for(&privacy::Accounts).filter(Column::Email.ends_with(EMAIL)),
+            Entity::find_for(&privacy::Accounts).filter(Column::Email.contains(EMAIL)),
         ]);
         let classified_predicates = capture_predicates(vec![
-            Entity::find().filter(Column::ApiToken.eq(TOKEN)),
-            Entity::find().filter(Column::ApiToken.is_in([TOKEN])),
-            Entity::find().filter(Column::ApiToken.starts_with(TOKEN)),
+            Entity::find_for(&privacy::Accounts).filter(Column::ApiToken.eq(TOKEN)),
+            Entity::find_for(&privacy::Accounts).filter(Column::ApiToken.is_in([TOKEN])),
+            Entity::find_for(&privacy::Accounts).filter(Column::ApiToken.starts_with(TOKEN)),
         ]);
         let redacted_predicates = capture_predicates(vec![
-            Entity::find().filter(Column::NationalId.eq(NAT_ID)),
-            Entity::find().filter(Column::NationalId.is_in([NAT_ID])),
-            Entity::find().filter(Column::NationalId.starts_with(NAT_ID)),
+            Entity::find_for(&privacy::Accounts).filter(Column::NationalId.eq(NAT_ID)),
+            Entity::find_for(&privacy::Accounts).filter(Column::NationalId.is_in([NAT_ID])),
+            Entity::find_for(&privacy::Accounts).filter(Column::NationalId.starts_with(NAT_ID)),
         ]);
 
         let key = PseudonymKey::new(RAW_KEY).expect("32 bytes");
@@ -1063,6 +1072,14 @@ async fn live_masking_errors_and_logs() -> Result<(), String> {
             )
             .await?;
 
+            let inventory: Inventory = Inventory::new()
+                .entity::<member::Entity>()
+                .functions(FunctionSecurity::Invoker)
+                .evidence(Period::Years(3), HoldDef::new("consent_records"))
+                .build()?;
+            db.batch_execute(inventory.migration_file("m1").text())
+                .await?;
+
             let row1 = member::ActiveModel {
                 id: set(privacy::MemberId(1)),
                 tenant_id: set(10),
@@ -1073,7 +1090,7 @@ async fn live_masking_errors_and_logs() -> Result<(), String> {
                 national_id: set(Some(Redacted::new(ALICE_NAT_ID.to_owned()))),
                 backup_id: set(Some(Redacted::new(ALICE_BACKUP.to_owned()))),
             }
-            .insert(&db)
+            .insert_for(&privacy::Accounts, &db)
             .await?;
             let inserted = (
                 row1.email.clone(),
@@ -1081,21 +1098,22 @@ async fn live_masking_errors_and_logs() -> Result<(), String> {
                 row1.national_id.as_ref().map(|r| r.expose().clone()),
             );
 
-            let found = member::Entity::find()
+            let found = member::Entity::find_for(&privacy::Accounts)
                 .filter(member::Column::Email.eq(ALICE_EMAIL))
                 .filter(member::Column::ApiToken.eq(ALICE_TOKEN))
                 .filter(member::Column::NationalId.eq(ALICE_NAT_ID))
                 .one(&db)
                 .await?;
-            let by_prefix = member::Entity::find()
+            let by_prefix = member::Entity::find_for(&privacy::Accounts)
                 .filter(member::Column::Email.starts_with("alice.lind"))
                 .all(&db)
                 .await?;
 
-            let partial = member::Entity::find_by_id(privacy::MemberId(1))
-                .into_partial_model::<MemberEmailPartial>()
-                .one(&db)
-                .await?;
+            let partial =
+                member::Entity::find_by_id_for(&privacy::Accounts, privacy::MemberId(1))
+                    .into_partial_model::<MemberEmailPartial>()
+                    .one(&db)
+                    .await?;
             let partial_debug = format!("{partial:?}");
 
             let raw_row = MemberEmailRaw::find_by_statement(
@@ -1105,12 +1123,13 @@ async fn live_masking_errors_and_logs() -> Result<(), String> {
             .one(&db)
             .await?;
 
-            let tuple_email: (Option<String>,) = member::Entity::find_by_id(privacy::MemberId(1))
-                .select_only()
-                .column(member::Column::Email)
-                .into_tuple()
-                .one(&db)
-                .await?;
+            let tuple_email: (Option<String>,) =
+                member::Entity::find_by_id_for(&privacy::Accounts, privacy::MemberId(1))
+                    .select_only()
+                    .column(member::Column::Email)
+                    .into_tuple()
+                    .one(&db)
+                    .await?;
 
             let dup_email_err = capture_error(
                 "unique personal email",
@@ -1124,7 +1143,7 @@ async fn live_masking_errors_and_logs() -> Result<(), String> {
                     national_id: set(None),
                     backup_id: set(None),
                 }
-                .insert(&db)
+                .insert_for(&privacy::Accounts, &db)
                 .await
                 .expect_err("duplicate personal email"),
             );
@@ -1141,7 +1160,7 @@ async fn live_masking_errors_and_logs() -> Result<(), String> {
                     national_id: set(None),
                     backup_id: set(None),
                 }
-                .insert(&db)
+                .insert_for(&privacy::Accounts, &db)
                 .await
                 .expect_err("duplicate classified token"),
             );
@@ -1158,7 +1177,7 @@ async fn live_masking_errors_and_logs() -> Result<(), String> {
                     national_id: set(Some(Redacted::new(ALICE_NAT_ID.to_owned()))),
                     backup_id: set(None),
                 }
-                .insert(&db)
+                .insert_for(&privacy::Accounts, &db)
                 .await
                 .expect_err("duplicate composed national_id"),
             );
@@ -1175,11 +1194,11 @@ async fn live_masking_errors_and_logs() -> Result<(), String> {
                 national_id: set(None),
                 backup_id: set(None),
             }
-            .insert(&db)
+            .insert_for(&privacy::Accounts, &db)
             .await?;
             let comp_err = capture_error(
                 "composite unique (no personal param)",
-                &Update::many(member::Entity)
+                &Update::many_for(&privacy::Accounts, member::Entity)
                     .col_expr(member::Column::TenantId, Expr::val(10_i32).into())
                     .filter(member::Column::Id.eq(row2.id))
                     .exec(&db)
@@ -1189,7 +1208,7 @@ async fn live_masking_errors_and_logs() -> Result<(), String> {
 
             let check_err = capture_error(
                 "check violation",
-                &Update::many(member::Entity)
+                &Update::many_for(&privacy::Accounts, member::Entity)
                     .col_expr(member::Column::TenantId, Expr::val(-1_i32).into())
                     .filter(member::Column::Id.eq(row1.id))
                     .exec(&db)
@@ -1199,7 +1218,7 @@ async fn live_masking_errors_and_logs() -> Result<(), String> {
 
             let not_null_err = capture_error(
                 "not-null violation",
-                &Update::many(member::Entity)
+                &Update::many_for(&privacy::Accounts, member::Entity)
                     .col_expr(
                         member::Column::Label,
                         Expr::val(Option::<String>::None).into(),
@@ -1233,14 +1252,6 @@ async fn live_masking_errors_and_logs() -> Result<(), String> {
                     .await
                     .expect_err("invalid uuid classified"),
             );
-
-            let inventory: Inventory = Inventory::new()
-                .entity::<member::Entity>()
-                .functions(FunctionSecurity::Invoker)
-                .evidence(Period::Years(3), HoldDef::new("consent_records"))
-                .build()?;
-            db.batch_execute(inventory.migration_file("m1").text())
-                .await?;
 
             let choice = inventory
                 .choice("v2", AGENT_BY)

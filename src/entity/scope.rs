@@ -2,12 +2,16 @@
 //! `company_id = $me.company`, which no statement on the table may be built
 //! without.
 
-use crate::entity::column_def::{compared_column, compared_value};
+mod conditions;
+pub use conditions::{ScopeConditions, ScopeFill};
+
+use crate::personal::NoActivity;
+use crate::personal::gate::{EntityGate, PurposeCheck, gate_condition_of, scope_parameter};
 use crate::pipeline::{Binder, Expr as PipelineExpr};
-use crate::{ActiveModel, ActiveValue, Column, Entity, EntityName, StaticName, Value};
+use crate::{Column, Entity, EntityName, Value};
 use pgorm_query::{
-    AliasName, Condition, ConditionalStatement, Expr, Expression, FromItem, IntoFromItem, Name,
-    NamedTable, TableName, TableSample,
+    AliasName, Condition, ConditionalStatement, FromItem, IntoFromItem, Name, NamedTable,
+    TableName, TableSample,
 };
 use std::any::{Any, TypeId};
 use std::fmt;
@@ -21,7 +25,15 @@ use std::marker::PhantomData;
 /// `company::Entity::find_for(&CompanyId(7))` reads company 7's row, the
 /// company entity being scoped by `CompanyId` alone.
 // [spec:pgorm:def:scope.declare+1]
-pub trait Scope: Clone + 'static {}
+pub trait Scope: Clone + 'static {
+    /// This scope's value as a [`Value`], where the type converts into one
+    /// (every column scope does), or `None` for a hand-written scope carrying
+    /// no single column value.
+    #[doc(hidden)]
+    fn as_value(&self) -> Option<Value> {
+        None
+    }
+}
 
 /// How a [`ScopeContext`] holds one scope: one value, which a statement under
 /// it is held to, or every value, an [`Every`], which holds it to none.
@@ -62,6 +74,12 @@ impl<S: ?Sized> fmt::Debug for Held<'_, S> {
 /// takes none.
 // [spec:pgorm:def:scope.context]
 pub trait ScopeContext {
+    /// The processing activity this context holds at the type level, or
+    /// [`NoActivity`] when it holds none.
+    // [spec:pgorm:req:personal.gated]
+    // [spec:pgorm:req:personal.purpose]
+    type Activity: ?Sized + 'static;
+
     /// How this context holds the scope whose [`TypeId`] is `scope`, or
     /// `None` when it does not hold it.
     fn held(&self, scope: TypeId) -> Option<Held<'_, dyn Any>>;
@@ -72,6 +90,14 @@ pub trait ScopeContext {
     // [spec:pgorm:def:personal.activity]
     fn activity(&self) -> Option<crate::personal::ActivityDef> {
         None
+    }
+
+    /// The scope values this context holds, as `(parameter_name, Option<Value>)`
+    /// where `None` stands for [`Every`]: what a statement's gate reads a
+    /// subject's choices under.
+    // [spec:pgorm:req:personal.gated]
+    fn scope_values(&self) -> Vec<(String, Option<Value>)> {
+        vec![]
     }
 
     /// The scopes a context of this type holds, each once, in the order its
@@ -86,6 +112,29 @@ pub trait ScopeContext {
         Self: Sized,
     {
         Vec::new()
+    }
+}
+
+/// Object-safe dynamic view over any [`ScopeContext`], used internally by
+/// statement builders, gates, and inventory calls.
+#[doc(hidden)]
+pub trait DynScopeContext {
+    fn dyn_held(&self, scope: TypeId) -> Option<Held<'_, dyn Any>>;
+    fn dyn_activity(&self) -> Option<crate::personal::ActivityDef>;
+    fn dyn_scope_values(&self) -> Vec<(String, Option<Value>)>;
+}
+
+impl<T: ScopeContext + ?Sized> DynScopeContext for T {
+    fn dyn_held(&self, scope: TypeId) -> Option<Held<'_, dyn Any>> {
+        ScopeContext::held(self, scope)
+    }
+
+    fn dyn_activity(&self) -> Option<crate::personal::ActivityDef> {
+        ScopeContext::activity(self)
+    }
+
+    fn dyn_scope_values(&self) -> Vec<(String, Option<Value>)> {
+        ScopeContext::scope_values(self)
     }
 }
 
@@ -127,13 +176,11 @@ impl ScopeId {
 pub struct TableScope {
     scope: ScopeId,
     column: Option<String>,
-    #[cfg(feature = "with-json")]
     value: Option<ScopeValue>,
 }
 
 /// How a column scope's value, as a context holds it, becomes the [`Value`]
 /// its column holds: `None` where the value is not of the scope.
-#[cfg(feature = "with-json")]
 pub(crate) type ScopeValue = fn(&dyn Any) -> Option<Value>;
 
 impl fmt::Debug for TableScope {
@@ -159,7 +206,6 @@ impl TableScope {
         Self {
             scope: ScopeId::of::<S>(),
             column: Some(column.into()),
-            #[cfg(feature = "with-json")]
             value: Some(|held| held.downcast_ref::<S>().map(|value| value.clone().into())),
         }
     }
@@ -169,15 +215,13 @@ impl TableScope {
         Self {
             scope: ScopeId::of::<S>(),
             column: None,
-            #[cfg(feature = "with-json")]
             value: None,
         }
     }
 
     /// How a context's value of a column scope becomes the value its
-    /// column holds, which an inventory's call binds.
+    /// column holds, which an inventory's call and a `via` gate bind.
     // [spec:pgorm:req:personal.calls-for]
-    #[cfg(feature = "with-json")]
     pub(crate) fn value(&self) -> Option<ScopeValue> {
         self.value
     }
@@ -202,8 +246,17 @@ pub trait Provides<S: Scope>: ScopeContext {}
 
 // [spec:pgorm:def:scope.context]
 impl<S: Scope> ScopeContext for S {
+    type Activity = NoActivity;
+
     fn held(&self, scope: TypeId) -> Option<Held<'_, dyn Any>> {
         (scope == TypeId::of::<S>()).then_some(Held::One(self as &dyn Any))
+    }
+
+    fn scope_values(&self) -> Vec<(String, Option<Value>)> {
+        match self.as_value() {
+            Some(val) => vec![(scope_parameter(scope_name::<S>()), Some(val))],
+            None => Vec::new(),
+        }
     }
 
     fn held_scopes() -> Vec<ScopeId> {
@@ -272,8 +325,14 @@ impl<S> fmt::Debug for Every<S> {
 
 // [spec:pgorm:def:scope.every]
 impl<S: Scope> ScopeContext for Every<S> {
+    type Activity = NoActivity;
+
     fn held(&self, scope: TypeId) -> Option<Held<'_, dyn Any>> {
         (scope == TypeId::of::<S>()).then_some(Held::Every)
+    }
+
+    fn scope_values(&self) -> Vec<(String, Option<Value>)> {
+        vec![(scope_parameter(scope_name::<S>()), None)]
     }
 
     fn held_scopes() -> Vec<ScopeId> {
@@ -293,6 +352,8 @@ impl<S: Scope> Provides<S> for Every<S> {}
 pub struct NoContext;
 
 impl ScopeContext for NoContext {
+    type Activity = NoActivity;
+
     fn held(&self, _scope: TypeId) -> Option<Held<'_, dyn Any>> {
         None
     }
@@ -341,17 +402,32 @@ pub trait HoldsNoScope<T: ?Sized = ()> {}
 // [spec:pgorm:req:personal.calls-for]
 impl<T: ?Sized> HoldsNoScope<T> for NoContext {}
 
+/// Marker for [`ScopedIn`] on an ordinary statement, checking both scopes
+/// and personal-data gates.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StatementContext;
+
+/// Marker for [`ScopedIn`] when adding an entity to an
+/// [`Inventory`](crate::personal::Inventory), checking scopes alone since
+/// inventory operations are not statements under an activity.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct InventoryContext;
+
 /// An entity whose statements may be built under the context `Cx`: every
-/// entity under every context holding the scopes it declares, and an
-/// unscoped one under any. The `Entity` derive implements it, through a trait
-/// of the entity's own whose message names the entity and its scopes when a
-/// context does not hold them.
+/// entity under every context holding the scopes it declares (and an activity
+/// when the entity is gated), and an unscoped, ungated one under any. The
+/// `Entity` derive implements it, through traits of the entity's own whose
+/// messages name the entity and its scopes or gate when a context does not
+/// satisfy them.
 ///
 /// The plain statement forms bound their entity by `ScopedIn<NoContext>`, so
-/// they are a scoped entity's compile errors, and each `_for` form by
-/// `ScopedIn<Cx>` for the context it is given.
+/// they are a scoped or gated entity's compile errors, and each `_for` form
+/// by `ScopedIn<Cx>` for the context it is given.
 // [spec:pgorm:req:scope.compile+1]
-pub trait ScopedIn<Cx: ScopeContext + ?Sized>: Entity {}
+// [spec:pgorm:req:personal.gated]
+pub trait ScopedIn<Cx: ScopeContext + ?Sized, Mode = StatementContext>: Entity {}
 
 /// What [`UpdateMany::from`](crate::UpdateMany::from) and
 /// [`DeleteMany::using`](crate::DeleteMany::using) add to a statement with no
@@ -402,7 +478,7 @@ pub trait EntityScopes {
     /// Fill `row`'s scope columns from `cx`, or refuse a row that names a
     /// value `cx` does not hold, for an insert under `cx`.
     fn fill_scopes(
-        cx: &dyn ScopeContext,
+        cx: &dyn DynScopeContext,
         row: &mut <Self as Entity>::ActiveModel,
     ) -> Result<(), ScopeError>
     where
@@ -429,15 +505,18 @@ pub struct Scopes {
     /// [`TableShape`](crate::TableShape) of the entity carries.
     // [spec:pgorm:def:personal.inventory]
     pub(crate) declared: fn() -> Vec<TableScope>,
+    /// The entity's personal-data gate and purpose metadata, populated on
+    /// relation sides (`Scopes::relation_side::<E>()`).
+    pub(crate) gate: Option<fn() -> Option<EntityGate>>,
 }
 
 /// How a context's values become the condition on a row read under a name.
-type ScopeCondition = fn(&dyn ScopeContext, Name) -> Result<Option<Condition>, ScopeError>;
+type ScopeCondition = fn(&dyn DynScopeContext, Name) -> Result<Option<Condition>, ScopeError>;
 
 /// How a context's values become a pipeline's filter on rows read under a
 /// name, each value bound through the pipeline's binder.
 type PipedScope = for<'brand> fn(
-    &dyn ScopeContext,
+    &dyn DynScopeContext,
     String,
     &mut Binder<'brand>,
 ) -> Result<Option<PipelineExpr<'brand>>, ScopeError>;
@@ -466,7 +545,95 @@ impl Scopes {
             condition,
             piped,
             declared,
+            gate: None,
         }
+    }
+
+    /// The scopes and personal-data gate metadata for one side of a
+    /// [`RelationDef`](crate::RelationDef): returns `None` only when `E`
+    /// declares neither scopes nor personal data nor `#[pgorm(gated)]`.
+    // [spec:pgorm:sem:scope.join]
+    // [spec:pgorm:req:personal.gated]
+    pub(crate) fn relation_side<E: Entity>() -> Option<Self> {
+        fn no_condition(_: &dyn DynScopeContext, _: Name) -> Result<Option<Condition>, ScopeError> {
+            Ok(None)
+        }
+        fn no_piped<'brand>(
+            _: &dyn DynScopeContext,
+            _: String,
+            _: &mut Binder<'brand>,
+        ) -> Result<Option<PipelineExpr<'brand>>, ScopeError> {
+            Ok(None)
+        }
+        let has_gate = <E as crate::personal::EntityPersonal>::GATED
+            || <E::Column as crate::Iterable>::iter().any(|col| col.def().get_personal().is_some());
+        match (E::scopes(), has_gate) {
+            (Some(mut scopes), true) => {
+                scopes.gate = Some(EntityGate::of::<E>);
+                Some(scopes)
+            }
+            (Some(scopes), false) => Some(scopes),
+            (None, true) => Some(Self {
+                names: &[],
+                condition: no_condition,
+                piped: no_piped,
+                declared: Vec::new,
+                gate: Some(EntityGate::of::<E>),
+            }),
+            (None, false) => None,
+        }
+    }
+
+    /// Evaluate both the scopes and the personal-data gate on a joined side
+    /// under `cx` (or `None` for a plain join taking no context), recording
+    /// any disallowed personal columns into `purpose`.
+    // [spec:pgorm:sem:scope.join]
+    // [spec:pgorm:req:personal.gated]
+    // [spec:pgorm:req:personal.purpose]
+    pub(crate) fn join_condition(
+        &self,
+        cx: Option<&dyn DynScopeContext>,
+        table_name: &str,
+        qualifier: Name,
+        purpose: &mut PurposeCheck,
+    ) -> Result<Option<Condition>, ScopeError> {
+        let gate = self.gate.and_then(|f| f());
+        let Some(cx) = cx else {
+            if !self.names.is_empty() {
+                return Err(ScopeError::Unscoped {
+                    table: table_name.to_owned(),
+                    scopes: self.listed(),
+                });
+            }
+            if let Some(gate) = gate
+                && gate.is_gated()
+            {
+                return Err(ScopeError::NoActivity {
+                    table: gate.table().to_owned(),
+                });
+            }
+            return Ok(None);
+        };
+        let mut combined: Option<Condition> = None;
+        if !self.names.is_empty()
+            && let Some(scope_cond) = self.condition(cx, Name::clone(&qualifier))?
+        {
+            combined = Some(scope_cond);
+        }
+        if let Some(gate) = gate {
+            let alias = {
+                let q = qualifier.to_string();
+                (q != gate.table()).then_some(q)
+            };
+            purpose.record_gate(&gate, cx, alias);
+            if let Some(gate_cond) = gate_condition_of(&gate, cx, qualifier)? {
+                combined = Some(match combined {
+                    Some(prev) => Condition::all().add(prev).add(gate_cond),
+                    None => gate_cond,
+                });
+            }
+        }
+        Ok(combined)
     }
 
     /// The scopes' names, as their types are written.
@@ -480,7 +647,7 @@ impl Scopes {
     // [spec:pgorm:sem:scope.read]
     pub(crate) fn condition(
         &self,
-        cx: &dyn ScopeContext,
+        cx: &dyn DynScopeContext,
         table: Name,
     ) -> Result<Option<Condition>, ScopeError> {
         (self.condition)(cx, table)
@@ -491,7 +658,7 @@ impl Scopes {
     // [spec:pgorm:sem:scope.read]
     pub(crate) fn piped<'brand>(
         &self,
-        cx: &dyn ScopeContext,
+        cx: &dyn DynScopeContext,
         qualifier: String,
         binder: &mut Binder<'brand>,
     ) -> Result<Option<PipelineExpr<'brand>>, ScopeError> {
@@ -617,6 +784,51 @@ pub enum ScopeError {
     /// A hand-written scope's refusal of a row, in its own words.
     #[error("{0}")]
     Refused(String),
+    /// A join into a gated table added by a form taking no context, or a
+    /// context holding no activity, which cannot hold the table to its
+    /// subjects' choices.
+    // [spec:pgorm:req:personal.gated]
+    #[error(
+        "`{table}` holds data whose processing a subject's choice gates; join it with a form \
+         taking a context that holds an activity, such as `join_for`"
+    )]
+    NoActivity {
+        /// The gated table the join reached without an activity.
+        table: String,
+    },
+    /// A statement under an activity reads or writes a personal field whose
+    /// category does not serve the activity, or reads a gated table under
+    /// an activity serving none of its categories. Nothing was sent.
+    // [spec:pgorm:req:personal.gated]
+    // [spec:pgorm:req:personal.purpose]
+    #[error("{}", purpose_message(.table, .field.as_deref(), .category.as_deref(), .activity))]
+    Purpose {
+        /// The table holding the field, or the gated table.
+        table: String,
+        /// The personal field read or written, `None` when the activity
+        /// serves none of the gated table's categories.
+        field: Option<String>,
+        /// The field's category, `None` when `field` is `None`.
+        category: Option<String>,
+        /// The activity the statement ran under.
+        activity: String,
+    },
+}
+
+fn purpose_message(
+    table: &str,
+    field: Option<&str>,
+    category: Option<&str>,
+    activity: &str,
+) -> String {
+    match (field, category) {
+        (Some(field), Some(category)) => {
+            format!(
+                "`{table}.{field}`, personal in `{category}`, does not serve the activity `{activity}`"
+            )
+        }
+        _ => format!("the activity `{activity}` serves none of `{table}`'s personal categories"),
+    }
 }
 
 /// `S`'s name as written: the last segment of its path.
@@ -628,10 +840,10 @@ pub(crate) fn scope_name<S>() -> &'static str {
 
 /// How `cx` holds `S`, refused for `E`'s table where it does not.
 pub(crate) fn held_by<'a, S: Scope, E: EntityName>(
-    cx: &'a dyn ScopeContext,
+    cx: &'a dyn DynScopeContext,
     scope: &'static str,
 ) -> Result<Held<'a, S>, ScopeError> {
-    match cx.held(TypeId::of::<S>()) {
+    match cx.dyn_held(TypeId::of::<S>()) {
         Some(Held::One(value)) => match value.downcast_ref::<S>() {
             Some(value) => Ok(Held::One(value)),
             None => Err(not_held::<E>(scope)),
@@ -648,29 +860,42 @@ fn not_held<E: EntityName>(scope: &'static str) -> ScopeError {
     }
 }
 
-/// The condition `cx`'s scopes put on a row of `E` written under `E`'s own
-/// name, or the refusal of a context that does not hold one of them.
+/// The condition `cx`'s scopes and personal-data gates put on a row of `E`
+/// written under `E`'s own name, or the refusal of a context that does not
+/// hold one of them.
 // [spec:pgorm:sem:scope.write]
+// [spec:pgorm:req:personal.gated]
 pub(crate) fn scope_condition<E: Entity>(
-    cx: &dyn ScopeContext,
+    cx: &dyn DynScopeContext,
 ) -> Result<Option<Condition>, ScopeError> {
-    match E::scopes() {
-        Some(scopes) => scopes.condition(cx, Name::new(E::default())),
-        None => Ok(None),
-    }
+    let table = Name::new(E::default());
+    let scope_cond = match E::scopes() {
+        Some(scopes) => scopes.condition(cx, Name::clone(&table))?,
+        None => None,
+    };
+    let gate_cond = crate::personal::gate::gate_condition::<E>(cx, table)?;
+    Ok(match (scope_cond, gate_cond) {
+        (Some(s), Some(g)) => Some(Condition::all().add(s).add(g)),
+        (Some(s), None) => Some(s),
+        (None, Some(g)) => Some(g),
+        (None, None) => None,
+    })
 }
 
-/// AND `cx`'s scopes on a row of `E` written under `E`'s own name into
-/// `statement`'s `WHERE`, or hold the refusal in `refused` where none is held
-/// yet, the first being the one reported: what a bulk update or delete does
-/// for its own table and for an entity its `FROM` or `USING` adds.
+/// AND `cx`'s scopes and gates on a row of `E` written under `E`'s own name
+/// into `statement`'s `WHERE`, record `E`'s disallowed personal columns into
+/// `purpose`, or hold the refusal in `refused` where none is held yet.
 // [spec:pgorm:sem:scope.write]
 // [spec:pgorm:sem:scope.from-using]
+// [spec:pgorm:req:personal.gated]
+// [spec:pgorm:req:personal.purpose]
 pub(crate) fn hold_statement<E: Entity>(
-    cx: &dyn ScopeContext,
+    cx: &dyn DynScopeContext,
     statement: &mut impl ConditionalStatement,
     refused: &mut Option<ScopeError>,
+    purpose: &mut PurposeCheck,
 ) {
+    purpose.record_entity::<E>(cx, None);
     match scope_condition::<E>(cx) {
         Ok(Some(condition)) => {
             statement.cond_where(condition);
@@ -679,153 +904,6 @@ pub(crate) fn hold_statement<E: Entity>(
         Err(refusal) => {
             refused.get_or_insert(refusal);
         }
-    }
-}
-
-/// The condition a context's scopes put on a row of `E` read under one name,
-/// gathered one scope at a time: what the `Entity` derive's condition writes.
-#[doc(hidden)]
-pub struct ScopeConditions<'a, E> {
-    cx: &'a dyn ScopeContext,
-    table: Name,
-    condition: Option<Condition>,
-    entity: PhantomData<fn() -> E>,
-}
-
-impl<E> fmt::Debug for ScopeConditions<'_, E> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ScopeConditions")
-            .field("condition", &self.condition)
-            .finish_non_exhaustive()
-    }
-}
-
-// [spec:pgorm:sem:scope.read]
-impl<'a, E: Entity> ScopeConditions<'a, E> {
-    /// No condition yet, for rows read under `table`.
-    pub fn new(cx: &'a dyn ScopeContext, table: Name) -> Self {
-        Self {
-            cx,
-            table,
-            condition: None,
-            entity: PhantomData,
-        }
-    }
-
-    fn and(mut self, condition: Condition) -> Self {
-        self.condition = Some(match self.condition.take() {
-            Some(all) => all.add(condition),
-            None => Condition::all().add(condition),
-        });
-        self
-    }
-
-    /// `column = value` for the value of `S` the context holds, compared
-    /// under the column's casts as [`Column::eq`] compares it.
-    pub fn column<S, C>(self, scope: &'static str, column: C) -> Result<Self, ScopeError>
-    where
-        S: Scope + Into<Value>,
-        C: Column,
-    {
-        match held_by::<S, E>(self.cx, scope)? {
-            Held::One(value) => {
-                let qualified = compared_column(&column, Expr::col((self.table.clone(), column)));
-                let compared = compared_value(&column, Expr::val(value.clone().into()));
-                Ok(self.and(Condition::all().add(qualified.eq(compared))))
-            }
-            Held::Every => Ok(self),
-        }
-    }
-
-    /// The condition [`ScopeOn::condition`] writes for the value of `S` the
-    /// context holds.
-    pub fn written<S: ScopeOn<E>>(self, scope: &'static str) -> Result<Self, ScopeError> {
-        match held_by::<S, E>(self.cx, scope)? {
-            Held::One(value) => {
-                let condition = value.condition(self.table.clone());
-                Ok(self.and(condition))
-            }
-            Held::Every => Ok(self),
-        }
-    }
-
-    /// The condition gathered, `None` where every scope is lifted.
-    pub fn finish(self) -> Option<Condition> {
-        self.condition
-    }
-}
-
-/// A row an insert under a context writes, its scope columns filled one scope
-/// at a time: what the `Entity` derive's fill writes.
-#[doc(hidden)]
-pub struct ScopeFill<'a, E: Entity> {
-    cx: &'a dyn ScopeContext,
-    row: &'a mut E::ActiveModel,
-}
-
-impl<E: Entity> fmt::Debug for ScopeFill<'_, E> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ScopeFill")
-            .field("row", &self.row)
-            .finish_non_exhaustive()
-    }
-}
-
-// [spec:pgorm:sem:scope.insert]
-impl<'a, E: Entity> ScopeFill<'a, E> {
-    /// Nothing filled yet.
-    pub fn new(cx: &'a dyn ScopeContext, row: &'a mut E::ActiveModel) -> Self {
-        Self { cx, row }
-    }
-
-    /// Set `column` to the value of `S` the context holds where the row
-    /// leaves it unset, and refuse a row setting it to another; under every
-    /// value of `S`, refuse a row leaving it unset.
-    pub fn column<S>(self, scope: &'static str, column: E::Column) -> Result<Self, ScopeError>
-    where
-        S: Scope + Into<Value>,
-    {
-        let table = || E::default().table_name().to_owned();
-        let name = || column.as_str().to_owned();
-        let current = self
-            .row
-            .get(column)
-            .map_err(|error| ScopeError::Refused(error.to_string()))?;
-        match (held_by::<S, E>(self.cx, scope)?, current) {
-            (Held::One(value), ActiveValue::NotSet) => {
-                self.row
-                    .set(column, value.clone().into())
-                    .map_err(|error| ScopeError::Refused(error.to_string()))?;
-            }
-            (Held::One(value), ActiveValue::Set(set) | ActiveValue::Unchanged(set)) => {
-                if set != value.clone().into() {
-                    return Err(ScopeError::Conflict {
-                        table: table(),
-                        column: name(),
-                        scope,
-                    });
-                }
-            }
-            (Held::Every, ActiveValue::NotSet) => {
-                return Err(ScopeError::Unset {
-                    table: table(),
-                    column: name(),
-                    scope,
-                });
-            }
-            (Held::Every, ActiveValue::Set(_) | ActiveValue::Unchanged(_)) => {}
-        }
-        Ok(self)
-    }
-
-    /// Fill the row through [`ScopeOn::insert`] for the value of `S` the
-    /// context holds; under every value of `S`, leave it as it is.
-    pub fn written<S: ScopeOn<E>>(self, scope: &'static str) -> Result<Self, ScopeError> {
-        match held_by::<S, E>(self.cx, scope)? {
-            Held::One(value) => value.insert(self.row)?,
-            Held::Every => {}
-        }
-        Ok(self)
     }
 }
 

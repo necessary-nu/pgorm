@@ -6,7 +6,7 @@ error[E0277]: `pgorm::tests_cfg::scoped::note::Entity` is scoped by `CompanyId` 
   |
   = help: the trait `pgorm::tests_cfg::scoped::note::NoteScopes<pgorm::tests_cfg::scoped::note::Entity>` is not implemented for `NoContext`
   = note: a statement on `pgorm::tests_cfg::scoped::note::Entity` starts from a `_for` form, given a context holding its scopes first: `pgorm::tests_cfg::scoped::note::Entity::find_for(&cx)`, `Insert::one_for(&cx, row)`, `Update::one_for(&cx, row)`
-help: the trait `ScopedIn<Cx>` is conditionally implemented for `pgorm::tests_cfg::scoped::note::Entity`
+help: the trait `ScopedIn<Cx, Mode>` is conditionally implemented for `pgorm::tests_cfg::scoped::note::Entity`
  --> src/tests_cfg/scoped.rs
   |
   |     #[derive(Clone, Debug, PartialEq, Eq, Entity)]
@@ -14,12 +14,12 @@ help: the trait `ScopedIn<Cx>` is conditionally implemented for `pgorm::tests_cf
   |                                           |
   |                                           unsatisfied requirement introduced here: `NoContext: pgorm::tests_cfg::scoped::note::NoteScopes<pgorm::tests_cfg::scoped::note::Entity>`
   |                                           unsatisfied requirement introduced here: `NoContext: pgorm::tests_cfg::scoped::note::NoteScopes<pgorm::tests_cfg::scoped::note::Entity>`
-  = note: required for `pgorm::tests_cfg::scoped::note::Entity` to implement `ScopedIn<NoContext>`
+  = note: required for `pgorm::tests_cfg::scoped::note::Entity` to implement `ScopedIn<NoContext, pgorm::InventoryContext>`
 note: required by a bound in `InventoryBuilder::<R, Cx>::entity`
  --> src/personal/inventory/mod.rs
   |
   | impl<R: Regimes, Cx: ScopeContext> InventoryBuilder<R, Cx> {
 ...
-  |     pub fn entity<E: ScopedIn<Cx>>(mut self) -> Self
-  |                      ^^^^^^^^^^^^ required by this bound in `InventoryBuilder::<R, Cx>::entity`
+  |     pub fn entity<E: ScopedIn<Cx, crate::InventoryContext>>(mut self) -> Self
+  |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `InventoryBuilder::<R, Cx>::entity`
   = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)

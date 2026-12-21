@@ -12,7 +12,10 @@ use super::binder::Binder;
 use super::builder::{Pipeline, Source, table_source};
 use super::expr::{Expr, ExprOps, entity_column};
 use crate::entity::{default_alias, held_by};
-use crate::{Column, Entity, Held, Scope, ScopeContext, ScopeError, ScopeOn, ScopedIn};
+use crate::personal::gate::gate_piped;
+use crate::{
+    Column, DynScopeContext, Entity, Held, Scope, ScopeContext, ScopeError, ScopeOn, ScopedIn,
+};
 
 /// The table `entity` names as a source, held to no scope.
 // [spec:pgorm:sem:pipeline.qualify+5]
@@ -50,25 +53,39 @@ impl Pipeline {
     /// ```
     // [spec:pgorm:req:pipeline.surface+5]
     // [spec:pgorm:sem:scope.read]
+    // [spec:pgorm:req:personal.gated]
+    // [spec:pgorm:req:personal.purpose]
     pub fn from_for<Cx, E>(cx: &Cx, entity: E) -> Self
     where
         Cx: ScopeContext,
         E: ScopedIn<Cx>,
     {
         let mut pipeline = Self::from(entity_source(&entity));
-        let Some(scopes) = E::scopes() else {
-            return pipeline;
-        };
+        pipeline.purpose.record_entity::<E>(cx, None);
         let qualifier = SqlName::to_string(&*Name::new(E::default()));
+        if let Some(scopes) = E::scopes() {
+            match pipeline.bound(|binder| {
+                scopes
+                    .piped(cx, qualifier.clone(), binder)
+                    .map(|filter| filter.map(|expr| expr.node))
+            }) {
+                Ok(Some(node)) => {
+                    pipeline = pipeline.stage(adapter::call("filter", vec![node]));
+                }
+                Ok(None) => {}
+                Err(refusal) => {
+                    pipeline.refused.get_or_insert(refusal);
+                    return pipeline;
+                }
+            }
+        }
         match pipeline.bound(|binder| {
-            scopes
-                .piped(cx, qualifier, binder)
-                .map(|filter| filter.map(|expr| expr.node))
+            gate_piped::<E>(cx, &qualifier, binder).map(|filter| filter.map(|expr| expr.node))
         }) {
             Ok(Some(node)) => pipeline.stage(adapter::call("filter", vec![node])),
             Ok(None) => pipeline,
             Err(refusal) => {
-                pipeline.refused = Some(refusal);
+                pipeline.refused.get_or_insert(refusal);
                 pipeline
             }
         }
@@ -79,7 +96,7 @@ impl Pipeline {
 /// scope at a time: what the `Entity` derive's pipeline filter writes.
 #[doc(hidden)]
 pub struct ScopeFilters<'a, 'brand, E> {
-    cx: &'a dyn ScopeContext,
+    cx: &'a dyn DynScopeContext,
     qualifier: String,
     binder: &'a mut Binder<'brand>,
     filter: Option<Expr<'brand>>,
@@ -98,7 +115,7 @@ impl<E> fmt::Debug for ScopeFilters<'_, '_, E> {
 impl<'a, 'brand, E: Entity> ScopeFilters<'a, 'brand, E> {
     /// No filter yet, over `E` read under `qualifier`.
     pub fn new(
-        cx: &'a dyn ScopeContext,
+        cx: &'a dyn DynScopeContext,
         qualifier: String,
         binder: &'a mut Binder<'brand>,
     ) -> Self {

@@ -113,7 +113,7 @@ impl<D: Disjoint> SelectDisjoint<D> {
     /// `s0_`, then each kind with a table joined and projected under the next
     /// prefix, in declaration order.
     // [spec:pgorm:sem:disjoint.read+2]
-    pub(crate) fn of(select: Select<D::Base>) -> Self {
+    pub(crate) fn of<Act: ?Sized>(select: Select<D::Base, Act>) -> Self {
         let shape = DisjointShape::of::<D>();
         let mut query = select.query;
         query.clear_selects();

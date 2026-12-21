@@ -38,10 +38,17 @@ pub trait QuerySelect: Sized {
     fn query(&mut self) -> &mut SelectStatement;
 
     /// Hold `refusal` until the statement would run, which it then fails
-    /// with: what a join into a scoped table its context does not cover
-    /// records. The first refusal held is the one reported.
+    /// with: what a join into a scoped or gated table its context does not
+    /// cover records. The first refusal held is the one reported.
     #[doc(hidden)]
     fn refuse(&mut self, refusal: ScopeError);
+
+    /// The statement's purpose-check state, if it tracks participating tables
+    /// under an activity.
+    #[doc(hidden)]
+    fn purpose_mut(&mut self) -> Option<&mut crate::personal::PurposeCheck> {
+        None
+    }
 
     /// Move to [`QuerySelect::Projected`] once a projection expression has
     /// been written into the statement.

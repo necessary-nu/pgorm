@@ -20,7 +20,7 @@ note: required by a bound in `InventoryBuilder::<R, Cx>::entity`
    |
    | impl<R: Regimes, Cx: ScopeContext> InventoryBuilder<R, Cx> {
 ...
-   |     pub fn entity<E: ScopedIn<Cx>>(mut self) -> Self
+   |     pub fn entity<E: ScopedIn<Cx, crate::InventoryContext>>(mut self) -> Self
    |     where
    |         <E as EntityPersonal>::Categories: CategoriesUnder<R>,
    |                                            ^^^^^^^^^^^^^^^^^^ required by this bound in `InventoryBuilder::<R, Cx>::entity`
@@ -57,7 +57,7 @@ note: required by a bound in `InventoryBuilder::<R, Cx>::entity`
    |
    | impl<R: Regimes, Cx: ScopeContext> InventoryBuilder<R, Cx> {
 ...
-   |     pub fn entity<E: ScopedIn<Cx>>(mut self) -> Self
+   |     pub fn entity<E: ScopedIn<Cx, crate::InventoryContext>>(mut self) -> Self
    |     where
    |         <E as EntityPersonal>::Categories: CategoriesUnder<R>,
    |                                            ^^^^^^^^^^^^^^^^^^ required by this bound in `InventoryBuilder::<R, Cx>::entity`
@@ -91,7 +91,7 @@ note: required by a bound in `InventoryBuilder::<R, Cx>::entity`
    |
    | impl<R: Regimes, Cx: ScopeContext> InventoryBuilder<R, Cx> {
 ...
-   |     pub fn entity<E: ScopedIn<Cx>>(mut self) -> Self
+   |     pub fn entity<E: ScopedIn<Cx, crate::InventoryContext>>(mut self) -> Self
    |     where
    |         <E as EntityPersonal>::Categories: CategoriesUnder<R>,
    |                                            ^^^^^^^^^^^^^^^^^^ required by this bound in `InventoryBuilder::<R, Cx>::entity`

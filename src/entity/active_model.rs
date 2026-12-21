@@ -272,6 +272,7 @@ pub trait ActiveModel: Clone + Debug {
     /// from `cx`, after `before_save` has had the row.
     // [spec:pgorm:req:entity.active-model.persistence+4]
     // [spec:pgorm:sem:scope.insert]
+    // [spec:pgorm:req:personal.purpose]
     async fn insert_for<'a, Cx, C>(
         self,
         cx: &'a Cx,
@@ -280,7 +281,9 @@ pub trait ActiveModel: Clone + Debug {
     where
         <Self::Entity as Entity>::Model: IntoActiveModel<Self>,
         Self: ActiveModelBehavior + 'a,
-        Self::Entity: ScopedIn<Cx> + Entity<ActiveModel = Self>,
+        Self::Entity: ScopedIn<Cx>
+            + crate::personal::PurposeAllowed<Cx::Activity>
+            + Entity<ActiveModel = Self>,
         Cx: ScopeContext + Sync,
         C: ConnectionMut,
     {
@@ -357,6 +360,7 @@ pub trait ActiveModel: Clone + Debug {
     /// [`Error::ImmutableColumn`].
     // [spec:pgorm:req:entity.active-model.persistence+4]
     // [spec:pgorm:sem:scope.write]
+    // [spec:pgorm:req:personal.purpose]
     async fn update_for<'a, Cx, C>(
         self,
         cx: &'a Cx,
@@ -365,7 +369,7 @@ pub trait ActiveModel: Clone + Debug {
     where
         <Self::Entity as Entity>::Model: IntoActiveModel<Self>,
         Self: ActiveModelBehavior + 'a,
-        Self::Entity: ScopedIn<Cx>,
+        Self::Entity: ScopedIn<Cx> + crate::personal::PurposeAllowed<Cx::Activity>,
         Cx: ScopeContext + Sync,
         C: ConnectionMut,
     {

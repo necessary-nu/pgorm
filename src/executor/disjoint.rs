@@ -380,6 +380,7 @@ impl<D: Disjoint> SelectDisjoint<D> {
             selector: DisjointRow(PhantomData),
             refused: self.refused,
             masked_columns: disjoint_masked_columns(&crate::DisjointShape::of::<D>()),
+            purpose: crate::personal::gate::PurposeCheck::none(),
         })
     }
 

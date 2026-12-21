@@ -193,6 +193,37 @@ impl PartialModel {
                 quote!(let #select_ident =  pgorm::QuerySelect::column_as(#select_ident, #expr, pgorm::pgorm_query::alias(#field_name));)
             },
         });
+        // [spec:pgorm:req:personal.purpose]
+        let purpose_bounds: Vec<TokenStream> = fields
+            .iter()
+            .filter_map(|col_as| match col_as {
+                ColumnAs::Col { entity, col } => Some(quote! {
+                    #entity: pgorm::personal::ColumnPurpose<
+                        { <#entity as pgorm::Entity>::Column::#col as usize },
+                        Act,
+                    >
+                }),
+                ColumnAs::ColAlias { col, .. } => {
+                    if col.path.segments.len() >= 2 {
+                        let mut col_enum = col.path.clone();
+                        col_enum.segments.pop();
+                        col_enum.segments.pop_punct();
+                        let col_ty = syn::TypePath {
+                            attrs: Vec::new(),
+                            qself: col.qself.clone(),
+                            path: col_enum,
+                        };
+                        Some(quote! {
+                            <#col_ty as pgorm::Column>::EntityName:
+                                pgorm::personal::ColumnPurpose<{ #col as usize }, Act>
+                        })
+                    } else {
+                        None
+                    }
+                }
+                ColumnAs::Expr { .. } => None,
+            })
+            .collect();
 
         quote! {
             #[automatically_derived]
@@ -202,6 +233,12 @@ impl PartialModel {
                     #select_ident
                 }
             }
+
+            #[automatically_derived]
+            impl<Act: ?Sized> pgorm::personal::PartialModelPurpose<Act> for #ident
+            where
+                #( #purpose_bounds ),*
+            {}
         }
     }
 }

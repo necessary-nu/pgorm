@@ -17,15 +17,15 @@ error[E0277]: `pgorm::ReadOnly<'_, pgorm::DatabaseConnection>` may only read, so
              pgorm::DatabaseConnection
              pgorm::metric::InstrumentedConnection<M, C>
              pgorm::metric::InstrumentedTransaction<'_, M, T>
-note: required by a bound in `pgorm::executor::insert::<impl pgorm::Insert<A, R>>::exec`
+note: required by a bound in `pgorm::executor::insert::<impl pgorm::Insert<A, R, Act>>::exec`
   --> src/executor/insert.rs
    |
-   | impl<A, R> Insert<A, R>
+   | impl<A, R, Act: ?Sized> Insert<A, R, Act>
 ...
    |     pub async fn exec<C>(self, db: &C) -> Result<u64, Error>
    |     where
    |         C: ConnectionMut,
-   |            ^^^^^^^^^^^^^ required by this bound in `pgorm::executor::insert::<impl Insert<A, R>>::exec`
+   |            ^^^^^^^^^^^^^ required by this bound in `pgorm::executor::insert::<impl Insert<A, R, Act>>::exec`
 
 error[E0277]: `pgorm::ReadOnly<'_, pgorm::DatabaseConnection>` may only read, so it cannot run this write
   --> tests/read-only-fail/write_through_read_only_view.rs:6:5
@@ -48,15 +48,15 @@ error[E0277]: `pgorm::ReadOnly<'_, pgorm::DatabaseConnection>` may only read, so
              pgorm::DatabaseConnection
              pgorm::metric::InstrumentedConnection<M, C>
              pgorm::metric::InstrumentedTransaction<'_, M, T>
-note: required by a bound in `pgorm::executor::insert::<impl pgorm::Insert<A, R>>::exec`
+note: required by a bound in `pgorm::executor::insert::<impl pgorm::Insert<A, R, Act>>::exec`
   --> src/executor/insert.rs
    |
-   | impl<A, R> Insert<A, R>
+   | impl<A, R, Act: ?Sized> Insert<A, R, Act>
 ...
    |     pub async fn exec<C>(self, db: &C) -> Result<u64, Error>
    |     where
    |         C: ConnectionMut,
-   |            ^^^^^^^^^^^^^ required by this bound in `pgorm::executor::insert::<impl Insert<A, R>>::exec`
+   |            ^^^^^^^^^^^^^ required by this bound in `pgorm::executor::insert::<impl Insert<A, R, Act>>::exec`
 
 error[E0277]: `pgorm::ReadOnly<'_, pgorm::DatabaseConnection>` may only read, so it cannot run this write
   --> tests/read-only-fail/write_through_read_only_view.rs:11:6
@@ -75,12 +75,12 @@ error[E0277]: `pgorm::ReadOnly<'_, pgorm::DatabaseConnection>` may only read, so
              pgorm::DatabaseConnection
              pgorm::metric::InstrumentedConnection<M, C>
              pgorm::metric::InstrumentedTransaction<'_, M, T>
-note: required by a bound in `pgorm::executor::insert::<impl pgorm::Insert<A, R>>::exec`
+note: required by a bound in `pgorm::executor::insert::<impl pgorm::Insert<A, R, Act>>::exec`
   --> src/executor/insert.rs
    |
-   | impl<A, R> Insert<A, R>
+   | impl<A, R, Act: ?Sized> Insert<A, R, Act>
 ...
    |     pub async fn exec<C>(self, db: &C) -> Result<u64, Error>
    |     where
    |         C: ConnectionMut,
-   |            ^^^^^^^^^^^^^ required by this bound in `pgorm::executor::insert::<impl Insert<A, R>>::exec`
+   |            ^^^^^^^^^^^^^ required by this bound in `pgorm::executor::insert::<impl Insert<A, R, Act>>::exec`
