@@ -131,6 +131,7 @@ pub mod personal_declare_tests;
 pub mod personal_disclosures_tests;
 pub mod personal_inventory_tests;
 pub mod personal_layer_live_tests;
+pub mod personal_layer_rename_tests;
 pub mod personal_layer_tests;
 pub mod personal_regime_tests;
 pub mod personal_retention_tests;
