@@ -24235,6 +24235,22 @@ children (
                 title "Two scopes of one name from different modules are refused by the inventory's build(), or ordered by something that does not depend on the machine, so the layer's function signatures and its digest stay the same on every machine"
                 kind @fix
                 deps (personal-data.database)
+                sealed true
+                log (
+                    {
+                        at 2026-12-21T17:31:04.786006Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
+
+                    {
+                        at 2026-12-21T17:58:36.443955Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
             }
         )
         log (

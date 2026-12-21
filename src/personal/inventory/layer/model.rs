@@ -514,7 +514,7 @@ impl<'a> Table<'a> {
             let Some(column) = scope.column_name() else {
                 continue;
             };
-            let Some(index) = scopes.iter().position(|s| s.name == scope.scope().name()) else {
+            let Some(index) = scopes.iter().position(|s| s.id == scope.scope()) else {
                 continue;
             };
             if let Some(def) = self
@@ -536,7 +536,7 @@ impl<'a> Table<'a> {
 /// The parameter a scope named `name` is taken as: its name in
 /// snake_case, prefixed `scope_` where that is a name the functions or the
 /// records take already.
-fn parameter(name: &str) -> String {
+pub(in crate::personal::inventory) fn parameter(name: &str) -> String {
     let snake = pgorm_case_style::CaseStyle::SnakeCase.convert(name);
     match TAKEN.contains(&snake.as_str()) {
         true => format!("scope_{snake}"),

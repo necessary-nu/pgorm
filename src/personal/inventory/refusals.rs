@@ -352,9 +352,37 @@ impl<'a> Found<'a> {
         }
     }
 
-    /// Each table's scopes column scopes the context holds.
+    /// Each scope of the context named uniquely and with a parameter name
+    /// of its own, and each table's scopes column scopes the context holds.
     fn scopes(&mut self) {
         let mut refused = Vec::new();
+        for (index, scope) in self.context.iter().enumerate() {
+            let name = scope.name();
+            let param = super::layer::parameter(name);
+            for prior in &self.context[..index] {
+                if prior.type_id() == scope.type_id() {
+                    refused.push(format!(
+                        "the inventory's context `{}` lists `{name}` more than once: a context \
+                         holds each scope once",
+                        self.context_label
+                    ));
+                } else if prior.name() == name {
+                    refused.push(format!(
+                        "the inventory's context `{}` holds two scopes named `{name}`: the \
+                         layer's functions and catalog name each scope by its type's name",
+                        self.context_label
+                    ));
+                } else if super::layer::parameter(prior.name()) == param {
+                    refused.push(format!(
+                        "the inventory's context `{}` holds `{}` and `{name}`, which both become \
+                         the layer parameter `{param}`: each scope of a context takes a parameter \
+                         of its own",
+                        self.context_label,
+                        prior.name()
+                    ));
+                }
+            }
+        }
         for (index, shape) in self.tables.shapes.iter().enumerate() {
             let label = &self.tables.labels[index];
             for scope in shape.scopes() {

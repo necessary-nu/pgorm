@@ -31,6 +31,7 @@ use super::Inventory;
 use crate::MigrationFile;
 pub(super) use call::{Call, CallArg};
 use model::Model;
+pub(super) use model::parameter;
 use sql::{ident, literal, qualified};
 
 /// The start of the line a frozen layer's text opens with, the digest

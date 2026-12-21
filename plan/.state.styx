@@ -1853,6 +1853,7 @@ assertions (
     {id perf-drizzle, kind @complete, author "brendan@necessary.nu", at 2026-11-27T22:43:18.252169Z}
     {id personal-data.decisions-spec, kind @complete, author "brendan@necessary.nu", at 2026-12-19T13:20:50.014154Z}
     {id personal-data.regimes-spec, kind @complete, author "brendan@necessary.nu", at 2026-12-19T12:44:09.619379Z}
+    {id personal-data.scope-name-collision, kind @complete, author "brendan@necessary.nu", at 2026-12-21T17:58:36.443955Z}
     {id personal-data.spec, kind @complete, author "brendan@necessary.nu", at 2026-11-28T04:01:53.37059Z}
     {id pg-query-18, kind @complete, author "brendan@necessary.nu", at 2026-10-06T16:50:30.93194Z}
     {id pg-query-19, kind @complete, author "brendan@necessary.nu", at 2026-11-23T17:58:24.800732Z}
