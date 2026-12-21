@@ -3719,6 +3719,31 @@ impl_evidence (
         {id pgorm:req:personal.key, version 0}
         {id pgorm:req:personal.verify, version 0}
     )}
+    {id personal-data.ccpa, covered_rules (
+        pgorm:def:ccpa.activity
+        pgorm:def:ccpa.category
+        pgorm:def:ccpa.hold
+        pgorm:def:ccpa.recipient
+        pgorm:def:ccpa.regime
+        pgorm:req:ccpa.checks
+        pgorm:req:ccpa.disclosures
+    ), covered_claims (
+        {impl_name main, rule pgorm:def:ccpa.activity}
+        {impl_name main, rule pgorm:def:ccpa.category}
+        {impl_name main, rule pgorm:def:ccpa.hold}
+        {impl_name main, rule pgorm:def:ccpa.recipient}
+        {impl_name main, rule pgorm:def:ccpa.regime}
+        {impl_name main, rule pgorm:req:ccpa.checks}
+        {impl_name main, rule pgorm:req:ccpa.disclosures}
+    ), rule_versions_seen (
+        {id pgorm:def:ccpa.activity, version 0}
+        {id pgorm:def:ccpa.category, version 0}
+        {id pgorm:def:ccpa.hold, version 0}
+        {id pgorm:def:ccpa.recipient, version 0}
+        {id pgorm:def:ccpa.regime, version 0}
+        {id pgorm:req:ccpa.checks, version 0}
+        {id pgorm:req:ccpa.disclosures, version 0}
+    )}
     {id personal-data.choices, covered_rules (
         pgorm:req:personal.choices
         pgorm:req:personal.evidence

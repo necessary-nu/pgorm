@@ -3,6 +3,8 @@ members = [
   ".",
   "crates/pgorm-bindings",
   "crates/pgorm-case-style",
+  "crates/pgorm-ccpa",
+  "crates/pgorm-ccpa-derive",
   "crates/pgorm-codegen",
   "crates/pgorm-driver",
   "crates/pgorm-driver-rustls",

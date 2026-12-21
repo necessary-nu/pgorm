@@ -1,0 +1,77 @@
+error[E0080]: evaluation panicked: the activity `no_purposes` names no business or commercial purpose: CCPA asks at least one `business_purposes` or `commercial_purposes` entry
+ --> tests/compile-fail/activity_checks.rs:7:12
+  |
+7 | pub struct NoPurposes;
+  |            ^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `bad_business_purpose` names business purpose `BogusPurpose`, which is no §1798.140 business purpose: a business purpose is `Auditing`, `Security`, `Debugging`, `ShortTermTransient`, `PerformingServices`, `AdvertisingAndMarketing`, `InternalResearch` or `QualityAndSafety`
+  --> tests/compile-fail/activity_checks.rs:11:29
+   |
+11 | #[ccpa(business_purposes = [BogusPurpose], sold = false, shared = false)]
+   |                             ^^^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `missing_sold` does not say whether it sells personal information: CCPA asks `sold = true` or `false`
+  --> tests/compile-fail/activity_checks.rs:17:12
+   |
+17 | pub struct MissingSold;
+   |            ^^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `missing_shared` does not say whether it shares personal information: CCPA asks `shared = true` or `false`
+  --> tests/compile-fail/activity_checks.rs:22:12
+   |
+22 | pub struct MissingShared;
+   |            ^^^^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `ungated_sale` sells personal information and its gate is `none`: §1798.120 requires a gate of `opt_out` or `opt_in`
+  --> tests/compile-fail/activity_checks.rs:26:56
+   |
+26 | #[ccpa(commercial_purposes = ["selling leads"], sold = true, shared = false)]
+   |                                                        ^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `ungated_sharing` shares personal information and its gate is `none`: §1798.120 requires a gate of `opt_out` or `opt_in`
+  --> tests/compile-fail/activity_checks.rs:31:70
+   |
+31 | #[ccpa(commercial_purposes = ["retargeting"], sold = false, shared = true)]
+   |                                                                      ^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `ungated_sale_and_sharing` sells and shares personal information and its gate is `none`: §1798.120 requires a gate of `opt_out` or `opt_in`
+  --> tests/compile-fail/activity_checks.rs:36:55
+   |
+36 | #[ccpa(commercial_purposes = ["ad brokerage"], sold = true, shared = true)]
+   |                                                       ^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `bad_sensitive_use` declares `sensitive_use = Unlimited`, which is no CCPA sensitive use: `sensitive_use` is `Permitted`, `NotInferring` or `Beyond`
+  --> tests/compile-fail/activity_checks.rs:41:96
+   |
+41 | #[ccpa(business_purposes = [PerformingServices], sold = false, shared = false, sensitive_use = Unlimited)]
+   |                                                                                                ^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `missing_decision` does not classify its automated decision `interview ranking` in `significant_decisions`: name each core `automated_decisions` entry exactly once
+  --> tests/compile-fail/activity_checks.rs:50:49
+   |
+50 |     significant_decisions = [("resume scoring", Employment)],
+   |                                                 ^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `extra_decision` names `ghost` in `significant_decisions`, which is not in its core `automated_decisions`
+  --> tests/compile-fail/activity_checks.rs:60:40
+   |
+60 |     significant_decisions = [("ghost", Employment)],
+   |                                        ^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `duplicate_decision` names `resume scoring` more than once in `significant_decisions`: each core `automated_decisions` entry must be named exactly once
+  --> tests/compile-fail/activity_checks.rs:70:49
+   |
+70 |     significant_decisions = [("resume scoring", Employment), ("resume scoring", Housing)],
+   |                                                 ^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `bad_decision_kind` classifies automated decision `resume scoring` as `Major`, which is no CCPA significant-decision kind: use `FinancialOrLending`, `Housing`, `Education`, `Employment`, `Healthcare` or `NotSignificant`
+  --> tests/compile-fail/activity_checks.rs:80:49
+   |
+80 |     significant_decisions = [("resume scoring", Major)],
+   |                                                 ^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the activity `ungated_significant_decision` makes significant automated decision `loan approval` without `appeal` and its gate is `none`: the Agency's regulations require an `opt_out` or `opt_in` gate or a human-reviewer `appeal`
+  --> tests/compile-fail/activity_checks.rs:90:48
+   |
+90 |     significant_decisions = [("loan approval", FinancialOrLending)],
+   |                                                ^^^^^^^^^^^^^^^^^^ evaluation of `_` failed here
