@@ -392,6 +392,8 @@ const CHAPTER_NAMES: &[(&str, &[&str])] = &[
             "completeness",
             "migration_file",
             "check_frozen",
+            "anonymizer_file",
+            "check_frozen_anonymizer",
             "verify",
             "export",
             "erase",

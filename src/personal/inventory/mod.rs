@@ -40,7 +40,7 @@ pub use erasure::{
 };
 pub use exported::{ExportedField, ExportedRow, ExportedTable, Person, SubjectExport};
 pub use gap::Gap;
-pub use layer::PERSONAL_DATA_LINE;
+pub use layer::{PERSONAL_DATA_ANON_LINE, PERSONAL_DATA_LINE};
 pub use processor::{Customer, CustomerSection, ProcessorActivity, ProcessorReport};
 pub use records::{ChoiceKind, ChoiceRecord, Disclosed, DisclosureRecord, Recipients};
 pub use report::{

@@ -9,6 +9,7 @@
 //! own, so the functions a role is granted are the same under every
 //! regime.
 
+mod anonymizer;
 mod call;
 mod catalog;
 mod choices;
@@ -30,6 +31,7 @@ use sha2::{Digest, Sha256};
 use super::super::{Erase, LayerSource, PersonalError};
 use super::Inventory;
 use crate::MigrationFile;
+pub use anonymizer::PERSONAL_DATA_ANON_LINE;
 pub(super) use call::{Call, CallArg};
 use model::Model;
 pub(super) use model::parameter as scope_parameter;
@@ -104,24 +106,13 @@ impl<R, Cx> Inventory<R, Cx> {
     /// [`PersonalError::Unreadable`].
     // [spec:pgorm:req:personal.drift]
     pub fn check_frozen(&self, dir: impl AsRef<Path>) -> Result<(), PersonalError> {
-        let dir = dir.as_ref();
-        let files = MigrationFile::read_dir(dir).map_err(|error| PersonalError::Unreadable {
-            dir: dir.display().to_string(),
-            error: error.to_string(),
-        })?;
         let current = self.migration_file("current");
-        let frozen = files.iter().rev().find_map(|file| {
-            let digest = frozen_digest(file.text())?;
-            Some((file, digest))
-        });
-        match frozen {
-            Some((file, _)) if file.text() == current.text() => Ok(()),
-            frozen => Err(PersonalError::Drift {
-                from: LayerSource::File(frozen.map(|(file, _)| format!("{}.sql", file.name()))),
-                frozen: frozen.map(|(_, digest)| digest.to_owned()),
-                current: self.digest(),
-            }),
-        }
+        check_frozen_file(
+            dir.as_ref(),
+            PERSONAL_DATA_LINE,
+            current.text(),
+            self.digest(),
+        )
     }
 
     /// The text between the first line and the last, and its digest.
@@ -235,10 +226,36 @@ fn comments(model: &Model<'_>) -> Vec<String> {
     statements
 }
 
-/// The digest `text`'s first line holds, where it is the personal-data
-/// line.
-fn frozen_digest(text: &str) -> Option<&str> {
-    let rest = text.strip_prefix(PERSONAL_DATA_LINE)?;
+/// Whether the last `.sql` file in `dir` opening with `prefix` matches
+/// `current`, refusing with [`PersonalError::Drift`] or
+/// [`PersonalError::Unreadable`].
+pub(super) fn check_frozen_file(
+    dir: &Path,
+    prefix: &str,
+    current: &str,
+    digest: String,
+) -> Result<(), PersonalError> {
+    let files = MigrationFile::read_dir(dir).map_err(|error| PersonalError::Unreadable {
+        dir: dir.display().to_string(),
+        error: error.to_string(),
+    })?;
+    let frozen = files.iter().rev().find_map(|file| {
+        let digest = frozen_digest(file.text(), prefix)?;
+        Some((file, digest))
+    });
+    match frozen {
+        Some((file, _)) if file.text() == current => Ok(()),
+        frozen => Err(PersonalError::Drift {
+            from: LayerSource::File(frozen.map(|(file, _)| format!("{}.sql", file.name()))),
+            frozen: frozen.map(|(_, digest)| digest.to_owned()),
+            current: digest,
+        }),
+    }
+}
+
+/// The digest `text`'s first line holds, where it opens with `prefix`.
+fn frozen_digest<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
+    let rest = text.strip_prefix(prefix)?;
     let (digest, _) = rest.split_once('\n')?;
     let hex = digest.len() == 64
         && digest
