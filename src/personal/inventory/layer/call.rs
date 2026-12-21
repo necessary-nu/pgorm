@@ -24,11 +24,15 @@ use crate::{Error, Held, ScopeContext, ScopeError, TableColumn};
 pub(in crate::personal::inventory) struct Call<'k> {
     pub(in crate::personal::inventory) sql: String,
     pub(in crate::personal::inventory) id: Value,
+    /// Required arguments before the scopes, such as `activity` for a choice.
+    pub(in crate::personal::inventory) leading: Vec<Value>,
     /// Each scope's value, `NULL` for one the call holds every value of.
     pub(in crate::personal::inventory) scopes: Vec<Value>,
     /// The scopes the call holds every value of, by their parameters'
     /// names: `None` where the layer takes no scope.
     pub(in crate::personal::inventory) every: Option<Vec<String>>,
+    /// Trailing optional arguments after `every`, such as `statement` and `by`.
+    pub(in crate::personal::inventory) trailing: Vec<Value>,
     pub(in crate::personal::inventory) key: Option<&'k [u8]>,
 }
 
@@ -43,6 +47,23 @@ impl<R, Cx> Inventory<R, Cx> {
         function: &str,
         id: Value,
         cx: &dyn ScopeContext,
+        key: Option<&'k [u8]>,
+    ) -> Result<Call<'k>, Error> {
+        self.call_with(function, id, Vec::new(), cx, Vec::new(), key)
+    }
+
+    /// The call of `function` for the person `id` identifies, binding
+    /// `leading` arguments before the context's scopes and `trailing`
+    /// arguments after `every`.
+    // [spec:pgorm:req:personal.calls-for]
+    // [spec:pgorm:sem:personal.scoped-functions]
+    pub(in crate::personal::inventory) fn call_with<'k>(
+        &self,
+        function: &str,
+        id: Value,
+        leading: Vec<Value>,
+        cx: &dyn ScopeContext,
+        trailing: Vec<Value>,
         key: Option<&'k [u8]>,
     ) -> Result<Call<'k>, Error> {
         let model = Model::of(self);
@@ -76,7 +97,7 @@ impl<R, Cx> Inventory<R, Cx> {
                 }
             }
         }
-        let mut arguments = 1 + scopes.len();
+        let mut arguments = 1 + leading.len() + scopes.len() + trailing.len();
         if !model.scopes.is_empty() {
             arguments += 1;
         }
@@ -94,8 +115,10 @@ impl<R, Cx> Inventory<R, Cx> {
         Ok(Call {
             sql,
             id,
+            leading,
             scopes,
             every: (!model.scopes.is_empty()).then_some(every),
+            trailing,
             key,
         })
     }

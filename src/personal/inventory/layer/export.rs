@@ -200,7 +200,7 @@ pub(super) fn entries(model: &Model<'_>, table: &str, names: &str) -> String {
 }
 
 /// The call's scope values a record under `alias` holds.
-fn scopes_of(model: &Model<'_>, alias: &str) -> String {
+pub(super) fn scopes_of(model: &Model<'_>, alias: &str) -> String {
     let each: Vec<String> = model
         .scopes
         .iter()

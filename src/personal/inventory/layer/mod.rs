@@ -10,6 +10,7 @@
 
 mod call;
 mod catalog;
+mod choices;
 mod erase;
 mod export;
 mod functions;
@@ -158,6 +159,8 @@ impl<R, Cx> Inventory<R, Cx> {
                     &self.pgcrypto_schema,
                     (self.evidence.retain(), self.evidence.hold().name()),
                 ),
+                choices::opt_out(&model, subject),
+                choices::opt_in(&model, subject),
             ];
             for function in made {
                 declared.push(function.signature(layer));

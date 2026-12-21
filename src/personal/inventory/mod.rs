@@ -4,6 +4,7 @@
 //! run safely.
 
 mod calls;
+mod choices;
 mod erasure;
 mod exported;
 mod gap;
@@ -25,7 +26,8 @@ use super::{
 use crate::entity::scope_name;
 use crate::{Error, NoContext, ScopeContext, ScopeId, ScopedIn, TableShape};
 
-pub use calls::{Identifies, Keyed, PseudonymKey, SubjectValue};
+pub use calls::{ChoiceView, Identifies, IdentifiesActivity, Keyed, PseudonymKey, SubjectValue};
+pub use choices::ChoiceReport;
 pub use erasure::{
     ErasedField, ErasedTable, ErasureReport, HeldField, KeptRecords, OutsideTable, PeriodEnd,
     PseudonymisedField, SharedField,
@@ -55,6 +57,7 @@ pub enum FunctionSecurity {
 /// How long the choices and the disclosure records are kept, and the hold
 /// they are kept past a subject's erasure for.
 // [spec:pgorm:def:personal.inventory]
+// [spec:pgorm:req:personal.evidence]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Evidence {
     retain: Period,
@@ -331,6 +334,7 @@ impl<R: Regimes, Cx: ScopeContext> InventoryBuilder<R, Cx> {
     /// derived [`Hold`](super::Hold) declaring the facts of each regime of
     /// `R`. There is no default, since the records are personal data
     /// themselves, so an inventory naming none is refused.
+    // [spec:pgorm:req:personal.evidence]
     #[must_use]
     pub fn evidence(mut self, retain: Period, hold: impl IntoHoldDef<R>) -> Self {
         self.evidence = Some(Evidence {
@@ -390,6 +394,7 @@ impl<R: Regimes, Cx: ScopeContext> InventoryBuilder<R, Cx> {
     /// and no other's.
     // [spec:pgorm:req:personal.regime-checks]
     // [spec:pgorm:sem:personal.regimes-several]
+    // [spec:pgorm:req:personal.evidence]
     pub fn build(mut self) -> Result<Inventory<R, Cx>, Error> {
         let mut readers = Vec::new();
         R::each(&mut |name, reader| readers.push((name, reader)));

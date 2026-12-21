@@ -3702,6 +3702,16 @@ impl_evidence (
         {id pgorm:req:personal.key, version 0}
         {id pgorm:req:personal.verify, version 0}
     )}
+    {id personal-data.choices, covered_rules (
+        pgorm:req:personal.choices
+        pgorm:req:personal.evidence
+    ), covered_claims (
+        {impl_name main, rule pgorm:req:personal.choices}
+        {impl_name main, rule pgorm:req:personal.evidence}
+    ), rule_versions_seen (
+        {id pgorm:req:personal.choices, version 0}
+        {id pgorm:req:personal.evidence, version 0}
+    )}
     {id personal-data.component-security, covered_rules (
         pgorm:def:security.steward
         pgorm:req:security.advisories

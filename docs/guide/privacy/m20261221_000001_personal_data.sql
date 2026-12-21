@@ -1,4 +1,4 @@
--- pgorm: personal-data 2c57412c896dcd4a58cf9f4860314550a6778e8b731151592fc9b024b77dae33
+-- pgorm: personal-data 004243d38e5228a41f8e9b70fb85d33e0a5a94c734449739d648956e60d6f656
 -- the layer's schema
 CREATE SCHEMA IF NOT EXISTS "pgorm_personal";
 -- the catalog
@@ -270,6 +270,84 @@ END;
 $pgorm$;
 REVOKE ALL ON FUNCTION "pgorm_personal"."erase_customer"(bigint, bytea) FROM PUBLIC;
 COMMENT ON FUNCTION "pgorm_personal"."erase_customer"(bigint, bytea) IS 'pgorm: personal-data layer: the erasure of the subject customer';
+CREATE OR REPLACE FUNCTION "pgorm_personal"."opt_out_customer"("id" bigint, "activity" text, "statement" text DEFAULT NULL, "by" text DEFAULT NULL)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $pgorm$
+#variable_conflict use_variable
+DECLARE
+  _gate text;
+  _entry jsonb;
+BEGIN
+  IF "id" IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = '22004', MESSAGE = 'pgorm: opt_out_customer was given no subject''s identifier';
+  END IF;
+  IF "activity" IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = '22004', MESSAGE = 'pgorm: opt_out_customer was given no activity';
+  END IF;
+  SELECT a."gate" INTO _gate FROM "pgorm_personal"."activities" AS a WHERE a."name" = "activity";
+  IF _gate IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = pg_catalog.format('pgorm: opt_out_customer holds no activity %L', "activity");
+  END IF;
+  IF _gate = 'none' THEN
+    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = pg_catalog.format('pgorm: opt_out_customer''s activity %L has gate none', "activity");
+  END IF;
+  INSERT INTO "pgorm_personal"."choices_customer" AS c ("id", "activity", "kind", "statement", "by") VALUES ("id", "activity", 'opt_out', "statement", "by")
+    RETURNING pg_catalog.jsonb_build_object('seq', c."seq", 'at', c."at", 'activity', c."activity", 'kind', c."kind", 'statement', c."statement", 'by', c."by", 'scopes', pg_catalog.jsonb_build_object())
+    INTO _entry;
+  RETURN pg_catalog.jsonb_build_object(
+    'subject', pg_catalog.jsonb_build_object('name', 'customer', 'label', 'Customers', 'id', pg_catalog.to_jsonb("id")),
+    'digest', (SELECT l."digest" FROM "pgorm_personal"."layer" AS l),
+    'entry', _entry,
+    'recipients', (SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.to_jsonb(x) ORDER BY x."name"), '[]'::jsonb) FROM "pgorm_personal"."recipients" AS x WHERE x."name" IN (SELECT pg_catalog.unnest(a."recipients") FROM "pgorm_personal"."activities" AS a WHERE a."name" = "activity")),
+    'disclosures', (SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('seq', d."seq", 'at', d."at", 'recipient', d."recipient", 'activity', d."activity", 'categories', d."categories", 'source', d."source", 'authority', d."authority", 'scopes', pg_catalog.jsonb_build_object()) ORDER BY d."seq"), '[]'::jsonb) FROM "pgorm_personal"."disclosed_customer" AS d WHERE d."id" = "id" AND d."activity" = "activity" AND (TRUE))
+  );
+END;
+$pgorm$;
+REVOKE ALL ON FUNCTION "pgorm_personal"."opt_out_customer"(bigint, text, text, text) FROM PUBLIC;
+COMMENT ON FUNCTION "pgorm_personal"."opt_out_customer"(bigint, text, text, text) IS 'pgorm: personal-data layer: an opt-out of the subject customer';
+CREATE OR REPLACE FUNCTION "pgorm_personal"."opt_in_customer"("id" bigint, "activity" text, "statement" text DEFAULT NULL, "by" text DEFAULT NULL)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $pgorm$
+#variable_conflict use_variable
+DECLARE
+  _gate text;
+  _entry jsonb;
+BEGIN
+  IF "id" IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = '22004', MESSAGE = 'pgorm: opt_in_customer was given no subject''s identifier';
+  END IF;
+  IF "activity" IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = '22004', MESSAGE = 'pgorm: opt_in_customer was given no activity';
+  END IF;
+  SELECT a."gate" INTO _gate FROM "pgorm_personal"."activities" AS a WHERE a."name" = "activity";
+  IF _gate IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = pg_catalog.format('pgorm: opt_in_customer holds no activity %L', "activity");
+  END IF;
+  IF _gate = 'none' THEN
+    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = pg_catalog.format('pgorm: opt_in_customer''s activity %L has gate none', "activity");
+  END IF;
+  INSERT INTO "pgorm_personal"."choices_customer" AS c ("id", "activity", "kind", "statement", "by") VALUES ("id", "activity", 'opt_in', "statement", "by")
+    RETURNING pg_catalog.jsonb_build_object('seq', c."seq", 'at', c."at", 'activity', c."activity", 'kind', c."kind", 'statement', c."statement", 'by', c."by", 'scopes', pg_catalog.jsonb_build_object())
+    INTO _entry;
+  RETURN pg_catalog.jsonb_build_object(
+    'subject', pg_catalog.jsonb_build_object('name', 'customer', 'label', 'Customers', 'id', pg_catalog.to_jsonb("id")),
+    'digest', (SELECT l."digest" FROM "pgorm_personal"."layer" AS l),
+    'entry', _entry,
+    'recipients', (SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.to_jsonb(x) ORDER BY x."name"), '[]'::jsonb) FROM "pgorm_personal"."recipients" AS x WHERE x."name" IN (SELECT pg_catalog.unnest(a."recipients") FROM "pgorm_personal"."activities" AS a WHERE a."name" = "activity")),
+    'disclosures', (SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('seq', d."seq", 'at', d."at", 'recipient', d."recipient", 'activity', d."activity", 'categories', d."categories", 'source', d."source", 'authority', d."authority", 'scopes', pg_catalog.jsonb_build_object()) ORDER BY d."seq"), '[]'::jsonb) FROM "pgorm_personal"."disclosed_customer" AS d WHERE d."id" = "id" AND d."activity" = "activity" AND (TRUE))
+  );
+END;
+$pgorm$;
+REVOKE ALL ON FUNCTION "pgorm_personal"."opt_in_customer"(bigint, text, text, text) FROM PUBLIC;
+COMMENT ON FUNCTION "pgorm_personal"."opt_in_customer"(bigint, text, text, text) IS 'pgorm: personal-data layer: an opt-in of the subject customer';
 -- the layer's functions it does not declare
 DO $pgorm$
 DECLARE
@@ -282,11 +360,11 @@ BEGIN
         ON d.objoid = p.oid AND d.classoid = 'pg_catalog.pg_proc'::regclass AND d.objsubid = 0
       WHERE p.pronamespace = '"pgorm_personal"'::regnamespace
         AND pg_catalog.starts_with(d.description, 'pgorm: personal-data layer')
-        AND p.oid <> ALL (ARRAY['"pgorm_personal"."export_customer"(bigint)', '"pgorm_personal"."erase_customer"(bigint, bytea)']::regprocedure[]::oid[])
+        AND p.oid <> ALL (ARRAY['"pgorm_personal"."export_customer"(bigint)', '"pgorm_personal"."erase_customer"(bigint, bytea)', '"pgorm_personal"."opt_out_customer"(bigint, text, text, text)', '"pgorm_personal"."opt_in_customer"(bigint, text, text, text)']::regprocedure[]::oid[])
       ORDER BY p.oid::regprocedure::text
   LOOP
     EXECUTE pg_catalog.format('DROP FUNCTION %s', _function);
   END LOOP;
 END;
 $pgorm$;
-UPDATE "pgorm_personal"."layer" SET "digest" = '2c57412c896dcd4a58cf9f4860314550a6778e8b731151592fc9b024b77dae33';
+UPDATE "pgorm_personal"."layer" SET "digest" = '004243d38e5228a41f8e9b70fb85d33e0a5a94c734449739d648956e60d6f656';

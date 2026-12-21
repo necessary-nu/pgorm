@@ -28,6 +28,7 @@ const NO_ACTIVITY: &str = "'restrict', 'unrestrict', 'erased'";
 /// The statements creating `subject`'s records' tables and their indexes.
 // [spec:pgorm:req:personal.frozen+1]
 // [spec:pgorm:sem:personal.scoped-functions]
+// [spec:pgorm:req:personal.choices]
 pub(super) fn records(model: &Model<'_>, subject: &Subject<'_>) -> Vec<String> {
     let name = subject.def.name();
     let key = &subject.key_type;
