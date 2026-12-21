@@ -421,6 +421,9 @@ const CHAPTER_NAMES: &[(&str, &[&str])] = &[
             "SweepReport",
             "report",
             "InventoryReport",
+            "access_record",
+            "access_record_file",
+            "check_frozen_access_record",
         ],
     ),
 ];

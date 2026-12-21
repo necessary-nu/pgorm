@@ -1124,6 +1124,97 @@ assert!(serde_json::to_string(&report)?.contains("\"function_security\":\"define
 # }
 ```
 
+## The access record
+
+Only the server sees every statement touching personal or classified data,
+pgorm's and every other client's alike. pgAudit's object audit logging records
+each statement touching a relation when its audit role holds a privilege the
+statement uses, and column privileges narrow that to the statements touching
+those columns.
+
+Naming a non-login role with
+[`access_record`](crate::personal::InventoryBuilder::access_record) lets
+[`access_record_file`](crate::personal::Inventory::access_record_file) freeze
+a separate [`MigrationFile`](crate::MigrationFile) opening with
+`-- pgorm: personal-data-audit <digest>`: it grants `SELECT`, `INSERT` and
+`UPDATE` on every personal and classified column, `DELETE` on each table
+holding one, and those privileges on the layer's `choices_<subject>` and
+`disclosed_<subject>` tables, and revokes what an earlier file granted the
+role on tables or columns no longer classified.
+[`check_frozen_access_record`](crate::personal::Inventory::check_frozen_access_record)
+holds the frozen file to the declarations as `check_frozen` holds the layer.
+
+pgorm creates no role and configures no extension: the file's closing comment
+names what the server's administrator sets (`shared_preload_libraries` holding
+`pgaudit` and `CREATE EXTENSION pgaudit`, the role created `NOLOGIN` since it
+holds read grants on every classified column, `pgaudit.role` set to it by a
+superuser, and `pgaudit.log_parameter` left `off` so bound values stay out of
+the audit log, noting that object audit logging leaves `TRUNCATE` out). When
+`access_record` is configured,
+[`verify`](crate::personal::Inventory::verify) reports `pgaudit` missing,
+`pgaudit.role` unset or pointing elsewhere, the role missing or able to log
+in, and `pgaudit.log_parameter` enabled:
+
+```rust
+# #[tokio::main(flavor = "current_thread")]
+# async fn main() -> Result<(), Box<dyn std::error::Error>> {
+# let scratch = pgorm_guide_support::Scratch::privacy("personal_data_access_record").await;
+# let db = scratch.pool.get().await?;
+use pgorm::entity::prelude::*;
+use pgorm::personal::{
+    FunctionSecurity, Gap, Inventory, PERSONAL_DATA_AUDIT_LINE, Period, PersonalError,
+};
+use pgorm_guide_support::privacy::{
+    customer, declared, gift, inventory, invoice, payment_token,
+};
+
+// An inventory naming no access-record role refuses the file.
+assert_eq!(
+    inventory().access_record_file("m2_audit").unwrap_err(),
+    PersonalError::NoAccessRecord,
+);
+
+let audited: Inventory = Inventory::new()
+    .entity::<customer::Entity>()
+    .entity::<gift::Entity>()
+    .entity::<invoice::Entity>()
+    .entity::<payment_token::Entity>()
+    .functions(FunctionSecurity::Definer)
+    .evidence(Period::Years(3), declared::ConsentRecords)
+    .access_record("pgorm_audit")
+    .build()?;
+
+let file = audited.access_record_file("m20261221_000002_personal_data_audit")?;
+let digest = audited.access_record_digest().expect("configured");
+assert!(file.text().starts_with(&format!("{PERSONAL_DATA_AUDIT_LINE}{digest}\n")));
+assert!(file.text().contains(
+    "GRANT SELECT (\"name\", \"email_address\"), INSERT (\"name\", \"email_address\"), \
+     UPDATE (\"name\", \"email_address\") ON \"public\".\"customer\" TO \"pgorm_audit\";"
+));
+assert!(file.text().contains(
+    "GRANT SELECT (\"token\"), INSERT (\"token\"), UPDATE (\"token\") ON \
+     \"public\".\"payment_token\" TO \"pgorm_audit\";"
+));
+
+// Freeze into a directory and run the drift test against it.
+let dir = std::env::temp_dir().join(format!("pgorm_guide_audit_{}", std::process::id()));
+let _ = std::fs::remove_dir_all(&dir);
+std::fs::create_dir_all(&dir)?;
+file.freeze(&dir)?;
+audited.check_frozen_access_record(&dir)?;
+std::fs::remove_dir_all(&dir)?;
+
+// `verify` reports pgAudit gaps when the server lacks the extension or role.
+db.batch_execute(audited.migration_file("m1").text()).await?;
+let gaps = audited.verify(&db).await?;
+assert!(gaps.iter().any(|gap| matches!(gap, Gap::PgauditMissing { role } if role == "pgorm_audit")));
+assert!(gaps.iter().any(|gap| matches!(gap, Gap::AccessRecordRoleMissing { role } if role == "pgorm_audit")));
+# drop(db);
+# scratch.finish().await;
+# Ok(())
+# }
+```
+
 ## What stays outside pgorm
 
 pgorm supplies an inventory of the personal and classified data its entities

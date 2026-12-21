@@ -121,6 +121,7 @@ pub mod one_of_tests;
 pub mod paginator_tests;
 pub mod parallel_tests;
 pub mod partial_model_tests;
+pub mod personal_access_record_tests;
 pub mod personal_anonymizer_tests;
 pub mod personal_api_tests;
 pub mod personal_choices_tests;

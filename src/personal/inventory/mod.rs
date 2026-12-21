@@ -40,7 +40,7 @@ pub use erasure::{
 };
 pub use exported::{ExportedField, ExportedRow, ExportedTable, Person, SubjectExport};
 pub use gap::Gap;
-pub use layer::{PERSONAL_DATA_ANON_LINE, PERSONAL_DATA_LINE};
+pub use layer::{PERSONAL_DATA_ANON_LINE, PERSONAL_DATA_AUDIT_LINE, PERSONAL_DATA_LINE};
 pub use processor::{Customer, CustomerSection, ProcessorActivity, ProcessorReport};
 pub use records::{ChoiceKind, ChoiceRecord, Disclosed, DisclosureRecord, Recipients};
 pub use report::{
@@ -447,6 +447,15 @@ impl<R: Regimes, Cx: ScopeContext> InventoryBuilder<R, Cx> {
                     .to_owned(),
             ),
             Some(evidence) => found.evidence(evidence),
+        }
+        if let Some(role) = &self.access_record
+            && (role.is_empty() || role.len() > super::check::NAME_MAX || role.contains('\0'))
+        {
+            found.refuse(format!(
+                "the access record's role `{role}` names no role: a PostgreSQL role name is 1 to \
+                 {} bytes, PostgreSQL's identifier limit",
+                super::check::NAME_MAX
+            ));
         }
         found.check(self.restrictable);
         found.regime_facts(&readers);

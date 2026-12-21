@@ -1,14 +1,16 @@
 //! The database layer an inventory generates: its schema, the catalog of
 //! its declarations, the records' tables, the columns' comments, pgcrypto
-//! where it pseudonymises, and each subject's export, erase, disclosure and
-//! recipients functions, frozen into a migration file as any other
-//! generated DDL is.
+//! where it pseudonymises, and each subject's export, erase, choices,
+//! disclosure and recipients functions plus the retention sweep, frozen into
+//! a migration file as any other generated DDL is, alongside optional
+//! PostgreSQL Anonymizer and pgAudit access-record migration files.
 //!
 //! Every function is the core's: a regime gives the layer its facts as
 //! JSON and nothing else, which the catalog writes into literals of its
 //! own, so the functions a role is granted are the same under every
 //! regime.
 
+mod access_record;
 mod anonymizer;
 mod call;
 mod catalog;
@@ -31,6 +33,7 @@ use sha2::{Digest, Sha256};
 use super::super::{Erase, LayerSource, PersonalError};
 use super::Inventory;
 use crate::MigrationFile;
+pub use access_record::PERSONAL_DATA_AUDIT_LINE;
 pub use anonymizer::PERSONAL_DATA_ANON_LINE;
 pub(super) use call::{Call, CallArg};
 use model::Model;
