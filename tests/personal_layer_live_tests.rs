@@ -956,6 +956,7 @@ async fn function_security_decides_whom_a_function_reaches() -> Result<(), Strin
                 ("opt_out_student", false),
                 ("recipients_educator", false),
                 ("recipients_student", false),
+                ("sweep", false),
             ]
             .map(|(name, granted)| format!("{name} {security} {path} {granted}"))
             .to_vec()
@@ -1132,6 +1133,7 @@ async fn a_new_file_replaces_the_catalog_whole() -> Result<(), String> {
                 "opt_in_educator",
                 "opt_out_educator",
                 "recipients_educator",
+                "sweep",
             ]
             .map(str::to_owned)
             .to_vec(),

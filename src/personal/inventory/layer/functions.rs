@@ -96,6 +96,26 @@ impl Function {
         }
     }
 
+    /// The layer's retention sweep function `<layer>.sweep`, taking
+    /// `batch integer`, then one parameter per scope of the context in the
+    /// order of their names and `every text[] DEFAULT '{}'`, and finally
+    /// `key bytea DEFAULT NULL`.
+    // [spec:pgorm:sem:personal.sweep]
+    pub(super) fn of_sweep(model: &Model<'_>) -> FunctionBuilder {
+        let mut parameters = vec![("batch".to_owned(), "integer".to_owned(), None)];
+        for scope in &model.scopes {
+            parameters.push((scope.parameter.clone(), scope.sql_type().to_owned(), None));
+        }
+        if !model.scopes.is_empty() {
+            parameters.push(("every".to_owned(), "text[]".to_owned(), Some("'{}'")));
+        }
+        parameters.push(("key".to_owned(), "bytea".to_owned(), Some("NULL")));
+        FunctionBuilder {
+            name: "sweep".to_owned(),
+            parameters,
+        }
+    }
+
     /// The function as `REVOKE` and `DROP` name it: its schema, name and
     /// parameters' types.
     pub(super) fn signature(&self, layer: &str) -> String {
@@ -193,9 +213,35 @@ pub(super) fn checks(model: &Model<'_>, function: &str) -> String {
         "22004",
         &format!("pgorm: {function} was given no subject's identifier"),
     );
+    checks.push_str(&scope_every_checks(model, function));
+    checks
+}
+
+/// The checks `sweep` makes before anything is read or changed: a positive
+/// `batch` size, plus the scope and `every` checks.
+// [spec:pgorm:sem:personal.sweep]
+pub(super) fn sweep_checks(model: &Model<'_>, function: &str) -> String {
+    let mut checks = raise_if(
+        "\"batch\" IS NULL",
+        "22004",
+        &format!("pgorm: {function} was given no batch size"),
+    );
+    checks.push_str(&raise_if(
+        "\"batch\" <= 0",
+        "22023",
+        &format!("pgorm: {function} requires a positive batch size"),
+    ));
+    checks.push_str(&scope_every_checks(model, function));
+    checks
+}
+
+/// Checks on `every` and each scope parameter for functions accepting
+/// scopes alongside `every`.
+fn scope_every_checks(model: &Model<'_>, function: &str) -> String {
     if model.scopes.is_empty() {
-        return checks;
+        return String::new();
     }
+    let mut checks = String::new();
     let names: Vec<String> = model
         .scopes
         .iter()

@@ -23853,6 +23853,13 @@ children (
                         kind @note
                         text "personal.evidence is marked covered by personal-data.choices for Inventory::evidence(retain, hold), append-only preservation of choices and disclosures across erasure with an erased entry ending prior choices, and ErasureReport::records (KeptRecords). The sweep's deletion of expired disclosure records (own time plus period) and expired choices/restrictions (once the latest entry for an activity or restriction under those scope values is older than the period) slots into this node alongside personal.sweep."
                     }
+
+                    {
+                        at 2026-12-21T18:30:34.452911Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
                 )
             }
 

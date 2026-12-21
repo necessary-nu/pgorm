@@ -19,10 +19,12 @@ use super::super::Inventory;
 use super::model::{Model, Table};
 use super::scope::disposal_pseudonymised;
 use super::sql::qualified;
+use super::sweep::sweep_pseudonymised;
 use crate::{Error, Held, ScopeContext, ScopeError, TableColumn};
 
 /// An extra argument bound to a layer function before the scope parameters.
 pub(in crate::personal::inventory) enum CallArg {
+    Int(i32),
     Text(Option<String>),
     TextArray(Vec<String>),
 }
@@ -210,6 +212,106 @@ impl<R, Cx> Inventory<R, Cx> {
             true => Ok(()),
             false => Err(PersonalError::KeyRequired {
                 call: "dispose_scope",
+                subject: None,
+                categories,
+            }
+            .into()),
+        }
+    }
+
+    /// The call of `<layer>.sweep` for `batch` rows per table and category:
+    /// when `cx` is `None` (plain [`Inventory::sweep`]), passes `every` of
+    /// every scope the inventory holds; when `cx` is `Some(cx)`
+    /// ([`Inventory::sweep_for`]), passes `cx`'s scope values and `every`
+    /// scopes. Refuses `batch == 0` or `batch > i32::MAX` before anything
+    /// is sent.
+    // [spec:pgorm:sem:personal.sweep]
+    pub(in crate::personal::inventory) fn sweep_call<'k>(
+        &self,
+        batch: u32,
+        cx: Option<&dyn ScopeContext>,
+        key: Option<&'k [u8]>,
+    ) -> Result<Call<'k>, Error> {
+        let batch_i32 = i32::try_from(batch)
+            .ok()
+            .filter(|&n| n > 0)
+            .ok_or(PersonalError::InvalidBatch { batch })?;
+        let model = Model::of(self);
+        let mut scopes = Vec::with_capacity(model.scopes.len());
+        let mut every = Vec::new();
+        match cx {
+            None => {
+                for scope in &model.scopes {
+                    scopes.push(Value::String(None));
+                    every.push(scope.parameter.clone());
+                }
+            }
+            Some(cx) => {
+                for scope in &model.scopes {
+                    match cx.held(scope.id.type_id()) {
+                        Some(Held::Every) => {
+                            scopes.push(Value::String(None));
+                            every.push(scope.parameter.clone());
+                        }
+                        Some(Held::One(held)) => {
+                            let value = scope.value.and_then(|value| value(held));
+                            let Some(value) = value else {
+                                return Err(ScopeError::Refused(format!(
+                                    "the inventory's context holds `{}`, which scopes none of its \
+                                     tables, so `sweep` cannot be given a value of it: give the \
+                                     call every value of it, `Every<{}>`",
+                                    scope.name, scope.name
+                                ))
+                                .into());
+                            };
+                            scopes.push(value);
+                        }
+                        None => {
+                            return Err(ScopeError::NotHeld {
+                                table: format!("{}.sweep", model.layer),
+                                scope: scope.name,
+                            }
+                            .into());
+                        }
+                    }
+                }
+            }
+        }
+        let mut arguments = 1 + scopes.len();
+        if !model.scopes.is_empty() {
+            arguments += 1;
+        }
+        if key.is_some() {
+            arguments += 1;
+        }
+        let placeholders: Vec<String> = (2..arguments + 2).map(|n| format!("${n}")).collect();
+        let sql = format!(
+            "SELECT l.\"digest\", CASE WHEN l.\"digest\" = $1 THEN {}({}) END FROM (SELECT (SELECT \
+             d.\"digest\" FROM {} AS d) AS \"digest\") AS l",
+            qualified(model.layer, "sweep"),
+            placeholders.join(", "),
+            qualified(model.layer, "layer"),
+        );
+        Ok(Call {
+            sql,
+            id: None,
+            leading: vec![CallArg::Int(batch_i32)],
+            scopes,
+            every: (!model.scopes.is_empty()).then_some(every),
+            trailing: Vec::new(),
+            key,
+        })
+    }
+
+    /// Refuse a sweep given no key when any timed category (personal or
+    /// classified) in the inventory pseudonymises.
+    // [spec:pgorm:sem:personal.sweep]
+    pub(in crate::personal::inventory) fn refuse_unkeyed_sweep(&self) -> Result<(), Error> {
+        let categories = sweep_pseudonymised(&Model::of(self));
+        match categories.is_empty() {
+            true => Ok(()),
+            false => Err(PersonalError::KeyRequired {
+                call: "sweep",
                 subject: None,
                 categories,
             }

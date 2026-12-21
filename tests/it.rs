@@ -131,6 +131,7 @@ pub mod personal_inventory_tests;
 pub mod personal_layer_live_tests;
 pub mod personal_layer_tests;
 pub mod personal_regime_tests;
+pub mod personal_retention_tests;
 pub mod pi_tests;
 pub mod pipeline_live_tests;
 pub mod pool_config_tests;

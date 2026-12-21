@@ -1,4 +1,4 @@
--- pgorm: personal-data 41c127ae9c5880b9a6ae0a8bc14806721ee85447012035d4f713ae44e021fc25
+-- pgorm: personal-data 4b5d902fcfc1fbdae7b1adfb45ee2bb33adb002e56946ea7eeefe32fd63f2262
 -- the layer's schema
 CREATE SCHEMA IF NOT EXISTS "pgorm_personal";
 -- the catalog
@@ -429,6 +429,98 @@ END;
 $pgorm$;
 REVOKE ALL ON FUNCTION "pgorm_personal"."recipients_customer"(bigint) FROM PUBLIC;
 COMMENT ON FUNCTION "pgorm_personal"."recipients_customer"(bigint) IS 'pgorm: personal-data layer: the recipients of the subject customer';
+CREATE OR REPLACE FUNCTION "pgorm_personal"."sweep"("batch" integer, "key" bytea DEFAULT NULL)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $pgorm$
+#variable_conflict use_variable
+DECLARE
+  _tables jsonb := '[]';
+  _cats jsonb;
+  _rows bigint;
+  _choices bigint := 0;
+  _disclosures bigint := 0;
+  _more boolean := FALSE;
+BEGIN
+  IF "batch" IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = '22004', MESSAGE = 'pgorm: sweep was given no batch size';
+  END IF;
+  IF "batch" <= 0 THEN
+    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'pgorm: sweep requires a positive batch size';
+  END IF;
+  IF TRUE THEN
+    _cats := '[]';
+    WITH _pick AS (
+      SELECT r."id" AS _k0
+        FROM "public"."invoice" AS r
+        WHERE (r."issued_at" IS NOT NULL AND r."issued_at" + '5 years'::interval <= pg_catalog.now()) AND (r."total_cents" IS NOT NULL)
+        ORDER BY r."id"
+        LIMIT "batch"
+    )
+    UPDATE "public"."invoice" AS r
+      SET "total_cents" = CASE WHEN r."total_cents" IS NOT NULL THEN NULL ELSE r."total_cents" END
+      FROM _pick
+      WHERE r."id" = _pick._k0;
+    GET DIAGNOSTICS _rows = ROW_COUNT;
+    IF _rows > 0 THEN
+      _cats := _cats || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('category', 'invoice', 'erasure', 'null', 'rows', _rows));
+    END IF;
+    IF _rows = "batch" THEN
+      IF EXISTS (SELECT FROM "public"."invoice" AS r WHERE (r."issued_at" IS NOT NULL AND r."issued_at" + '5 years'::interval <= pg_catalog.now()) AND (r."total_cents" IS NOT NULL)) THEN
+        _more := TRUE;
+      END IF;
+    END IF;
+    IF _cats <> '[]' THEN
+      _tables := _tables || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object('schema', 'public', 'table', 'invoice', 'categories', _cats));
+    END IF;
+  END IF;
+  WITH _pick AS (
+    SELECT c."seq" AS _seq
+      FROM "pgorm_personal"."choices_customer" AS c
+      WHERE (c."at" + '3 years'::interval <= pg_catalog.now()) AND (NOT EXISTS (SELECT FROM "pgorm_personal"."choices_customer" AS latest WHERE (latest."id" = c."id") AND (latest."activity" IS NOT DISTINCT FROM c."activity") AND (latest."at" + '3 years'::interval > pg_catalog.now())))
+      ORDER BY c."seq"
+      LIMIT "batch"
+  )
+  DELETE FROM "pgorm_personal"."choices_customer" AS c
+    USING _pick
+    WHERE c."seq" = _pick._seq;
+  GET DIAGNOSTICS _rows = ROW_COUNT;
+  _choices := _choices + _rows;
+  IF _rows = "batch" THEN
+    IF EXISTS (SELECT FROM "pgorm_personal"."choices_customer" AS c WHERE (c."at" + '3 years'::interval <= pg_catalog.now()) AND (NOT EXISTS (SELECT FROM "pgorm_personal"."choices_customer" AS latest WHERE (latest."id" = c."id") AND (latest."activity" IS NOT DISTINCT FROM c."activity") AND (latest."at" + '3 years'::interval > pg_catalog.now())))) THEN
+      _more := TRUE;
+    END IF;
+  END IF;
+  WITH _pick AS (
+    SELECT d."seq" AS _seq
+      FROM "pgorm_personal"."disclosed_customer" AS d
+      WHERE d."at" + '3 years'::interval <= pg_catalog.now()
+      ORDER BY d."seq"
+      LIMIT "batch"
+  )
+  DELETE FROM "pgorm_personal"."disclosed_customer" AS d
+    USING _pick
+    WHERE d."seq" = _pick._seq;
+  GET DIAGNOSTICS _rows = ROW_COUNT;
+  _disclosures := _disclosures + _rows;
+  IF _rows = "batch" THEN
+    IF EXISTS (SELECT FROM "pgorm_personal"."disclosed_customer" AS d WHERE d."at" + '3 years'::interval <= pg_catalog.now()) THEN
+      _more := TRUE;
+    END IF;
+  END IF;
+  RETURN pg_catalog.jsonb_build_object(
+    'digest', (SELECT l."digest" FROM "pgorm_personal"."layer" AS l),
+    'tables', _tables,
+    'records', pg_catalog.jsonb_build_object('choices', _choices, 'disclosures', _disclosures),
+    'more', _more
+  );
+END;
+$pgorm$;
+REVOKE ALL ON FUNCTION "pgorm_personal"."sweep"(integer, bytea) FROM PUBLIC;
+COMMENT ON FUNCTION "pgorm_personal"."sweep"(integer, bytea) IS 'pgorm: personal-data layer: the retention sweep of expired data and records';
 -- the layer's functions it does not declare
 DO $pgorm$
 DECLARE
@@ -441,11 +533,11 @@ BEGIN
         ON d.objoid = p.oid AND d.classoid = 'pg_catalog.pg_proc'::regclass AND d.objsubid = 0
       WHERE p.pronamespace = '"pgorm_personal"'::regnamespace
         AND pg_catalog.starts_with(d.description, 'pgorm: personal-data layer')
-        AND p.oid <> ALL (ARRAY['"pgorm_personal"."export_customer"(bigint)', '"pgorm_personal"."erase_customer"(bigint, bytea)', '"pgorm_personal"."opt_out_customer"(bigint, text, text, text)', '"pgorm_personal"."opt_in_customer"(bigint, text, text, text)', '"pgorm_personal"."disclose_customer"(bigint, text, text, text[], text, text)', '"pgorm_personal"."recipients_customer"(bigint)']::regprocedure[]::oid[])
+        AND p.oid <> ALL (ARRAY['"pgorm_personal"."export_customer"(bigint)', '"pgorm_personal"."erase_customer"(bigint, bytea)', '"pgorm_personal"."opt_out_customer"(bigint, text, text, text)', '"pgorm_personal"."opt_in_customer"(bigint, text, text, text)', '"pgorm_personal"."disclose_customer"(bigint, text, text, text[], text, text)', '"pgorm_personal"."recipients_customer"(bigint)', '"pgorm_personal"."sweep"(integer, bytea)']::regprocedure[]::oid[])
       ORDER BY p.oid::regprocedure::text
   LOOP
     EXECUTE pg_catalog.format('DROP FUNCTION %s', _function);
   END LOOP;
 END;
 $pgorm$;
-UPDATE "pgorm_personal"."layer" SET "digest" = '41c127ae9c5880b9a6ae0a8bc14806721ee85447012035d4f713ae44e021fc25';
+UPDATE "pgorm_personal"."layer" SET "digest" = '4b5d902fcfc1fbdae7b1adfb45ee2bb33adb002e56946ea7eeefe32fd63f2262';
