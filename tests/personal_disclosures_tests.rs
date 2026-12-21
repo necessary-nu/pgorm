@@ -117,7 +117,7 @@ mod domain {
         use super::privacy::{Contact, CustomerId, Email};
         use pgorm::entity::prelude::*;
 
-        #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+        #[derive(Clone, PartialEq, Eq, Entity)]
         #[pgorm(table_name = "customer")]
         pub struct Model {
             #[pgorm(primary_key, auto_increment = false)]
@@ -136,7 +136,7 @@ mod domain {
         use super::privacy::{CustomerId, TicketNote};
         use pgorm::entity::prelude::*;
 
-        #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+        #[derive(Clone, PartialEq, Eq, Entity)]
         #[pgorm(table_name = "ticket")]
         pub struct Model {
             #[pgorm(primary_key)]
@@ -154,7 +154,7 @@ mod domain {
         use super::privacy::{ApiToken, CustomerId};
         use pgorm::entity::prelude::*;
 
-        #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+        #[derive(Clone, PartialEq, Eq, Entity)]
         #[pgorm(table_name = "token", no_personal_data)]
         pub struct Model {
             #[pgorm(primary_key)]

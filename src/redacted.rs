@@ -127,6 +127,51 @@ pub mod __private {
     }
 
     impl<T: ?Sized> NotRedacted for RedactedProbe<T> {}
+
+    /// Formats a masked field as its [`Mask`](pgorm_query::Mask) label
+    /// (`<personal>`, `<classified>`, `<redacted>`).
+    // [spec:pgorm:req:personal.mask-debug]
+    pub struct MaskedDebug(pub pgorm_query::Mask);
+
+    impl fmt::Debug for MaskedDebug {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str(self.0.label())
+        }
+    }
+
+    /// Formats an [`ActiveValue`](crate::ActiveValue) of a masked field,
+    /// preserving its state (`Set(<personal>)`, `Unchanged(<personal>)`,
+    /// `NotSet`).
+    // [spec:pgorm:req:personal.mask-debug]
+    pub struct MaskedActiveValue<'a, V: Into<pgorm_query::Value>>(
+        pub &'a crate::ActiveValue<V>,
+        pub pgorm_query::Mask,
+    );
+
+    impl<V: Into<pgorm_query::Value>> fmt::Debug for MaskedActiveValue<'_, V> {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            match self.0 {
+                crate::ActiveValue::Set(_) => {
+                    f.debug_tuple("Set").field(&MaskedDebug(self.1)).finish()
+                }
+                crate::ActiveValue::Unchanged(_) => f
+                    .debug_tuple("Unchanged")
+                    .field(&MaskedDebug(self.1))
+                    .finish(),
+                crate::ActiveValue::NotSet => f.write_str("NotSet"),
+            }
+        }
+    }
+
+    /// Wrap a bound `SimpleExpr::Value` in [`Value::masked`](pgorm_query::Value::masked)
+    /// when `col` carries a mask and the value is non-NULL.
+    // [spec:pgorm:req:personal.mask-values]
+    pub fn mask_column_expr<C: crate::Column>(
+        col: &C,
+        val: pgorm_query::Expr,
+    ) -> pgorm_query::Expr {
+        crate::entity::mask_expr(col.def().mask(), val)
+    }
 }
 
 impl<T: TryGetable> TryGetable for Redacted<T> {
@@ -176,6 +221,7 @@ pub(crate) fn masked_columns<E: Entity>() -> Vec<(String, Mask)> {
 /// Scrub redacted parameters and masked-column `DETAIL` echoes out of a
 /// PostgreSQL error, keeping `as_db_error()` untouched as the explicit raw
 /// route.
+// [spec:pgorm:req:personal.mask-errors]
 pub(crate) fn scrub_error(
     error: Error,
     params: &[ValueHolder],

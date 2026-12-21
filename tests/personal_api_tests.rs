@@ -56,7 +56,7 @@ pub(crate) mod club {
     pub mod member {
         use pgorm::entity::prelude::*;
 
-        #[derive(Clone, Debug, PartialEq, Entity)]
+        #[derive(Clone, PartialEq, Entity)]
         #[pgorm(table_name = "member")]
         pub struct Model {
             #[pgorm(primary_key, auto_increment = false)]

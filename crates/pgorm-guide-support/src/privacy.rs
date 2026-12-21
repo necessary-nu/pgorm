@@ -164,7 +164,7 @@ pub mod customer {
     use super::declared::{Contact, CustomerId, Email};
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    #[derive(Clone, PartialEq, Eq, Entity)]
     #[pgorm(table_name = "customer")]
     pub struct Model {
         #[pgorm(primary_key, auto_increment = false)]
@@ -183,7 +183,7 @@ pub mod gift {
     use super::declared::{Contact, CustomerId, Gift};
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    #[derive(Clone, PartialEq, Eq, Entity)]
     #[pgorm(table_name = "gift")]
     pub struct Model {
         #[pgorm(primary_key)]
@@ -206,7 +206,7 @@ pub mod invoice {
     use super::declared::{CustomerId, Invoice};
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    #[derive(Clone, PartialEq, Eq, Entity)]
     #[pgorm(table_name = "invoice")]
     pub struct Model {
         #[pgorm(primary_key)]
@@ -226,7 +226,7 @@ pub mod payment_token {
     use super::declared::{CustomerId, PaymentToken};
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    #[derive(Clone, PartialEq, Eq, Entity)]
     #[pgorm(table_name = "payment_token", no_personal_data)]
     pub struct Model {
         #[pgorm(primary_key)]
@@ -244,7 +244,7 @@ pub mod message {
     use super::declared::{BakeryId, CustomerId, Message};
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    #[derive(Clone, PartialEq, Eq, Entity)]
     #[pgorm(table_name = "message")]
     pub struct Model {
         #[pgorm(primary_key)]

@@ -3864,6 +3864,25 @@ impl_evidence (
         {id pgorm:def:personal.inventory, version 0}
         {id pgorm:req:personal.completeness, version 0}
     )}
+    {id personal-data.masking, covered_rules (
+        pgorm:def:personal.not-secret
+        pgorm:req:personal.mask-debug
+        pgorm:req:personal.mask-errors
+        pgorm:req:personal.mask-logs
+        pgorm:req:personal.mask-values
+    ), covered_claims (
+        {impl_name main, rule pgorm:def:personal.not-secret}
+        {impl_name main, rule pgorm:req:personal.mask-debug}
+        {impl_name main, rule pgorm:req:personal.mask-errors}
+        {impl_name main, rule pgorm:req:personal.mask-logs}
+        {impl_name main, rule pgorm:req:personal.mask-values}
+    ), rule_versions_seen (
+        {id pgorm:def:personal.not-secret, version 0}
+        {id pgorm:req:personal.mask-debug, version 0}
+        {id pgorm:req:personal.mask-errors, version 0}
+        {id pgorm:req:personal.mask-logs, version 0}
+        {id pgorm:req:personal.mask-values, version 0}
+    )}
     {id personal-data.regimes, covered_rules (
         pgorm:def:personal.regime
         pgorm:def:personal.regime-facts

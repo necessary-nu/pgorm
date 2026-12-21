@@ -15,7 +15,7 @@ mod teacher {
 mod unlinked {
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Entity)]
+    #[derive(Clone, PartialEq, Entity)]
     #[pgorm(table_name = "unlinked")]
     pub struct Model {
         #[pgorm(primary_key)]
@@ -31,7 +31,7 @@ mod unlinked {
 mod message {
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Entity)]
+    #[derive(Clone, PartialEq, Entity)]
     #[pgorm(table_name = "message")]
     pub struct Model {
         #[pgorm(primary_key)]
@@ -58,7 +58,7 @@ mod message {
 mod joint {
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Entity)]
+    #[derive(Clone, PartialEq, Entity)]
     #[pgorm(table_name = "joint")]
     pub struct Model {
         #[pgorm(primary_key)]

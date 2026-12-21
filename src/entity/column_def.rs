@@ -542,7 +542,7 @@ where
                     // flatten Array(Vec<Json>) into Json
                     let json_vec: Vec<Json> = json_vec
                         .into_iter()
-                        .filter_map(|val| match val {
+                        .filter_map(|val| match val.into_unmasked() {
                             Value::Json(Some(json)) => Some(unbox(json)),
                             _ => None,
                         })
@@ -552,6 +552,23 @@ where
                 SimpleExpr::Value(Value::Array(ArrayType::Json, None)) => {
                     SimpleExpr::Value(Value::Json(None))
                 }
+                SimpleExpr::Value(Value::Redacted(mask, inner)) => match *inner {
+                    Value::Array(ArrayType::Json, Some(json_vec)) => {
+                        let json_vec: Vec<Json> = json_vec
+                            .into_iter()
+                            .filter_map(|val| match val.into_unmasked() {
+                                Value::Json(Some(json)) => Some(unbox(json)),
+                                _ => None,
+                            })
+                            .collect();
+                        SimpleExpr::Value(Value::masked(
+                            mask,
+                            Value::Json(Some(Box::new(json_vec.into()))),
+                        ))
+                    }
+                    Value::Array(ArrayType::Json, None) => SimpleExpr::Value(Value::Json(None)),
+                    other => SimpleExpr::Value(Value::Redacted(mask, Box::new(other))),
+                },
                 _ => expr,
             }
         }

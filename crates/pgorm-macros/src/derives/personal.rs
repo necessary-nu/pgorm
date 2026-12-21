@@ -1265,6 +1265,8 @@ fn link_of(expr: &Expr, nested: bool) -> syn::Result<LinkSyntax> {
 /// What a model's field declares of personal data, and what its checks read
 /// of the field.
 pub(crate) struct PersonalField {
+    /// The field's Rust identifier, as written (`r#type` kept).
+    pub(crate) ident: Ident,
     /// The field's name, raw prefix trimmed, which a default label names.
     pub(crate) field: String,
     pub(crate) column: String,
@@ -1388,7 +1390,10 @@ fn some_or_none(value: Option<TokenStream>) -> TokenStream {
 // [spec:pgorm:req:personal.no-personal-data]
 // [spec:pgorm:def:personal.gate]
 // [spec:pgorm:req:personal.regime-checks]
+// [spec:pgorm:def:personal.not-secret]
+// [spec:pgorm:req:personal.mask-debug]
 pub(crate) fn expand_entity_personal(
+    model_ident: &Ident,
     model: &str,
     fields: &[PersonalField],
     container: &PersonalContainer,
@@ -1471,9 +1476,53 @@ pub(crate) fn expand_entity_personal(
             type Categories = #category_list;
         }
     };
+    let model_debug = if fields.iter().any(|field| field.data.is_some()) {
+        let debug_fields = fields.iter().map(|field| {
+            let name = &field.field;
+            if let Some((personal, _)) = &field.data {
+                let ty = &field.ty;
+                let mask = if *personal {
+                    quote!(pgorm::pgorm_query::Mask::Personal)
+                } else {
+                    quote!(pgorm::pgorm_query::Mask::Classified)
+                };
+                quote! {
+                    .field(#name, &pgorm::redacted::__private::MaskedDebug(
+                        if pgorm::redacted::__private::RedactedProbe::<#ty>::IS_REDACTED {
+                            pgorm::pgorm_query::Mask::Redacted
+                        } else {
+                            #mask
+                        }
+                    ))
+                }
+            } else {
+                let ident = &field.ident;
+                quote! {
+                    .field(#name, &self.#ident)
+                }
+            }
+        });
+        quote! {
+            #[automatically_derived]
+            impl ::std::fmt::Debug for #model_ident {
+                fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                    #[allow(unused_imports)]
+                    use pgorm::redacted::__private::NotRedacted as _;
+                    f.debug_struct(stringify!(#model_ident))
+                        #( #debug_fields )*
+                        .finish()
+                }
+            }
+        }
+    } else {
+        TokenStream::new()
+    };
     if !declares {
         return PersonalExpansion {
-            items: entity_personal,
+            items: quote! {
+                #entity_personal
+                #model_debug
+            },
             column_parts,
         };
     }
@@ -1546,6 +1595,7 @@ pub(crate) fn expand_entity_personal(
     PersonalExpansion {
         items: quote! {
             #entity_personal
+            #model_debug
 
             #[doc(hidden)]
             const #facts: pgorm::personal::check::TableFacts<'static> = {

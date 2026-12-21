@@ -6,7 +6,7 @@ pub struct TenantId(pub i64);
 mod profile {
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Entity)]
+    #[derive(Clone, PartialEq, Entity)]
     #[pgorm(table_name = "profile")]
     pub struct Model {
         #[pgorm(primary_key, personal = pgorm::tests_cfg::personal::Replaced)]
@@ -37,7 +37,7 @@ mod profile {
 mod enrolment {
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Entity)]
+    #[derive(Clone, PartialEq, Entity)]
     #[pgorm(table_name = "enrolment")]
     pub struct Model {
         #[pgorm(primary_key)]

@@ -199,7 +199,7 @@ mod customer {
     use super::*;
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    #[derive(Clone, PartialEq, Eq, Entity)]
     #[pgorm(table_name = "customer")]
     pub struct Model {
         #[pgorm(primary_key, auto_increment = false)]
@@ -218,7 +218,7 @@ mod gift {
     use super::*;
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    #[derive(Clone, PartialEq, Eq, Entity)]
     #[pgorm(table_name = "gift")]
     pub struct Model {
         #[pgorm(primary_key)]
@@ -241,7 +241,7 @@ mod invoice {
     use super::*;
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    #[derive(Clone, PartialEq, Eq, Entity)]
     #[pgorm(table_name = "invoice")]
     pub struct Model {
         #[pgorm(primary_key)]
@@ -261,7 +261,7 @@ mod payment_token {
     use super::*;
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    #[derive(Clone, PartialEq, Eq, Entity)]
     #[pgorm(table_name = "payment_token", no_personal_data)]
     pub struct Model {
         #[pgorm(primary_key)]
@@ -964,6 +964,114 @@ assert_eq!(inventory.export_scope(&db, &BakeryId(2)).await?.tables[0].rows.len()
 # Ok(())
 # }
 ```
+
+## Masking
+
+Personal data is not secret: a customer's name and email are shown, searched
+and sent, so a personal or classified field keeps its plain Rust type and
+serializes as written. pgorm masks it only where pgorm writes text of its
+own, through the machinery behind [`Redacted<T>`](crate::Redacted), printing
+`<personal>` for a personal column and `<classified>` for a classified one
+where a secret prints `<redacted>`.
+
+- **`Debug` on `Model` and `ActiveModel`**: the composite `Entity` derive
+  implements `Debug` for any `Model` holding a personal or classified field
+  and for its `ActiveModel`, printing each such field as `<personal>` or
+  `<classified>` (`Set(<personal>)`, `Unchanged(<personal>)`, `NotSet` on
+  `ActiveModel`) and every other field as the standard derive does. A field
+  that must never be shown without an explicit `expose()` — a credential or
+  a national identity number — composes with [`Redacted<T>`](crate::Redacted),
+  which wins and prints `<redacted>`.
+- **`Value`, `Values`, statements and `PseudonymKey`**: values converted by
+  a personal or classified column's definition, fields bound by an insert or
+  update, and plain values bound by a column predicate (`Column::Email.eq(..)`,
+  `is_in`, `between`, `starts_with` and the rest) wrap into a redacted
+  [`Value`](crate::Value) bound as its inner value on the wire and printed
+  `<personal>` or `<classified>` in `Value`/`Values`, statement `Debug`,
+  `build()`, and inline SQL. A [`PseudonymKey`](crate::personal::PseudonymKey)
+  bound to a call becomes a redacted value printed `<redacted>`.
+- **Errors, logs and metrics**: [`Error`](crate::Error)'s `Display` and
+  `Debug` scrub echoed personal and classified parameters, drop
+  `Failing row contains ..` details on tables holding such columns, and mask
+  `Key (email_address)=(..)` values while leaving
+  [`as_db_error`](crate::Error::as_db_error) raw. `QueryContext::sql()`
+  carries bound placeholders rather than values, and `LoggingMetrics` and
+  pgorm's `tracing` events print only the scrubbed error.
+
+```rust
+# #[tokio::main(flavor = "current_thread")]
+# async fn main() -> Result<(), Box<dyn std::error::Error>> {
+# let scratch = pgorm_guide_support::Scratch::privacy("personal_data_masking").await;
+# let db = scratch.pool.get().await?;
+use pgorm::entity::prelude::*;
+use pgorm::personal::PseudonymKey;
+use pgorm_guide_support::privacy::{customer, declared::CustomerId, payment_token};
+
+let kim = customer::Entity::find_by_id(CustomerId(1)).one(&db).await?;
+assert_eq!(kim.email.as_deref(), Some("kim@example.com"));
+assert_eq!(
+    format!("{kim:?}"),
+    "Model { id: CustomerId(1), name: <personal>, email: <personal> }",
+);
+
+let active = customer::ActiveModel {
+    id: set(CustomerId(1)),
+    name: set(Some("Kim".to_owned())),
+    email: NotSet,
+};
+assert_eq!(
+    format!("{active:?}"),
+    "ActiveModel { id: Set(CustomerId(1)), name: Set(<personal>), email: NotSet }",
+);
+
+let card = payment_token::Entity::find_by_id(1).one(&db).await?;
+assert_eq!(
+    format!("{card:?}"),
+    "Model { id: 1, customer_id: CustomerId(1), token: <classified> }",
+);
+
+let query = customer::Entity::find().filter(customer::Column::Email.eq("kim@example.com"));
+assert_eq!(
+    query.as_query().to_string(),
+    r#"SELECT "customer"."id", "customer"."name", "customer"."email_address" FROM "customer" WHERE "customer"."email_address" = <personal>"#,
+);
+let (_, values) = query.build();
+assert_eq!(format!("{values:?}"), "Values([<personal>])");
+assert_eq!(query.one(&db).await?.id, CustomerId(1));
+
+let key = PseudonymKey::new([7; 32])?;
+assert_eq!(format!("{:?}", Value::from(&key)), "<redacted>");
+# drop(db);
+# scratch.finish().await;
+# Ok(())
+# }
+```
+
+Writing `#[derive(Debug)]` on a `Model` that holds a personal or classified
+field conflicts with the `Debug` implementation `Entity` writes and does not
+compile, so a forgotten debug print cannot expose a personal field:
+
+```rust,compile_fail,E0119
+use pgorm::entity::prelude::*;
+use pgorm_guide_support::privacy::declared::{Contact, CustomerId};
+
+#[derive(Clone, Debug, PartialEq, Entity)]
+#[pgorm(table_name = "customer")]
+pub struct Model {
+    #[pgorm(primary_key, auto_increment = false)]
+    pub id: CustomerId,
+    #[pgorm(personal = Contact)]
+    pub name: Option<String>,
+}
+
+#[derive(Copy, Clone, Debug, Relation)]
+pub enum Relation {}
+```
+
+A [`PartialModel`](crate::PartialModel), a
+[`FromQueryResult`](crate::FromQueryResult) struct, a tuple or JSON a program
+selects a personal or classified column into belongs to the program and masks
+nothing.
 
 ## PostgreSQL Anonymizer
 

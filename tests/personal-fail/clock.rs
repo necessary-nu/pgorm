@@ -1,7 +1,7 @@
 mod invoice {
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Entity)]
+    #[derive(Clone, PartialEq, Entity)]
     #[pgorm(table_name = "invoice")]
     pub struct Model {
         #[pgorm(primary_key)]
@@ -20,7 +20,7 @@ mod invoice {
 mod receipt {
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Entity)]
+    #[derive(Clone, PartialEq, Entity)]
     #[pgorm(table_name = "receipt")]
     pub struct Model {
         #[pgorm(primary_key)]
@@ -38,7 +38,7 @@ mod receipt {
 mod contract {
     use pgorm::entity::prelude::*;
 
-    #[derive(Clone, Debug, PartialEq, Entity)]
+    #[derive(Clone, PartialEq, Entity)]
     #[pgorm(table_name = "contract")]
     pub struct Model {
         #[pgorm(primary_key)]

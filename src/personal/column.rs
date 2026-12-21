@@ -3,6 +3,8 @@
 
 use std::sync::Arc;
 
+use pgorm_query::Mask;
+
 use super::{CategoryDef, ColumnData, Link, SubjectDef, default_label};
 use crate::ColumnDef;
 
@@ -23,6 +25,9 @@ impl ColumnDef {
     /// `link`, replacing a category it had.
     // [spec:pgorm:def:personal.as-data]
     // [spec:pgorm:def:personal.field]
+    // [spec:pgorm:def:personal.not-secret]
+    // [spec:pgorm:req:personal.mask-values]
+    // [spec:pgorm:req:personal.mask-errors]
     pub fn personal(mut self, category: impl Into<Arc<CategoryDef>>, link: Link) -> Self {
         let (label, field) = self.named();
         self.data = Some(ColumnData::Personal {
@@ -31,6 +36,10 @@ impl ColumnDef {
             label,
             field,
         });
+        self.mask = Some(match self.mask {
+            Some(Mask::Redacted) => Mask::Redacted,
+            _ => Mask::Personal,
+        });
         self
     }
 
@@ -38,12 +47,19 @@ impl ColumnDef {
     /// had.
     // [spec:pgorm:def:personal.as-data]
     // [spec:pgorm:def:personal.field]
+    // [spec:pgorm:def:personal.not-secret]
+    // [spec:pgorm:req:personal.mask-values]
+    // [spec:pgorm:req:personal.mask-errors]
     pub fn classified(mut self, category: impl Into<Arc<CategoryDef>>) -> Self {
         let (label, field) = self.named();
         self.data = Some(ColumnData::Classified {
             category: category.into(),
             label,
             field,
+        });
+        self.mask = Some(match self.mask {
+            Some(Mask::Redacted) => Mask::Redacted,
+            _ => Mask::Classified,
         });
         self
     }

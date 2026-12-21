@@ -318,7 +318,7 @@ mod derived {
     #[pgorm(retain = until_deleted, erase = null)]
     pub struct ApiKey;
 
-    #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    #[derive(Clone, PartialEq, Eq, Entity)]
     #[pgorm(table_name = "member")]
     pub struct Model {
         #[pgorm(primary_key, auto_increment = false)]

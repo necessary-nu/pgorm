@@ -52,7 +52,7 @@
 //! mod cv_answer {
 //!     use pgorm::entity::prelude::*;
 //!
-//!     #[derive(Clone, Debug, PartialEq, Entity)]
+//!     #[derive(Clone, PartialEq, Entity)]
 //!     #[pgorm(table_name = "cv_answer")]
 //!     pub struct Model {
 //!         #[pgorm(primary_key)]
