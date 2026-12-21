@@ -23871,6 +23871,14 @@ children (
                     main ([spec:pgorm:req:personal.anonymizer])
                 }
                 deps (personal-data.api)
+                log (
+                    {
+                        at 2026-12-21T17:31:03.972947Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
+                )
             }
 
             {
@@ -24004,6 +24012,14 @@ children (
                     main ([spec:pgorm:req:personal.access-record])
                 }
                 deps (personal-data.api)
+                log (
+                    {
+                        at 2026-12-21T18:06:10.375782Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
+                )
             }
 
             {
@@ -24235,6 +24251,22 @@ children (
                 title "A later layer file whose functions' scope parameters are renamed with their types unchanged replaces those functions rather than failing in CREATE OR REPLACE, which refuses a changed input parameter name, and keeps their grants"
                 kind @fix
                 deps (personal-data.database)
+                sealed true
+                log (
+                    {
+                        at 2026-12-21T17:35:36.968322Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
+
+                    {
+                        at 2026-12-21T18:16:03.959346Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
             }
 
             {

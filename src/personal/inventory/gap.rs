@@ -145,6 +145,45 @@ pub enum Gap {
         /// holds none.
         found: Option<String>,
     },
+    /// pgAudit is not installed in the database, where the inventory names
+    /// an access record's role.
+    // [spec:pgorm:req:personal.access-record]
+    // [spec:pgorm:req:personal.verify]
+    PgauditMissing {
+        /// The role the inventory's access record grants to.
+        role: String,
+    },
+    /// `pgaudit.role` is unset or set to another role than the inventory's
+    /// access record names.
+    // [spec:pgorm:req:personal.access-record]
+    // [spec:pgorm:req:personal.verify]
+    PgauditRole {
+        /// The role the inventory's access record names.
+        role: String,
+        /// The value `pgaudit.role` holds, `None` where unset or empty.
+        found: Option<String>,
+    },
+    /// The role the inventory's access record grants to does not exist in
+    /// `pg_roles`.
+    // [spec:pgorm:req:personal.access-record]
+    // [spec:pgorm:req:personal.verify]
+    AccessRecordRoleMissing {
+        /// The role the inventory's access record names.
+        role: String,
+    },
+    /// The role the inventory's access record grants to can log in, while
+    /// it holds read grants on every classified column.
+    // [spec:pgorm:req:personal.access-record]
+    // [spec:pgorm:req:personal.verify]
+    AccessRecordRoleCanLogin {
+        /// The role the inventory's access record names.
+        role: String,
+    },
+    /// `pgaudit.log_parameter` is enabled, which writes bound parameter
+    /// values into the server's audit log.
+    // [spec:pgorm:req:personal.access-record]
+    // [spec:pgorm:req:personal.verify]
+    PgauditLogParameter,
 }
 
 impl fmt::Display for Gap {
@@ -253,6 +292,39 @@ impl fmt::Display for Gap {
                      pgcrypto"
                 ),
             },
+            Self::PgauditMissing { role } => write!(
+                f,
+                "the inventory's access record names the role `{role}`, and the database holds no \
+                 `pgaudit` extension: add `pgaudit` to `shared_preload_libraries` and run `CREATE \
+                 EXTENSION pgaudit`"
+            ),
+            Self::PgauditRole { role, found } => match found {
+                Some(found) => write!(
+                    f,
+                    "the inventory's access record names the role `{role}`, and `pgaudit.role` is \
+                     `{found}`"
+                ),
+                None => write!(
+                    f,
+                    "the inventory's access record names the role `{role}`, and `pgaudit.role` is \
+                     unset"
+                ),
+            },
+            Self::AccessRecordRoleMissing { role } => write!(
+                f,
+                "the database holds no role `{role}`, which the inventory's access record grants \
+                 to: create it with `NOLOGIN`"
+            ),
+            Self::AccessRecordRoleCanLogin { role } => write!(
+                f,
+                "the access record's role `{role}` can log in (`LOGIN`), and it holds read grants \
+                 on every classified column: alter it to `NOLOGIN`"
+            ),
+            Self::PgauditLogParameter => write!(
+                f,
+                "`pgaudit.log_parameter` is `on`, which writes bound parameter values into the \
+                 audit log: leave it `off`"
+            ),
         }
     }
 }

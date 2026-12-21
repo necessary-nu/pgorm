@@ -1,4 +1,4 @@
--- pgorm: personal-data 4b5d902fcfc1fbdae7b1adfb45ee2bb33adb002e56946ea7eeefe32fd63f2262
+-- pgorm: personal-data a0011bcc653e136646202324ddd984743fdebcc4d54c68588e10df09bcf4aff9
 -- the layer's schema
 CREATE SCHEMA IF NOT EXISTS "pgorm_personal";
 -- the catalog
@@ -80,7 +80,31 @@ COMMENT ON COLUMN "public"."payment_token"."token" IS 'classified data: payment_
 -- pgcrypto, which pseudonymises
 CREATE EXTENSION IF NOT EXISTS "pgcrypto" WITH SCHEMA "public";
 -- the functions
-CREATE OR REPLACE FUNCTION "pgorm_personal"."export_customer"("id" bigint)
+DO $pgorm1$
+DECLARE
+  _proc oid := pg_catalog.to_regprocedure('"pgorm_personal"."export_customer"(bigint)');
+  _owner text;
+  _grants jsonb;
+  _grant jsonb;
+BEGIN
+  IF _proc IS NOT NULL AND (
+    SELECT p.proargnames IS DISTINCT FROM ARRAY['id']::text[]
+      FROM pg_catalog.pg_proc AS p WHERE p.oid = _proc
+  ) THEN
+    SELECT r.rolname::text, COALESCE((SELECT pg_catalog.jsonb_agg(
+      pg_catalog.jsonb_build_object('role', g.role, 'grantable', g.grantable) ORDER BY g.role)
+      FROM (SELECT r2.rolname::text AS role, pg_catalog.bool_or(a.is_grantable) AS grantable
+        FROM pg_catalog.aclexplode(p.proacl) AS a
+        JOIN pg_catalog.pg_roles AS r2 ON r2.oid = a.grantee
+        WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> 0 AND a.grantee <> p.proowner
+        GROUP BY r2.rolname) AS g), '[]'::jsonb)
+      INTO _owner, _grants
+      FROM pg_catalog.pg_proc AS p
+      JOIN pg_catalog.pg_roles AS r ON r.oid = p.proowner
+      WHERE p.oid = _proc;
+    DROP FUNCTION "pgorm_personal"."export_customer"(bigint);
+  END IF;
+  CREATE OR REPLACE FUNCTION "pgorm_personal"."export_customer"("id" bigint)
 RETURNS jsonb
 LANGUAGE plpgsql
 STABLE
@@ -141,9 +165,45 @@ BEGIN
   );
 END;
 $pgorm$;
+  IF _owner IS NOT NULL THEN
+    IF _owner IS DISTINCT FROM current_user::text THEN
+      EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', '"pgorm_personal"."export_customer"(bigint)', _owner);
+    END IF;
+    REVOKE ALL ON FUNCTION "pgorm_personal"."export_customer"(bigint) FROM PUBLIC;
+    FOR _grant IN SELECT e.v FROM pg_catalog.jsonb_array_elements(_grants) AS e(v) LOOP
+      EXECUTE pg_catalog.format('GRANT EXECUTE ON FUNCTION %s TO %I%s', '"pgorm_personal"."export_customer"(bigint)', _grant ->> 'role',
+        CASE WHEN (_grant ->> 'grantable')::boolean THEN ' WITH GRANT OPTION' ELSE '' END);
+    END LOOP;
+  END IF;
+END;
+$pgorm1$;
 REVOKE ALL ON FUNCTION "pgorm_personal"."export_customer"(bigint) FROM PUBLIC;
 COMMENT ON FUNCTION "pgorm_personal"."export_customer"(bigint) IS 'pgorm: personal-data layer: the export of the subject customer';
-CREATE OR REPLACE FUNCTION "pgorm_personal"."erase_customer"("id" bigint, "key" bytea DEFAULT NULL)
+DO $pgorm1$
+DECLARE
+  _proc oid := pg_catalog.to_regprocedure('"pgorm_personal"."erase_customer"(bigint, bytea)');
+  _owner text;
+  _grants jsonb;
+  _grant jsonb;
+BEGIN
+  IF _proc IS NOT NULL AND (
+    SELECT p.proargnames IS DISTINCT FROM ARRAY['id', 'key']::text[]
+      FROM pg_catalog.pg_proc AS p WHERE p.oid = _proc
+  ) THEN
+    SELECT r.rolname::text, COALESCE((SELECT pg_catalog.jsonb_agg(
+      pg_catalog.jsonb_build_object('role', g.role, 'grantable', g.grantable) ORDER BY g.role)
+      FROM (SELECT r2.rolname::text AS role, pg_catalog.bool_or(a.is_grantable) AS grantable
+        FROM pg_catalog.aclexplode(p.proacl) AS a
+        JOIN pg_catalog.pg_roles AS r2 ON r2.oid = a.grantee
+        WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> 0 AND a.grantee <> p.proowner
+        GROUP BY r2.rolname) AS g), '[]'::jsonb)
+      INTO _owner, _grants
+      FROM pg_catalog.pg_proc AS p
+      JOIN pg_catalog.pg_roles AS r ON r.oid = p.proowner
+      WHERE p.oid = _proc;
+    DROP FUNCTION "pgorm_personal"."erase_customer"(bigint, bytea);
+  END IF;
+  CREATE OR REPLACE FUNCTION "pgorm_personal"."erase_customer"("id" bigint, "key" bytea DEFAULT NULL)
 RETURNS jsonb
 LANGUAGE plpgsql
 VOLATILE
@@ -268,9 +328,45 @@ BEGIN
   );
 END;
 $pgorm$;
+  IF _owner IS NOT NULL THEN
+    IF _owner IS DISTINCT FROM current_user::text THEN
+      EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', '"pgorm_personal"."erase_customer"(bigint, bytea)', _owner);
+    END IF;
+    REVOKE ALL ON FUNCTION "pgorm_personal"."erase_customer"(bigint, bytea) FROM PUBLIC;
+    FOR _grant IN SELECT e.v FROM pg_catalog.jsonb_array_elements(_grants) AS e(v) LOOP
+      EXECUTE pg_catalog.format('GRANT EXECUTE ON FUNCTION %s TO %I%s', '"pgorm_personal"."erase_customer"(bigint, bytea)', _grant ->> 'role',
+        CASE WHEN (_grant ->> 'grantable')::boolean THEN ' WITH GRANT OPTION' ELSE '' END);
+    END LOOP;
+  END IF;
+END;
+$pgorm1$;
 REVOKE ALL ON FUNCTION "pgorm_personal"."erase_customer"(bigint, bytea) FROM PUBLIC;
 COMMENT ON FUNCTION "pgorm_personal"."erase_customer"(bigint, bytea) IS 'pgorm: personal-data layer: the erasure of the subject customer';
-CREATE OR REPLACE FUNCTION "pgorm_personal"."opt_out_customer"("id" bigint, "activity" text, "statement" text DEFAULT NULL, "by" text DEFAULT NULL)
+DO $pgorm1$
+DECLARE
+  _proc oid := pg_catalog.to_regprocedure('"pgorm_personal"."opt_out_customer"(bigint, text, text, text)');
+  _owner text;
+  _grants jsonb;
+  _grant jsonb;
+BEGIN
+  IF _proc IS NOT NULL AND (
+    SELECT p.proargnames IS DISTINCT FROM ARRAY['id', 'activity', 'statement', 'by']::text[]
+      FROM pg_catalog.pg_proc AS p WHERE p.oid = _proc
+  ) THEN
+    SELECT r.rolname::text, COALESCE((SELECT pg_catalog.jsonb_agg(
+      pg_catalog.jsonb_build_object('role', g.role, 'grantable', g.grantable) ORDER BY g.role)
+      FROM (SELECT r2.rolname::text AS role, pg_catalog.bool_or(a.is_grantable) AS grantable
+        FROM pg_catalog.aclexplode(p.proacl) AS a
+        JOIN pg_catalog.pg_roles AS r2 ON r2.oid = a.grantee
+        WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> 0 AND a.grantee <> p.proowner
+        GROUP BY r2.rolname) AS g), '[]'::jsonb)
+      INTO _owner, _grants
+      FROM pg_catalog.pg_proc AS p
+      JOIN pg_catalog.pg_roles AS r ON r.oid = p.proowner
+      WHERE p.oid = _proc;
+    DROP FUNCTION "pgorm_personal"."opt_out_customer"(bigint, text, text, text);
+  END IF;
+  CREATE OR REPLACE FUNCTION "pgorm_personal"."opt_out_customer"("id" bigint, "activity" text, "statement" text DEFAULT NULL, "by" text DEFAULT NULL)
 RETURNS jsonb
 LANGUAGE plpgsql
 VOLATILE
@@ -307,9 +403,45 @@ BEGIN
   );
 END;
 $pgorm$;
+  IF _owner IS NOT NULL THEN
+    IF _owner IS DISTINCT FROM current_user::text THEN
+      EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', '"pgorm_personal"."opt_out_customer"(bigint, text, text, text)', _owner);
+    END IF;
+    REVOKE ALL ON FUNCTION "pgorm_personal"."opt_out_customer"(bigint, text, text, text) FROM PUBLIC;
+    FOR _grant IN SELECT e.v FROM pg_catalog.jsonb_array_elements(_grants) AS e(v) LOOP
+      EXECUTE pg_catalog.format('GRANT EXECUTE ON FUNCTION %s TO %I%s', '"pgorm_personal"."opt_out_customer"(bigint, text, text, text)', _grant ->> 'role',
+        CASE WHEN (_grant ->> 'grantable')::boolean THEN ' WITH GRANT OPTION' ELSE '' END);
+    END LOOP;
+  END IF;
+END;
+$pgorm1$;
 REVOKE ALL ON FUNCTION "pgorm_personal"."opt_out_customer"(bigint, text, text, text) FROM PUBLIC;
 COMMENT ON FUNCTION "pgorm_personal"."opt_out_customer"(bigint, text, text, text) IS 'pgorm: personal-data layer: an opt-out of the subject customer';
-CREATE OR REPLACE FUNCTION "pgorm_personal"."opt_in_customer"("id" bigint, "activity" text, "statement" text DEFAULT NULL, "by" text DEFAULT NULL)
+DO $pgorm1$
+DECLARE
+  _proc oid := pg_catalog.to_regprocedure('"pgorm_personal"."opt_in_customer"(bigint, text, text, text)');
+  _owner text;
+  _grants jsonb;
+  _grant jsonb;
+BEGIN
+  IF _proc IS NOT NULL AND (
+    SELECT p.proargnames IS DISTINCT FROM ARRAY['id', 'activity', 'statement', 'by']::text[]
+      FROM pg_catalog.pg_proc AS p WHERE p.oid = _proc
+  ) THEN
+    SELECT r.rolname::text, COALESCE((SELECT pg_catalog.jsonb_agg(
+      pg_catalog.jsonb_build_object('role', g.role, 'grantable', g.grantable) ORDER BY g.role)
+      FROM (SELECT r2.rolname::text AS role, pg_catalog.bool_or(a.is_grantable) AS grantable
+        FROM pg_catalog.aclexplode(p.proacl) AS a
+        JOIN pg_catalog.pg_roles AS r2 ON r2.oid = a.grantee
+        WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> 0 AND a.grantee <> p.proowner
+        GROUP BY r2.rolname) AS g), '[]'::jsonb)
+      INTO _owner, _grants
+      FROM pg_catalog.pg_proc AS p
+      JOIN pg_catalog.pg_roles AS r ON r.oid = p.proowner
+      WHERE p.oid = _proc;
+    DROP FUNCTION "pgorm_personal"."opt_in_customer"(bigint, text, text, text);
+  END IF;
+  CREATE OR REPLACE FUNCTION "pgorm_personal"."opt_in_customer"("id" bigint, "activity" text, "statement" text DEFAULT NULL, "by" text DEFAULT NULL)
 RETURNS jsonb
 LANGUAGE plpgsql
 VOLATILE
@@ -346,9 +478,45 @@ BEGIN
   );
 END;
 $pgorm$;
+  IF _owner IS NOT NULL THEN
+    IF _owner IS DISTINCT FROM current_user::text THEN
+      EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', '"pgorm_personal"."opt_in_customer"(bigint, text, text, text)', _owner);
+    END IF;
+    REVOKE ALL ON FUNCTION "pgorm_personal"."opt_in_customer"(bigint, text, text, text) FROM PUBLIC;
+    FOR _grant IN SELECT e.v FROM pg_catalog.jsonb_array_elements(_grants) AS e(v) LOOP
+      EXECUTE pg_catalog.format('GRANT EXECUTE ON FUNCTION %s TO %I%s', '"pgorm_personal"."opt_in_customer"(bigint, text, text, text)', _grant ->> 'role',
+        CASE WHEN (_grant ->> 'grantable')::boolean THEN ' WITH GRANT OPTION' ELSE '' END);
+    END LOOP;
+  END IF;
+END;
+$pgorm1$;
 REVOKE ALL ON FUNCTION "pgorm_personal"."opt_in_customer"(bigint, text, text, text) FROM PUBLIC;
 COMMENT ON FUNCTION "pgorm_personal"."opt_in_customer"(bigint, text, text, text) IS 'pgorm: personal-data layer: an opt-in of the subject customer';
-CREATE OR REPLACE FUNCTION "pgorm_personal"."disclose_customer"("id" bigint, "recipient" text, "activity" text, "categories" text[], "source" text, "authority" text)
+DO $pgorm1$
+DECLARE
+  _proc oid := pg_catalog.to_regprocedure('"pgorm_personal"."disclose_customer"(bigint, text, text, text[], text, text)');
+  _owner text;
+  _grants jsonb;
+  _grant jsonb;
+BEGIN
+  IF _proc IS NOT NULL AND (
+    SELECT p.proargnames IS DISTINCT FROM ARRAY['id', 'recipient', 'activity', 'categories', 'source', 'authority']::text[]
+      FROM pg_catalog.pg_proc AS p WHERE p.oid = _proc
+  ) THEN
+    SELECT r.rolname::text, COALESCE((SELECT pg_catalog.jsonb_agg(
+      pg_catalog.jsonb_build_object('role', g.role, 'grantable', g.grantable) ORDER BY g.role)
+      FROM (SELECT r2.rolname::text AS role, pg_catalog.bool_or(a.is_grantable) AS grantable
+        FROM pg_catalog.aclexplode(p.proacl) AS a
+        JOIN pg_catalog.pg_roles AS r2 ON r2.oid = a.grantee
+        WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> 0 AND a.grantee <> p.proowner
+        GROUP BY r2.rolname) AS g), '[]'::jsonb)
+      INTO _owner, _grants
+      FROM pg_catalog.pg_proc AS p
+      JOIN pg_catalog.pg_roles AS r ON r.oid = p.proowner
+      WHERE p.oid = _proc;
+    DROP FUNCTION "pgorm_personal"."disclose_customer"(bigint, text, text, text[], text, text);
+  END IF;
+  CREATE OR REPLACE FUNCTION "pgorm_personal"."disclose_customer"("id" bigint, "recipient" text, "activity" text, "categories" text[], "source" text, "authority" text)
 RETURNS jsonb
 LANGUAGE plpgsql
 VOLATILE
@@ -384,9 +552,45 @@ BEGIN
   RETURN _record;
 END;
 $pgorm$;
+  IF _owner IS NOT NULL THEN
+    IF _owner IS DISTINCT FROM current_user::text THEN
+      EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', '"pgorm_personal"."disclose_customer"(bigint, text, text, text[], text, text)', _owner);
+    END IF;
+    REVOKE ALL ON FUNCTION "pgorm_personal"."disclose_customer"(bigint, text, text, text[], text, text) FROM PUBLIC;
+    FOR _grant IN SELECT e.v FROM pg_catalog.jsonb_array_elements(_grants) AS e(v) LOOP
+      EXECUTE pg_catalog.format('GRANT EXECUTE ON FUNCTION %s TO %I%s', '"pgorm_personal"."disclose_customer"(bigint, text, text, text[], text, text)', _grant ->> 'role',
+        CASE WHEN (_grant ->> 'grantable')::boolean THEN ' WITH GRANT OPTION' ELSE '' END);
+    END LOOP;
+  END IF;
+END;
+$pgorm1$;
 REVOKE ALL ON FUNCTION "pgorm_personal"."disclose_customer"(bigint, text, text, text[], text, text) FROM PUBLIC;
 COMMENT ON FUNCTION "pgorm_personal"."disclose_customer"(bigint, text, text, text[], text, text) IS 'pgorm: personal-data layer: a disclosure of the subject customer';
-CREATE OR REPLACE FUNCTION "pgorm_personal"."recipients_customer"("id" bigint)
+DO $pgorm1$
+DECLARE
+  _proc oid := pg_catalog.to_regprocedure('"pgorm_personal"."recipients_customer"(bigint)');
+  _owner text;
+  _grants jsonb;
+  _grant jsonb;
+BEGIN
+  IF _proc IS NOT NULL AND (
+    SELECT p.proargnames IS DISTINCT FROM ARRAY['id']::text[]
+      FROM pg_catalog.pg_proc AS p WHERE p.oid = _proc
+  ) THEN
+    SELECT r.rolname::text, COALESCE((SELECT pg_catalog.jsonb_agg(
+      pg_catalog.jsonb_build_object('role', g.role, 'grantable', g.grantable) ORDER BY g.role)
+      FROM (SELECT r2.rolname::text AS role, pg_catalog.bool_or(a.is_grantable) AS grantable
+        FROM pg_catalog.aclexplode(p.proacl) AS a
+        JOIN pg_catalog.pg_roles AS r2 ON r2.oid = a.grantee
+        WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> 0 AND a.grantee <> p.proowner
+        GROUP BY r2.rolname) AS g), '[]'::jsonb)
+      INTO _owner, _grants
+      FROM pg_catalog.pg_proc AS p
+      JOIN pg_catalog.pg_roles AS r ON r.oid = p.proowner
+      WHERE p.oid = _proc;
+    DROP FUNCTION "pgorm_personal"."recipients_customer"(bigint);
+  END IF;
+  CREATE OR REPLACE FUNCTION "pgorm_personal"."recipients_customer"("id" bigint)
 RETURNS jsonb
 LANGUAGE plpgsql
 STABLE
@@ -427,9 +631,45 @@ BEGIN
   );
 END;
 $pgorm$;
+  IF _owner IS NOT NULL THEN
+    IF _owner IS DISTINCT FROM current_user::text THEN
+      EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', '"pgorm_personal"."recipients_customer"(bigint)', _owner);
+    END IF;
+    REVOKE ALL ON FUNCTION "pgorm_personal"."recipients_customer"(bigint) FROM PUBLIC;
+    FOR _grant IN SELECT e.v FROM pg_catalog.jsonb_array_elements(_grants) AS e(v) LOOP
+      EXECUTE pg_catalog.format('GRANT EXECUTE ON FUNCTION %s TO %I%s', '"pgorm_personal"."recipients_customer"(bigint)', _grant ->> 'role',
+        CASE WHEN (_grant ->> 'grantable')::boolean THEN ' WITH GRANT OPTION' ELSE '' END);
+    END LOOP;
+  END IF;
+END;
+$pgorm1$;
 REVOKE ALL ON FUNCTION "pgorm_personal"."recipients_customer"(bigint) FROM PUBLIC;
 COMMENT ON FUNCTION "pgorm_personal"."recipients_customer"(bigint) IS 'pgorm: personal-data layer: the recipients of the subject customer';
-CREATE OR REPLACE FUNCTION "pgorm_personal"."sweep"("batch" integer, "key" bytea DEFAULT NULL)
+DO $pgorm1$
+DECLARE
+  _proc oid := pg_catalog.to_regprocedure('"pgorm_personal"."sweep"(integer, bytea)');
+  _owner text;
+  _grants jsonb;
+  _grant jsonb;
+BEGIN
+  IF _proc IS NOT NULL AND (
+    SELECT p.proargnames IS DISTINCT FROM ARRAY['batch', 'key']::text[]
+      FROM pg_catalog.pg_proc AS p WHERE p.oid = _proc
+  ) THEN
+    SELECT r.rolname::text, COALESCE((SELECT pg_catalog.jsonb_agg(
+      pg_catalog.jsonb_build_object('role', g.role, 'grantable', g.grantable) ORDER BY g.role)
+      FROM (SELECT r2.rolname::text AS role, pg_catalog.bool_or(a.is_grantable) AS grantable
+        FROM pg_catalog.aclexplode(p.proacl) AS a
+        JOIN pg_catalog.pg_roles AS r2 ON r2.oid = a.grantee
+        WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> 0 AND a.grantee <> p.proowner
+        GROUP BY r2.rolname) AS g), '[]'::jsonb)
+      INTO _owner, _grants
+      FROM pg_catalog.pg_proc AS p
+      JOIN pg_catalog.pg_roles AS r ON r.oid = p.proowner
+      WHERE p.oid = _proc;
+    DROP FUNCTION "pgorm_personal"."sweep"(integer, bytea);
+  END IF;
+  CREATE OR REPLACE FUNCTION "pgorm_personal"."sweep"("batch" integer, "key" bytea DEFAULT NULL)
 RETURNS jsonb
 LANGUAGE plpgsql
 VOLATILE
@@ -519,6 +759,18 @@ BEGIN
   );
 END;
 $pgorm$;
+  IF _owner IS NOT NULL THEN
+    IF _owner IS DISTINCT FROM current_user::text THEN
+      EXECUTE pg_catalog.format('ALTER FUNCTION %s OWNER TO %I', '"pgorm_personal"."sweep"(integer, bytea)', _owner);
+    END IF;
+    REVOKE ALL ON FUNCTION "pgorm_personal"."sweep"(integer, bytea) FROM PUBLIC;
+    FOR _grant IN SELECT e.v FROM pg_catalog.jsonb_array_elements(_grants) AS e(v) LOOP
+      EXECUTE pg_catalog.format('GRANT EXECUTE ON FUNCTION %s TO %I%s', '"pgorm_personal"."sweep"(integer, bytea)', _grant ->> 'role',
+        CASE WHEN (_grant ->> 'grantable')::boolean THEN ' WITH GRANT OPTION' ELSE '' END);
+    END LOOP;
+  END IF;
+END;
+$pgorm1$;
 REVOKE ALL ON FUNCTION "pgorm_personal"."sweep"(integer, bytea) FROM PUBLIC;
 COMMENT ON FUNCTION "pgorm_personal"."sweep"(integer, bytea) IS 'pgorm: personal-data layer: the retention sweep of expired data and records';
 -- the layer's functions it does not declare
@@ -540,4 +792,4 @@ BEGIN
   END LOOP;
 END;
 $pgorm$;
-UPDATE "pgorm_personal"."layer" SET "digest" = '4b5d902fcfc1fbdae7b1adfb45ee2bb33adb002e56946ea7eeefe32fd63f2262';
+UPDATE "pgorm_personal"."layer" SET "digest" = 'a0011bcc653e136646202324ddd984743fdebcc4d54c68588e10df09bcf4aff9';

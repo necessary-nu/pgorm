@@ -477,6 +477,14 @@ pub enum PersonalError {
         /// The scope held under `Every`.
         scope: &'static str,
     },
+    /// An access-record file or drift check asked of an inventory naming no
+    /// access record's role.
+    // [spec:pgorm:req:personal.access-record]
+    #[error(
+        "the inventory names no access record's role: call `access_record(role)` when building \
+         the inventory"
+    )]
+    NoAccessRecord,
     /// A sweep batch size outside the positive 32-bit integer range
     /// `1..=2147483647`. Nothing was sent.
     // [spec:pgorm:sem:personal.sweep]
