@@ -316,7 +316,7 @@ async fn migration_up_refuses_before_ledger_or_body() -> Result<(), Error> {
     Ok(())
 }
 
-// [spec:pgorm:req:personal.export/test]    a native Turso connection refuses an export, an erasure, choices, a disclosure, `recipients`, `verify`, `export_scope` and `dispose_scope` with the driver's unsupported-operation error, the layer being PostgreSQL's, before anything reaches the engine
+// [spec:pgorm:req:personal.export/test]    a native Turso connection refuses an export, an erasure, choices, a disclosure, `recipients`, `verify`, `export_scope`, `dispose_scope` and `sweep` with the driver's unsupported-operation error, the layer being PostgreSQL's, before anything reaches the engine
 #[tokio::test]
 async fn personal_layer_calls_refuse_native_connections() -> Result<(), String> {
     struct Refused {
@@ -329,6 +329,7 @@ async fn personal_layer_calls_refuse_native_connections() -> Result<(), String> 
         verify: Result<(), Error>,
         export_scope: Result<(), Error>,
         dispose_scope: Result<(), Error>,
+        sweep: Result<(), Error>,
         items: Result<i64, Error>,
     }
     async fn refused() -> Result<Refused, String> {
@@ -377,6 +378,7 @@ async fn personal_layer_calls_refuse_native_connections() -> Result<(), String> 
                 verify: inventory.verify(&db).await.map(drop),
                 export_scope: platform.export_scope(&db, &scope).await.map(drop),
                 dispose_scope: platform.dispose_scope(&db, &scope).await.map(drop),
+                sweep: inventory.sweep(&db, 10).await.map(drop),
                 items: count(&db).await,
             })
         }
@@ -394,6 +396,7 @@ async fn personal_layer_calls_refuse_native_connections() -> Result<(), String> 
             verify,
             export_scope,
             dispose_scope,
+            sweep,
             items,
         } = refused?;
         for (call, result) in [
@@ -406,6 +409,7 @@ async fn personal_layer_calls_refuse_native_connections() -> Result<(), String> 
             ("verify", verify),
             ("export_scope", export_scope),
             ("dispose_scope", dispose_scope),
+            ("sweep", sweep),
         ] {
             match result {
                 Err(error) => unsupported(&error, "the personal-data layer"),

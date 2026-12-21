@@ -20,6 +20,7 @@ mod model;
 mod records;
 mod scope;
 mod sql;
+mod sweep;
 mod verify;
 
 use std::path::Path;
@@ -31,6 +32,8 @@ use super::Inventory;
 use crate::MigrationFile;
 pub(super) use call::{Call, CallArg};
 use model::Model;
+pub(super) use model::parameter as scope_parameter;
+pub(super) use model::parameter;
 use sql::{ident, literal, qualified};
 
 /// The start of the line a frozen layer's text opens with, the digest
@@ -182,6 +185,9 @@ impl<R, Cx> Inventory<R, Cx> {
                 statements.extend(function.statements(layer, self.security));
             }
         }
+        let sweep_fn = sweep::sweep(&model, &self.pgcrypto_schema, self.evidence.retain());
+        declared.push(sweep_fn.signature(layer));
+        statements.extend(sweep_fn.statements(layer, self.security));
         sections.push(("the functions", statements));
         sections.push((
             "the layer's functions it does not declare",

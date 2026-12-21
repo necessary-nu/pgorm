@@ -22518,6 +22518,22 @@ children (
                 id redact.rust
                 title "Redacted<T> binds and decodes as T, masks itself through Value::Redacted, and scrubs its values out of PostgreSQL's errors"
                 deps (read-only.rust)
+                sealed true
+                log (
+                    {
+                        at 2026-12-21T16:07:42.861554Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
+
+                    {
+                        at 2026-12-21T17:41:15.738056Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
             }
 
             {
@@ -23837,6 +23853,13 @@ children (
                         kind @note
                         text "personal.evidence is marked covered by personal-data.choices for Inventory::evidence(retain, hold), append-only preservation of choices and disclosures across erasure with an erased entry ending prior choices, and ErasureReport::records (KeptRecords). The sweep's deletion of expired disclosure records (own time plus period) and expired choices/restrictions (once the latest entry for an activity or restriction under those scope values is older than the period) slots into this node alongside personal.sweep."
                     }
+
+                    {
+                        at 2026-12-21T18:30:34.452911Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
                 )
             }
 
@@ -24219,6 +24242,22 @@ children (
                 title "Two scopes of one name from different modules are refused by the inventory's build(), or ordered by something that does not depend on the machine, so the layer's function signatures and its digest stay the same on every machine"
                 kind @fix
                 deps (personal-data.database)
+                sealed true
+                log (
+                    {
+                        at 2026-12-21T17:31:04.786006Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
+
+                    {
+                        at 2026-12-21T17:58:36.443955Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
             }
         )
         log (

@@ -406,13 +406,14 @@ pub enum PersonalError {
         /// The name the call gave.
         subject: String,
     },
-    /// A call that pseudonymises — erasing a subject or disposing of a
-    /// scope — given no key. Nothing was sent.
+    /// A call that pseudonymises — erasing a subject, sweeping expired data
+    /// or disposing of a scope — given no key. Nothing was sent.
     // [spec:pgorm:req:personal.erase]
     // [spec:pgorm:req:personal.offboarding]
+    // [spec:pgorm:sem:personal.sweep]
     #[error("{}", key_required(.call, .subject.as_deref(), .categories))]
     KeyRequired {
-        /// The call refused, `erase` or `dispose_scope`.
+        /// The call refused, `erase`, `sweep` or `dispose_scope`.
         call: &'static str,
         /// The name of the subject whose erasure was refused, `None` for a
         /// call not naming one subject.
@@ -476,6 +477,14 @@ pub enum PersonalError {
         /// The scope held under `Every`.
         scope: &'static str,
     },
+    /// A sweep batch size outside the positive 32-bit integer range
+    /// `1..=2147483647`. Nothing was sent.
+    // [spec:pgorm:sem:personal.sweep]
+    #[error("a sweep batch size must be between 1 and 2147483647, and this one is {batch}")]
+    InvalidBatch {
+        /// The batch size given.
+        batch: u32,
+    },
 }
 
 /// Where the frozen layer a [`PersonalError::Drift`] names was read.
@@ -493,12 +502,16 @@ pub enum LayerSource {
 /// What [`PersonalError::KeyRequired`] says.
 fn key_required(call: &str, subject: Option<&str>, categories: &[String]) -> String {
     let names = listed_names(categories);
-    match subject {
-        Some(subject) => format!(
+    match (subject, call) {
+        (Some(subject), _) => format!(
             "erasing the subject `{subject}` pseudonymises {names}, so it is given the key: \
              `inventory.key(&key).{call}(..)`"
         ),
-        None => format!(
+        (None, "sweep") => format!(
+            "sweeping expired data pseudonymises {names}, so it is given the key: \
+             `inventory.key(&key).{call}(..)`"
+        ),
+        (None, _) => format!(
             "disposing of a scope pseudonymises {names}, so it is given the key: \
              `inventory.key(&key).{call}(..)`"
         ),

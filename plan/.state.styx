@@ -541,7 +541,7 @@ rule_versions (
     {id pgorm:req:sql.render.update-delete, version 3}
     {id pgorm:req:sql.render.window, version 8}
     {id pgorm:req:sql.scope, version 25}
-    {id pgorm:req:sql.surface, version 42}
+    {id pgorm:req:sql.surface, version 43}
     {id pgorm:req:sql.token.quoted, version 3}
     {id pgorm:req:sql.token.scan, version 0}
     {id pgorm:req:sql.token.space, version 1}
@@ -1853,6 +1853,7 @@ assertions (
     {id perf-drizzle, kind @complete, author "brendan@necessary.nu", at 2026-11-27T22:43:18.252169Z}
     {id personal-data.decisions-spec, kind @complete, author "brendan@necessary.nu", at 2026-12-19T13:20:50.014154Z}
     {id personal-data.regimes-spec, kind @complete, author "brendan@necessary.nu", at 2026-12-19T12:44:09.619379Z}
+    {id personal-data.scope-name-collision, kind @complete, author "brendan@necessary.nu", at 2026-12-21T17:58:36.443955Z}
     {id personal-data.spec, kind @complete, author "brendan@necessary.nu", at 2026-11-28T04:01:53.37059Z}
     {id pg-query-18, kind @complete, author "brendan@necessary.nu", at 2026-10-06T16:50:30.93194Z}
     {id pg-query-19, kind @complete, author "brendan@necessary.nu", at 2026-11-23T17:58:24.800732Z}
@@ -1985,6 +1986,7 @@ assertions (
     {id range-arrays-and-overlap, kind @complete, author "brendan@necessary.nu", at 2026-10-07T11:09:47.153279Z}
     {id raw-identifier-casts, kind @complete, author "brendan@necessary.nu", at 2026-09-08T13:14:34.249448Z}
     {id raw-pagination-placeholder-lexing, kind @complete, author "brendan@necessary.nu", at 2026-09-06T12:29:03.688424Z}
+    {id redact.rust, kind @complete, author "brendan@necessary.nu", at 2026-12-21T17:41:15.738056Z}
     {id relation-def-rev, kind @complete, author "brendan@necessary.nu", at 2026-09-07T14:13:12.176232Z}
     {id repair.cursor-tosql, kind @complete, author "brendan@necessary.nu", at 2026-09-01T21:16:54.2968Z}
     {id repair.doctests, kind @complete, author "brendan@necessary.nu", at 2026-09-02T00:16:51.409375Z}
@@ -3865,6 +3867,16 @@ impl_evidence (
         {id pgorm:def:personal.regime-reports, version 0}
         {id pgorm:req:personal.regime-checks, version 0}
         {id pgorm:sem:personal.regimes-several, version 0}
+    )}
+    {id personal-data.retention, covered_rules (
+        pgorm:req:personal.report
+        pgorm:sem:personal.sweep
+    ), covered_claims (
+        {impl_name main, rule pgorm:req:personal.report}
+        {impl_name main, rule pgorm:sem:personal.sweep}
+    ), rule_versions_seen (
+        {id pgorm:req:personal.report, version 0}
+        {id pgorm:sem:personal.sweep, version 0}
     )}
     {id pipeline-model-read-casts, covered_rules (
         pgorm:def:exec.verify

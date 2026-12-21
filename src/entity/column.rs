@@ -1,7 +1,7 @@
 use crate::{EntityName, IntoSimpleExpr, Iterable, SqlName, StaticName};
 use pgorm_query::{
-    ArrayElement, BinOper, Expr, Expression, Func, LikeExpr, Name, SelectStatement, SimpleExpr,
-    Value,
+    ArrayElement, BinOper, Expr, Expression, Func, LikeExpr, Mask, Name, SelectStatement,
+    SimpleExpr, Value,
 };
 use std::str::FromStr;
 
@@ -23,6 +23,9 @@ pub struct ColumnDef {
     pub(crate) default: Option<ColumnDefault>,
     pub(crate) comment: Option<String>,
     pub(crate) immutable: bool,
+    /// Mask applied to values bound against this column (`<redacted>`,
+    /// `<personal>`, `<classified>`).
+    pub(crate) mask: Option<Mask>,
     /// The subject whose identifier the column holds, for a subject column.
     pub(crate) subject: Option<std::sync::Arc<crate::personal::SubjectDef>>,
     /// The column's category, personal with the link its subjects are
@@ -405,7 +408,11 @@ pub trait Column: StaticName + Iterable + FromStr {
     where
         T: Into<String>,
     {
-        Expr::col((self.entity_name(), *self)).like(s)
+        let pattern = match self.def().mask() {
+            Some(mask) => LikeExpr::new(s).masked(mask),
+            None => LikeExpr::new(s),
+        };
+        Expr::col((self.entity_name(), *self)).like(pattern)
     }
 
     /// ```
@@ -423,7 +430,11 @@ pub trait Column: StaticName + Iterable + FromStr {
     where
         T: Into<String>,
     {
-        Expr::col((self.entity_name(), *self)).not_like(s)
+        let pattern = match self.def().mask() {
+            Some(mask) => LikeExpr::new(s).masked(mask),
+            None => LikeExpr::new(s),
+        };
+        Expr::col((self.entity_name(), *self)).not_like(pattern)
     }
 
     /// The search text is literal: a `%`, `_` or `\` in it is escaped rather
@@ -447,7 +458,12 @@ pub trait Column: StaticName + Iterable + FromStr {
     where
         T: Into<String>,
     {
-        Expr::col((self.entity_name(), *self)).like(LikeExpr::starting_with(s))
+        let pattern = LikeExpr::starting_with(s);
+        let pattern = match self.def().mask() {
+            Some(mask) => pattern.masked(mask),
+            None => pattern,
+        };
+        Expr::col((self.entity_name(), *self)).like(pattern)
     }
 
     /// ```
@@ -466,7 +482,12 @@ pub trait Column: StaticName + Iterable + FromStr {
     where
         T: Into<String>,
     {
-        Expr::col((self.entity_name(), *self)).like(LikeExpr::ending_with(s))
+        let pattern = LikeExpr::ending_with(s);
+        let pattern = match self.def().mask() {
+            Some(mask) => pattern.masked(mask),
+            None => pattern,
+        };
+        Expr::col((self.entity_name(), *self)).like(pattern)
     }
 
     /// ```
@@ -485,7 +506,12 @@ pub trait Column: StaticName + Iterable + FromStr {
     where
         T: Into<String>,
     {
-        Expr::col((self.entity_name(), *self)).like(LikeExpr::containing(s))
+        let pattern = LikeExpr::containing(s);
+        let pattern = match self.def().mask() {
+            Some(mask) => pattern.masked(mask),
+            None => pattern,
+        };
+        Expr::col((self.entity_name(), *self)).like(pattern)
     }
 
     bind_compared_aggregate!(max);

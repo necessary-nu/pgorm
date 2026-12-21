@@ -1,6 +1,5 @@
 use std::{collections::BTreeMap, sync::Arc};
 
-#[cfg(feature = "turso")]
 use super::connection::private::Sealed;
 use super::{
     copy::refuse_copy_statement,
@@ -38,7 +37,8 @@ macro_rules! cached_native {
             }
             // Native invalidation may be detected after an engine step. An
             // eviction does not establish that replaying a write is safe.
-            return Ok(outcome?);
+            return outcome
+                .map_err(|error| Sealed::scrub_error($statement, Error::Postgres(error)));
         }
     };
 }
@@ -62,7 +62,10 @@ macro_rules! cached_retry {
         refuse_copy_statement(sql)?;
         #[cfg(feature = "turso")]
         cached_native!(owner, $statement, sql, |$prepared| $call);
-        let cached = owner.prepare_cached(sql).await?;
+        let cached = owner
+            .prepare_cached(sql)
+            .await
+            .map_err(|error| Sealed::scrub_error($statement, Error::Postgres(error)))?;
         let outcome = {
             let $prepared = &cached;
             $call
@@ -71,11 +74,16 @@ macro_rules! cached_retry {
         match outcome {
             Err(error) if is_stale_cached_plan(&error) => {
                 drop(owner.statement_cache.remove(sql, &[]));
-                let reprepared = owner.prepare_cached(sql).await?;
+                let reprepared = owner
+                    .prepare_cached(sql)
+                    .await
+                    .map_err(|error| Sealed::scrub_error($statement, Error::Postgres(error)))?;
                 let $prepared = &reprepared;
-                Ok($call?)
+                $call.map_err(|error| Sealed::scrub_error($statement, Error::Postgres(error)))
             }
-            outcome => Ok(outcome?),
+            outcome => {
+                outcome.map_err(|error| Sealed::scrub_error($statement, Error::Postgres(error)))
+            }
         }
     }};
 }
@@ -104,7 +112,10 @@ macro_rules! cached_evict {
         refuse_copy_statement(sql)?;
         #[cfg(feature = "turso")]
         cached_native!(owner, $statement, sql, |$prepared| $call);
-        let cached = owner.prepare_cached(sql).await?;
+        let cached = owner
+            .prepare_cached(sql)
+            .await
+            .map_err(|error| Sealed::scrub_error($statement, Error::Postgres(error)))?;
         let outcome = {
             let $prepared = &cached;
             $call
@@ -117,7 +128,7 @@ macro_rules! cached_evict {
             tracing::debug!(sql, "cached plan rejected; evicted without a retry");
         }
 
-        Ok(outcome?)
+        outcome.map_err(|error| Sealed::scrub_error($statement, Error::Postgres(error)))
     }};
 }
 

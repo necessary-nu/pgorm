@@ -31,7 +31,7 @@ fn payload(value: &PyValue) -> PyResult<Json> {
             json!($value.as_ref().map(|value| value.to_string()))
         };
     }
-    Ok(match &value.inner {
+    Ok(match value.inner.unmasked() {
         Value::Bool(value) => json!(value),
         Value::TinyInt(value) => string!(value),
         Value::SmallInt(value) => string!(value),

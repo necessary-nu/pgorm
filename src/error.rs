@@ -7,7 +7,7 @@ use pgorm_driver::error::SqlState;
 #[non_exhaustive]
 pub enum Error {
     /// Postgres error
-    #[error("Postgres Error: {0:?} {db:?}", db = .0.as_db_error())]
+    #[error("Postgres Error: {0:?} {db:?}", db = .0.scrubbed_db_error())]
     Postgres(#[from] pgorm_driver::Error),
     /// Pool error
     #[error("Pool Error: {0}")]
@@ -363,7 +363,7 @@ impl ReadOnlyRefusal {
     /// The refusal `error` is, or `None` for any other failure.
     // [spec:pgorm:req:read-only.refusal]
     pub fn of(error: &pgorm_driver::Error) -> Option<Self> {
-        let db_error = error.as_db_error()?;
+        let db_error = error.scrubbed_db_error()?;
         (*db_error.code() == SqlState::READ_ONLY_SQL_TRANSACTION).then(|| Self {
             message: db_error.message().to_owned(),
         })
@@ -603,13 +603,27 @@ impl Error {
         }
     }
 
+    /// The raw server error reported by PostgreSQL, when this is an
+    /// [`Error::Postgres`] carrying one.
+    ///
+    /// This is the explicit unredacted route: [`Error`]'s `Display` and
+    /// `Debug` scrub redacted, personal and classified values out of the
+    /// server's messages and details, whereas `as_db_error()` returns the
+    /// underlying [`pgorm_driver::error::DbError`] untouched.
+    pub fn as_db_error(&self) -> Option<&pgorm_driver::error::DbError> {
+        match self {
+            Error::Postgres(e) => e.as_db_error(),
+            _ => None,
+        }
+    }
+
     /// Classify an [`Error`] as a [`SqlError`], returning `None` when the error is
     /// not a recognised constraint violation.
     // [spec:pgorm:sem:error.model.sql-class+5]    classifier entry point
     #[doc(alias = "sql_err")]
     pub fn sql_error(&self) -> Option<SqlError> {
         match self {
-            Error::Postgres(e) => SqlError::classify(e.as_db_error()?),
+            Error::Postgres(e) => SqlError::classify(e.scrubbed_db_error()?),
             _ => None,
         }
     }

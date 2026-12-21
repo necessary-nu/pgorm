@@ -5,9 +5,10 @@
 use serde::ser::{Serialize, SerializeMap, SerializeStruct, Serializer};
 
 use super::super::{
-    ActivityDef, CategoryDef, HoldDef, Period, RecipientDef, RegimeFacts, Retain, Source,
+    ActivityDef, CategoryDef, Gate, HoldDef, Period, RecipientDef, RegimeFacts, Retain, Source,
     WhenRestricted,
 };
+use super::FunctionSecurity;
 
 // [spec:pgorm:req:personal.export]
 impl Serialize for RegimeFacts {
@@ -106,10 +107,46 @@ impl Serialize for CategoryDef {
 }
 
 /// `period` as the catalog's `interval` spells it, `6 years`.
-fn spelled(period: Period) -> String {
+pub(super) fn spelled(period: Period) -> String {
     match period {
         Period::Days(n) => format!("{n} days"),
         Period::Months(n) => format!("{n} months"),
         Period::Years(n) => format!("{n} years"),
+    }
+}
+
+// [spec:pgorm:req:personal.report]
+impl Serialize for Gate {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+// [spec:pgorm:req:personal.report]
+impl Serialize for WhenRestricted {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let name = match self {
+            Self::Stop => "stop",
+            Self::Continue => "continue",
+        };
+        serializer.serialize_str(name)
+    }
+}
+
+// [spec:pgorm:req:personal.report]
+impl Serialize for FunctionSecurity {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let name = match self {
+            Self::Definer => "definer",
+            Self::Invoker => "invoker",
+        };
+        serializer.serialize_str(name)
+    }
+}
+
+// [spec:pgorm:req:personal.report]
+impl Serialize for Period {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&spelled(*self))
     }
 }

@@ -1,11 +1,12 @@
 use crate::{
     Connection, Entity, FromQueryResult, PartialModel, QueryResult, Reads, RunsOn, ScopeError,
-    Select, SelectProjected, SqlText, Statement, TryGetableMany, Writes, database::Kinded,
+    Select, SelectProjected, SqlText, Statement, TryGetableMany, Writes,
+    database::{Kinded, ScrubbedSql},
     error::*,
 };
 use futures::{Stream, StreamExt};
 use pgorm_driver::types::ToSql;
-use pgorm_query::{SelectStatement, Values};
+use pgorm_query::{Mask, SelectStatement, Values};
 use std::marker::PhantomData;
 use std::pin::Pin;
 
@@ -88,6 +89,9 @@ where
     /// What a table the statement's context does not cover was refused with,
     /// held until it would run.
     pub(crate) refused: Option<ScopeError>,
+    /// Masked columns of the entity(s) queried, for scrubbing PostgreSQL
+    /// error details.
+    pub(crate) masked_columns: Vec<(String, Mask)>,
 }
 
 /// Performs a raw `SELECT` operation on a model.
@@ -107,6 +111,7 @@ where
     #[allow(dead_code)]
     pub(crate) selector: S,
     pub(crate) kind: PhantomData<fn() -> K>,
+    pub(crate) masked_columns: Vec<(String, Mask)>,
 }
 
 impl<S: DecodeRow + Clone, K> Clone for SelectorRaw<S, K> {
@@ -116,6 +121,7 @@ impl<S: DecodeRow + Clone, K> Clone for SelectorRaw<S, K> {
             values: self.values.clone(),
             selector: self.selector.clone(),
             kind: PhantomData,
+            masked_columns: self.masked_columns.clone(),
         }
     }
 }
@@ -222,6 +228,7 @@ where
         T: ?Sized + SqlText,
     {
         SelectorRaw::from_statement(sql, values)
+            .with_masked_columns(crate::redacted::masked_columns::<E>())
     }
 
     /// Return a [Selector] from `Self` that wraps a [SelectModel]
@@ -233,6 +240,7 @@ where
             query: self.query,
             selector: SelectModel { model: PhantomData },
             refused: self.refused,
+            masked_columns: crate::redacted::masked_columns::<E>(),
         }
     }
 
@@ -528,6 +536,7 @@ where
             query: self.query,
             selector: SelectModel { model: PhantomData },
             refused: self.refused,
+            masked_columns: crate::redacted::masked_columns::<E>(),
         }
     }
 
@@ -628,6 +637,7 @@ where
             query,
             selector: SelectModel { model: PhantomData },
             refused: None,
+            masked_columns: Vec::new(),
         }
     }
 }
@@ -644,6 +654,7 @@ where
             query,
             selector: SelectGetableTuple { model: PhantomData },
             refused: None,
+            masked_columns: Vec::new(),
         }
     }
 }
@@ -664,6 +675,7 @@ where
                 model: PhantomData,
             },
             refused: None,
+            masked_columns: Vec::new(),
         }
     }
 }
@@ -691,6 +703,7 @@ where
             values,
             selector: self.selector,
             kind: PhantomData,
+            masked_columns: self.masked_columns,
         })
     }
 
@@ -776,6 +789,7 @@ where
             values,
             selector: SelectModel { model: PhantomData },
             kind: PhantomData,
+            masked_columns: Vec::new(),
         }
     }
 }
@@ -817,6 +831,7 @@ where
             values,
             selector: SelectGetableTuple { model: PhantomData },
             kind: PhantomData,
+            masked_columns: Vec::new(),
         }
     }
 }
@@ -845,6 +860,7 @@ where
                 model: PhantomData,
             },
             kind: PhantomData,
+            masked_columns: Vec::new(),
         }
     }
 }
@@ -853,6 +869,11 @@ impl<S, K> SelectorRaw<S, K>
 where
     S: DecodeRow,
 {
+    pub(crate) fn with_masked_columns(mut self, masked_columns: Vec<(String, Mask)>) -> Self {
+        self.masked_columns = masked_columns;
+        self
+    }
+
     /// Decode the raw statement's rows into a custom `FromQueryResult` type.
     ///
     /// ```no_run
@@ -891,6 +912,7 @@ where
             values: self.values,
             selector: SelectModel { model: PhantomData },
             kind: PhantomData,
+            masked_columns: self.masked_columns,
         }
     }
 
@@ -933,7 +955,8 @@ where
         let text = &crate::database::ValueSql::new(&self.stmt, &values);
         #[cfg(not(feature = "turso"))]
         let text = self.stmt.as_str();
-        let stmt = &Kinded::<_, K>::new(text);
+        let scrubbed = ScrubbedSql::new(text, &values, &self.masked_columns);
+        let stmt = &Kinded::<_, K>::new(&scrubbed);
         let values = values.iter().map(|x| x as _).collect::<Vec<_>>();
         let row = db.query_opt(stmt, &values).await?;
         match row {
@@ -976,7 +999,8 @@ where
         let text = &crate::database::ValueSql::new(&self.stmt, &values);
         #[cfg(not(feature = "turso"))]
         let text = self.stmt.as_str();
-        let stmt = &Kinded::<_, K>::new(text);
+        let scrubbed = ScrubbedSql::new(text, &values, &self.masked_columns);
+        let stmt = &Kinded::<_, K>::new(&scrubbed);
         let values = values.iter().map(|x| x as _).collect::<Vec<_>>();
         let row = db.query_opt(stmt, &values).await?;
         match row {
@@ -1019,7 +1043,8 @@ where
         let text = &crate::database::ValueSql::new(&self.stmt, &values);
         #[cfg(not(feature = "turso"))]
         let text = self.stmt.as_str();
-        let stmt = &Kinded::<_, K>::new(text);
+        let scrubbed = ScrubbedSql::new(text, &values, &self.masked_columns);
+        let stmt = &Kinded::<_, K>::new(&scrubbed);
         let values = values.iter().map(|x| x as _).collect::<Vec<_>>();
         let rows = db.query_all(stmt, &values).await?;
         let mut models = Vec::new();
@@ -1051,13 +1076,19 @@ where
         let text = &crate::database::ValueSql::new(&self.stmt, &values);
         #[cfg(not(feature = "turso"))]
         let text = self.stmt.as_str();
-        let stmt = &Kinded::<_, K>::new(text);
+        let scrubbed = ScrubbedSql::new(text, &values, &self.masked_columns);
+        let stmt = &Kinded::<_, K>::new(&scrubbed);
         let rows = db
             .query_raw(stmt, values.iter().map(|x| x as &(dyn ToSql + Sync)))
             .await?;
-        Ok(Box::pin(rows.map(|row| match row {
+        let masked_columns = self.masked_columns;
+        Ok(Box::pin(rows.map(move |row| match row {
             Ok(row) => S::from_raw_query_result(QueryResult { row }),
-            Err(err) => Err(Error::Postgres(err)),
+            Err(err) => Err(crate::redacted::scrub_error(
+                Error::Postgres(err),
+                &values,
+                &masked_columns,
+            )),
         })))
     }
 }

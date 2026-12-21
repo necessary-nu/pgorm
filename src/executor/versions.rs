@@ -102,20 +102,24 @@ fn change_of<M: FromQueryResult>(row: QueryResult) -> Result<Change<M>, Error> {
 }
 
 /// Run `sql` and return every row.
-async fn rows_of<C: ConnectionMut>(
+async fn rows_of<E: Entity, C: ConnectionMut>(
     sql: &str,
     values: Values,
     db: &C,
 ) -> Result<Vec<QueryResult>, Error> {
     let values = values.into_iter().map(ValueHolder).collect::<Vec<_>>();
+    let masked = crate::redacted::masked_columns::<E>();
     #[cfg(feature = "turso")]
-    let sql = &crate::database::ValueSql::new(sql, &values);
+    let text = &crate::database::ValueSql::new(sql, &values);
+    #[cfg(not(feature = "turso"))]
+    let text = sql;
+    let stmt = crate::database::ScrubbedSql::new(text, &values, &masked);
     let values = values
         .iter()
         .map(|x| x as _)
         .collect::<Vec<&(dyn ToSql + Sync)>>();
     Ok(db
-        .query_all(sql, &values)
+        .query_all(&stmt, &values)
         .await?
         .into_iter()
         .map(|row| QueryResult { row })
@@ -152,7 +156,7 @@ where
         }
         self.query.returning(both_versions::<A::Entity>());
         let (sql, values) = self.query.build();
-        match rows_of(&sql, values, db).await?.pop() {
+        match rows_of::<A::Entity, _>(&sql, values, db).await?.pop() {
             Some(row) => change_of(row),
             None => Err(Error::RecordNotFound),
         }
@@ -181,7 +185,7 @@ where
         }
         self.query.returning(both_versions::<E>());
         let (sql, values) = self.query.build();
-        rows_of(&sql, values, db)
+        rows_of::<E, _>(&sql, values, db)
             .await?
             .into_iter()
             .map(change_of)
@@ -202,7 +206,7 @@ where
 {
     statement.returning(both_versions::<A::Entity>());
     let (sql, values) = statement.build();
-    rows_of(&sql, values, db)
+    rows_of::<A::Entity, _>(&sql, values, db)
         .await?
         .into_iter()
         .map(|row| {

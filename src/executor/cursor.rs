@@ -561,13 +561,16 @@ where
         let (stmt, values) = self.compose()?.build();
         let values = values.into_iter().map(ValueHolder).collect::<Vec<_>>();
         #[cfg(feature = "turso")]
-        let stmt = crate::database::ValueSql::new(&stmt, &values);
+        let text = &crate::database::ValueSql::new(&stmt, &values);
+        #[cfg(not(feature = "turso"))]
+        let text = stmt.as_str();
+        let scrubbed = crate::database::ScrubbedSql::new(text, &values, &[]);
         let values = values
             .iter()
             .map(|x| x as _)
             .collect::<Vec<&(dyn ToSql + Sync)>>();
 
-        let rows = db.query_all(&Kinded::read(&stmt), &values).await?;
+        let rows = db.query_all(&Kinded::read(&scrubbed), &values).await?;
         let mut buffer = Vec::with_capacity(rows.len());
         for row in rows.into_iter() {
             buffer.push(S::from_raw_query_result(QueryResult { row })?);

@@ -2291,6 +2291,7 @@ fn range_as_text(value: Value) -> Value {
             ArrayType::String,
             items.map(|items| Box::new(items.into_iter().map(range_as_text).collect())),
         ),
+        Value::Redacted(mask, inner) => Value::Redacted(mask, Box::new(range_as_text(*inner))),
         value => value,
     }
 }

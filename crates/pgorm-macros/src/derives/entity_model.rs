@@ -1164,6 +1164,13 @@ pub fn expand_derive_entity_model(
                 if scope.is_some() || immutable.is_some() {
                     match_row = quote! { #match_row.immutable() };
                 }
+                match_row = quote! {
+                    #match_row.__redacted_if({
+                        #[allow(unused_imports)]
+                        use pgorm::redacted::__private::NotRedacted as _;
+                        pgorm::redacted::__private::RedactedProbe::<#field_type>::IS_REDACTED
+                    })
+                };
                 arms.push((personal_index, match_row));
             }
         }

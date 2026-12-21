@@ -1126,3 +1126,177 @@ fn completeness_lists_what_nothing_accounts_for() -> Result<(), String> {
     }
     each_gap(listed())
 }
+
+mod colliding_scopes {
+    use std::any::{Any, TypeId};
+
+    use pgorm::{Held, ScopeContext, ScopeId};
+
+    pub mod first {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, pgorm::ValueType, pgorm::Scope)]
+        pub struct TenantId(pub i64);
+    }
+
+    pub mod second {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, pgorm::ValueType, pgorm::Scope)]
+        pub struct TenantId(pub i64);
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, pgorm::ValueType, pgorm::Scope)]
+    pub struct Id(pub i64);
+
+    #[allow(non_camel_case_types)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, pgorm::ValueType, pgorm::Scope)]
+    pub struct tenant_id(pub i64);
+
+    pub mod taken {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, pgorm::ValueType, pgorm::Scope)]
+        pub struct ScopeId(pub i64);
+    }
+
+    #[derive(pgorm::ScopeContext)]
+    pub struct TwoTenants {
+        pub first: first::TenantId,
+        pub second: second::TenantId,
+    }
+
+    #[derive(pgorm::ScopeContext)]
+    pub struct TakenCollision {
+        pub id: Id,
+        pub scope_id: taken::ScopeId,
+    }
+
+    #[derive(pgorm::ScopeContext)]
+    pub struct CaseCollision {
+        pub pascal: first::TenantId,
+        pub snake: tenant_id,
+    }
+
+    pub struct DuplicateScope;
+
+    impl ScopeContext for DuplicateScope {
+        fn held(&self, _: TypeId) -> Option<Held<'_, dyn Any>> {
+            None
+        }
+
+        fn held_scopes() -> Vec<ScopeId> {
+            vec![
+                ScopeId::of::<first::TenantId>(),
+                ScopeId::of::<first::TenantId>(),
+            ]
+        }
+    }
+}
+
+#[test]
+fn context_scope_collisions_are_refused() -> Result<(), String> {
+    struct Checked {
+        same_name: Vec<String>,
+        taken_param: Vec<String>,
+        case_param: Vec<String>,
+        duplicate: Vec<String>,
+        other_module_table: Vec<String>,
+        valid_signature: bool,
+        valid_catalog: bool,
+    }
+    fn checked() -> Checked {
+        let scoped_contact = || {
+            shape(
+                "contact",
+                vec![
+                    id(),
+                    TableColumn::new("tenant_id", ColumnType::BigInteger.def()),
+                    subject_column("educator_id", educator()),
+                    personal("email", nulled("contact")),
+                ],
+            )
+            .with_scope::<colliding_scopes::first::TenantId>("tenant_id")
+            .expect("a scoped shape")
+        };
+        let valid = chosen(Inventory::<(), colliding_scopes::first::TenantId>::new())
+            .shape(scoped_contact())
+            .build()
+            .expect("one tenant scope builds")
+            .migration_file("m1");
+        let text = valid.text();
+        Checked {
+            same_name: refused(chosen(Inventory::<(), colliding_scopes::TwoTenants>::new())),
+            taken_param: refused(chosen(
+                Inventory::<(), colliding_scopes::TakenCollision>::new(),
+            )),
+            case_param: refused(chosen(
+                Inventory::<(), colliding_scopes::CaseCollision>::new(),
+            )),
+            duplicate: refused(chosen(
+                Inventory::<(), colliding_scopes::DuplicateScope>::new(),
+            )),
+            other_module_table: refused(
+                chosen(Inventory::<(), colliding_scopes::second::TenantId>::new())
+                    .shape(scoped_contact()),
+            ),
+            valid_signature: text.contains(
+                "FUNCTION \"pgorm_personal\".\"export_educator\"(\"id\" bigint, \"tenant_id\" \
+                 bigint, \"every\" text[] DEFAULT '{}')",
+            ),
+            valid_catalog: text
+                .contains("('TenantId', 'tenant_id', 'public', 'contact', 'tenant_id');"),
+        }
+    }
+    fn collisions_refused(
+        Checked {
+            same_name,
+            taken_param,
+            case_param,
+            duplicate,
+            other_module_table,
+            valid_signature,
+            valid_catalog,
+        }: Checked,
+    ) -> Result<(), String> {
+        same(
+            "two scopes of one name from different modules",
+            same_name,
+            owned(&[
+                "the inventory's context `TwoTenants` holds two scopes named `TenantId`: the \
+                 layer's functions and catalog name each scope by its type's name",
+            ]),
+        )?;
+        same(
+            "two scopes colliding after `scope_` prefixing",
+            taken_param,
+            owned(&[
+                "the inventory's context `TakenCollision` holds `Id` and `ScopeId`, which both \
+                 become the layer parameter `scope_id`: each scope of a context takes a parameter \
+                 of its own",
+            ]),
+        )?;
+        same(
+            "two scopes colliding in snake_case",
+            case_param,
+            owned(&[
+                "the inventory's context `CaseCollision` holds `TenantId` and `tenant_id`, which \
+                 both become the layer parameter `tenant_id`: each scope of a context takes a \
+                 parameter of its own",
+            ]),
+        )?;
+        same(
+            "one scope listed twice by a hand-written context",
+            duplicate,
+            owned(&[
+                "the inventory's context `DuplicateScope` lists `TenantId` more than once: a \
+                 context holds each scope once",
+            ]),
+        )?;
+        same(
+            "a table scoped by a same-named scope from another module",
+            other_module_table,
+            owned(&[
+                "`contact` is scoped by `TenantId`, which the inventory's context `TenantId` does \
+                 not hold: the layer's functions are held to its context's scopes",
+            ]),
+        )?;
+        same("the valid scoped export signature", valid_signature, true)?;
+        same("the valid scoped catalog row", valid_catalog, true)
+    }
+    collisions_refused(checked())
+}

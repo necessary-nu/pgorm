@@ -14,6 +14,12 @@ pub(super) mod private {
         ) -> Result<Vec<pgorm_driver::types::Type>, pgorm_driver::Error> {
             Ok(Vec::new())
         }
+
+        /// Scrub redacted parameters and masked-column error details out of a
+        /// database error before it leaves the connection boundary.
+        fn scrub_error(&self, error: crate::Error) -> crate::Error {
+            error
+        }
     }
 
     impl Sealed for str {}
@@ -145,6 +151,56 @@ impl<T: ?Sized + private::Sealed, K> private::Sealed for Kinded<'_, T, K> {
         &self,
     ) -> Result<Vec<pgorm_driver::types::Type>, pgorm_driver::Error> {
         self.0.native_parameter_types()
+    }
+
+    fn scrub_error(&self, error: Error) -> Error {
+        self.0.scrub_error(error)
+    }
+}
+
+/// SQL text paired with its bound [`ValueHolder`](crate::ValueHolder) slice
+/// and any masked columns of the table(s) it touches, so errors are scrubbed
+/// right at the connection boundary (including for metrics collectors) with
+/// zero allocation on the happy path.
+pub(crate) struct ScrubbedSql<'a, T: ?Sized> {
+    sql: &'a T,
+    values: &'a [crate::ValueHolder],
+    columns: &'a [(String, pgorm_query::Mask)],
+}
+
+impl<'a, T: ?Sized> ScrubbedSql<'a, T> {
+    pub(crate) fn new(
+        sql: &'a T,
+        values: &'a [crate::ValueHolder],
+        columns: &'a [(String, pgorm_query::Mask)],
+    ) -> Self {
+        Self {
+            sql,
+            values,
+            columns,
+        }
+    }
+}
+
+impl<T: ?Sized + private::Sealed> private::Sealed for ScrubbedSql<'_, T> {
+    #[cfg(feature = "turso")]
+    fn native_parameter_types(
+        &self,
+    ) -> Result<Vec<pgorm_driver::types::Type>, pgorm_driver::Error> {
+        self.sql.native_parameter_types()
+    }
+
+    fn scrub_error(&self, error: Error) -> Error {
+        let error = self.sql.scrub_error(error);
+        crate::redacted::scrub_error(error, self.values, self.columns)
+    }
+}
+
+impl<T: ?Sized + SqlText> SqlText for ScrubbedSql<'_, T> {
+    type Kind = T::Kind;
+
+    fn sql_text(&self) -> &str {
+        self.sql.sql_text()
     }
 }
 

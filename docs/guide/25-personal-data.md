@@ -409,9 +409,11 @@ A scoped entity joins only an inventory whose context holds its scopes, so
 
 The code is the source of truth, and the database holds a generated copy of
 it: a catalog of the declarations, the columns' comments, the records of
-choices and disclosures, and each subject's `export_<subject>`,
-`erase_<subject>`, `opt_out_<subject>`, `opt_in_<subject>`,
-`disclose_<subject>` and `recipients_<subject>` functions. [`migration_file`](crate::personal::Inventory::migration_file)
+choices and disclosures, and the generated functions — each subject's
+`export_<subject>`, `erase_<subject>`, `opt_out_<subject>`,
+`opt_in_<subject>`, `disclose_<subject>` and `recipients_<subject>`, the
+retention `sweep` function, and (on scoped inventories) `export_scope` and
+`dispose_scope`. [`migration_file`](crate::personal::Inventory::migration_file)
 writes all of it as a [`MigrationFile`](crate::MigrationFile), opening with
 the line `-- pgorm: personal-data <digest>`, which is frozen as any other
 generated DDL is ([Migrations](crate::guide::migrations)): written once,
@@ -959,6 +961,101 @@ assert!(inventory.export_scope(&db, &BakeryId(1)).await?.tables.is_empty());
 assert_eq!(inventory.export_scope(&db, &BakeryId(2)).await?.tables[0].rows.len(), 1);
 # drop(db);
 # scratch.finish().await;
+# Ok(())
+# }
+```
+
+## Retention and the inventory report
+
+Categories retained for a period (`retain(for = ..)`) — personal and
+classified alike, held categories included, since a hold lasts only as long
+as its period — are erased once their row's clock plus the period has
+passed by [`sweep`](crate::personal::Inventory::sweep). The sweep also
+deletes expired disclosure records (once each record's timestamp plus the
+evidence period has passed) and expired choices or restrictions (once the
+latest entry for that subject, activity and scope values is that old,
+keeping a history whole while it is in use). Categories retained
+`until_erasure` or `until_deleted` are never swept, and a row whose clock
+is `NULL` has not started its period and is never swept.
+
+Each call processes at most `batch` rows of each table and category (and
+each records table) in erasure order, touching only rows with something
+left to erase, and returns a [`SweepReport`](crate::personal::SweepReport)
+whose `more` field says whether any expired rows or records remain. Unlike
+the subject calls, plain `sweep` works on a scoped inventory as on any
+other, running under `Every` of each of its scopes so no customer's expired
+data is left behind; [`sweep_for`](crate::personal::Inventory::sweep_for)
+narrows the sweep to one context's reach. Where a timed category
+pseudonymises, pass the key through `key(&key)`. Scheduling the sweep (a
+loop calling `sweep` while `report.more` is `true`, or `pg_cron`) is the
+program's:
+
+```rust
+# #[tokio::main(flavor = "current_thread")]
+# async fn main() -> Result<(), Box<dyn std::error::Error>> {
+# let scratch = pgorm_guide_support::Scratch::privacy("personal_data_sweep").await;
+# let db = scratch.pool.get().await?;
+# db.batch_execute(pgorm_guide_support::privacy::bakery_inventory().migration_file("m1").text()).await?;
+use pgorm::entity::prelude::*;
+use pgorm_guide_support::privacy::{bakery_inventory, declared::BakeryId};
+
+let inventory = bakery_inventory();
+
+// Backdate Kim's invoice past its five-year bookkeeping period.
+db.execute(
+    "UPDATE invoice SET issued_at = now() - interval '6 years' WHERE id = 1",
+    &[],
+)
+.await?;
+
+// Scoped `sweep_for` under one bakery leaves the unscoped `invoice` table untouched.
+let scoped = inventory.sweep_for(&db, &BakeryId(1), 50).await?;
+assert!(scoped.tables.is_empty());
+assert!(!scoped.more);
+
+// Plain `sweep` reaches every scope and unscoped table alike.
+let report = inventory.sweep(&db, 50).await?;
+assert_eq!(report.tables.len(), 1);
+assert_eq!(report.tables[0].table, "invoice");
+assert_eq!(report.tables[0].categories[0].category, "invoice");
+assert_eq!(report.tables[0].categories[0].rows, 1);
+assert!(!report.more);
+
+// A second sweep changes nothing; Lee's unissued invoice (NULL clock) stays untouched.
+let again = inventory.sweep(&db, 50).await?;
+assert!(again.tables.is_empty());
+# drop(db);
+# scratch.finish().await;
+# Ok(())
+# }
+```
+
+[`report`](crate::personal::Inventory::report) returns an
+[`InventoryReport`](crate::personal::InventoryReport): the inventory as
+neutral data no law shapes — its classification scheme and levels in rank
+order, subjects and their home tables, recipients, activities with their
+purposes, gates, subjects and categories, categories (personal and
+classified) with their columns and gates, holds, evidence retention,
+function security, scopes, and each declaration's facts under each applied
+regime. It implements `Serialize` and `Display` (Markdown, one section per
+classification level, then per activity):
+
+```rust
+use pgorm_guide_support::privacy::bakery_inventory;
+
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+let report = bakery_inventory().report();
+assert_eq!(
+    report.classification.as_ref().map(|c| c.levels.iter().map(|l| l.name.as_str()).collect::<Vec<_>>()),
+    Some(vec!["internal", "confidential", "restricted"]),
+);
+assert_eq!(report.subjects.len(), 1);
+assert_eq!(report.activities.len(), 3);
+
+let markdown = report.to_string();
+assert!(markdown.contains("## Classification: sensitivity"));
+assert!(markdown.contains("## Activities"));
+assert!(serde_json::to_string(&report)?.contains("\"function_security\":\"definer\""));
 # Ok(())
 # }
 ```

@@ -23,7 +23,7 @@ pub use mac_address::MacAddress;
 pub use pgvector::Vector;
 
 use crate::{
-    ArrayElement, ColumnType, Interval, Multirange, QueryBuilder, Range, RangeType, StringLen,
+    ArrayElement, ColumnType, Interval, Mask, Multirange, QueryBuilder, Range, RangeType, StringLen,
 };
 
 /// [`Value`] types variant for Postgres array
@@ -85,7 +85,7 @@ pub enum ArrayType {
 /// rather than by IEEE equality, which is what lets `PartialEq`, `Eq` and `Hash` agree:
 /// `NaN` equals itself, and `0.0` and `-0.0` are distinct values.
 // [spec:pgorm:def:sql.value+4]
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 #[non_exhaustive]
 pub enum Value {
     Bool(Option<bool>),
@@ -144,6 +144,11 @@ pub enum Value {
     /// A multirange, tagged as [`Value::Range`] is.
     // [spec:pgorm:def:sql.value.range+5]
     Multirange(RangeType, Option<Box<Multirange<Value>>>),
+
+    /// A masked value: prints its [`Mask`] label in `Debug`, `Display` and
+    /// inline rendering, is refused in DDL, and binds its inner value on the
+    /// wire.
+    Redacted(Mask, Box<Value>),
 }
 
 impl std::fmt::Display for Value {
@@ -308,6 +313,7 @@ impl Value {
             Self::Interval(_) => Some(Cow::Borrowed("interval")),
             Self::Range(ty, _) => Some(Cow::Borrowed(ty.range_type_name())),
             Self::Multirange(ty, _) => Some(Cow::Borrowed(ty.multirange_type_name())),
+            Self::Redacted(_, inner) => inner.source_type_name(),
         }
     }
 }
