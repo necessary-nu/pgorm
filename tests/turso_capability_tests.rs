@@ -316,12 +316,14 @@ async fn migration_up_refuses_before_ledger_or_body() -> Result<(), Error> {
     Ok(())
 }
 
-// [spec:pgorm:req:personal.export/test]    a native Turso connection refuses an export, an erasure and `verify` with the driver's unsupported-operation error, the layer being PostgreSQL's, before anything reaches the engine
+// [spec:pgorm:req:personal.export/test]    a native Turso connection refuses an export, an erasure, choices and `verify` with the driver's unsupported-operation error, the layer being PostgreSQL's, before anything reaches the engine
 #[tokio::test]
 async fn personal_layer_calls_refuse_native_connections() -> Result<(), String> {
     struct Refused {
         export: Result<(), Error>,
         erase: Result<(), Error>,
+        opt_out: Result<(), Error>,
+        opt_in: Result<(), Error>,
         verify: Result<(), Error>,
         items: Result<i64, Error>,
     }
@@ -333,9 +335,27 @@ async fn personal_layer_calls_refuse_native_connections() -> Result<(), String> 
                 .await?;
             let inventory = crate::personal_api_tests::club::inventory();
             let member = crate::personal_api_tests::club::privacy::MemberId(1);
+            let gated = pgorm_guide_support::privacy::inventory();
+            let customer = pgorm_guide_support::privacy::declared::CustomerId(1);
             Ok(Refused {
                 export: inventory.export(&db, &member).await.map(drop),
                 erase: inventory.erase(&db, &member).await.map(drop),
+                opt_out: gated
+                    .opt_out(
+                        &db,
+                        &customer,
+                        pgorm_guide_support::privacy::declared::Newsletter,
+                    )
+                    .await
+                    .map(drop),
+                opt_in: gated
+                    .opt_in(
+                        &db,
+                        &customer,
+                        pgorm_guide_support::privacy::declared::Newsletter,
+                    )
+                    .await
+                    .map(drop),
                 verify: inventory.verify(&db).await.map(drop),
                 items: count(&db).await,
             })
@@ -347,10 +367,18 @@ async fn personal_layer_calls_refuse_native_connections() -> Result<(), String> 
         let Refused {
             export,
             erase,
+            opt_out,
+            opt_in,
             verify,
             items,
         } = refused?;
-        for (call, result) in [("export", export), ("erase", erase), ("verify", verify)] {
+        for (call, result) in [
+            ("export", export),
+            ("erase", erase),
+            ("opt_out", opt_out),
+            ("opt_in", opt_in),
+            ("verify", verify),
+        ] {
             match result {
                 Err(error) => unsupported(&error, "the personal-data layer"),
                 Ok(()) => return Err(format!("native Turso ran the layer's {call}")),

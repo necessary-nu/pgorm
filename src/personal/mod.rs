@@ -99,10 +99,11 @@
 //!
 //! An `Inventory` lists a program's entities, generates the database layer
 //! its declarations compile into, frozen as a migration, and calls it:
-//! `export` and `erase` gather and erase one person's data, each under a
-//! check that the database's layer is the inventory's, and `verify` reads
-//! the database's catalogs for what the inventory cannot see. The user
-//! guide's [Personal data](crate::guide::personal_data) chapter teaches it.
+//! `export` and `erase` gather and erase one person's data, `opt_out` and
+//! `opt_in` record their choices for gated activities, each under a check
+//! that the database's layer is the inventory's, and `verify` reads the
+//! database's catalogs for what the inventory cannot see. The user guide's
+//! [Personal data](crate::guide::personal_data) chapter teaches it.
 //!
 //! pgorm supplies an inventory of the personal and classified data a
 //! program's entities and models hold, and the mechanics to act on it.
@@ -425,6 +426,25 @@ pub enum PersonalError {
     KeyTooShort {
         /// How many bytes it holds, fewer than 32.
         length: usize,
+    },
+    /// A call for an activity the inventory does not declare. Nothing was
+    /// sent.
+    // [spec:pgorm:req:personal.choices]
+    #[error(
+        "the inventory holds no activity `{activity}`: its activities are those serving its \
+         tables' personal categories"
+    )]
+    UnknownActivity {
+        /// The name the call gave.
+        activity: String,
+    },
+    /// A choice for an activity whose gate is `none`, which no subject's
+    /// choice gates. Nothing was sent.
+    // [spec:pgorm:req:personal.choices]
+    #[error("the activity `{activity}` has gate `none`, so no subject's choice gates it")]
+    Ungated {
+        /// The activity's name.
+        activity: String,
     },
 }
 

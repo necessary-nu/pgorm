@@ -10,6 +10,7 @@ use super::super::RecipientDef;
 
 /// What a choices entry records.
 // [spec:pgorm:req:personal.export]
+// [spec:pgorm:req:personal.choices]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ChoiceKind {
@@ -29,6 +30,7 @@ pub enum ChoiceKind {
 /// One entry of a subject's choices, as the layer keeps it, append-only: a
 /// consent and its withdrawal are each kept as given.
 // [spec:pgorm:req:personal.export]
+// [spec:pgorm:req:personal.choices]
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct ChoiceRecord {
@@ -121,6 +123,18 @@ pub struct Disclosed {
 }
 
 impl Recipients {
+    /// `declared`, and the recipients of `disclosures`, each once, in the
+    /// order first disclosed to.
+    pub(super) fn from_disclosures(
+        declared: Vec<RecipientDef>,
+        disclosures: &[DisclosureRecord],
+    ) -> Self {
+        Self {
+            declared,
+            disclosed: collect_disclosed(disclosures.iter()),
+        }
+    }
+
     /// `declared`, and the recipients of those of `disclosures` naming a
     /// category of `categories`, each once, in the order first disclosed to.
     pub(super) fn reached(
@@ -128,40 +142,44 @@ impl Recipients {
         disclosures: &[DisclosureRecord],
         categories: &[String],
     ) -> Self {
-        let mut disclosed: Vec<Disclosed> = Vec::new();
-        for disclosure in disclosures {
-            if !disclosure
-                .categories
-                .iter()
-                .any(|category| categories.contains(category))
-            {
-                continue;
-            }
-            let at = match disclosed
-                .iter()
-                .position(|seen| seen.recipient == disclosure.recipient)
-            {
-                Some(at) => at,
-                None => {
-                    disclosed.push(Disclosed {
-                        recipient: disclosure.recipient.clone(),
-                        times: Vec::new(),
-                        categories: Vec::new(),
-                    });
-                    disclosed.len() - 1
-                }
-            };
-            let entry = &mut disclosed[at];
-            entry.times.push(disclosure.at);
-            for category in &disclosure.categories {
-                if !entry.categories.contains(category) {
-                    entry.categories.push(category.clone());
-                }
-            }
-        }
         Self {
             declared,
-            disclosed,
+            disclosed: collect_disclosed(disclosures.iter().filter(|disclosure| {
+                disclosure
+                    .categories
+                    .iter()
+                    .any(|category| categories.contains(category))
+            })),
         }
     }
+}
+
+fn collect_disclosed<'a>(
+    disclosures: impl Iterator<Item = &'a DisclosureRecord>,
+) -> Vec<Disclosed> {
+    let mut disclosed: Vec<Disclosed> = Vec::new();
+    for disclosure in disclosures {
+        let at = match disclosed
+            .iter()
+            .position(|seen| seen.recipient == disclosure.recipient)
+        {
+            Some(at) => at,
+            None => {
+                disclosed.push(Disclosed {
+                    recipient: disclosure.recipient.clone(),
+                    times: Vec::new(),
+                    categories: Vec::new(),
+                });
+                disclosed.len() - 1
+            }
+        };
+        let entry = &mut disclosed[at];
+        entry.times.push(disclosure.at);
+        for category in &disclosure.categories {
+            if !entry.categories.contains(category) {
+                entry.categories.push(category.clone());
+            }
+        }
+    }
+    disclosed
 }

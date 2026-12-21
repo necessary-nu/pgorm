@@ -409,8 +409,8 @@ A scoped entity joins only an inventory whose context holds its scopes, so
 
 The code is the source of truth, and the database holds a generated copy of
 it: a catalog of the declarations, the columns' comments, the records of
-choices and disclosures, and each subject's `export_<subject>` and
-`erase_<subject>` functions. [`migration_file`](crate::personal::Inventory::migration_file)
+choices and disclosures, and each subject's `export_<subject>`,
+`erase_<subject>`, `opt_out_<subject>` and `opt_in_<subject>` functions. [`migration_file`](crate::personal::Inventory::migration_file)
 writes all of it as a [`MigrationFile`](crate::MigrationFile), opening with
 the line `-- pgorm: personal-data <digest>`, which is frozen as any other
 generated DDL is ([Migrations](crate::guide::migrations)): written once,
@@ -628,11 +628,96 @@ changed. The payment token is classified, about no person, so no export or
 erasure reaches it; the program deletes the row when it is done with the
 card.
 
+## Choices
+
+A person's choice for a gated activity — consenting to the newsletter,
+withdrawing consent, or opting out of an `opt_out` activity — is recorded
+by [`opt_in`](crate::personal::Inventory::opt_in) and
+[`opt_out`](crate::personal::Inventory::opt_out), on a connection that may
+write, under the same digest check the export and erasure make. Each appends
+a row to the layer's `choices_<subject>` table and never updates an earlier
+one, returning a [`ChoiceReport`](crate::personal::ChoiceReport): the
+recorded [`ChoiceRecord`](crate::personal::ChoiceRecord) with its sequence
+number and database timestamp, and the
+[`Recipients`](crate::personal::Recipients) the person's data reached under
+that activity, whom a withdrawal is passed on to.
+
+[`choice`](crate::personal::Inventory::choice) lends a
+[`ChoiceView`](crate::personal::ChoiceView) that also records the notice or
+statement version the choice was made under and who made it, as the program
+states them; `Debug` masks who made it as `<personal>`. Calling `opt_out`
+or `opt_in` for an activity whose gate is `none`, such as `Orders`, is
+refused with [`PersonalError::Ungated`](crate::personal::PersonalError::Ungated)
+before anything is sent.
+
+Erasing a person never deletes their choices or disclosure records: the
+erasure appends an `erased` entry, after which every gate reads them as
+having made no choice, while the full history stays intact for the
+evidence period named in `evidence(..)` and is reported in
+[`ErasureReport::records`](crate::personal::ErasureReport::records):
+
+```rust
+# #[tokio::main(flavor = "current_thread")]
+# async fn main() -> Result<(), Box<dyn std::error::Error>> {
+# let scratch = pgorm_guide_support::Scratch::privacy("personal_data_choices").await;
+# let db = scratch.pool.get().await?;
+# db.batch_execute(pgorm_guide_support::privacy::inventory().migration_file("m1").text()).await?;
+use pgorm::entity::prelude::*;
+use pgorm::personal::{ChoiceKind, PersonalError, PseudonymKey};
+use pgorm_guide_support::privacy::{
+    declared::{CustomerId, Newsletter, Orders},
+    inventory,
+};
+
+let inventory = inventory();
+let kim = CustomerId(1);
+
+// Orders has gate = none, so no choice is recorded for it.
+assert!(matches!(
+    inventory.opt_out(&db, &kim, Orders).await,
+    Err(Error::Personal(PersonalError::Ungated { activity })) if activity == "orders",
+));
+
+let consented = inventory
+    .choice("privacy-2026-12", "kim@example.com")
+    .opt_in(&db, &kim, Newsletter)
+    .await?;
+assert_eq!(consented.entry.kind, ChoiceKind::OptIn);
+assert_eq!(consented.entry.statement.as_deref(), Some("privacy-2026-12"));
+assert!(!format!("{consented:?}").contains("kim@example.com"));
+
+let withdrawn = inventory.opt_out(&db, &kim, Newsletter).await?;
+assert_eq!(withdrawn.entry.kind, ChoiceKind::OptOut);
+assert!(withdrawn.entry.seq > consented.entry.seq);
+assert_eq!(
+    withdrawn.recipients.declared.iter().map(|r| r.label()).collect::<Vec<_>>(),
+    ["hosting", "Newsletter service"],
+);
+
+// Erasing Kim keeps the consent history and appends an `erased` entry.
+let key = PseudonymKey::new([7; 32])?;
+let erased = inventory.key(&key).erase(&db, &kim).await?;
+assert_eq!(erased.records.hold, "consent_records");
+assert_eq!(erased.records.choices, 3);
+
+let exported = inventory.export(&db, &kim).await?;
+assert_eq!(
+    exported.choices.iter().map(|c| c.kind).collect::<Vec<_>>(),
+    [ChoiceKind::OptIn, ChoiceKind::OptOut, ChoiceKind::Erased],
+);
+# drop(db);
+# scratch.finish().await;
+# Ok(())
+# }
+```
+
 ## Under a context
 
 Each call has a form taking a context first,
-[`export_for`](crate::personal::Inventory::export_for) and
-[`erase_for`](crate::personal::Inventory::erase_for), which passes the
+[`export_for`](crate::personal::Inventory::export_for),
+[`erase_for`](crate::personal::Inventory::erase_for),
+[`opt_in_for`](crate::personal::Inventory::opt_in_for) and
+[`opt_out_for`](crate::personal::Inventory::opt_out_for), which passes the
 context's scope values to the layer: a call under one bakery reaches that
 bakery's messages and no other's, and a table its scope does not hold, an
 unscoped one among them, is outside the call's reach, reported as kept
@@ -648,14 +733,21 @@ controller of its own processing:
 # db.batch_execute(pgorm_guide_support::privacy::bakery_inventory().migration_file("m1").text()).await?;
 use pgorm::entity::prelude::*;
 use pgorm::personal::PseudonymKey;
-use pgorm_guide_support::privacy::{bakery_inventory, declared::{BakeryId, CustomerId}};
+use pgorm_guide_support::privacy::{
+    bakery_inventory,
+    declared::{BakeryId, CustomerId, Newsletter},
+};
 
 let inventory = bakery_inventory();
 let kim = CustomerId(1);
 
+let choice = inventory.opt_in_for(&db, &BakeryId(1), &kim, Newsletter).await?;
+assert_eq!(choice.entry.scopes.get("bakery_id").and_then(|v| v.as_i64()), Some(1));
+
 let sunrise = inventory.export_for(&db, &BakeryId(1), &kim).await?;
 assert_eq!(sunrise.tables.iter().map(|t| t.table.as_str()).collect::<Vec<_>>(), ["message"]);
 assert_eq!(sunrise.tables[0].rows.len(), 1, "Kim's message to Sunrise, not to Moonlight");
+assert_eq!(sunrise.choices.len(), 1);
 
 let everywhere = inventory.export_for(&db, &Every::<BakeryId>::new(), &kim).await?;
 assert_eq!(

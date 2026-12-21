@@ -382,6 +382,7 @@ fn changed(field: &Field<'_>, flag: &str, erasure: bool) -> String {
 /// scope values, `NULL` for each the call holds every value of.
 // [spec:pgorm:sem:personal.erase-function]
 // [spec:pgorm:sem:personal.scoped-functions]
+// [spec:pgorm:req:personal.evidence]
 fn record(model: &Model<'_>, subject: &Subject<'_>) -> String {
     let mut columns = vec![ident("id")];
     let mut values = vec![ident("id")];
@@ -407,6 +408,7 @@ fn record(model: &Model<'_>, subject: &Subject<'_>) -> String {
 /// reported, their activities' recipients, the subject's disclosures, and
 /// the records kept with their hold and the end of their period.
 // [spec:pgorm:sem:personal.erase-function]
+// [spec:pgorm:req:personal.evidence]
 fn report(model: &Model<'_>, subject: &Subject<'_>, (period, hold): (Period, &str)) -> String {
     let name = subject.def.name();
     format!(

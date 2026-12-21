@@ -165,6 +165,7 @@ pub struct OutsideTable {
 /// The records an erasure keeps of a person's choices and disclosures, and
 /// their hold.
 // [spec:pgorm:req:personal.erase]
+// [spec:pgorm:req:personal.evidence]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct KeptRecords {
