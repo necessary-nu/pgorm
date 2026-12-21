@@ -156,6 +156,41 @@ impl<T: ?Sized + SqlText, K> SqlText for Kinded<'_, T, K> {
     }
 }
 
+/// SQL text of the kind `K` calling the personal-data layer, which is
+/// PostgreSQL's alone: a native Turso connection refuses it with the
+/// driver's unsupported-operation error as it would resolve the statement's
+/// parameter types, so before anything reaches the engine.
+#[cfg(feature = "with-json")]
+pub(crate) struct LayerSql<'a, K>(&'a str, PhantomData<fn() -> K>);
+
+#[cfg(feature = "with-json")]
+impl<'a, K> LayerSql<'a, K> {
+    pub(crate) fn new(text: &'a str) -> Self {
+        Self(text, PhantomData)
+    }
+}
+
+#[cfg(feature = "with-json")]
+impl<K> private::Sealed for LayerSql<'_, K> {
+    #[cfg(feature = "turso")]
+    fn native_parameter_types(
+        &self,
+    ) -> Result<Vec<pgorm_driver::types::Type>, pgorm_driver::Error> {
+        Err(pgorm_driver::Error::turso_unsupported(
+            "the personal-data layer",
+        ))
+    }
+}
+
+#[cfg(feature = "with-json")]
+impl<K> SqlText for LayerSql<'_, K> {
+    type Kind = K;
+
+    fn sql_text(&self) -> &str {
+        self.0
+    }
+}
+
 /// A statement [`sql!`](crate::sql) or [`prql!`](crate::prql) checked as
 /// the crate compiled, typed by what it does: `Sql<Reads>` when every
 /// statement in it only reads, `Sql<Writes>` otherwise.

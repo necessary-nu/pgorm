@@ -3,13 +3,19 @@
 //! layer generated from them could not be written or its erasure could not
 //! run safely.
 
+mod calls;
+mod erasure;
+mod exported;
 mod gap;
 mod layer;
+mod records;
 mod refusals;
+mod serialize;
 mod tables;
 
 use std::fmt;
 use std::marker::PhantomData;
+use std::sync::OnceLock;
 
 use super::regime::Reached;
 use super::{
@@ -19,8 +25,19 @@ use super::{
 use crate::entity::scope_name;
 use crate::{Error, NoContext, ScopeContext, ScopeId, ScopedIn, TableShape};
 
+pub use calls::{Identifies, Keyed, PseudonymKey, SubjectValue};
+pub use erasure::{
+    ErasedField, ErasedTable, ErasureReport, HeldField, KeptRecords, OutsideTable, PeriodEnd,
+    PseudonymisedField, SharedField,
+};
+pub use exported::{ExportedField, ExportedRow, ExportedTable, Person, SubjectExport};
 pub use gap::Gap;
 pub use layer::PERSONAL_DATA_LINE;
+pub use records::{ChoiceKind, ChoiceRecord, Disclosed, DisclosureRecord, Recipients};
+
+/// What an export's `Debug`, and every other text pgorm writes of a subject,
+/// prints in place of a personal value.
+const PERSONAL: &str = "<personal>";
 
 /// The security the layer's functions run under, which decides who the
 /// database lets a function reach.
@@ -108,6 +125,10 @@ pub struct Inventory<R = (), Cx = NoContext> {
     access_record: Option<String>,
     context: Vec<ScopeId>,
     regimes: Vec<&'static str>,
+    /// The layer's digest, which every call of the layer compares with the
+    /// catalog's: the layer's whole text is written to compute it, so it is
+    /// computed once.
+    digest: OnceLock<String>,
     marker: PhantomData<fn() -> (R, Cx)>,
 }
 
@@ -425,6 +446,7 @@ impl<R: Regimes, Cx: ScopeContext> InventoryBuilder<R, Cx> {
             access_record: self.access_record,
             context,
             regimes,
+            digest: OnceLock::new(),
             marker: PhantomData,
         };
         let refused = R::check(&inventory);

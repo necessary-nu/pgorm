@@ -37,6 +37,7 @@ guide says what the items are for and how they fit together.
 | 22. [Generating entities](self::codegen) | Generate entities from a schema with pgorm-codegen. |
 | 23. [PostgreSQL 19](self::postgres_releases) | The one release pgorm targets, and its grammar. |
 | 24. [Python and JavaScript](self::bindings) | pgorm from Python and from JavaScript. |
+| 25. [Personal data](self::personal_data) | Declare personal data once, and export and erase a person's. |
 
 Porting an application from SeaORM? [Coming from
 SeaORM](crate::coming_from_seaorm) maps each SeaORM name to what replaces it.

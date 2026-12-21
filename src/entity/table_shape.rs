@@ -10,7 +10,7 @@
 use std::fmt;
 
 use pgorm_query::{
-    Expr, Expression, GeneratedKind, Name, SimpleExpr, SqlName, TableName, TypeName,
+    Expr, Expression, GeneratedKind, Name, SimpleExpr, SqlName, TableName, TypeName, Value,
 };
 
 use super::{
@@ -488,7 +488,7 @@ impl TableShape {
     /// is: what an inventory holds the table's rows to. A name the table has
     /// no column of is refused as [`Error::Type`].
     // [spec:pgorm:def:personal.inventory]
-    pub fn with_scope<S: Scope>(mut self, column: &str) -> Result<Self, Error> {
+    pub fn with_scope<S: Scope + Into<Value>>(mut self, column: &str) -> Result<Self, Error> {
         let Some(index) = self.position(column) else {
             return Err(Error::Type(format!(
                 "`{}` has no column `{column}` to scope its rows by",

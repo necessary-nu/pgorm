@@ -5,10 +5,10 @@
 //! of its own, each implementing [`Under`] for the declaration; refuses what
 //! its facts cannot mean, as its derives compile and, for a declaration
 //! built as the program runs, as an inventory is built; and writes reports
-//! from an inventory. pgorm's core knows no law: it carries each regime's
-//! facts as the JSON object [`Under::facts`] gives, holds an inventory's
-//! declarations to the regimes it names, and gives each regime the whole
-//! inventory to check.
+//! from an inventory, a subject's export and an erasure report. pgorm's
+//! core knows no law: it carries each regime's facts as the JSON object
+//! [`Under::facts`] gives, holds an inventory's declarations to the regimes
+//! it names, and gives each regime the whole inventory to check.
 //!
 //! An inventory names its regimes as a type, `Inventory::<(Gdpr, Ccpa)>`,
 //! and `entity::<E>()` compiles only where every recipient, activity,
@@ -22,8 +22,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use super::{
-    Activity, ActivityDef, CategoryDef, ColumnData, DataCategory, Hold, HoldDef, Inventory,
-    PersonalData, Recipient, RecipientDef, RegimeFacts,
+    Activity, ActivityDef, CategoryDef, ColumnData, DataCategory, ErasureReport, Hold, HoldDef,
+    Inventory, PersonalData, Recipient, RecipientDef, RegimeFacts, SubjectExport,
 };
 use crate::{ScopeContext, TableShape};
 
@@ -491,7 +491,9 @@ impl<R: Regimes, H: Hold + UnderAll<R>> IntoHoldDef<R> for H {
 /// a Markdown document.
 ///
 /// [`ReportOfInventory`] computes one from an inventory: a record of
-/// processing, a processor's record, a notice's or a policy's facts.
+/// processing, a processor's record, a notice's or a policy's facts;
+/// [`ReportOfExport`] from a subject's export, such as the fields a subject
+/// may take elsewhere; and [`ReportOfErasure`] from an erasure report.
 // [spec:pgorm:def:personal.regime-reports]
 pub trait RegimeReport: serde::Serialize + fmt::Display {
     /// The regime whose facts the report reads.
@@ -513,6 +515,35 @@ pub trait ReportOfInventory: RegimeReport + Sized {
         inventory: &Inventory<R, Cx>,
         supplied: &Self::Supplied,
     ) -> Self;
+}
+
+/// A regime's report computed from a subject's export, the facts of the
+/// regime its declarations carry, and what the program supplies: the
+/// fields a subject may take elsewhere, or the facts a response to their
+/// request names.
+// [spec:pgorm:def:personal.regime-reports]
+pub trait ReportOfExport: RegimeReport + Sized {
+    /// What the program supplies that no declaration holds: `()` for a
+    /// report needing nothing.
+    type Supplied: ?Sized;
+
+    /// The report of `export`, from the facts of its regime that the
+    /// export's declarations carry and from `supplied`.
+    fn of_export(export: &SubjectExport, supplied: &Self::Supplied) -> Self;
+}
+
+/// A regime's report computed from an erasure report, the facts of the
+/// regime its categories and recipients carry, and what the program
+/// supplies: what an erasure's answer to its subject names.
+// [spec:pgorm:def:personal.regime-reports]
+pub trait ReportOfErasure: RegimeReport + Sized {
+    /// What the program supplies that no declaration holds: `()` for a
+    /// report needing nothing.
+    type Supplied: ?Sized;
+
+    /// The report of `erasure`, from the facts of its regime that the
+    /// report's categories and recipients carry and from `supplied`.
+    fn of_erasure(erasure: &ErasureReport, supplied: &Self::Supplied) -> Self;
 }
 
 impl TableShape {

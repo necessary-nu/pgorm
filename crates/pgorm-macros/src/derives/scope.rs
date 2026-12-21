@@ -98,6 +98,8 @@ pub fn expand_derive_scope_context(input: DeriveInput) -> syn::Result<TokenStrea
             impl pgorm::Provides<#scope> for #ident {}
         }
     });
+    let scopes: Vec<&Type> = held.iter().map(|(_, scope)| *scope).collect();
+    let calls = inventory_calls(ident, &scopes);
     Ok(quote! {
         #[automatically_derived]
         impl pgorm::ScopeContext for #ident {
@@ -114,7 +116,55 @@ pub fn expand_derive_scope_context(input: DeriveInput) -> syn::Result<TokenStrea
         }
 
         #( #provides )*
+
+        #calls
     })
+}
+
+/// What an inventory under the context `ident`, holding `scopes`, asks of
+/// it: `CoveredBy<C>` for each context `C` holding every one of them, and
+/// `HoldsNoScope` under a bound of a trait of its own no type implements,
+/// whose message names the scopes, so a call taking no context on such an
+/// inventory is refused in words naming them. A context of no scope takes
+/// the calls taking none.
+// [spec:pgorm:req:personal.calls-for]
+fn inventory_calls(ident: &Ident, scopes: &[&Type]) -> TokenStream {
+    let covered = quote! {
+        #[automatically_derived]
+        #[diagnostic::do_not_recommend]
+        impl<C: ?Sized #( + pgorm::Provides<#scopes> )*> pgorm::CoveredBy<C> for #ident {}
+    };
+    if scopes.is_empty() {
+        return quote! {
+            #covered
+
+            #[automatically_derived]
+            impl<T: ?Sized> pgorm::HoldsNoScope<T> for #ident {}
+        };
+    }
+    let labels: Vec<String> = scopes.iter().map(|scope| scope_label(scope)).collect();
+    let message = format!(
+        "the inventory's context `{ident}` holds {}, so each of its calls is given a context \
+         holding them",
+        listed(&labels)
+    );
+    let note = "call the `_for` form, given a context first: `inventory.export_for(&db, &cx, \
+                &subject)`, `inventory.erase_for(&db, &cx, &subject)`";
+    quote! {
+        #covered
+
+        const _: () = {
+            #[diagnostic::on_unimplemented(
+                message = #message,
+                label = "this call takes no context",
+                note = #note
+            )]
+            pub trait HoldsScopes {}
+
+            #[automatically_derived]
+            impl<T: ?Sized + HoldsScopes> pgorm::HoldsNoScope<T> for #ident {}
+        };
+    }
 }
 
 /// How a scope is named in a message: the last segment of the path its type

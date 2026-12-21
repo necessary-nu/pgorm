@@ -123,18 +123,44 @@ impl ScopeId {
 /// or a condition written by hand, a [`ScopeOn`], which only pgorm-query
 /// can hold a statement to.
 // [spec:pgorm:def:personal.inventory]
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct TableScope {
     scope: ScopeId,
     column: Option<String>,
+    #[cfg(feature = "with-json")]
+    value: Option<ScopeValue>,
 }
+
+/// How a column scope's value, as a context holds it, becomes the [`Value`]
+/// its column holds: `None` where the value is not of the scope.
+#[cfg(feature = "with-json")]
+pub(crate) type ScopeValue = fn(&dyn Any) -> Option<Value>;
+
+impl fmt::Debug for TableScope {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TableScope")
+            .field("scope", &self.scope)
+            .field("column", &self.column)
+            .finish()
+    }
+}
+
+impl PartialEq for TableScope {
+    fn eq(&self, other: &Self) -> bool {
+        self.scope == other.scope && self.column == other.column
+    }
+}
+
+impl Eq for TableScope {}
 
 impl TableScope {
     /// The table scoped by `S` through `column`, which holds its value.
-    pub fn column<S: Scope>(column: impl Into<String>) -> Self {
+    pub fn column<S: Scope + Into<Value>>(column: impl Into<String>) -> Self {
         Self {
             scope: ScopeId::of::<S>(),
             column: Some(column.into()),
+            #[cfg(feature = "with-json")]
+            value: Some(|held| held.downcast_ref::<S>().map(|value| value.clone().into())),
         }
     }
 
@@ -143,7 +169,17 @@ impl TableScope {
         Self {
             scope: ScopeId::of::<S>(),
             column: None,
+            #[cfg(feature = "with-json")]
+            value: None,
         }
+    }
+
+    /// How a context's value of a column scope becomes the value its
+    /// column holds, which an inventory's call binds.
+    // [spec:pgorm:req:personal.calls-for]
+    #[cfg(feature = "with-json")]
+    pub(crate) fn value(&self) -> Option<ScopeValue> {
+        self.value
     }
 
     /// The scope the table is held to.
@@ -261,6 +297,49 @@ impl ScopeContext for NoContext {
         None
     }
 }
+
+/// A context each of whose scopes the context `C` holds, one value or every
+/// value of each: what an inventory's `_for` calls ask of the context they
+/// are given against the inventory's own, so an export or an erasure under
+/// a customer's context reaches that customer's rows and no call reaches a
+/// scope its context does not hold. [`NoContext`] is covered by every
+/// context, a scope and an [`Every`] of it by every context holding the
+/// scope, and `#[derive(ScopeContext)]` implements it for its struct.
+// [spec:pgorm:req:personal.calls-for]
+#[diagnostic::on_unimplemented(
+    message = "`{C}` does not hold every scope of `{Self}`, the inventory's context",
+    label = "a call under an inventory whose context is `{Self}` takes a context holding each of its scopes",
+    note = "give the `_for` call a context holding each scope of `{Self}`, one value or every value of each"
+)]
+pub trait CoveredBy<C: ?Sized> {}
+
+// [spec:pgorm:req:personal.calls-for]
+impl<C: ?Sized> CoveredBy<C> for NoContext {}
+
+// [spec:pgorm:req:personal.calls-for]
+#[diagnostic::do_not_recommend]
+impl<S: Scope, C: ?Sized + Provides<S>> CoveredBy<C> for S {}
+
+// [spec:pgorm:req:personal.calls-for]
+#[diagnostic::do_not_recommend]
+impl<S: Scope, C: ?Sized + Provides<S>> CoveredBy<C> for Every<S> {}
+
+/// A context holding no scope, [`NoContext`]: an inventory's calls taking
+/// no context exist only under it, so on an inventory over scoped tables a
+/// call taking none does not compile. `#[derive(ScopeContext)]` implements
+/// it for a struct of scopes under a bound no type meets, whose message
+/// names the struct's scopes; `T` is that bound's subject, and is `()`
+/// wherever the trait is asked for.
+// [spec:pgorm:req:personal.calls-for]
+#[diagnostic::on_unimplemented(
+    message = "the inventory's context `{Self}` holds a scope, so each of its calls is given a context holding it",
+    label = "this call takes no context",
+    note = "call the `_for` form, given a context first: `inventory.export_for(&db, &cx, &subject)`, `inventory.erase_for(&db, &cx, &subject)`"
+)]
+pub trait HoldsNoScope<T: ?Sized = ()> {}
+
+// [spec:pgorm:req:personal.calls-for]
+impl<T: ?Sized> HoldsNoScope<T> for NoContext {}
 
 /// An entity whose statements may be built under the context `Cx`: every
 /// entity under every context holding the scopes it declares, and an

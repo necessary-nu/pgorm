@@ -21,7 +21,7 @@ use pgorm_test_regime::{Ledger, Register};
 
 use crate::personal_declare_tests::{same, table};
 
-mod privacy {
+pub(crate) mod privacy {
     use pgorm::ValueType;
     use pgorm::personal::*;
     use pgorm_test_regime as ledger;
@@ -91,7 +91,7 @@ mod privacy {
     pub struct Invoice;
 }
 
-mod educator {
+pub(crate) mod educator {
     use pgorm::entity::prelude::*;
 
     #[derive(Clone, Debug, PartialEq, Entity)]
@@ -109,7 +109,7 @@ mod educator {
     pub enum Relation {}
 }
 
-mod invoice {
+pub(crate) mod invoice {
     use pgorm::entity::prelude::*;
 
     #[derive(Clone, Debug, PartialEq, Entity)]

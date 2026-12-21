@@ -51,10 +51,12 @@ pub(crate) enum ColumnData {
         category: Arc<CategoryDef>,
         link: Link,
         label: Option<String>,
+        field: Option<String>,
     },
     Classified {
         category: Arc<CategoryDef>,
         label: Option<String>,
+        field: Option<String>,
     },
 }
 
@@ -68,6 +70,12 @@ impl ColumnData {
     pub(crate) fn label(&self) -> Option<&str> {
         match self {
             Self::Personal { label, .. } | Self::Classified { label, .. } => label.as_deref(),
+        }
+    }
+
+    pub(crate) fn field(&self) -> Option<&str> {
+        match self {
+            Self::Personal { field, .. } | Self::Classified { field, .. } => field.as_deref(),
         }
     }
 }

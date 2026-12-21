@@ -119,6 +119,11 @@
       "id": "bindings",
       "title": "Python and JavaScript",
       "file": "24-bindings.md"
+    },
+    {
+      "id": "personal-data",
+      "title": "Personal data",
+      "file": "25-personal-data.md"
     }
   ]
 }

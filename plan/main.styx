@@ -23796,6 +23796,13 @@ children (
                         kind @note
                         text "personal.regime-reports is marked covered by personal-data.regimes for reports over an Inventory alone (RegimeReport, ReportOfInventory). Reports over a SubjectExport and an ErasureReport slot in here as sibling traits of ReportOfInventory, once this node defines those types; the ledger test regime in crates/pgorm-test-regime is the example to extend."
                     }
+
+                    {
+                        at 2026-12-21T13:27:18.026855Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
                 )
             }
 

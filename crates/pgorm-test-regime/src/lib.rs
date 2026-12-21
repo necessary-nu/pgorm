@@ -43,15 +43,17 @@
 //! with the same functions, so a declaration built as the program runs is
 //! refused in the same words; and [`Regime::check`] refuses two activities
 //! recorded under one entry, which only the whole inventory shows.
-//! [`Register`] is its report.
+//! [`Register`] is its report over an inventory, [`Portable`] its report
+//! over a subject's export and [`ErasureNotice`] its report over an
+//! erasure.
 
 use std::fmt;
 
 use pgorm::ScopeContext;
 use pgorm::personal::check::Refusal;
 use pgorm::personal::{
-    self as declared, Declaration, Inventory, PersonalData, Regime, RegimeReport, Regimes,
-    ReportOfInventory,
+    self as declared, CategoryDef, Declaration, ErasureReport, Inventory, PersonalData, Regime,
+    RegimeReport, Regimes, ReportOfErasure, ReportOfExport, ReportOfInventory, SubjectExport,
 };
 use serde::{Deserialize, Serialize};
 
@@ -480,6 +482,169 @@ impl fmt::Display for Register {
                 })
                 .collect();
             writeln!(f, "- Recipients: {}", recipients.join(", "))?;
+        }
+        Ok(())
+    }
+}
+
+/// The facts under the ledger `T` of a declaration whose facts are `facts`,
+/// `None` where it gives none or they cannot be read.
+fn facts_of<'a, T: Deserialize<'a>>(facts: &'a declared::RegimeFacts) -> Option<T> {
+    serde_json::from_str(facts.get(Ledger::NAME)?).ok()
+}
+
+/// Whether `category` is processed by an activity the ledger records as
+/// resting on consent or a contract, which makes its fields portable.
+fn portable(category: &CategoryDef) -> bool {
+    category.activities().iter().any(|activity| {
+        facts_of::<ActivityFacts>(activity.facts())
+            .and_then(|facts| facts.basis)
+            .is_some_and(|basis| basis == "Consent" || basis == "Contract")
+    })
+}
+
+/// The ledger's report over a subject's export: the fields the subject may
+/// take elsewhere, those of a category an activity resting on consent or a
+/// contract processes, each with its label and value.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Portable {
+    /// The subject's label and identifier, `Educators 7`.
+    pub subject: String,
+    /// Each portable field's label and value, in the export's order.
+    pub fields: Vec<(String, serde_json::Value)>,
+}
+
+impl RegimeReport for Portable {
+    type Regime = Ledger;
+}
+
+impl ReportOfExport for Portable {
+    type Supplied = ();
+
+    fn of_export(export: &SubjectExport, (): &()) -> Self {
+        let fields = export
+            .tables
+            .iter()
+            .flat_map(|table| &table.rows)
+            .flat_map(|row| &row.fields)
+            .filter(|field| {
+                export
+                    .categories
+                    .iter()
+                    .any(|category| category.name() == field.category && portable(category))
+            })
+            .map(|field| (field.label.clone(), field.value.clone()))
+            .collect();
+        Self {
+            subject: format!("{} {}", export.subject.label, export.subject.id),
+            fields,
+        }
+    }
+}
+
+impl fmt::Display for Portable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(f, "# Portable data of {}", self.subject)?;
+        writeln!(f)?;
+        for (label, value) in &self.fields {
+            writeln!(f, "- {label}: {value}")?;
+        }
+        Ok(())
+    }
+}
+
+/// The ledger's report over an erasure: the categories erased, those kept
+/// and the ground the ledger keeps each on, and the recipients to tell,
+/// each with whether the ledger records it vetted.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ErasureNotice {
+    /// The labels of the categories whose fields were erased or
+    /// pseudonymised.
+    pub erased: Vec<String>,
+    /// Each held category's label and the ground its hold rests on.
+    pub kept: Vec<(String, String)>,
+    /// Each recipient the subject's data reached, by label, with whether it
+    /// is vetted.
+    pub recipients: Vec<(String, bool)>,
+}
+
+impl RegimeReport for ErasureNotice {
+    type Regime = Ledger;
+}
+
+impl ReportOfErasure for ErasureNotice {
+    type Supplied = ();
+
+    fn of_erasure(erasure: &ErasureReport, (): &()) -> Self {
+        let label = |name: &str| {
+            erasure
+                .categories
+                .iter()
+                .find(|category| category.name() == name)
+                .map_or_else(|| name.to_owned(), |category| category.label().to_owned())
+        };
+        let mut erased: Vec<String> = Vec::new();
+        let mut kept: Vec<(String, String)> = Vec::new();
+        for table in &erasure.tables {
+            let changed = table
+                .erased
+                .iter()
+                .map(|field| &field.category)
+                .chain(table.pseudonymised.iter().map(|field| &field.category));
+            for category in changed {
+                let category = label(category);
+                if !erased.contains(&category) {
+                    erased.push(category);
+                }
+            }
+            for held in &table.held {
+                let ground = erasure
+                    .categories
+                    .iter()
+                    .find(|category| category.name() == held.category)
+                    .and_then(CategoryDef::hold)
+                    .and_then(|hold| facts_of::<HoldFacts>(hold.facts()))
+                    .and_then(|facts| facts.ground)
+                    .unwrap_or("none")
+                    .to_owned();
+                let entry = (label(&held.category), ground);
+                if !kept.contains(&entry) {
+                    kept.push(entry);
+                }
+            }
+        }
+        let recipients = erasure
+            .recipients
+            .declared
+            .iter()
+            .map(|recipient| {
+                let vetted = facts_of::<RecipientFacts>(recipient.facts())
+                    .and_then(|facts| facts.vetted)
+                    .unwrap_or(false);
+                (recipient.label().to_owned(), vetted)
+            })
+            .collect();
+        Self {
+            erased,
+            kept,
+            recipients,
+        }
+    }
+}
+
+impl fmt::Display for ErasureNotice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(f, "# Erasure notice")?;
+        writeln!(f)?;
+        writeln!(f, "- Erased: {}", self.erased.join(", "))?;
+        for (category, ground) in &self.kept {
+            writeln!(f, "- Kept: {category}, on the ground {ground}")?;
+        }
+        for (recipient, vetted) in &self.recipients {
+            match vetted {
+                true => writeln!(f, "- Tell: {recipient} (vetted)")?,
+                false => writeln!(f, "- Tell: {recipient}")?,
+            }
         }
         Ok(())
     }
