@@ -3677,6 +3677,13 @@ impl_evidence (
         {impl_name main, rule pgorm:def:exec.stream}
         {impl_name main, rule pgorm:sem:exec.stream.decode}
     )}
+    {id personal-data.anonymizer, covered_rules (
+        pgorm:req:personal.anonymizer
+    ), covered_claims (
+        {impl_name main, rule pgorm:req:personal.anonymizer}
+    ), rule_versions_seen (
+        {id pgorm:req:personal.anonymizer, version 0}
+    )}
     {id personal-data.api, covered_rules (
         pgorm:def:personal.boundary
         pgorm:req:personal.calls-for

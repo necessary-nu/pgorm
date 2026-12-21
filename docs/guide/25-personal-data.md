@@ -690,6 +690,70 @@ async fn everywhere(db: &pgorm::DatabaseConnection) {
 }
 ```
 
+## PostgreSQL Anonymizer
+
+The PostgreSQL Anonymizer extension (`anon`) masks columns by rules stored
+as PostgreSQL security labels — for masked roles as they read, in place, or
+in anonymised dumps for development and testing. Because the server refuses
+a `SECURITY LABEL` for a provider it has not loaded, and pgorm neither
+installs nor configures `anon`, its labels live in an optional migration
+file of their own rather than in the personal-data layer.
+
+[`anonymizer_file`](crate::personal::Inventory::anonymizer_file) writes that
+[`MigrationFile`](crate::MigrationFile), opening with the line
+`-- pgorm: personal-data-anon <digest>` followed by one
+`SECURITY LABEL FOR anon ON COLUMN .. IS '..'` statement for each personal
+or classified column with a masking rule: a `null` category writes
+`MASKED WITH VALUE NULL`, a `replace(v)` category writes `MASKED WITH VALUE`
+the literal, and a category declaring `anon = ".."` writes its rule
+verbatim — overriding those and giving a `pseudonymise` or `delete_row`
+category one. A closing comment lists each personal or classified column
+with no rule.
+
+[`check_frozen_anonymizer`](crate::personal::Inventory::check_frozen_anonymizer)
+is its drift test, reading the same migrations directory as
+[`check_frozen`](crate::personal::Inventory::check_frozen) and ignoring
+ordinary migrations and `-- pgorm: personal-data` layer files:
+
+```rust
+use pgorm::personal::{LayerSource, PERSONAL_DATA_ANON_LINE, PersonalError};
+use pgorm_guide_support::privacy::inventory;
+
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+# let dir = std::env::temp_dir().join(pgorm_test_support::scoped_name("guide_personal_anon"));
+# std::fs::create_dir_all(&dir)?;
+let inventory = inventory();
+let file = inventory.anonymizer_file("m20261221_000002_personal_data_anon");
+assert!(file.text().starts_with(&format!(
+    "{PERSONAL_DATA_ANON_LINE}{}\n",
+    inventory.anonymizer_digest()
+)));
+assert!(file.text().contains(
+    "SECURITY LABEL FOR anon ON COLUMN \"public\".\"customer\".\"name\" IS 'MASKED WITH VALUE NULL';"
+));
+assert!(file.text().contains(
+    "SECURITY LABEL FOR anon ON COLUMN \"public\".\"payment_token\".\"token\" IS 'MASKED WITH VALUE NULL';"
+));
+// `Email` pseudonymises and declares no `anon = ".."` rule, so it is listed in the closing comment.
+assert!(file.text().contains("public.customer.email_address (email, erased by pseudonymise)"));
+
+// Before freezing, `check_frozen_anonymizer` reports drift even if the layer file is present.
+inventory
+    .migration_file("m20261221_000001_personal_data")
+    .freeze(&dir)?;
+assert!(matches!(
+    inventory.check_frozen_anonymizer(&dir),
+    Err(PersonalError::Drift { from: LayerSource::File(None), frozen: None, .. })
+));
+
+assert!(file.freeze(&dir)?, "writes the anonymizer file once");
+inventory.check_frozen(&dir)?;
+inventory.check_frozen_anonymizer(&dir)?;
+# std::fs::remove_dir_all(&dir)?;
+# Ok(())
+# }
+```
+
 ## What stays outside pgorm
 
 pgorm supplies an inventory of the personal and classified data its entities
