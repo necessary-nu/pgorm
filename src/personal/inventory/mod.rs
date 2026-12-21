@@ -13,8 +13,10 @@ mod layer;
 mod processor;
 mod records;
 mod refusals;
+mod report;
 mod scope;
 mod serialize;
+mod sweep;
 mod tables;
 
 use std::fmt;
@@ -41,10 +43,16 @@ pub use gap::Gap;
 pub use layer::PERSONAL_DATA_LINE;
 pub use processor::{Customer, CustomerSection, ProcessorActivity, ProcessorReport};
 pub use records::{ChoiceKind, ChoiceRecord, Disclosed, DisclosureRecord, Recipients};
+pub use report::{
+    InventoryReport, ReportActivity, ReportCategory, ReportClassification, ReportColumn,
+    ReportEvidence, ReportGate, ReportHold, ReportLevel, ReportRetention, ReportScope,
+    ReportScopeColumn, ReportSubject, ReportTable,
+};
 pub use scope::{
     DisposalReport, DisposedRecords, DisposedTable, ScopeChoiceRecord, ScopeDisclosureRecord,
     ScopeExport, ScopeExportTable,
 };
+pub use sweep::{SweepReport, SweptCategory, SweptRecords, SweptTable};
 
 /// What an export's `Debug`, and every other text pgorm writes of a subject,
 /// prints in place of a personal value.

@@ -112,10 +112,13 @@ pub(super) struct AllLink {
     pub(super) erased: String,
 }
 
-/// A held category's period on a row.
+/// A timed category's period on a row `r`: its clock column, when its
+/// period ends, whether it still runs (not started or not yet elapsed), and
+/// whether it has expired (started and elapsed).
 pub(super) struct Held {
     pub(super) clock: String,
     pub(super) runs: String,
+    pub(super) expired: String,
     pub(super) ends: String,
 }
 
@@ -536,7 +539,7 @@ impl<'a> Table<'a> {
 /// The parameter a scope named `name` is taken as: its name in
 /// snake_case, prefixed `scope_` where that is a name the functions or the
 /// records take already.
-fn parameter(name: &str) -> String {
+pub(in crate::personal::inventory) fn parameter(name: &str) -> String {
     let snake = pgorm_case_style::CaseStyle::SnakeCase.convert(name);
     match TAKEN.contains(&snake.as_str()) {
         true => format!("scope_{snake}"),
@@ -557,10 +560,10 @@ fn equals(name: &str) -> String {
     format!("r.{} = \"id\"", ident(name))
 }
 
-/// A held category's period on the row `r` of `shape`: counted from the
-/// table's clock, running while it has not started or has not ended.
-pub(super) fn held(shape: &TableShape, category: &CategoryDef) -> Option<Held> {
-    category.hold()?;
+/// A timed category's period on the row `r` of `shape`, counted from the
+/// table's clock (`retain_from`, else the category's `from`).
+// [spec:pgorm:sem:personal.sweep]
+pub(super) fn period_of(shape: &TableShape, category: &CategoryDef) -> Option<Held> {
     let Retain::For { period, from } = category.retain() else {
         return None;
     };
@@ -584,9 +587,17 @@ pub(super) fn held(shape: &TableShape, category: &CategoryDef) -> Option<Held> {
     let ends = format!("{column} + {}", interval(*period));
     Some(Held {
         runs: format!("{column} IS NULL OR {ends} > {now}"),
+        expired: format!("{column} IS NOT NULL AND {ends} <= {now}"),
         clock: column,
         ends,
     })
+}
+
+/// A held category's period on the row `r` of `shape`: counted from the
+/// table's clock, running while it has not started or has not ended.
+pub(super) fn held(shape: &TableShape, category: &CategoryDef) -> Option<Held> {
+    category.hold()?;
+    period_of(shape, category)
 }
 
 /// `period` as an `interval` literal.

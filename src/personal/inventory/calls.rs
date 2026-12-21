@@ -18,6 +18,7 @@ use super::exported::SubjectExport;
 use super::layer::{Call, CallArg};
 use super::records::{DisclosureRecord, Recipients};
 use super::scope::{DisposalReport, ScopeExport};
+use super::sweep::SweepReport;
 use super::{Inventory, PERSONAL, Regimes};
 use crate::database::LayerSql;
 use crate::{
@@ -167,10 +168,9 @@ impl fmt::Debug for PseudonymKey {
     }
 }
 
-/// An inventory lent a [`PseudonymKey`], whose erasure and scope disposal
-/// bind it to the layer's function: [`Inventory::key`] lends one. The
-/// retention sweep takes the key through it too, as the change that brings
-/// it adds it.
+/// An inventory lent a [`PseudonymKey`], whose erasure, retention sweep and
+/// scope disposal bind it to the layer's function: [`Inventory::key`] lends
+/// one.
 // [spec:pgorm:req:personal.key]
 pub struct Keyed<'a, R, Cx> {
     inventory: &'a Inventory<R, Cx>,
@@ -433,15 +433,64 @@ impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
         self.read_recipients(json)
     }
 
-    /// The inventory lent `key`, whose erasure and scope disposal bind it
-    /// to the layer's function as a `bytea` parameter, and keep nothing of
-    /// it past the call.
+    /// The inventory lent `key`, whose erasure, retention sweep and scope
+    /// disposal bind it to the layer's function as a `bytea` parameter, and
+    /// keep nothing of it past the call.
     // [spec:pgorm:req:personal.key]
     pub fn key<'a>(&'a self, key: &'a PseudonymKey) -> Keyed<'a, R, Cx> {
         Keyed {
             inventory: self,
             key,
         }
+    }
+
+    /// Erase, by each timed category's strategy (personal and classified
+    /// alike, held categories' included), every field whose clock plus its
+    /// period has passed, and delete expired choices and disclosure records
+    /// (`personal.evidence`), at most `batch` rows of each table and
+    /// category (and each records table) per call, in erasure order.
+    ///
+    /// Runs on a [`ConnectionMut`] under the digest check
+    /// [`export`](Self::export) makes. Unlike the subject calls, plain
+    /// `sweep` works on a scoped inventory as on any other, running under
+    /// [`Every`](crate::Every) of each of the inventory's scopes so no
+    /// customer's expired rows are left behind.
+    ///
+    /// Call in a loop while `report.more` is `true`. Refused before
+    /// anything is sent with [`PersonalError::InvalidBatch`] when `batch`
+    /// is `0` or exceeds `i32::MAX`, and with
+    /// [`PersonalError::KeyRequired`] when any timed category pseudonymises
+    /// (call `inventory.key(&key).sweep(..)` instead).
+    // [spec:pgorm:sem:personal.sweep]
+    // [spec:pgorm:req:personal.evidence]
+    pub async fn sweep<C>(&self, conn: &C, batch: u32) -> Result<SweepReport, Error>
+    where
+        C: ConnectionMut,
+    {
+        self.refuse_unkeyed_sweep()?;
+        let call = self.sweep_call(batch, None, None)?;
+        let json = self.run::<C, Writes>(conn, call).await?;
+        self.swept(json)
+    }
+
+    /// [`sweep`](Self::sweep) within the context `cx`'s reach, which holds
+    /// each scope of the inventory's context: sweeps only rows and records
+    /// holding `cx`'s scope values (or every value of scopes held under
+    /// [`Every`](crate::Every)), leaving tables outside `cx`'s reach
+    /// untouched.
+    // [spec:pgorm:sem:personal.sweep]
+    // [spec:pgorm:req:personal.calls-for]
+    // [spec:pgorm:req:personal.evidence]
+    pub async fn sweep_for<C, X>(&self, conn: &C, cx: &X, batch: u32) -> Result<SweepReport, Error>
+    where
+        C: ConnectionMut,
+        X: ScopeContext,
+        Cx: CoveredBy<X>,
+    {
+        self.refuse_unkeyed_sweep()?;
+        let call = self.sweep_call(batch, Some(cx), None)?;
+        let json = self.run::<C, Writes>(conn, call).await?;
+        self.swept(json)
     }
 
     /// Every row (all columns as JSON) of every scoped table of the
@@ -773,6 +822,7 @@ impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
         }
         for arg in &call.leading {
             match arg {
+                CallArg::Int(value) => params.push(value),
                 CallArg::Text(value) => params.push(value),
                 CallArg::TextArray(values) => params.push(values),
             }
@@ -871,6 +921,40 @@ impl<R: Regimes, Cx: ScopeContext> Keyed<'_, R, Cx> {
         let call = inventory.scope_call("dispose_scope", cx, Some(&self.key.0))?;
         let json = inventory.run::<C, Writes>(conn, call).await?;
         inventory.scope_disposed(json)
+    }
+
+    /// [`Inventory::sweep`] given the key, which a sweep over a timed
+    /// category that pseudonymises needs: each expired value becomes its
+    /// keyed pseudonym, computed in the database. Works on a scoped
+    /// inventory as on any other, running under [`Every`](crate::Every) of
+    /// each of the inventory's scopes.
+    // [spec:pgorm:req:personal.key]
+    // [spec:pgorm:sem:personal.sweep]
+    pub async fn sweep<C>(&self, conn: &C, batch: u32) -> Result<SweepReport, Error>
+    where
+        C: ConnectionMut,
+    {
+        let inventory = self.inventory;
+        let call = inventory.sweep_call(batch, None, Some(&self.key.0))?;
+        let json = inventory.run::<C, Writes>(conn, call).await?;
+        inventory.swept(json)
+    }
+
+    /// [`sweep`](Self::sweep) under the context `cx`, as
+    /// [`Inventory::sweep_for`] sweeps.
+    // [spec:pgorm:req:personal.key]
+    // [spec:pgorm:sem:personal.sweep]
+    // [spec:pgorm:req:personal.calls-for]
+    pub async fn sweep_for<C, X>(&self, conn: &C, cx: &X, batch: u32) -> Result<SweepReport, Error>
+    where
+        C: ConnectionMut,
+        X: ScopeContext,
+        Cx: CoveredBy<X>,
+    {
+        let inventory = self.inventory;
+        let call = inventory.sweep_call(batch, Some(cx), Some(&self.key.0))?;
+        let json = inventory.run::<C, Writes>(conn, call).await?;
+        inventory.swept(json)
     }
 }
 

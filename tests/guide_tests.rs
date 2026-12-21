@@ -414,6 +414,11 @@ const CHAPTER_NAMES: &[(&str, &[&str])] = &[
             "processor_report",
             "export_scope",
             "dispose_scope",
+            "sweep",
+            "sweep_for",
+            "SweepReport",
+            "report",
+            "InventoryReport",
         ],
     ),
 ];
@@ -778,6 +783,8 @@ fn personal_data_chapter_teaches_the_inventory() -> Result<(), String> {
             ".recipients_for(",
             ".export_scope(",
             ".dispose_scope(",
+            ".sweep(",
+            ".sweep_for(",
         ] {
             if !runnable.iter().any(|body| body.contains(call)) {
                 return Err(format!("no runnable example of the chapter calls {call}"));

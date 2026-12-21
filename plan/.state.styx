@@ -3866,6 +3866,16 @@ impl_evidence (
         {id pgorm:req:personal.regime-checks, version 0}
         {id pgorm:sem:personal.regimes-several, version 0}
     )}
+    {id personal-data.retention, covered_rules (
+        pgorm:req:personal.report
+        pgorm:sem:personal.sweep
+    ), covered_claims (
+        {impl_name main, rule pgorm:req:personal.report}
+        {impl_name main, rule pgorm:sem:personal.sweep}
+    ), rule_versions_seen (
+        {id pgorm:req:personal.report, version 0}
+        {id pgorm:sem:personal.sweep, version 0}
+    )}
     {id pipeline-model-read-casts, covered_rules (
         pgorm:def:exec.verify
         pgorm:sem:pipeline.terminal
