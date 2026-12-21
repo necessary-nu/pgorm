@@ -1172,6 +1172,8 @@ derived_priorities (
     {id personal-data.regimes, priority 4, derived_at 2026-12-19T12:44:04.9411Z}
     {id personal-data.regimes-spec, priority 1, derived_at 2026-12-19T12:44:04.9411Z}
     {id personal-data.retention, priority 3, derived_at 2026-11-28T19:20:04.019236Z}
+    {id personal-data.scope-name-collision, priority 7, derived_at 2026-12-21T13:27:16.709158Z}
+    {id personal-data.scope-parameter-rename, priority 7, derived_at 2026-12-21T13:27:16.709158Z}
     {id personal-data.spec, priority 0, derived_at 2026-11-28T03:54:36.876339Z}
     {id pg-query-18, priority 0, derived_at 2026-10-09T14:17:42.819993Z}
     {id pg-query-19, priority 0, derived_at 2026-10-09T14:17:42.819993Z}

@@ -24167,6 +24167,20 @@ children (
                 }
                 deps (personal-data.api)
             }
+
+            {
+                id personal-data.scope-parameter-rename
+                title "A later layer file whose functions' scope parameters are renamed with their types unchanged replaces those functions rather than failing in CREATE OR REPLACE, which refuses a changed input parameter name, and keeps their grants"
+                kind @fix
+                deps (personal-data.database)
+            }
+
+            {
+                id personal-data.scope-name-collision
+                title "Two scopes of one name from different modules are refused by the inventory's build(), or ordered by something that does not depend on the machine, so the layer's function signatures and its digest stay the same on every machine"
+                kind @fix
+                deps (personal-data.database)
+            }
         )
         log (
             {
