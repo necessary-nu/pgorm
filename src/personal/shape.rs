@@ -116,11 +116,9 @@ impl TableShape {
         let Some(ColumnData::Personal { link, .. }) = &column.def.data else {
             return None;
         };
-        let own = column.def.subject.is_some()
-            && matches!(link, Link::Column(name) if *name == column.name.to_string());
         Some(match link {
             Link::Row => OwnedLink::Row,
-            _ if own => OwnedLink::Row,
+            _ if column.is_own_link() => OwnedLink::Row,
             Link::Column(_) | Link::Via(_) => OwnedLink::One(self.owned_item(link)),
             Link::Any(links) => OwnedLink::Any(links.iter().map(|l| self.owned_item(l)).collect()),
             Link::All(links) => OwnedLink::All(links.clone()),

@@ -1,0 +1,231 @@
+//! What every function of the layer shares: its signature, fixed by its
+//! subject's name and key type and the context's scopes; its security and
+//! `search_path`; the checks it makes of its arguments before anything is
+//! read or changed; its revocation from `PUBLIC`; and the drop of every
+//! function an earlier layer of the schema created that this one does not
+//! declare.
+
+use super::super::FunctionSecurity;
+use super::model::{Model, Subject};
+use super::sql::{dollar_quoted, ident, literal, qualified};
+
+/// The comment each function of the layer carries, by which a later file
+/// finds the ones it does not declare.
+pub(super) const MARK: &str = "pgorm: personal-data layer";
+
+/// Whether a function only reads or also writes.
+#[derive(Clone, Copy)]
+pub(super) enum Volatility {
+    Stable,
+    Volatile,
+}
+
+pub(super) struct Function {
+    pub(super) name: String,
+    /// Each parameter's name, type and default.
+    pub(super) parameters: Vec<(String, String, Option<&'static str>)>,
+    pub(super) volatility: Volatility,
+    pub(super) what: String,
+    pub(super) body: String,
+}
+
+impl Function {
+    /// A function of `subject` named `<verb>_<subject>`, taking its key,
+    /// then one parameter per scope of the context, in the order of their
+    /// names, and `every`, and then `extra`.
+    // [spec:pgorm:sem:personal.scoped-functions]
+    pub(super) fn of_subject(
+        model: &Model<'_>,
+        subject: &Subject<'_>,
+        verb: &str,
+        extra: &[(&str, &str, Option<&'static str>)],
+    ) -> FunctionBuilder {
+        let mut parameters = vec![("id".to_owned(), subject.key_type.clone(), None)];
+        for scope in &model.scopes {
+            parameters.push((scope.parameter.clone(), scope.sql_type().to_owned(), None));
+        }
+        if !model.scopes.is_empty() {
+            parameters.push(("every".to_owned(), "text[]".to_owned(), Some("'{}'")));
+        }
+        for (name, sql_type, default) in extra {
+            parameters.push(((*name).to_owned(), (*sql_type).to_owned(), *default));
+        }
+        FunctionBuilder {
+            name: format!("{verb}_{}", subject.def.name()),
+            parameters,
+        }
+    }
+
+    /// The function as `REVOKE` and `DROP` name it: its schema, name and
+    /// parameters' types.
+    pub(super) fn signature(&self, layer: &str) -> String {
+        let types: Vec<&str> = self.parameters.iter().map(|(_, t, _)| t.as_str()).collect();
+        format!("{}({})", qualified(layer, &self.name), types.join(", "))
+    }
+
+    /// `CREATE OR REPLACE` of the function under `security`, its
+    /// `search_path` PostgreSQL's catalog alone, then its revocation from
+    /// `PUBLIC` and the comment marking it the layer's.
+    // [spec:pgorm:req:personal.function-security]
+    pub(super) fn statements(&self, layer: &str, security: FunctionSecurity) -> Vec<String> {
+        let parameters: Vec<String> = self
+            .parameters
+            .iter()
+            .map(|(name, sql_type, default)| match default {
+                Some(default) => format!("{} {sql_type} DEFAULT {default}", ident(name)),
+                None => format!("{} {sql_type}", ident(name)),
+            })
+            .collect();
+        let volatility = match self.volatility {
+            Volatility::Stable => "STABLE",
+            Volatility::Volatile => "VOLATILE",
+        };
+        let security = match security {
+            FunctionSecurity::Definer => "SECURITY DEFINER",
+            FunctionSecurity::Invoker => "SECURITY INVOKER",
+        };
+        let signature = self.signature(layer);
+        vec![
+            format!(
+                "CREATE OR REPLACE FUNCTION {}({})\nRETURNS jsonb\nLANGUAGE plpgsql\n{volatility}\n\
+                 {security}\nSET search_path = pg_catalog, pg_temp\nAS {}",
+                qualified(layer, &self.name),
+                parameters.join(", "),
+                dollar_quoted(&self.body),
+            ),
+            format!("REVOKE ALL ON FUNCTION {signature} FROM PUBLIC"),
+            format!(
+                "COMMENT ON FUNCTION {signature} IS {}",
+                literal(&format!("{MARK}: {}", self.what))
+            ),
+        ]
+    }
+}
+
+/// A function whose signature is fixed, waiting for its body.
+pub(super) struct FunctionBuilder {
+    name: String,
+    parameters: Vec<(String, String, Option<&'static str>)>,
+}
+
+impl FunctionBuilder {
+    pub(super) fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub(super) fn with_body(self, volatility: Volatility, what: String, body: String) -> Function {
+        Function {
+            name: self.name,
+            parameters: self.parameters,
+            volatility,
+            what,
+            body,
+        }
+    }
+}
+
+/// The body's declarations of the scopes: whether the call holds every value
+/// of each, as its `every` names them.
+// [spec:pgorm:sem:personal.scoped-functions]
+pub(super) fn declare_scopes(model: &Model<'_>) -> String {
+    model
+        .scopes
+        .iter()
+        .enumerate()
+        .map(|(index, scope)| {
+            format!(
+                "  {} boolean := {} = ANY (\"every\");\n",
+                model.every(index),
+                literal(&scope.parameter)
+            )
+        })
+        .collect()
+}
+
+/// The checks a function makes before anything is read or changed: a key
+/// given, an `every` naming scopes the layer holds, and a value of each
+/// scope the `every` does not name, each refusal raising `22004` but an
+/// unknown scope's `22023`.
+// [spec:pgorm:sem:personal.scoped-functions]
+pub(super) fn checks(model: &Model<'_>, function: &str) -> String {
+    let mut checks = raise_if(
+        "\"id\" IS NULL",
+        "22004",
+        &format!("pgorm: {function} was given no subject's identifier"),
+    );
+    if model.scopes.is_empty() {
+        return checks;
+    }
+    let names: Vec<String> = model
+        .scopes
+        .iter()
+        .map(|scope| literal(&scope.parameter))
+        .collect();
+    let listed: Vec<&str> = model.scopes.iter().map(|s| s.parameter.as_str()).collect();
+    checks.push_str(&raise_if(
+        "\"every\" IS NULL",
+        "22004",
+        &format!("pgorm: {function} was given a null every: '{{}}' names no scope"),
+    ));
+    checks.push_str(&raise_if(
+        &format!(
+            "EXISTS (SELECT FROM pg_catalog.unnest(\"every\") AS e(n) WHERE e.n IS NULL OR e.n <> \
+             ALL (ARRAY[{}]))",
+            names.join(", ")
+        ),
+        "22023",
+        &format!(
+            "pgorm: {function}'s every names a scope the layer does not hold: its scopes are {}",
+            listed.join(", ")
+        ),
+    ));
+    for (index, scope) in model.scopes.iter().enumerate() {
+        checks.push_str(&raise_if(
+            &format!(
+                "{} IS NULL AND NOT {}",
+                ident(&scope.parameter),
+                model.every(index)
+            ),
+            "22004",
+            &format!(
+                "pgorm: {function} was given no {0}, and its every does not name {0}: a call \
+                 reaches every value of a scope only by naming it",
+                scope.parameter
+            ),
+        ));
+    }
+    checks
+}
+
+/// `IF condition THEN RAISE .. END IF`, raising `message` under `code`.
+pub(super) fn raise_if(condition: &str, code: &str, message: &str) -> String {
+    format!(
+        "  IF {condition} THEN\n    RAISE EXCEPTION USING ERRCODE = '{code}', MESSAGE = {};\n  END \
+         IF;\n",
+        literal(message)
+    )
+}
+
+/// The drop of every function of the layer's schema a layer created, by
+/// its comment, that `declared` does not name, its grants with it.
+// [spec:pgorm:req:personal.function-security]
+pub(super) fn drop_undeclared(layer: &str, declared: &[String]) -> String {
+    let declared = match declared.is_empty() {
+        true => "'{}'::regprocedure[]".to_owned(),
+        false => {
+            let each: Vec<String> = declared.iter().map(|d| literal(d)).collect();
+            format!("ARRAY[{}]::regprocedure[]", each.join(", "))
+        }
+    };
+    let body = format!(
+        "DECLARE\n  _function regprocedure;\nBEGIN\n  FOR _function IN\n    SELECT p.oid::regprocedure\n      \
+         FROM pg_catalog.pg_proc AS p\n      JOIN pg_catalog.pg_description AS d\n        ON d.objoid = \
+         p.oid AND d.classoid = 'pg_catalog.pg_proc'::regclass AND d.objsubid = 0\n      WHERE \
+         p.pronamespace = {}::regnamespace\n        AND pg_catalog.starts_with(d.description, {})\n        \
+         AND p.oid <> ALL ({declared}::oid[])\n      ORDER BY p.oid::regprocedure::text\n  LOOP\n    \
+         EXECUTE pg_catalog.format('DROP FUNCTION %s', _function);\n  END LOOP;\nEND;\n",
+        literal(&ident(layer)),
+        literal(MARK),
+    );
+    format!("DO {}", dollar_quoted(&body))
+}

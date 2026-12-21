@@ -194,31 +194,7 @@ impl SqlMigration {
     /// and carrying the parser's diagnostic.
     // [spec:pgorm:req:migration.sql-file.read]
     pub fn read(path: impl AsRef<Path>) -> io::Result<Self> {
-        let path = path.as_ref();
-        let name = path
-            .file_stem()
-            .and_then(|stem| stem.to_str())
-            .ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("{} names no file stem", path.display()),
-                )
-            })?
-            .to_owned();
-        let text = String::from_utf8(std::fs::read(path)?).map_err(|_| {
-            io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("{} is not UTF-8 text", path.display()),
-            )
-        })?;
-        let text = text.replace("\r\n", "\n");
-        if let Err(refused) = pgorm_sql_check::check_sql(&text) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("{}: {refused}", path.display()),
-            ));
-        }
-        Ok(Self::new(name, text))
+        MigrationFile::read(path).map(Self::from)
     }
 
     /// Every `.sql` file directly inside `directory`, each read as
@@ -231,33 +207,21 @@ impl SqlMigration {
     /// subdirectories and files with another extension are passed over.
     // [spec:pgorm:req:migration.sql-file.read]
     pub fn read_dir(directory: impl AsRef<Path>) -> io::Result<Vec<Self>> {
-        let mut files = Vec::new();
-        for entry in std::fs::read_dir(directory)? {
-            let entry = entry?;
-            let path = entry.path();
-            if !entry.file_type()?.is_file()
-                || path.extension().and_then(|extension| extension.to_str()) != Some("sql")
-            {
-                continue;
-            }
-            let file_name = entry.file_name().into_string().map_err(|name| {
-                io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("{} is not a UTF-8 file name", name.display()),
-                )
-            })?;
-            files.push((file_name, path));
-        }
-        files.sort();
-        files
-            .into_iter()
-            .map(|(_, path)| Self::read(path))
-            .collect()
+        let files = MigrationFile::read_dir(directory)?;
+        Ok(files.into_iter().map(Self::from).collect())
     }
 
     /// The script `up` runs.
     pub fn sql(&self) -> &str {
         &self.sql
+    }
+}
+
+impl From<MigrationFile> for SqlMigration {
+    /// The migration a frozen file holds, named for its stem and running its
+    /// text.
+    fn from(file: MigrationFile) -> Self {
+        Self::new(file.name().to_owned(), file.text().to_owned())
     }
 }
 

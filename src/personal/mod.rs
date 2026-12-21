@@ -103,6 +103,7 @@ mod category;
 pub mod check;
 mod classification;
 mod column;
+mod comment;
 mod countries;
 mod facts;
 mod hold;
@@ -125,6 +126,7 @@ use crate::{ScopeContext, Value};
 pub use activity::*;
 pub use category::*;
 pub use classification::*;
+pub(crate) use comment::column_comment;
 pub use facts::*;
 pub use hold::*;
 #[cfg(feature = "with-json")]
@@ -348,4 +350,47 @@ pub enum PersonalError {
     // [spec:pgorm:def:personal.as-data]
     #[error("{}", .0.join("; "))]
     Declaration(Vec<String>),
+    /// The layer frozen in a migration file, or holding the database's
+    /// catalog, is not the layer the declarations write: `file` names the
+    /// last file freezing one, `None` where none does or the layer was read
+    /// from a database, `frozen` the digest it holds, `None` where there is
+    /// none, and `current` the digest the declarations write.
+    // [spec:pgorm:req:personal.drift]
+    #[error("{}", drift(.file.as_deref(), .frozen.as_deref(), .current))]
+    Drift {
+        /// The file freezing the layer.
+        file: Option<String>,
+        /// The digest it holds.
+        frozen: Option<String>,
+        /// The digest the declarations write.
+        current: String,
+    },
+    /// The migrations the drift test reads could not be read.
+    // [spec:pgorm:req:personal.drift]
+    #[error("the migrations in `{dir}` could not be read: {error}")]
+    Unreadable {
+        /// The directory read.
+        dir: String,
+        /// What reading it refused.
+        error: String,
+    },
+}
+
+/// What [`PersonalError::Drift`] says.
+fn drift(file: Option<&str>, frozen: Option<&str>, current: &str) -> String {
+    let answer = "freeze a new file with `Inventory::migration_file`, never edit the last";
+    match (file, frozen) {
+        (Some(file), Some(frozen)) => format!(
+            "`{file}` freezes the personal-data layer at the digest {frozen}, and the declarations \
+             write {current}: {answer}"
+        ),
+        (None, Some(frozen)) => format!(
+            "the personal-data layer is at the digest {frozen}, and the declarations write \
+             {current}: migrate to the file freezing them"
+        ),
+        _ => format!(
+            "no file freezes the personal-data layer, and the declarations write {current}: \
+             {answer}"
+        ),
+    }
 }

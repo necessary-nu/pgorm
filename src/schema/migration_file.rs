@@ -122,6 +122,90 @@ impl MigrationFile {
         directive.is_empty() && matches!(text, [] | [b'\n', ..])
     }
 
+    /// The migration `name` whose text is `text` as written, which a
+    /// generator composing its own text, comments and all, gives it.
+    #[cfg(feature = "with-json")]
+    pub(crate) fn from_text(name: impl Into<String>, text: String) -> Self {
+        Self {
+            name: name.into(),
+            text,
+        }
+    }
+
+    /// The migration the `.sql` file at `path` holds, read back: named for
+    /// the file's stem, its text the file's with every CRLF line ending read
+    /// as LF, as pgorm-migration's `SqlMigration::read` reads one, which
+    /// reads through this.
+    ///
+    /// The text is held to PostgreSQL's grammar, syntax only, so a file the
+    /// server would refuse to parse is refused here rather than when its
+    /// batch runs. A path naming no file stem is
+    /// [`io::ErrorKind::InvalidInput`], and text that is not UTF-8, or that
+    /// the grammar refuses, [`io::ErrorKind::InvalidData`], the grammar's
+    /// refusal naming the file and carrying the parser's diagnostic.
+    // [spec:pgorm:req:migration.sql-file.read]
+    pub fn read(path: impl AsRef<Path>) -> io::Result<Self> {
+        let path = path.as_ref();
+        let name = path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("{} names no file stem", path.display()),
+                )
+            })?
+            .to_owned();
+        let text = String::from_utf8(std::fs::read(path)?).map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("{} is not UTF-8 text", path.display()),
+            )
+        })?;
+        let text = text.replace("\r\n", "\n");
+        if let Err(refused) = pgorm_sql_check::check_sql(&text) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("{}: {refused}", path.display()),
+            ));
+        }
+        Ok(Self { name, text })
+    }
+
+    /// Every `.sql` file directly inside `directory`, each read as
+    /// [`read`](Self::read) reads one, in the order of their file names: the
+    /// order a directory of migrations named `m<timestamp>_<description>.sql`,
+    /// as [`freeze`](Self::freeze) writes them, was written in, and the order
+    /// pgorm-migration's runner applies them in.
+    ///
+    /// A file name that is not UTF-8 is [`io::ErrorKind::InvalidData`];
+    /// subdirectories and files with another extension are passed over.
+    // [spec:pgorm:req:migration.sql-file.read]
+    pub fn read_dir(directory: impl AsRef<Path>) -> io::Result<Vec<Self>> {
+        let mut files = Vec::new();
+        for entry in std::fs::read_dir(directory)? {
+            let entry = entry?;
+            let path = entry.path();
+            if !entry.file_type()?.is_file()
+                || path.extension().and_then(|extension| extension.to_str()) != Some("sql")
+            {
+                continue;
+            }
+            let file_name = entry.file_name().into_string().map_err(|name| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("{} is not a UTF-8 file name", name.display()),
+                )
+            })?;
+            files.push((file_name, path));
+        }
+        files.sort();
+        files
+            .into_iter()
+            .map(|(_, path)| Self::read(path))
+            .collect()
+    }
+
     /// The file's stem, and the migration's name.
     pub fn name(&self) -> &str {
         &self.name
