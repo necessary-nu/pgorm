@@ -373,6 +373,33 @@ const CHAPTER_NAMES: &[(&str, &[&str])] = &[
     ("codegen", &["entities_from_sql"]),
     ("postgres-releases", &["PostgreSQL 19", "check_sql"]),
     ("bindings", &["Python", "JavaScript"]),
+    (
+        "personal-data",
+        &[
+            "Subject",
+            "Recipient",
+            "Activity",
+            "Hold",
+            "Classification",
+            "PersonalData",
+            "ClassifiedData",
+            "of = any",
+            "of = all",
+            "retain_from",
+            "no_personal_data",
+            "Inventory",
+            "FunctionSecurity",
+            "completeness",
+            "migration_file",
+            "check_frozen",
+            "verify",
+            "export",
+            "erase",
+            "export_for",
+            "erase_for",
+            "PseudonymKey",
+        ],
+    ),
 ];
 
 /// The names a comma-separated `{ .. }` list holds, from the line in `source`
@@ -524,4 +551,220 @@ fn guide_names_every_feature() {
         chapters.len(),
         "every chapter has its names listed"
     );
+}
+
+/// The texts that describe pgorm's personal-data support: the Rust guide's
+/// chapter and its dialects, the specification's chapters, and the
+/// personal module's API reference.
+fn personal_texts(root: &Path) -> Vec<(PathBuf, String)> {
+    let mut paths = vec![
+        root.join("docs/guide/25-personal-data.md"),
+        root.join("pgorm-python/guide/29-personal-data.md"),
+        root.join("pgorm-napi/guide/29-personal-data.md"),
+    ];
+    let mut dirs = vec![root.join("src/personal")];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(&dir).expect("src/personal is readable") {
+            let path = entry.expect("a directory entry").path();
+            match path.is_dir() {
+                true => dirs.push(path),
+                false => paths.push(path),
+            }
+        }
+    }
+    for entry in std::fs::read_dir(root.join("docs/spec")).expect("docs/spec is readable") {
+        let path = entry.expect("a directory entry").path();
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned());
+        if name.is_some_and(|name| name.starts_with("personal")) {
+            paths.push(path);
+        }
+    }
+    paths
+        .into_iter()
+        .map(|path| {
+            let text = std::fs::read_to_string(&path)
+                .unwrap_or_else(|err| panic!("{} is unreadable: {err}", path.display()));
+            (path, text)
+        })
+        .collect()
+}
+
+/// Each sentence of `text` speaking of compliance that does not deny it.
+fn compliance_claims(text: &str) -> Vec<String> {
+    let flat: String = text
+        .lines()
+        .map(|line| line.trim_start_matches(['/', '!', '>', '#', ' ']))
+        .collect::<Vec<_>>()
+        .join(" ");
+    flat.split(". ")
+        .filter(|sentence| sentence.to_lowercase().contains("complian"))
+        .filter(|sentence| {
+            let lower = format!(" {} ", sentence.to_lowercase());
+            ![" not ", " never ", " nothing ", " no "]
+                .iter()
+                .any(|denial| lower.contains(denial))
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
+// [spec:pgorm:def:personal.boundary/test]    the personal-data chapter names every law and standard pgorm does not make an application compliant with and each thing it leaves outside, and no chapter, specification chapter or API reference of personal data claims compliance
+#[test]
+fn personal_data_chapter_states_its_boundary() -> Result<(), String> {
+    struct Boundary {
+        chapter: String,
+        claims: Vec<(PathBuf, String)>,
+    }
+    fn read() -> Boundary {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let texts = personal_texts(root);
+        let chapter = texts
+            .iter()
+            .find(|(path, _)| path.ends_with("docs/guide/25-personal-data.md"))
+            .map(|(_, text)| text.clone())
+            .unwrap_or_default();
+        let claims = texts
+            .iter()
+            .flat_map(|(path, text)| {
+                compliance_claims(text)
+                    .into_iter()
+                    .map(|claim| (path.clone(), claim))
+            })
+            .collect();
+        Boundary { chapter, claims }
+    }
+    fn stated(Boundary { chapter, claims }: Boundary) -> Result<(), String> {
+        let named = [
+            "the GDPR",
+            "the UK GDPR",
+            "the CCPA",
+            "the Australian Privacy",
+            "the Cyber Resilience Act",
+            "the NIS2 Directive",
+            "SOC 2",
+            "ISO/IEC 27001",
+            "ISO/IEC 27701",
+            "## What stays outside pgorm",
+            "backups and replicas",
+            "`log_parameter_max_length`",
+            "`log_parameter_max_length_on_error`",
+            "caches, search indexes, analytics and warehouse copies",
+            "files and objects the rows point to",
+            "telling the recipients",
+            "raw SQL and pgorm-query used directly",
+            "row-level security",
+            "a guardian",
+            "identity checks and deadlines",
+            "the organisation knows",
+        ];
+        if let Some(missing) = named.iter().find(|name| !chapter.contains(*name)) {
+            return Err(format!("the personal-data chapter never names {missing}"));
+        }
+        match claims.first() {
+            Some((path, claim)) => Err(format!("{} claims compliance: {claim}", path.display())),
+            None => Ok(()),
+        }
+    }
+    stated(read())
+}
+
+// [spec:pgorm:req:personal.guide/test]    the personal-data chapter is listed, its domain's layer is the one it freezes, it names the declarations, `of` with `any` and `all`, a clock and `no_personal_data`, the inventory, its function security, its context, completeness and verify, the frozen layer and the drift test, and export and erasure plain and under a context, each of those calls run by an example in a scratch database of the bakery's customers; and the Python and JavaScript chapters of the same id say their binding lacks it
+#[test]
+fn personal_data_chapter_teaches_the_inventory() -> Result<(), String> {
+    struct Taught {
+        listed: bool,
+        chapter: String,
+        runnable: Vec<String>,
+        dialects: Vec<String>,
+        frozen: Result<(), String>,
+    }
+    fn read() -> Taught {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let listed = chapters()
+            .iter()
+            .any(|chapter| chapter.id == "personal-data");
+        let chapter = std::fs::read_to_string(root.join("docs/guide/25-personal-data.md"))
+            .unwrap_or_default();
+        let runnable = fences(&chapter)
+            .into_iter()
+            .filter(|(info, _)| is_rust(info) && !info.contains("compile_fail"))
+            .map(|(_, lines)| lines.join("\n"))
+            .filter(|body| body.contains("Scratch::privacy"))
+            .collect();
+        let dialects = [
+            "pgorm-python/guide/29-personal-data.md",
+            "pgorm-napi/guide/29-personal-data.md",
+        ]
+        .iter()
+        .map(|path| std::fs::read_to_string(root.join(path)).unwrap_or_default())
+        .collect();
+        let frozen = pgorm_guide_support::privacy::inventory()
+            .check_frozen(root.join("docs/guide/privacy"))
+            .map_err(|drift| drift.to_string());
+        Taught {
+            listed,
+            chapter,
+            runnable,
+            dialects,
+            frozen,
+        }
+    }
+    fn teaches(
+        Taught {
+            listed,
+            chapter,
+            runnable,
+            dialects,
+            frozen,
+        }: Taught,
+    ) -> Result<(), String> {
+        frozen?;
+        if !listed {
+            return Err("chapters.json lists no `personal-data` chapter".to_owned());
+        }
+        let named = [
+            "ValueType, Subject)",
+            "derive(Recipient)",
+            "derive(Activity)",
+            "gate = opt_in",
+            "derive(Hold)",
+            "Debug, Classification)",
+            "derive(PersonalData)",
+            "derive(ClassifiedData)",
+            "of = any(",
+            "of = all(",
+            "retain_from",
+            "no_personal_data",
+            "FunctionSecurity::Definer",
+            "Inventory::<(), BakeryId>",
+            "completeness()",
+            "migration_file(",
+            "check_frozen(",
+            "## What stays outside pgorm",
+        ];
+        if let Some(missing) = named.iter().find(|name| !chapter.contains(*name)) {
+            return Err(format!("the personal-data chapter never shows {missing}"));
+        }
+        for call in [
+            ".verify(",
+            ".export(",
+            ".erase(",
+            ".export_for(",
+            ".erase_for(",
+        ] {
+            if !runnable.iter().any(|body| body.contains(call)) {
+                return Err(format!("no runnable example of the chapter calls {call}"));
+            }
+        }
+        match dialects
+            .iter()
+            .all(|text| text.contains("has none of it yet"))
+        {
+            true => Ok(()),
+            false => Err("a dialect's personal-data chapter does not say what it lacks".to_owned()),
+        }
+    }
+    teaches(read())
 }

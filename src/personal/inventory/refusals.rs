@@ -11,7 +11,7 @@ use super::super::{
     RecipientDef, SubjectDef,
 };
 use super::Evidence;
-use super::tables::{Tables, target};
+use super::tables::{Deleting, Tables, target};
 use crate::entity::table_label_of;
 use crate::{ScopeId, TableShape};
 
@@ -526,34 +526,13 @@ impl<'a> Found<'a> {
     /// deletes first.
     fn deletions(&mut self) {
         let shapes = self.tables.shapes;
-        let erased: Vec<bool> = shapes
-            .iter()
-            .map(|shape| {
-                shape.columns.iter().any(|column| {
-                    column
-                        .def
-                        .get_personal()
-                        .is_some_and(|(category, _)| matches!(category.erase(), Erase::DeleteRow))
-                })
-            })
-            .collect();
-        let swept: Vec<bool> = shapes
-            .iter()
-            .map(|shape| {
-                shape.columns.iter().any(|column| {
-                    column.def.get_category().is_some_and(|category| {
-                        matches!(category.erase(), Erase::DeleteRow) && category.retain().is_timed()
-                    })
-                })
-            })
-            .collect();
-        let disposed: Vec<bool> = shapes
-            .iter()
-            .map(|shape| !self.context.is_empty() && !shape.scopes().is_empty())
-            .collect();
-        let deletes: Vec<bool> = (0..shapes.len())
-            .map(|index| erased[index] || swept[index] || disposed[index])
-            .collect();
+        let deleting = self.tables.deleting(!self.context.is_empty());
+        let deletes: Vec<bool> = (0..shapes.len()).map(|index| deleting.any(index)).collect();
+        let Deleting {
+            erased,
+            swept,
+            disposed,
+        } = deleting;
         let mut edges: Vec<Vec<usize>> = vec![Vec::new(); shapes.len()];
         let mut refused = Vec::new();
         for (index, shape) in shapes.iter().enumerate() {

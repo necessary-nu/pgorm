@@ -24,14 +24,12 @@ impl ColumnDef {
     // [spec:pgorm:def:personal.as-data]
     // [spec:pgorm:def:personal.field]
     pub fn personal(mut self, category: impl Into<Arc<CategoryDef>>, link: Link) -> Self {
-        let label = self
-            .data
-            .take()
-            .and_then(|data| data.label().map(str::to_owned));
+        let (label, field) = self.named();
         self.data = Some(ColumnData::Personal {
             category: category.into(),
             link,
             label,
+            field,
         });
         self
     }
@@ -41,15 +39,24 @@ impl ColumnDef {
     // [spec:pgorm:def:personal.as-data]
     // [spec:pgorm:def:personal.field]
     pub fn classified(mut self, category: impl Into<Arc<CategoryDef>>) -> Self {
-        let label = self
-            .data
-            .take()
-            .and_then(|data| data.label().map(str::to_owned));
+        let (label, field) = self.named();
         self.data = Some(ColumnData::Classified {
             category: category.into(),
             label,
+            field,
         });
         self
+    }
+
+    /// The label and field name the column's category had, taken from it.
+    fn named(&mut self) -> (Option<String>, Option<String>) {
+        match self.data.take() {
+            Some(data) => (
+                data.label().map(str::to_owned),
+                data.field().map(str::to_owned),
+            ),
+            None => (None, None),
+        }
     }
 
     /// Name the column `label` in exports and the reports, a personal or
@@ -63,6 +70,25 @@ impl ColumnDef {
                 | ColumnData::Classified { label: slot, .. },
             ) => {
                 *slot = Some(label.into());
+            }
+            None => {}
+        }
+        self
+    }
+
+    /// Name the field a personal or classified column is read into, given
+    /// after [`personal`](Self::personal) or
+    /// [`classified`](Self::classified): an export names each field by its
+    /// field and its column, and a derived entity's column is named by its
+    /// model's field; a column of neither has no field name.
+    // [spec:pgorm:req:personal.export]
+    pub fn personal_field(mut self, name: impl Into<String>) -> Self {
+        match &mut self.data {
+            Some(
+                ColumnData::Personal { field: slot, .. }
+                | ColumnData::Classified { field: slot, .. },
+            ) => {
+                *slot = Some(name.into());
             }
             None => {}
         }
@@ -111,6 +137,13 @@ impl ColumnDef {
         self.data.as_ref().and_then(ColumnData::label)
     }
 
+    /// The field name [`personal_field`](Self::personal_field) gave the
+    /// column, which a derived entity's column always has and a shape's may
+    /// lack.
+    pub fn get_personal_field(&self) -> Option<&str> {
+        self.data.as_ref().and_then(ColumnData::field)
+    }
+
     /// Whether the column is its row's clock.
     pub fn is_retain_from(&self) -> bool {
         self.retain_from
@@ -142,7 +175,9 @@ impl ColumnDef {
             Some(category) => {
                 let category = category();
                 let label = label.map_or_else(|| default_label(&category, field), str::to_owned);
-                self.personal(category, link).personal_label(label)
+                self.personal(category, link)
+                    .personal_label(label)
+                    .personal_field(field)
             }
             None => self,
         }
@@ -161,7 +196,9 @@ impl ColumnDef {
             Some(category) => {
                 let category = category();
                 let label = label.map_or_else(|| default_label(&category, field), str::to_owned);
-                self.classified(category).personal_label(label)
+                self.classified(category)
+                    .personal_label(label)
+                    .personal_field(field)
             }
             None => self,
         }

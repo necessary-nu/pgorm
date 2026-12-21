@@ -35,6 +35,19 @@ impl TableColumn {
             None => default_label(data.category(), &self.name.to_string()),
         })
     }
+
+    /// The field a personal or classified column is read into, which an
+    /// export names beside its column: its
+    /// [`personal_field`](crate::ColumnDef::personal_field), or its column's
+    /// name.
+    // [spec:pgorm:req:personal.export]
+    pub fn personal_field(&self) -> Option<String> {
+        let data = self.def.data.as_ref()?;
+        Some(
+            data.field()
+                .map_or_else(|| self.name.to_string(), str::to_owned),
+        )
+    }
 }
 
 impl TableShape {

@@ -315,3 +315,53 @@ async fn migration_up_refuses_before_ledger_or_body() -> Result<(), Error> {
     assert_eq!(count(&db).await?, 1);
     Ok(())
 }
+
+// [spec:pgorm:req:personal.export/test]    a native Turso connection refuses an export, an erasure and `verify` with the driver's unsupported-operation error, the layer being PostgreSQL's, before anything reaches the engine
+#[tokio::test]
+async fn personal_layer_calls_refuse_native_connections() -> Result<(), String> {
+    struct Refused {
+        export: Result<(), Error>,
+        erase: Result<(), Error>,
+        verify: Result<(), Error>,
+        items: Result<i64, Error>,
+    }
+    async fn refused() -> Result<Refused, String> {
+        let produced: Result<Refused, Error> = async {
+            let pool = connect(":memory:".parse()?);
+            let db = pool.get().await?;
+            db.batch_execute("CREATE TABLE capability_items(id INTEGER)")
+                .await?;
+            let inventory = crate::personal_api_tests::club::inventory();
+            let member = crate::personal_api_tests::club::privacy::MemberId(1);
+            Ok(Refused {
+                export: inventory.export(&db, &member).await.map(drop),
+                erase: inventory.erase(&db, &member).await.map(drop),
+                verify: inventory.verify(&db).await.map(drop),
+                items: count(&db).await,
+            })
+        }
+        .await;
+        produced.map_err(|error| error.to_string())
+    }
+    fn by_the_driver(refused: Result<Refused, String>) -> Result<(), String> {
+        let Refused {
+            export,
+            erase,
+            verify,
+            items,
+        } = refused?;
+        for (call, result) in [("export", export), ("erase", erase), ("verify", verify)] {
+            match result {
+                Err(error) => unsupported(&error, "the personal-data layer"),
+                Ok(()) => return Err(format!("native Turso ran the layer's {call}")),
+            }
+        }
+        match items {
+            Ok(0) => Ok(()),
+            other => Err(format!(
+                "the connection is unusable after the refusals: {other:?}"
+            )),
+        }
+    }
+    by_the_driver(refused().await)
+}

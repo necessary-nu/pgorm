@@ -7,9 +7,11 @@ use super::refusals::listed;
 use super::tables::{Tables, home, target};
 
 /// What an inventory holds and cannot account for, which
-/// [`Inventory::completeness`] lists: an empty list is what a program's
-/// test asserts.
+/// [`Inventory::completeness`] lists, and what the database holds that the
+/// inventory cannot see alone, which [`Inventory::verify`] lists: an empty
+/// list of each is what a program's test asserts.
 // [spec:pgorm:req:personal.completeness]
+// [spec:pgorm:req:personal.verify]
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Gap {
@@ -46,6 +48,103 @@ pub enum Gap {
         /// The scheme the other categories are levelled by.
         scheme: String,
     },
+    /// The database holds no personal-data layer in the layer's schema: its
+    /// migrations are behind the program's.
+    // [spec:pgorm:req:personal.verify]
+    NoLayer {
+        /// The schema the layer lives in, its subjects' one.
+        schema: String,
+        /// The digest the declarations write, which the file freezing them
+        /// opens with.
+        current: String,
+    },
+    /// The database's layer holds another digest than the declarations
+    /// write: its migrations are behind or ahead of the program's.
+    // [spec:pgorm:req:personal.verify]
+    LayerDigest {
+        /// The digest the catalog's `layer` row holds.
+        frozen: String,
+        /// The digest the declarations write, which the file freezing them
+        /// opens with.
+        current: String,
+    },
+    /// A table outside the layer's schema, which the inventory lacks, with
+    /// a foreign key into a subject's home table: its rows are linked to a
+    /// person and nothing says what in them is personal.
+    // [spec:pgorm:req:personal.verify]
+    UnlistedTable {
+        /// The table, schema-qualified unless it is `public`'s.
+        table: String,
+        /// The foreign key, by its constraint's name.
+        constraint: String,
+        /// The home table it references.
+        home: String,
+        /// The subject whose home table it is.
+        subject: String,
+    },
+    /// A personal or classified column the database's table lacks.
+    // [spec:pgorm:req:personal.verify]
+    MissingColumn {
+        /// The table, as the inventory names it.
+        table: String,
+        /// The column the inventory declares and the table lacks.
+        column: String,
+        /// The column's category, by name.
+        category: String,
+    },
+    /// A personal or classified column the database holds under another
+    /// type than the inventory declares.
+    // [spec:pgorm:req:personal.verify]
+    ColumnType {
+        /// The table, as the inventory names it.
+        table: String,
+        /// The column whose type differs.
+        column: String,
+        /// The type the inventory declares, as the database spells it.
+        declared: String,
+        /// The type the database holds, as `format_type` spells it.
+        found: String,
+    },
+    /// A foreign key into a table erasure, the sweep or a disposal deletes
+    /// from that the inventory's relations do not declare, which the order
+    /// and the refusals of `build` were computed without.
+    // [spec:pgorm:req:personal.verify]
+    UndeclaredForeignKey {
+        /// The table holding the foreign key.
+        table: String,
+        /// The foreign key, by its constraint's name.
+        constraint: String,
+        /// The table it references.
+        references: String,
+        /// Its `ON DELETE` action.
+        on_delete: String,
+    },
+    /// A foreign key into a table erasure, the sweep or a disposal deletes
+    /// from that an inventory's relation declares with another `ON DELETE`
+    /// action than the database's.
+    // [spec:pgorm:req:personal.verify]
+    ForeignKeyAction {
+        /// The table holding the foreign key.
+        table: String,
+        /// The foreign key, by its constraint's name.
+        constraint: String,
+        /// The table it references.
+        references: String,
+        /// The action the relation declares.
+        declared: String,
+        /// The action the database's foreign key takes.
+        found: String,
+    },
+    /// pgcrypto missing from the schema the layer calls it in, where the
+    /// layer pseudonymises.
+    // [spec:pgorm:req:personal.verify]
+    Pgcrypto {
+        /// The schema the layer calls pgcrypto's functions in.
+        schema: String,
+        /// The schema the database holds the extension in, `None` where it
+        /// holds none.
+        found: Option<String>,
+    },
 }
 
 impl fmt::Display for Gap {
@@ -80,6 +179,80 @@ impl fmt::Display for Gap {
                 "the category `{category}` names no level of `{scheme}`, which levels the \
                  inventory's other categories: a scheme levels all of the data"
             ),
+            Self::NoLayer { schema, current } => write!(
+                f,
+                "the database holds no personal-data layer in `{schema}`, and the declarations \
+                 write the digest {current}: migrate it to the file freezing them"
+            ),
+            Self::LayerDigest { frozen, current } => write!(
+                f,
+                "the database's personal-data layer is at the digest {frozen}, and the \
+                 declarations write {current}: migrate it to the file freezing them"
+            ),
+            Self::UnlistedTable {
+                table,
+                constraint,
+                home,
+                subject,
+            } => write!(
+                f,
+                "`{table}` references `{home}`, the subject `{subject}`'s home table, through \
+                 `{constraint}`, and the inventory lacks it: add it to the inventory and say what \
+                 in it is personal"
+            ),
+            Self::MissingColumn {
+                table,
+                column,
+                category,
+            } => write!(
+                f,
+                "the database's `{table}` has no column `{column}`, which the inventory declares \
+                 of the category `{category}`"
+            ),
+            Self::ColumnType {
+                table,
+                column,
+                declared,
+                found,
+            } => write!(
+                f,
+                "the database holds `{table}`.`{column}` as {found}, and the inventory declares \
+                 it {declared}"
+            ),
+            Self::UndeclaredForeignKey {
+                table,
+                constraint,
+                references,
+                on_delete,
+            } => write!(
+                f,
+                "`{table}`'s foreign key `{constraint}` references `{references}`, which erasure, \
+                 the sweep or a disposal deletes from, ON DELETE {on_delete}, and no relation of \
+                 the inventory declares it"
+            ),
+            Self::ForeignKeyAction {
+                table,
+                constraint,
+                references,
+                declared,
+                found,
+            } => write!(
+                f,
+                "`{table}`'s foreign key `{constraint}` into `{references}` is ON DELETE {found}, \
+                 and the inventory's relation declares it ON DELETE {declared}"
+            ),
+            Self::Pgcrypto { schema, found } => match found {
+                Some(found) => write!(
+                    f,
+                    "the layer pseudonymises by pgcrypto in `{schema}`, and the database holds \
+                     pgcrypto in `{found}`"
+                ),
+                None => write!(
+                    f,
+                    "the layer pseudonymises by pgcrypto in `{schema}`, and the database holds no \
+                     pgcrypto"
+                ),
+            },
         }
     }
 }

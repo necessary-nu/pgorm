@@ -23,7 +23,7 @@ use crate::personal_layer_tests::{platform, platform_inventory, school, school_i
 /// student, Cy, enrolled once; a note Cy shares with Ada and one Ada keeps
 /// alone; remarks about Ada and Bo; Ada's API token; and Ada's choices and
 /// disclosures recorded once each.
-const SCHOOL_ROWS: &str = "
+pub(crate) const SCHOOL_ROWS: &str = "
     INSERT INTO educator VALUES (1, 'Ada', 'ada@example.com'), (2, 'Bo', NULL);
     INSERT INTO cv_answer VALUES (1, 1, 'PhD', 'strong'), (2, 2, 'MSc', NULL);
     INSERT INTO invoice VALUES
@@ -44,7 +44,7 @@ const SCHOOL_ROWS: &str = "
 ";
 
 /// The keys the tests pseudonymise by, 32 bytes each.
-const KEY: [u8; 32] = [7; 32];
+pub(crate) const KEY: [u8; 32] = [7; 32];
 const OTHER_KEY: [u8; 32] = [9; 32];
 
 /// The school's rows as erasure leaves them, table by table, each row's
@@ -63,7 +63,7 @@ const LEFT: &str = "SELECT jsonb_build_array(
 
 /// A connection to `ctx`'s database in UTC, its tables created from
 /// `tables` and the layer `file` applied over them.
-async fn migrated(
+pub(crate) async fn migrated(
     ctx: &TestContext,
     tables: &[TableShape],
     file: &pgorm::MigrationFile,
@@ -113,7 +113,7 @@ fn state<T: std::fmt::Debug>(result: Result<T, Error>) -> String {
 
 /// `value`'s pseudonym under `key`: `pseudonym:` and the hexadecimal
 /// HMAC-SHA-256 of its UTF-8 bytes, computed here rather than by pgcrypto.
-fn pseudonym(value: &str, key: &[u8; 32]) -> String {
+pub(crate) fn pseudonym(value: &str, key: &[u8; 32]) -> String {
     let mut block = [0u8; 64];
     block[..32].copy_from_slice(key);
     let inner: Vec<u8> = block
@@ -665,7 +665,7 @@ async fn pseudonymising_takes_a_key_it_never_keeps() -> Result<(), String> {
 /// The platform's rows: Ada's home row, shared by every company; company 7's
 /// and 8's notes about her; tickets of company 7's users 3 and 4 and
 /// company 8's user 3; and users 3's and 4's audit entries.
-const PLATFORM_ROWS: &str = "
+pub(crate) const PLATFORM_ROWS: &str = "
     INSERT INTO person VALUES (1, 'Ada');
     INSERT INTO note VALUES (1, 7, 1, 'n7'), (2, 8, 1, 'n8');
     INSERT INTO ticket VALUES (1, 7, 3, 1, 't7u3'), (2, 7, 4, 1, 't7u4'), (3, 8, 3, 1, 't8u3');

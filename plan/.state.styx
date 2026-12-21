@@ -3677,6 +3677,31 @@ impl_evidence (
         {impl_name main, rule pgorm:def:exec.stream}
         {impl_name main, rule pgorm:sem:exec.stream.decode}
     )}
+    {id personal-data.api, covered_rules (
+        pgorm:def:personal.boundary
+        pgorm:req:personal.calls-for
+        pgorm:req:personal.erase
+        pgorm:req:personal.export
+        pgorm:req:personal.guide
+        pgorm:req:personal.key
+        pgorm:req:personal.verify
+    ), covered_claims (
+        {impl_name main, rule pgorm:def:personal.boundary}
+        {impl_name main, rule pgorm:req:personal.calls-for}
+        {impl_name main, rule pgorm:req:personal.erase}
+        {impl_name main, rule pgorm:req:personal.export}
+        {impl_name main, rule pgorm:req:personal.guide}
+        {impl_name main, rule pgorm:req:personal.key}
+        {impl_name main, rule pgorm:req:personal.verify}
+    ), rule_versions_seen (
+        {id pgorm:def:personal.boundary, version 0}
+        {id pgorm:req:personal.calls-for, version 0}
+        {id pgorm:req:personal.erase, version 0}
+        {id pgorm:req:personal.export, version 0}
+        {id pgorm:req:personal.guide, version 0}
+        {id pgorm:req:personal.key, version 0}
+        {id pgorm:req:personal.verify, version 0}
+    )}
     {id personal-data.component-security, covered_rules (
         pgorm:def:security.steward
         pgorm:req:security.advisories

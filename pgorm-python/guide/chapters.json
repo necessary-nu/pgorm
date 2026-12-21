@@ -143,6 +143,11 @@
       "title": "Packaging and distribution",
       "file": "28-distribution.md",
       "python_only": true
+    },
+    {
+      "id": "personal-data",
+      "title": "Personal data",
+      "file": "29-personal-data.md"
     }
   ]
 }

@@ -13,6 +13,8 @@ mod turso_transaction_tests;
 mod value_sql;
 
 pub(crate) use connection::Kinded;
+#[cfg(feature = "with-json")]
+pub(crate) use connection::LayerSql;
 pub use connection::{Connection, ConnectionMut, Reads, RunsOn, RunsText, Sql, SqlText, Writes};
 pub use copy::{CopyConnection, CopyConnectionMut, CopyInSink, CopyOutStream};
 pub use copy_rows::{CopyColumn, CopyRowDecoder, CopyRowEncoder, CopyRowSink, CopyRowStream};

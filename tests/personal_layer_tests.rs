@@ -12,8 +12,8 @@ use pgorm::{
     ColumnPairs, ColumnTypeExt, MigrationFile, RelationDef, Schema, TableColumn, TableShape,
     personal::{
         ActivityDef, CategoryDef, Classification as _, Declaration, Erase, FunctionSecurity, Gate,
-        HoldDef, Inventory, Link, PERSONAL_DATA_LINE, Period, PersonalError, RecipientDef,
-        RecipientKind, Regime, RegimeFacts, Regimes, Retain, SubjectDef,
+        HoldDef, Inventory, LayerSource, Link, PERSONAL_DATA_LINE, Period, PersonalError,
+        RecipientDef, RecipientKind, Regime, RegimeFacts, Regimes, Retain, SubjectDef,
     },
     pgorm_query::{ColumnType, ForeignKeyAction, Name},
     tests_cfg::scoped::{CompanyId, Member, UserId},
@@ -951,7 +951,7 @@ fn checked<R, Cx>(inventory: &Inventory<R, Cx>, dir: &std::path::Path) -> String
     match inventory.check_frozen(dir) {
         Ok(()) => "frozen".to_owned(),
         Err(PersonalError::Drift {
-            file,
+            from: LayerSource::File(file),
             frozen,
             current,
         }) => format!(
