@@ -17,7 +17,7 @@ where
     where
         C: ConnectionMut,
     {
-        exec_delete(self.query, db).await
+        exec_delete::<A::Entity, _>(self.query, db).await
     }
 }
 
@@ -34,19 +34,24 @@ where
         C: ConnectionMut,
     {
         self.refusal()?;
-        exec_delete(self.query, db).await
+        exec_delete::<E, _>(self.query, db).await
     }
 }
 
 // [spec:pgorm:sem:exec.crud.delete+1]
-async fn exec_delete<C>(query: DeleteStatement, db: &C) -> Result<u64, Error>
+async fn exec_delete<E, C>(query: DeleteStatement, db: &C) -> Result<u64, Error>
 where
+    E: Entity,
     C: ConnectionMut,
 {
     let (stmt, values) = query.build();
     let values = values.into_iter().map(ValueHolder).collect::<Vec<_>>();
+    let masked = crate::redacted::masked_columns::<E>();
     #[cfg(feature = "turso")]
-    let stmt = crate::database::ValueSql::new(&stmt, &values);
+    let text = &crate::database::ValueSql::new(&stmt, &values);
+    #[cfg(not(feature = "turso"))]
+    let text = stmt.as_str();
+    let stmt = crate::database::ScrubbedSql::new(text, &values, &masked);
     let values = values
         .iter()
         .map(|x| x as _)

@@ -98,6 +98,7 @@ pub mod personal;
 pub mod pipeline;
 /// Holds types and methods to perform queries
 pub mod query;
+pub mod redacted;
 /// Holds types that defines the schemas of an Entity
 pub mod schema;
 #[doc(hidden)]
@@ -243,7 +244,7 @@ pub use pgorm_sql_macro::prql;
 pub use pgorm_sql_check as sql_check;
 
 pub use pgorm_query;
-pub use pgorm_query::{AliasName, Values, alias};
+pub use pgorm_query::{AliasName, Mask, Redacted, Values, alias};
 
 /// The case styles a `rename_all` renames by: the derives rename an entity's
 /// columns by them at compile time, and a language binding names the columns

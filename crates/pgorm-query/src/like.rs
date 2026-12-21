@@ -1,6 +1,10 @@
 //! LIKE, ILIKE and SIMILAR TO patterns: a pattern written as it stands, or
 //! one built from literal text whose metacharacters are escaped.
 
+use std::fmt;
+
+use crate::Mask;
+
 /// A `LIKE`, `ILIKE` or `SIMILAR TO` pattern, with the `ESCAPE` tail the
 /// grammar admits only there.
 ///
@@ -41,10 +45,26 @@
 /// );
 /// ```
 // [spec:pgorm:req:sql.ast.expr.similar-to+4]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct LikeExpr {
     pattern: Pattern,
     pub(crate) escape: Option<LikeEscape>,
+    pub(crate) mask: Option<Mask>,
+}
+
+impl fmt::Debug for LikeExpr {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut s = f.debug_struct("LikeExpr");
+        match self.mask {
+            Some(mask) => {
+                s.field("pattern", &format_args!("{}", mask.label()));
+            }
+            None => {
+                s.field("pattern", &self.pattern);
+            }
+        }
+        s.field("escape", &self.escape).finish()
+    }
 }
 
 /// What a pattern's `ESCAPE` holds: one character, or nothing, which turns
@@ -80,6 +100,7 @@ impl LikeExpr {
         Self {
             pattern: Pattern::Written(pattern.into()),
             escape: None,
+            mask: None,
         }
     }
 
@@ -123,7 +144,19 @@ impl LikeExpr {
                 any_after,
             },
             escape: None,
+            mask: None,
         }
+    }
+
+    /// Mask the pattern when rendered or bound, so a pattern on a redacted,
+    /// personal or classified column stays out of `Debug`, `Display` and
+    /// `Values`.
+    pub fn masked(mut self, mask: Mask) -> Self {
+        self.mask = Some(match self.mask {
+            Some(existing) => existing.stricter(mask),
+            None => mask,
+        });
+        self
     }
 
     /// Escape with `c`, `ESCAPE 'c'`, in place of the default backslash.
@@ -131,6 +164,7 @@ impl LikeExpr {
         Self {
             pattern: self.pattern,
             escape: Some(LikeEscape::Char(c)),
+            mask: self.mask,
         }
     }
 
@@ -156,6 +190,7 @@ impl LikeExpr {
         Self {
             pattern: self.pattern,
             escape: Some(LikeEscape::Off),
+            mask: self.mask,
         }
     }
 

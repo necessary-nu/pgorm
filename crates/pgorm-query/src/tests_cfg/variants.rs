@@ -19,8 +19,8 @@ use uuid::Uuid;
 
 use crate::{
     ArrayType, BinOper, ColumnType, Interval, IntervalSpec, IpNetwork, JsonExistsBehavior,
-    JsonQueryBehavior, JsonTableBehavior, JsonValueBehavior, MacAddress, Multirange, Name, Range,
-    RangeType, StringLen, TypeName, Value, Vector,
+    JsonQueryBehavior, JsonTableBehavior, JsonValueBehavior, MacAddress, Mask, Multirange, Name,
+    Range, RangeType, StringLen, TypeName, Value, Vector,
 };
 
 /// Every variant of an open enum, one value each.
@@ -147,6 +147,10 @@ variants!(Value {
     Multirange(
         RangeType::Int4,
         Some(Box::new(Multirange::from(vec![int4_range()])))
+    ),
+    Redacted(
+        Mask::Redacted,
+        Box::new(Value::String(Some(Box::new("secret".to_owned()))))
     ),
 });
 

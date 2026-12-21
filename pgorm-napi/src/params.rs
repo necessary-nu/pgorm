@@ -61,7 +61,7 @@ pub(crate) fn read<'cx>(
 // [spec:pgorm:req:napi.temporal+1]
 fn check_temporal(value: &Value, ty: &Type) -> Result<(), BindError> {
     let ty = base_type(ty);
-    match value {
+    match value.unmasked() {
         Value::DateTime(Some(_)) if *ty == Type::TIMESTAMPTZ => Err(
             "a Temporal.PlainDateTime has no time zone and does not bind to timestamptz: \
              pass an Instant, e.g. plain.toZonedDateTime(zone).toInstant()"

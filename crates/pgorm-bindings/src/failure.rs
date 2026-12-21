@@ -410,7 +410,7 @@ fn postgres_failure(
     message: Option<&str>,
     secrets: &Redactions,
 ) -> Failure {
-    let Some(db) = error.as_db_error() else {
+    let Some(db) = error.scrubbed_db_error() else {
         // [spec:pgorm:req:bindings.refusal-fields]
         let reason = |reason: &Option<String>| reason.as_deref().map(|text| secrets.apply(text));
         return if let Some(refusal) = DecodeRefusal::of(error) {

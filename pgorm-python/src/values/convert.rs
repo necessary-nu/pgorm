@@ -202,7 +202,7 @@ pub(super) fn to_python(py: Python<'_>, value: &Value) -> PyResult<Py<PyAny>> {
                 .transpose()
         };
     }
-    let result = match value {
+    let result = match value.unmasked() {
         Value::Bool(value) => native!(value),
         Value::TinyInt(value) => native!(value),
         Value::SmallInt(value) => native!(value),
@@ -284,7 +284,7 @@ pub(super) fn to_python(py: Python<'_>, value: &Value) -> PyResult<Py<PyAny>> {
 /// Refuse `value` where [`to_python`] would, with the same error, without
 /// making its Python form.
 pub(super) fn representable(value: &Value) -> PyResult<()> {
-    let result = match value {
+    let result = match value.unmasked() {
         Value::Bool(_)
         | Value::TinyInt(_)
         | Value::SmallInt(_)

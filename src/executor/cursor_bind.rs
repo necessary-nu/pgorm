@@ -417,6 +417,13 @@ impl ToSql for ValueHolder {
             Value::Range(_, Some(x)) => range::bind_range(x, ty, out),
             Value::Multirange(_, Some(x)) => range::bind_multirange(x, ty, out),
             Value::Range(_, None) | Value::Multirange(_, None) => Ok(IsNull::Yes),
+            Value::Redacted(mask, inner) => {
+                ValueHolder((**inner).clone())
+                    .to_sql(ty, out)
+                    .map_err(|err| {
+                        crate::redacted::scrub_bind_text(&err.to_string(), inner, *mask).into()
+                    })
+            }
             _ => Err(format!("pgorm has no binding for this value to Postgres type `{ty}`").into()),
         }
     }

@@ -208,7 +208,7 @@ where
         if self.has_no_models() {
             return Ok(0);
         }
-        exec_insert_without_returning(self.query, db).await
+        exec_insert_without_returning::<A, _>(self.query, db).await
     }
 }
 
@@ -331,8 +331,12 @@ where
     })));
     let (stmt, values) = statement.build();
     let values = values.into_iter().map(ValueHolder).collect::<Vec<_>>();
+    let masked = crate::redacted::masked_columns::<A::Entity>();
     #[cfg(feature = "turso")]
-    let stmt = crate::database::ValueSql::new(&stmt, &values);
+    let text = &crate::database::ValueSql::new(&stmt, &values);
+    #[cfg(not(feature = "turso"))]
+    let text = stmt.as_str();
+    let stmt = crate::database::ScrubbedSql::new(text, &values, &masked);
     let values = values
         .iter()
         .map(|x| x as _)
@@ -353,17 +357,22 @@ where
 }
 
 // [spec:pgorm:sem:exec.crud.insert-returning+3]
-async fn exec_insert_without_returning<C>(
+async fn exec_insert_without_returning<A, C>(
     insert_statement: InsertStatement,
     db: &C,
 ) -> Result<u64, Error>
 where
+    A: ActiveModel,
     C: ConnectionMut,
 {
     let (stmt, values) = insert_statement.build();
     let values = values.into_iter().map(ValueHolder).collect::<Vec<_>>();
+    let masked = crate::redacted::masked_columns::<A::Entity>();
     #[cfg(feature = "turso")]
-    let stmt = crate::database::ValueSql::new(&stmt, &values);
+    let text = &crate::database::ValueSql::new(&stmt, &values);
+    #[cfg(not(feature = "turso"))]
+    let text = stmt.as_str();
+    let stmt = crate::database::ScrubbedSql::new(text, &values, &masked);
     let values = values
         .iter()
         .map(|x| x as _)
@@ -392,6 +401,7 @@ where
     let (stmt, values) = insert_statement.build();
 
     SelectorRaw::<SelectModel<InsertedModel<A>>>::from_statement(&stmt, values)
+        .with_masked_columns(crate::redacted::masked_columns::<A::Entity>())
         .all(db)
         .await
 }

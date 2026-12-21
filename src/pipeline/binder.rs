@@ -73,7 +73,7 @@ impl<'brand> Binder<'brand> {
     // [spec:pgorm:def:sql.value.created-range+11]
     pub fn bind(&mut self, value: impl Into<Value>) -> Expr<'brand> {
         let value = value.into();
-        let bound = match (&value, value.source_type_name()) {
+        let bound = match (value.unmasked(), value.source_type_name()) {
             (
                 Value::Range(..)
                 | Value::Multirange(..)

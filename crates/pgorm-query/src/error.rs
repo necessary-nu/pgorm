@@ -71,6 +71,10 @@ pub enum Error {
         /// The base it names.
         base: String,
     },
+    /// A DDL statement contained a redacted [`Value`](crate::Value), which
+    /// cannot be written into DDL because DDL is stored as SQL text with no
+    /// bind parameters.
+    RedactedInDdl,
 }
 
 /// Why a placeholder template and its substitutions do not pair up.
@@ -162,6 +166,10 @@ impl std::fmt::Display for Error {
                 f,
                 "{} cannot add an ORDER BY to \"{base}\", which already orders its rows",
                 WindowSubject(window)
+            ),
+            Self::RedactedInDdl => f.write_str(
+                "a redacted value cannot appear in DDL: DDL is stored as SQL text with no \
+                 bind parameters",
             ),
         }
     }

@@ -49,6 +49,7 @@ where
         let (stmt, values) = self.query.build();
 
         let found: Model<A> = SelectorRaw::<SelectModel<Model<A>>>::from_statement(&stmt, values)
+            .with_masked_columns(crate::redacted::masked_columns::<Entity<A>>())
             .one(db)
             .await?;
 
@@ -85,8 +86,12 @@ where
         }
         let (stmt, values) = self.query.build();
         let values = values.into_iter().map(ValueHolder).collect::<Vec<_>>();
+        let masked = crate::redacted::masked_columns::<E>();
         #[cfg(feature = "turso")]
-        let stmt = crate::database::ValueSql::new(&stmt, &values);
+        let text = &crate::database::ValueSql::new(&stmt, &values);
+        #[cfg(not(feature = "turso"))]
+        let text = stmt.as_str();
+        let stmt = crate::database::ScrubbedSql::new(text, &values, &masked);
         let values = values
             .iter()
             .map(|x| x as _)
@@ -122,6 +127,7 @@ where
 
         let models: Vec<E::Model> =
             SelectorRaw::<SelectModel<E::Model>>::from_statement(&stmt, values)
+                .with_masked_columns(crate::redacted::masked_columns::<E>())
                 .all(db)
                 .await?;
 

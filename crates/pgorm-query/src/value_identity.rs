@@ -67,6 +67,7 @@ impl PartialEq for Value {
             // Bounds compare through this same impl, as array elements do.
             (Self::Range(a_ty, a), Self::Range(b_ty, b)) => a_ty == b_ty && a == b,
             (Self::Multirange(a_ty, a), Self::Multirange(b_ty, b)) => a_ty == b_ty && a == b,
+            (Self::Redacted(a_mask, a), Self::Redacted(b_mask, b)) => a_mask == b_mask && a == b,
             _ => false,
         }
     }
@@ -131,6 +132,10 @@ impl Hash for Value {
             Value::Interval(value) => value.hash(state),
             Value::Range(_, value) => value.hash(state),
             Value::Multirange(_, value) => value.hash(state),
+            Value::Redacted(mask, value) => {
+                mask.hash(state);
+                value.hash(state);
+            }
         }
     }
 }

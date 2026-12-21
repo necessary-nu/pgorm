@@ -1,0 +1,5 @@
+error[E0599]: no method named `len` found for struct `pgorm::Redacted<T>` in the current scope
+ --> tests/redact-fail/no_deref.rs:5:27
+  |
+5 |     let _: usize = secret.len();
+  |                           ^^^ method not found in `pgorm::Redacted<std::string::String>`

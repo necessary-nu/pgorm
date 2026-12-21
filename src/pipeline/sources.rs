@@ -414,6 +414,7 @@ impl<T: SourceList> SelectedSources<T> {
             values,
             selector: SourcesRow::<T>(PhantomData),
             kind: PhantomData,
+            masked_columns: Vec::new(),
         }
         .all(db)
         .await
@@ -436,6 +437,7 @@ impl<T: SourceList> SelectedSources<T> {
             values,
             selector: SourcesRow::<T>(PhantomData),
             kind: PhantomData,
+            masked_columns: Vec::new(),
         }
         .one(db)
         .await
@@ -455,6 +457,7 @@ impl<T: SourceList> SelectedSources<T> {
             values,
             selector: SourcesRow::<T>(PhantomData),
             kind: PhantomData,
+            masked_columns: Vec::new(),
         }
         .one_opt(db)
         .await

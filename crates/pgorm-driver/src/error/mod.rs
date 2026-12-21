@@ -2,7 +2,7 @@
 
 use fallible_iterator::FallibleIterator;
 use pgorm_protocol::message::backend::{ErrorFields, ErrorResponseBody};
-use std::error::{self, Error as _Error};
+use std::error;
 use std::fmt;
 use std::io;
 
@@ -10,6 +10,9 @@ pub use self::sqlstate::*;
 
 #[allow(clippy::unreadable_literal)]
 mod sqlstate;
+
+mod scrub;
+use scrub::ScrubbedCause;
 
 #[cfg(feature = "turso")]
 mod turso;
@@ -387,6 +390,8 @@ enum Kind {
 struct ErrorInner {
     kind: Kind,
     cause: Option<Box<dyn error::Error + Sync + Send>>,
+    scrubbed_db: Option<DbError>,
+    scrubbed_cause: Option<ScrubbedCause>,
     #[cfg(feature = "turso")]
     native_cleanup_failed: bool,
 }
@@ -396,10 +401,16 @@ pub struct Error(Box<ErrorInner>);
 
 impl fmt::Debug for Error {
     fn fmt(&self, fmt: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt.debug_struct("Error")
-            .field("kind", &self.0.kind)
-            .field("cause", &self.0.cause)
-            .finish()
+        let mut s = fmt.debug_struct("Error");
+        s.field("kind", &self.0.kind);
+        if let Some(db) = &self.0.scrubbed_db {
+            s.field("cause", &Some(db));
+        } else if let Some(cause) = &self.0.scrubbed_cause {
+            s.field("cause", &Some(&cause.0));
+        } else {
+            s.field("cause", &self.0.cause);
+        }
+        s.finish()
     }
 }
 
@@ -450,6 +461,12 @@ impl fmt::Display for Error {
 
 impl error::Error for Error {
     fn source(&self) -> Option<&(dyn error::Error + 'static)> {
+        if let Some(db) = &self.0.scrubbed_db {
+            return Some(db);
+        }
+        if let Some(cause) = &self.0.scrubbed_cause {
+            return Some(cause);
+        }
         self.0.cause.as_ref().map(|e| &**e as _)
     }
 }
@@ -473,7 +490,7 @@ impl Error {
     /// cleanup failure returns the primary
     /// operation's database error.
     pub fn as_db_error(&self) -> Option<&DbError> {
-        let source = self.source()?;
+        let source: &(dyn error::Error + 'static) = self.0.cause.as_deref()?;
         #[cfg(feature = "turso")]
         if let Some(cleanup) = source.downcast_ref::<TursoCleanupError>() {
             return cleanup.primary().as_db_error();
@@ -485,7 +502,9 @@ impl Error {
     pub fn is_closed(&self) -> bool {
         #[cfg(feature = "turso")]
         if let Some(cleanup) = self
-            .source()
+            .0
+            .cause
+            .as_deref()
             .and_then(|cause| cause.downcast_ref::<TursoCleanupError>())
         {
             return cleanup.primary().is_closed() || cleanup.cleanup().is_closed();
@@ -504,6 +523,8 @@ impl Error {
         Error(Box::new(ErrorInner {
             kind,
             cause,
+            scrubbed_db: None,
+            scrubbed_cause: None,
             #[cfg(feature = "turso")]
             native_cleanup_failed: false,
         }))

@@ -226,7 +226,7 @@ impl Tagged {
                 json!($value.as_ref().map(|value| value.to_string()))
             };
         }
-        Ok(match &self.inner {
+        Ok(match self.inner.unmasked() {
             Value::Bool(value) => json!(value),
             Value::TinyInt(value) => string!(value),
             Value::SmallInt(value) => string!(value),

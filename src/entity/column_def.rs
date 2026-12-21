@@ -1,7 +1,7 @@
 //! Column-type introspection and [`ColumnDef`] construction.
 
 use super::*;
-use pgorm_query::{ColumnRef, Expression, GeneratedKind, IdentityGeneration, SelectExpr};
+use pgorm_query::{ColumnRef, Expression, GeneratedKind, IdentityGeneration, Mask, SelectExpr};
 
 /// pgorm's utility methods that act on [ColumnType]
 pub trait ColumnTypeExt {
@@ -23,6 +23,7 @@ impl ColumnTypeExt for ColumnType {
             default: None,
             comment: None,
             immutable: false,
+            mask: None,
             subject: None,
             data: None,
             retain_from: false,
@@ -110,12 +111,27 @@ pub(crate) fn compared_column<C: Column>(col: &C, expr: Expr) -> Expr {
     }
 }
 
+/// Wrap a bound `SimpleExpr::Value` in [`Value::masked`] when the column
+/// carries a mask and the value is non-NULL, so plain values bound through a
+/// redacted, personal or classified column's predicates stay masked too.
+pub(crate) fn mask_expr(mask: Option<Mask>, expr: Expr) -> Expr {
+    let Some(mask) = mask else {
+        return expr;
+    };
+    match SimpleExpr::from(expr) {
+        SimpleExpr::Value(value) if !value.is_null() => Expr::val(Value::masked(mask, value)),
+        other => Expr::expr(other),
+    }
+}
+
 /// A value compared with a column: cast to the enum when the column's domain
 /// is over one, so it meets the column cast the same way, and through the
 /// column's [`save_as`](Column::save_as) otherwise.
 // [spec:pgorm:sem:entity.traits.column.enum-cast+19]
 pub(crate) fn compared_value<C: Column>(col: &C, val: Expr) -> SimpleExpr {
-    compared_value_as(col.def().get_column_type(), val, |val| col.save_as(val))
+    let def = col.def();
+    let val = mask_expr(def.mask(), val);
+    compared_value_as(def.get_column_type(), val, |val| col.save_as(val))
 }
 
 /// [`compared_value`] for a column of `col_type` whose values `save` writes:
@@ -191,7 +207,9 @@ pub(crate) fn save_array_cast(col_type: &ColumnType, val: Expr) -> SimpleExpr {
 /// [`save_array_as`](Column::save_array_as).
 // [spec:pgorm:sem:entity.traits.column.enum-cast+19]
 pub(crate) fn compared_array<C: Column>(col: &C, val: Expr) -> SimpleExpr {
-    match compared_enum(col.def().get_column_type()) {
+    let def = col.def();
+    let val = mask_expr(def.mask(), val);
+    match compared_enum(def.get_column_type()) {
         Some(enum_type) => val.cast_as_type(enum_type.array()),
         None => col.save_array_as(val),
     }
@@ -452,6 +470,44 @@ impl ColumnDef {
     // [spec:pgorm:def:entity.immutable]
     pub fn is_immutable(&self) -> bool {
         self.immutable
+    }
+
+    /// Mark the column as holding redacted secret values.
+    ///
+    /// Set automatically by `#[derive(Entity)]` for `Redacted<T>` and
+    /// `Option<Redacted<T>>` fields. Plain values bound through this column's
+    /// predicates (`eq`, `is_in`, `between`, `like`, etc.) are wrapped in
+    /// `Value::Redacted`, and PostgreSQL errors touching the table scrub this
+    /// column's values and drop row-echoing `DETAIL` lines.
+    pub fn redacted(self) -> Self {
+        self.with_mask(Mask::Redacted)
+    }
+
+    /// Mark the column with a [`Mask`] label (`<redacted>`, `<personal>`, or
+    /// `<classified>`). When combined with an existing mask, the stricter mask
+    /// wins (`Redacted` > `Classified` > `Personal`).
+    pub fn with_mask(mut self, mask: Mask) -> Self {
+        self.mask = Some(match self.mask {
+            Some(existing) => existing.stricter(mask),
+            None => mask,
+        });
+        self
+    }
+
+    /// Used by `#[derive(Entity)]` to mark `Redacted<T>` fields automatically.
+    #[doc(hidden)]
+    pub fn __redacted_if(self, yes: bool) -> Self {
+        if yes { self.redacted() } else { self }
+    }
+
+    /// Whether the column is marked redacted (`Mask::Redacted`).
+    pub fn is_redacted(&self) -> bool {
+        self.mask == Some(Mask::Redacted)
+    }
+
+    /// The [`Mask`] on this column, if any.
+    pub fn mask(&self) -> Option<Mask> {
+        self.mask
     }
 
     /// Get [ColumnType] as reference

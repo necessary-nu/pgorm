@@ -68,7 +68,7 @@ impl<P> private::Sealed for ValueSql<'_, P> {
 }
 
 fn native_type(value: &Value) -> Result<Type, &'static str> {
-    Ok(match value {
+    Ok(match value.unmasked() {
         Value::Bool(_) => Type::BOOL,
         Value::TinyInt(_) | Value::SmallInt(_) => Type::INT2,
         Value::Int(_) => Type::INT4,

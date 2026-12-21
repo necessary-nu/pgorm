@@ -379,6 +379,7 @@ impl<D: Disjoint> SelectDisjoint<D> {
             query: self.query,
             selector: DisjointRow(PhantomData),
             refused: self.refused,
+            masked_columns: disjoint_masked_columns(&crate::DisjointShape::of::<D>()),
         })
     }
 
@@ -499,10 +500,30 @@ impl<D: Disjoint> WriteDisjoint<D> {
             values,
             selector: DisjointRow::<D>(PhantomData),
             kind: PhantomData,
+            masked_columns: disjoint_masked_columns(&crate::DisjointShape::of::<D>()),
         }
         .one(db)
         .await
     }
+}
+
+fn disjoint_masked_columns(shape: &crate::DisjointShape) -> Vec<(String, pgorm_query::Mask)> {
+    let mut masked = Vec::new();
+    for column in shape.base().columns() {
+        if let Some(mask) = column.def().mask() {
+            masked.push((column.name().to_string(), mask));
+        }
+    }
+    for kind in shape.kinds() {
+        if let Some(table) = kind.table() {
+            for column in table.columns() {
+                if let Some(mask) = column.def().mask() {
+                    masked.push((column.name().to_string(), mask));
+                }
+            }
+        }
+    }
+    masked
 }
 
 /// A disjoint read's rows are decoded by [`DisjointRow`], so that is what its

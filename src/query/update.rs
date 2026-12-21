@@ -5,7 +5,7 @@ use crate::{
     QueryFilter, ScopeContext, ScopeError, ScopedIn, Statement, UnscopedFromItem,
 };
 use core::marker::PhantomData;
-use pgorm_query::{Expr, IntoName, SimpleExpr, UpdateStatement};
+use pgorm_query::{Expr, IntoName, SimpleExpr, StaticName, UpdateStatement};
 
 /// Defines a structure to perform UPDATE query operations on a ActiveModel
 #[derive(Clone, Debug)]
@@ -379,7 +379,18 @@ where
     where
         T: IntoName,
     {
-        self.query.value(col, expr);
+        let col_name = col.into_name();
+        let name_str = col_name.to_string();
+        let mask = E::Column::iter()
+            .find(|c| c.as_str() == name_str)
+            .and_then(|c| c.def().mask());
+        let expr = match (mask, expr) {
+            (Some(mask), SimpleExpr::Value(value)) if !value.is_null() => {
+                SimpleExpr::Value(pgorm_query::Value::masked(mask, value))
+            }
+            (_, expr) => expr,
+        };
+        self.query.value(col_name, expr);
         self
     }
 

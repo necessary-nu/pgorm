@@ -91,7 +91,7 @@ pub(super) fn function_reads_type(func: &Function, position: usize) -> bool {
 /// takes that column's type, PostgreSQL converting between none of them.
 fn names_its_own_type(value: &Value) -> bool {
     matches!(
-        value,
+        value.unmasked(),
         Value::Bool(_)
             | Value::TinyInt(_)
             | Value::SmallInt(_)
@@ -118,7 +118,7 @@ fn names_its_own_type(value: &Value) -> bool {
 /// `integer` column's arithmetic to `bigint`, and a recursive term's with
 /// it, which its anchor's `integer` then refuses (`42804`).
 fn fits_int4(value: &Value) -> bool {
-    match value {
+    match value.unmasked() {
         Value::BigInt(Some(v)) => i32::try_from(*v).is_ok(),
         Value::Unsigned(Some(v)) => i32::try_from(*v).is_ok(),
         Value::BigUnsigned(Some(v)) => i32::try_from(*v).is_ok(),
@@ -127,5 +127,5 @@ fn fits_int4(value: &Value) -> bool {
 }
 
 fn is_range(value: &Value) -> bool {
-    matches!(value, Value::Range(..) | Value::Multirange(..))
+    matches!(value.unmasked(), Value::Range(..) | Value::Multirange(..))
 }

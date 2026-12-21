@@ -320,7 +320,17 @@ impl ConditionalStatement for IndexCreateStatement {
 impl std::fmt::Display for IndexCreateStatement {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut sql = String::with_capacity(256);
-        QueryBuilder.prepare_index_create_statement(self, &mut sql);
+        QueryBuilder.prepare_index_create_statement(self, &mut crate::prepare::DdlWriter(&mut sql));
         f.write_str(&sql)
+    }
+}
+
+impl IndexCreateStatement {
+    /// Render the statement as SQL, refusing any redacted [`Value`](crate::Value)
+    /// with [`Error::RedactedInDdl`](crate::error::Error::RedactedInDdl).
+    pub fn try_to_string(&self) -> crate::error::Result<String> {
+        let mut sql = crate::prepare::DdlCheckedWriter::new(256);
+        QueryBuilder.prepare_index_create_statement(self, &mut sql);
+        sql.finish()
     }
 }

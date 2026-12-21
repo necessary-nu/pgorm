@@ -645,8 +645,8 @@
 // `Error`/`Result`), `extension` (PostgreSQL's `CREATE EXTENSION` / `CREATE
 // TYPE` surface, deliberately not flattened into the root), and `value`
 // (`value::with_array::NotU8`, which pgorm's derives name in generated code).
-// [spec:pgorm:req:sql.surface+42]
-// [spec:pgorm:req:sql.surface+42/test]    the two `compile_fail,E0603` examples in
+// [spec:pgorm:req:sql.surface+43]
+// [spec:pgorm:req:sql.surface+43/test]    the two `compile_fail,E0603` examples in
 // the crate docs above, under "The public surface": a module path into the
 // crate does not resolve. `cargo test --doc -p pgorm-query` runs them; nextest
 // runs the rest of the rule's tests, in `tests/surface`.
@@ -689,6 +689,7 @@ mod value_interval;
 mod value_kind;
 mod value_range;
 mod value_range_text;
+mod value_redacted;
 mod view;
 
 #[doc(hidden)]
@@ -747,6 +748,7 @@ pub use value_element::ArrayElement;
 pub use value_interval::Interval;
 pub use value_range::{Multirange, Range, RangeElement, RangeType};
 pub use value_range_text::RangeSubtype;
+pub use value_redacted::{Mask, Redacted};
 
 // Query statements: the five DML builders, the clauses they take, and the
 // traits that let a caller write against any of them.

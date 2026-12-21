@@ -26,7 +26,115 @@ pub trait SqlWriter: Write + ToString {
         self.push_param(value)
     }
 
+    /// Write a constant value inline. Sinks that refuse redacted values in DDL
+    /// override this beside [`Self::push_param`].
+    #[doc(hidden)]
+    fn push_constant(&mut self, value: &Value) {
+        let _ = self.write_str(&QueryBuilder.value_to_string(value));
+    }
+
     fn as_writer(&mut self) -> &mut dyn Write;
+}
+
+/// A DDL rendering sink that refuses any [`Value::Redacted`] rather than
+/// leaking it or writing a mask placeholder into DDL text.
+pub(crate) struct DdlWriter<'a>(pub(crate) &'a mut String);
+
+impl Write for DdlWriter<'_> {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        self.0.write_str(s)
+    }
+}
+
+impl std::fmt::Display for DdlWriter<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl SqlWriter for DdlWriter<'_> {
+    fn push_param(&mut self, value: Value) {
+        assert!(
+            !value.contains_redacted(),
+            "{}",
+            crate::error::Error::RedactedInDdl
+        );
+        self.0.push_str(&QueryBuilder.value_to_string(&value));
+    }
+
+    fn push_constant(&mut self, value: &Value) {
+        assert!(
+            !value.contains_redacted(),
+            "{}",
+            crate::error::Error::RedactedInDdl
+        );
+        self.0.push_str(&QueryBuilder.value_to_string(value));
+    }
+
+    fn as_writer(&mut self) -> &mut dyn Write {
+        self.0
+    }
+}
+
+/// A fallible DDL rendering sink that records whether any [`Value::Redacted`]
+/// was encountered.
+pub(crate) struct DdlCheckedWriter {
+    sql: String,
+    redacted: bool,
+}
+
+impl DdlCheckedWriter {
+    pub(crate) fn new(capacity: usize) -> Self {
+        Self {
+            sql: String::with_capacity(capacity),
+            redacted: false,
+        }
+    }
+
+    pub(crate) fn finish(self) -> Result<String> {
+        if self.redacted {
+            Err(crate::error::Error::RedactedInDdl)
+        } else {
+            Ok(self.sql)
+        }
+    }
+}
+
+impl Write for DdlCheckedWriter {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        if !self.redacted {
+            self.sql.push_str(s);
+        }
+        Ok(())
+    }
+}
+
+impl std::fmt::Display for DdlCheckedWriter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.sql)
+    }
+}
+
+impl SqlWriter for DdlCheckedWriter {
+    fn push_param(&mut self, value: Value) {
+        if value.contains_redacted() {
+            self.redacted = true;
+        } else if !self.redacted {
+            self.sql.push_str(&QueryBuilder.value_to_string(&value));
+        }
+    }
+
+    fn push_constant(&mut self, value: &Value) {
+        if value.contains_redacted() {
+            self.redacted = true;
+        } else if !self.redacted {
+            self.sql.push_str(&QueryBuilder.value_to_string(value));
+        }
+    }
+
+    fn as_writer(&mut self) -> &mut dyn Write {
+        &mut self.sql
+    }
 }
 
 // [spec:pgorm:def:sql.render.writer+3] (inline-rendering sink for the Display path)
