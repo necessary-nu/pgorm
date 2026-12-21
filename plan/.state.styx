@@ -391,7 +391,7 @@ rule_versions (
     {id pgorm:req:personal.erase, version 0}
     {id pgorm:req:personal.evidence, version 0}
     {id pgorm:req:personal.export, version 0}
-    {id pgorm:req:personal.frozen, version 0}
+    {id pgorm:req:personal.frozen, version 1}
     {id pgorm:req:personal.function-security, version 0}
     {id pgorm:req:personal.gated, version 0}
     {id pgorm:req:personal.guide, version 0}
@@ -3702,6 +3702,40 @@ impl_evidence (
         {id pgorm:req:security.sbom, version 0}
         {id pgorm:req:security.sbom.release, version 0}
         {id pgorm:req:security.support, version 0}
+    )}
+    {id personal-data.database, covered_rules (
+        pgorm:def:personal.catalog
+        pgorm:req:personal.drift
+        pgorm:req:personal.frozen
+        pgorm:req:personal.function-security
+        pgorm:req:personal.pseudonymise
+        pgorm:req:personal.regime-sql
+        pgorm:sem:personal.erase-function
+        pgorm:sem:personal.erasure
+        pgorm:sem:personal.export-function
+        pgorm:sem:personal.scoped-functions
+    ), covered_claims (
+        {impl_name main, rule pgorm:def:personal.catalog}
+        {impl_name main, rule pgorm:req:personal.drift}
+        {impl_name main, rule pgorm:req:personal.frozen}
+        {impl_name main, rule pgorm:req:personal.function-security}
+        {impl_name main, rule pgorm:req:personal.pseudonymise}
+        {impl_name main, rule pgorm:req:personal.regime-sql}
+        {impl_name main, rule pgorm:sem:personal.erase-function}
+        {impl_name main, rule pgorm:sem:personal.erasure}
+        {impl_name main, rule pgorm:sem:personal.export-function}
+        {impl_name main, rule pgorm:sem:personal.scoped-functions}
+    ), rule_versions_seen (
+        {id pgorm:def:personal.catalog, version 0}
+        {id pgorm:req:personal.drift, version 0}
+        {id pgorm:req:personal.frozen, version 1}
+        {id pgorm:req:personal.function-security, version 0}
+        {id pgorm:req:personal.pseudonymise, version 0}
+        {id pgorm:req:personal.regime-sql, version 0}
+        {id pgorm:sem:personal.erase-function, version 0}
+        {id pgorm:sem:personal.erasure, version 0}
+        {id pgorm:sem:personal.export-function, version 0}
+        {id pgorm:sem:personal.scoped-functions, version 0}
     )}
     {id personal-data.declare, covered_rules (
         pgorm:def:personal.activity

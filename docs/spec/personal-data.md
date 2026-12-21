@@ -718,20 +718,24 @@ transaction, other customers' inserts referencing the same person wait too.
 > statement's text, which the server logs wherever `log_statement` logs that
 > statement.
 
-> [spec:pgorm:req:personal.frozen]
+> [spec:pgorm:req:personal.frozen+1]
 > `Inventory::migration_file(name)` MUST return the layer as a
 > `MigrationFile` (`[spec:pgorm:def:migration.frozen]`), its text opening
-> with the line `-- pgorm: personal-data <digest>`, the digest the lowercase
-> hexadecimal SHA-256 of the text after that line, which the catalog's
-> `layer` row holds too; then, in order, the schema, the catalog, the
-> records' tables and their indexes, the columns' comments, pgcrypto where
-> the layer pseudonymises, the functions and their revocations, and the drop
-> of the functions no longer declared. The text MUST depend on the
-> declarations, the regimes' facts, the function security, the context's
-> scopes and the evidence retention alone, in an order they fix, so one
-> inventory writes one file on every machine. A file is frozen once and
-> never rewritten: a changed declaration is a new file, which replaces the
-> layer whole, its records' tables kept with their rows.
+> with the line `-- pgorm: personal-data <digest>`; then, in order, the
+> schema, the catalog, the records' tables and their indexes, the columns'
+> comments, pgcrypto where the layer pseudonymises, the functions and their
+> revocations, and the drop of the functions no longer declared; and closing
+> with the line that writes the digest into the catalog's `layer` row. The
+> digest MUST be the lowercase hexadecimal SHA-256 of the text between the
+> opening line and the closing one, which holds everything the layer is but
+> the digest itself, as no text can hold its own digest. The text MUST
+> depend on the declarations, the regimes' facts, the function security,
+> the context's scopes and the evidence retention alone, in an order they
+> fix, the tables in the order of their names whatever order the inventory
+> was given them in, so one inventory writes one file on every machine. A
+> file is frozen once and never rewritten: a changed declaration is a new
+> file, which replaces the layer whole, its records' tables kept with their
+> rows.
 
 > [spec:pgorm:req:personal.drift]
 > `Inventory::check_frozen(dir)` MUST be the drift test. It reads the `.sql`

@@ -84,7 +84,7 @@ impl<'a> Tables<'a> {
         let Some((_, link)) = column.def.get_personal() else {
             return Vec::new();
         };
-        let found = match own(column) {
+        let found = match column.is_own_link() {
             true => column.def.get_subject().into_iter().collect(),
             false => self.link_subjects(index, link),
         };
@@ -147,22 +147,11 @@ impl<'a> Tables<'a> {
             if !matches!(category.erase(), Erase::DeleteRow) || category.hold().is_some() {
                 return false;
             }
-            match (own(column), link) {
+            match (column.is_own_link(), link) {
                 (true, _) => column.name.to_string() == through,
                 (false, Link::Any(links)) => links.iter().any(names),
                 (false, link) => names(link),
             }
         })
     }
-}
-
-/// Whether `column` is a subject column personal in its own right, its
-/// subject its own value.
-fn own(column: &TableColumn) -> bool {
-    column.def.get_subject().is_some()
-        && match column.def.get_personal() {
-            Some((_, Link::Row)) => true,
-            Some((_, Link::Column(name))) => *name == column.name.to_string(),
-            _ => false,
-        }
 }
