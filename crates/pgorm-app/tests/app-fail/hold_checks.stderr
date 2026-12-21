@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: the hold `reasonless` names no `reason`: APP 11.2 asks `reason = RequiredByLaw` or `CommonwealthRecord`
+ --> tests/app-fail/hold_checks.rs:5:12
+  |
+5 | pub struct Reasonless;
+  |            ^^^^^^^^^^ evaluation of `_` failed here

@@ -1,0 +1,23 @@
+error[E0080]: evaluation panicked: the recipient `unlisted` names `US` in `overseas`, which its `countries` does not list
+ --> tests/app-fail/recipient_checks.rs:6:20
+  |
+6 | #[app(overseas = [("US", ReasonableSteps)])]
+  |                    ^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the recipient `australia_listed` names `AU` in `overseas`: APP 8 applies only to overseas recipients, not Australia
+  --> tests/app-fail/recipient_checks.rs:11:20
+   |
+11 | #[app(overseas = [("AU", ReasonableSteps)])]
+   |                    ^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the recipient `missing_ground` discloses to `US`, outside Australia, with no APP 8 ground in `overseas`
+  --> tests/app-fail/recipient_checks.rs:16:12
+   |
+16 | pub struct MissingGround;
+   |            ^^^^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: the recipient `duplicate_country` lists `US` in `overseas` more than once
+  --> tests/app-fail/recipient_checks.rs:20:45
+   |
+20 | #[app(overseas = [("US", ReasonableSteps), ("US", SimilarLaw)])]
+   |                                             ^^^^ evaluation of `_` failed here

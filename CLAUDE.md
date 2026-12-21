@@ -24,6 +24,7 @@ pgorm is a fork of SeaORM focused entirely on PostgreSQL support. It uses pgorm-
 
 ### Workspace Structure
 - `pgorm` (root) - Main ORM crate
+- `pgorm-app` and `pgorm-app-derive` - The Australian Privacy Principles (Privacy Act 1988 (Cth)) personal-data regime (`Apps`, `NAME = "app"`), its `app::Recipient`/`Activity`/`Category`/`Hold` derives over `#[app(..)]` implementing `Under<Apps>`, its compile-time and run-time checks (`app.checks`), and `app::PolicyFacts` for APP 1 privacy policies including APPs 1.7–1.9 automated decisions (`docs/spec/personal-app.md`)
 - `pgorm-case-style` - The case styles a `rename_all` renames by (`CaseStyle`, re-exported as `pgorm::CaseStyle`), one conversion shared by the derives and by the models the bindings declare at run time
 - `pgorm-ccpa` and `pgorm-ccpa-derive` - The CCPA/CPRA personal-data regime (`Ccpa`, `NAME = "ccpa"`, `docs/spec/personal-ccpa.md`): derives `ccpa::Recipient`, `ccpa::Activity`, `ccpa::Category` and `ccpa::Hold` reading `#[ccpa(..)]` and implementing `Under<Ccpa>`, compile-time and run-time checks (`pgorm_ccpa::check`, `Regime::refusals`) covering §1798.140 business/commercial purposes, sale/sharing opt-out gates (§1798.120), §1798.121 sensitive personal information limits, §1798.100(a)(3) retention criteria, §1798.105(d) deletion exceptions and CPPA automated decisionmaking technology significant-decision opt-out/appeal rules, and `Disclosures::of(&inventory)` (`RegimeReport` / `ReportOfInventory`, `Serialize` + Markdown `Display`)
 - `pgorm-macros` - Derive macros for entities and models

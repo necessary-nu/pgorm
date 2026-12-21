@@ -11,6 +11,8 @@ specs ({
                 crates/pgorm-gdpr/src/**/*.rs
                 crates/pgorm-gdpr-derive/src/**/*.rs
                 src/**/*.rs
+                crates/pgorm-app/src/**/*.rs
+                crates/pgorm-app-derive/src/**/*.rs
                 crates/pgorm-case-style/src/**/*.rs
                 crates/pgorm-ccpa/src/**/*.rs
                 crates/pgorm-ccpa-derive/src/**/*.rs
@@ -50,6 +52,8 @@ specs ({
                 crates/pgorm-driver-rustls/tests/**/*.rs
                 crates/pgorm-gdpr/tests/**/*.rs
                 tests/**/*.rs
+                crates/pgorm-app/tests/**/*.rs
+                crates/pgorm-app-derive/tests/**/*.rs
                 crates/pgorm-ccpa/tests/**/*.rs
                 crates/pgorm-ccpa-derive/tests/**/*.rs
                 crates/pgorm-macros/tests/**/*.rs

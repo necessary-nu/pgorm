@@ -1,6 +1,8 @@
 [workspace]
 members = [
   ".",
+  "crates/pgorm-app",
+  "crates/pgorm-app-derive",
   "crates/pgorm-bindings",
   "crates/pgorm-case-style",
   "crates/pgorm-ccpa",
