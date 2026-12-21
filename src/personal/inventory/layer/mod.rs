@@ -1,7 +1,8 @@
 //! The database layer an inventory generates: its schema, the catalog of
 //! its declarations, the records' tables, the columns' comments, pgcrypto
-//! where it pseudonymises, and each subject's export and erase functions,
-//! frozen into a migration file as any other generated DDL is.
+//! where it pseudonymises, and each subject's export, erase, disclosure and
+//! recipients functions, frozen into a migration file as any other
+//! generated DDL is.
 //!
 //! Every function is the core's: a regime gives the layer its facts as
 //! JSON and nothing else, which the catalog writes into literals of its
@@ -11,6 +12,7 @@
 mod call;
 mod catalog;
 mod choices;
+mod disclose;
 mod erase;
 mod export;
 mod functions;
@@ -27,7 +29,7 @@ use sha2::{Digest, Sha256};
 use super::super::{Erase, LayerSource, PersonalError};
 use super::Inventory;
 use crate::MigrationFile;
-pub(super) use call::Call;
+pub(super) use call::{Call, CallArg};
 use model::Model;
 use sql::{ident, literal, qualified};
 
@@ -162,6 +164,8 @@ impl<R, Cx> Inventory<R, Cx> {
                 ),
                 choices::opt_out(&model, subject),
                 choices::opt_in(&model, subject),
+                disclose::disclose(&model, subject),
+                disclose::recipients(&model, subject),
             ];
             for function in made {
                 declared.push(function.signature(layer));

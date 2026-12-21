@@ -64,7 +64,7 @@ impl<R, Cx> Inventory<R, Cx> {
             subject: written.subject,
             digest: written.digest,
             entry: written.entry,
-            recipients: Recipients::from_disclosures(declared_recipients, &written.disclosures),
+            recipients: Recipients::all(declared_recipients, &written.disclosures),
         })
     }
 }

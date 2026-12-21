@@ -21,12 +21,18 @@ use super::scope::disposal_pseudonymised;
 use super::sql::qualified;
 use crate::{Error, Held, ScopeContext, ScopeError, TableColumn};
 
+/// An extra argument bound to a layer function before the scope parameters.
+pub(in crate::personal::inventory) enum CallArg {
+    Text(Option<String>),
+    TextArray(Vec<String>),
+}
+
 /// A call's statement and the arguments it binds after the digest.
 pub(in crate::personal::inventory) struct Call<'k> {
     pub(in crate::personal::inventory) sql: String,
     pub(in crate::personal::inventory) id: Option<Value>,
-    /// Required arguments before the scopes, such as `activity` for a choice.
-    pub(in crate::personal::inventory) leading: Vec<Value>,
+    /// Extra arguments bound after `id` and before the context's scopes.
+    pub(in crate::personal::inventory) leading: Vec<CallArg>,
     /// Each scope's value, `NULL` for one the call holds every value of.
     pub(in crate::personal::inventory) scopes: Vec<Value>,
     /// The scopes the call holds every value of, by their parameters'
@@ -40,18 +46,20 @@ pub(in crate::personal::inventory) struct Call<'k> {
 
 impl<R, Cx> Inventory<R, Cx> {
     /// The call of `<verb>_<subject>` for the person `id` identifies under
-    /// `cx`, which passes each scope of the inventory's context as `cx`
-    /// holds it: its value, or `NULL` and its name in `every`.
+    /// `cx`, with `leading` bound between `id` and the context's scopes,
+    /// passing each scope of the inventory's context as `cx` holds it: its
+    /// value, or `NULL` and its name in `every`.
     // [spec:pgorm:req:personal.calls-for]
     // [spec:pgorm:sem:personal.scoped-functions]
     pub(in crate::personal::inventory) fn call<'k>(
         &self,
         function: &str,
         id: Value,
+        leading: Vec<CallArg>,
         cx: &dyn ScopeContext,
         key: Option<&'k [u8]>,
     ) -> Result<Call<'k>, Error> {
-        self.call_with(function, id, Vec::new(), cx, Vec::new(), key)
+        self.call_with(function, id, leading, cx, Vec::new(), key)
     }
 
     /// The call of `function` for the person `id` identifies, binding
@@ -63,7 +71,7 @@ impl<R, Cx> Inventory<R, Cx> {
         &self,
         function: &str,
         id: Value,
-        leading: Vec<Value>,
+        leading: Vec<CallArg>,
         cx: &dyn ScopeContext,
         trailing: Vec<Value>,
         key: Option<&'k [u8]>,

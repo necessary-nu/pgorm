@@ -446,6 +446,11 @@ pub enum PersonalError {
         /// The activity's name.
         activity: String,
     },
+    /// A disclosure naming an activity, recipient or category not declared
+    /// for it, or naming no category. Nothing was sent.
+    // [spec:pgorm:req:personal.disclose]
+    #[error("{0}")]
+    Undeclared(String),
     /// A scope's export or disposal called on an inventory whose context
     /// holds no scope. Nothing was sent.
     // [spec:pgorm:req:personal.offboarding]

@@ -410,7 +410,8 @@ A scoped entity joins only an inventory whose context holds its scopes, so
 The code is the source of truth, and the database holds a generated copy of
 it: a catalog of the declarations, the columns' comments, the records of
 choices and disclosures, and each subject's `export_<subject>`,
-`erase_<subject>`, `opt_out_<subject>` and `opt_in_<subject>` functions. [`migration_file`](crate::personal::Inventory::migration_file)
+`erase_<subject>`, `opt_out_<subject>`, `opt_in_<subject>`,
+`disclose_<subject>` and `recipients_<subject>` functions. [`migration_file`](crate::personal::Inventory::migration_file)
 writes all of it as a [`MigrationFile`](crate::MigrationFile), opening with
 the line `-- pgorm: personal-data <digest>`, which is frozen as any other
 generated DDL is ([Migrations](crate::guide::migrations)): written once,
@@ -711,13 +712,99 @@ assert_eq!(
 # }
 ```
 
+## Disclosures
+
+A recipient declared on an activity is where the data may go; a disclosure
+is where one person's data went, when, from where and on what authority.
+[`Disclosure::new`](crate::personal::Disclosure::new) names the activity,
+the recipient and the categories disclosed, and is refused with
+[`PersonalError::Undeclared`](crate::personal::PersonalError::Undeclared)
+before anything is sent when the recipient is not one of the activity's
+recipients or a category is not one it serves.
+[`disclose`](crate::personal::Inventory::disclose) appends the entry to
+`<layer>.disclosed_<subject>` and returns the
+[`DisclosureRecord`](crate::personal::DisclosureRecord) — holding the
+categories' names and never a value. A standing access, such as a processor
+hosting every row, is the declaration's and is not recorded per person.
+
+[`recipients`](crate::personal::Inventory::recipients) runs on any
+[`Connection`](crate::Connection), read-only included, and returns the
+[`Recipients`](crate::personal::Recipients) the person's data reached:
+`declared`, the recipients of every activity serving a category the person
+holds a field of, each with its kind and countries, and `disclosed`, every
+recipient a disclosure of the person names, with its times and categories.
+An [`ErasureReport`](crate::personal::ErasureReport) carries the same for
+the categories the erasure reached; telling them of a correction or erasure
+is the program's.
+
+```rust
+# #[tokio::main(flavor = "current_thread")]
+# async fn main() -> Result<(), Box<dyn std::error::Error>> {
+# let scratch = pgorm_guide_support::Scratch::privacy("personal_data_disclose").await;
+# let db = scratch.pool.get().await?;
+# db.batch_execute(pgorm_guide_support::privacy::inventory().migration_file("m1").text()).await?;
+use pgorm::entity::prelude::*;
+use pgorm::personal::{Disclosure, PersonalError};
+use pgorm_guide_support::privacy::{
+    declared::{Contact, CustomerId, Email, Hosting, Mailer, Newsletter, Orders},
+    inventory,
+};
+
+// `Mailer` is not a recipient of `Orders`, and `Contact` is not served by `Newsletter`.
+assert!(matches!(
+    Disclosure::new::<Orders, Mailer>(Contact),
+    Err(PersonalError::Undeclared(_))
+));
+assert!(matches!(
+    Disclosure::new::<Newsletter, Mailer>(Contact),
+    Err(PersonalError::Undeclared(_))
+));
+
+let inventory = inventory();
+let kim = CustomerId(1);
+
+let disclosure = Disclosure::new::<Newsletter, Mailer>(Email)?
+    .with_source("campaign sync")
+    .with_authority("newsletter opt-in");
+let record = inventory.disclose(&db, &kim, &disclosure).await?;
+assert_eq!(record.recipient, "mailer");
+assert_eq!(record.activity, "newsletter");
+assert_eq!(record.categories, ["email"]);
+assert_eq!(record.source.as_deref(), Some("campaign sync"));
+assert_eq!(record.authority.as_deref(), Some("newsletter opt-in"));
+
+let reached = inventory.recipients(&db.read_only(), &kim).await?;
+assert_eq!(
+    reached.declared.iter().map(|r| (r.name(), r.countries())).collect::<Vec<_>>(),
+    [("hosting", &["NO".to_owned()][..]), ("mailer", &["IE".to_owned()][..])],
+);
+assert_eq!(reached.disclosed.len(), 1);
+assert_eq!(reached.disclosed[0].recipient, "mailer");
+assert_eq!(reached.disclosed[0].categories, ["email"]);
+
+// A second disclosure to another recipient joins the history.
+let order_share = Disclosure::new::<Orders, Hosting>((Contact, Email))?;
+inventory.disclose(&db, &kim, &order_share).await?;
+let after = inventory.recipients(&db.read_only(), &kim).await?;
+assert_eq!(
+    after.disclosed.iter().map(|d| d.recipient.as_str()).collect::<Vec<_>>(),
+    ["mailer", "hosting"],
+);
+# drop(db);
+# scratch.finish().await;
+# Ok(())
+# }
+```
+
 ## Under a context
 
 Each call has a form taking a context first,
 [`export_for`](crate::personal::Inventory::export_for),
 [`erase_for`](crate::personal::Inventory::erase_for),
-[`opt_in_for`](crate::personal::Inventory::opt_in_for) and
-[`opt_out_for`](crate::personal::Inventory::opt_out_for), which passes the
+[`opt_in_for`](crate::personal::Inventory::opt_in_for),
+[`opt_out_for`](crate::personal::Inventory::opt_out_for),
+[`disclose_for`](crate::personal::Inventory::disclose_for) and
+[`recipients_for`](crate::personal::Inventory::recipients_for), which passes the
 context's scope values to the layer: a call under one bakery reaches that
 bakery's messages and no other's, and a table its scope does not hold, an
 unscoped one among them, is outside the call's reach, reported as kept
@@ -732,10 +819,10 @@ controller of its own processing:
 # let db = scratch.pool.get().await?;
 # db.batch_execute(pgorm_guide_support::privacy::bakery_inventory().migration_file("m1").text()).await?;
 use pgorm::entity::prelude::*;
-use pgorm::personal::PseudonymKey;
+use pgorm::personal::{Disclosure, PseudonymKey};
 use pgorm_guide_support::privacy::{
     bakery_inventory,
-    declared::{BakeryId, CustomerId, Newsletter},
+    declared::{BakeryId, CustomerId, Hosting, Message, Messaging, Newsletter},
 };
 
 let inventory = bakery_inventory();
@@ -748,6 +835,17 @@ let sunrise = inventory.export_for(&db, &BakeryId(1), &kim).await?;
 assert_eq!(sunrise.tables.iter().map(|t| t.table.as_str()).collect::<Vec<_>>(), ["message"]);
 assert_eq!(sunrise.tables[0].rows.len(), 1, "Kim's message to Sunrise, not to Moonlight");
 assert_eq!(sunrise.choices.len(), 1);
+
+let share = Disclosure::new::<Messaging, Hosting>(Message)?.with_source("bakery desk");
+let recorded = inventory.disclose_for(&db, &BakeryId(1), &kim, &share).await?;
+assert_eq!(recorded.scopes["bakery_id"], 1);
+let sunrise_recipients = inventory.recipients_for(&db.read_only(), &BakeryId(1), &kim).await?;
+assert_eq!(
+    sunrise_recipients.declared.iter().map(|r| r.name()).collect::<Vec<_>>(),
+    ["hosting"],
+    "only `message` is in Sunrise's reach, so `mailer` is absent",
+);
+assert_eq!(sunrise_recipients.disclosed.len(), 1);
 
 let everywhere = inventory.export_for(&db, &Every::<BakeryId>::new(), &kim).await?;
 assert_eq!(

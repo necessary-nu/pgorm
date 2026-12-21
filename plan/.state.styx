@@ -3827,6 +3827,16 @@ impl_evidence (
         {id pgorm:req:personal.no-personal-data, version 0}
         {id pgorm:req:personal.retention-clock, version 0}
     )}
+    {id personal-data.disclosures, covered_rules (
+        pgorm:req:personal.disclose
+        pgorm:req:personal.recipients
+    ), covered_claims (
+        {impl_name main, rule pgorm:req:personal.disclose}
+        {impl_name main, rule pgorm:req:personal.recipients}
+    ), rule_versions_seen (
+        {id pgorm:req:personal.disclose, version 0}
+        {id pgorm:req:personal.recipients, version 0}
+    )}
     {id personal-data.inventory, covered_rules (
         pgorm:def:personal.inventory
         pgorm:req:personal.completeness

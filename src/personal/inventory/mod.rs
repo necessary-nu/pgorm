@@ -5,6 +5,7 @@
 
 mod calls;
 mod choices;
+mod disclosure;
 mod erasure;
 mod exported;
 mod gap;
@@ -30,6 +31,7 @@ use crate::{Error, NoContext, ScopeContext, ScopeId, ScopedIn, TableShape};
 
 pub use calls::{ChoiceView, Identifies, IdentifiesActivity, Keyed, PseudonymKey, SubjectValue};
 pub use choices::ChoiceReport;
+pub use disclosure::{CategoryItem, CategoryList, Disclosure};
 pub use erasure::{
     ErasedField, ErasedTable, ErasureReport, HeldField, KeptRecords, OutsideTable, PeriodEnd,
     PseudonymisedField, SharedField,
@@ -192,8 +194,9 @@ impl<R, Cx> Inventory<R, Cx> {
         &self.subjects
     }
 
-    /// The recipients the categories' activities disclose to, by name.
-    pub fn recipients(&self) -> &[RecipientDef] {
+    /// The recipients the categories' activities declare they disclose to,
+    /// by name.
+    pub fn declared_recipients(&self) -> &[RecipientDef] {
         &self.recipients
     }
 
