@@ -6,6 +6,8 @@ members = [
   "crates/pgorm-codegen",
   "crates/pgorm-driver",
   "crates/pgorm-driver-rustls",
+  "crates/pgorm-gdpr",
+  "crates/pgorm-gdpr-derive",
   "crates/pgorm-guide-support",
   "crates/pgorm-macros",
   "crates/pgorm-migration",

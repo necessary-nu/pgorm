@@ -1,0 +1,139 @@
+error[E0277]: `UkFraudSignal` declares no facts of the regime `pgorm_gdpr::Gdpr`
+  --> tests/gdpr-fail/uk_only_refused_by_gdpr.rs:89:41
+   |
+89 |     let _ = Inventory::<(Gdpr,)>::new().entity::<uk_record::Entity>();
+   |                                         ^^^^^^ an inventory applying `pgorm_gdpr::Gdpr` takes only declarations declaring its facts
+   |
+   = note: a declaration declares a regime's facts through the regime's derive beside its own, as `#[derive(Activity, gdpr::Activity)]` does
+help: the trait `Under<pgorm_gdpr::Gdpr>` is not implemented for `UkFraudSignal`
+      but trait `Under<pgorm_gdpr::UkGdpr>` is implemented for it
+  --> tests/gdpr-fail/uk_only_refused_by_gdpr.rs:45:28
+   |
+45 |     #[derive(PersonalData, gdpr::Category)]
+   |                            ^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `pgorm_gdpr::UkGdpr`, found `pgorm_gdpr::Gdpr`
+   = note: required for `UkFraudSignal` to implement `UnderAll<(pgorm_gdpr::Gdpr,)>`
+   = note: required for `(UkFraudSignal, ())` to implement `CategoriesUnder<(pgorm_gdpr::Gdpr,)>`
+note: required by a bound in `InventoryBuilder::<R, Cx>::entity`
+  --> $WORKSPACE/src/personal/inventory/mod.rs
+   |
+   | impl<R: Regimes, Cx: ScopeContext> InventoryBuilder<R, Cx> {
+...
+   |     pub fn entity<E: ScopedIn<Cx>>(mut self) -> Self
+   |     where
+   |         <E as EntityPersonal>::Categories: CategoriesUnder<R>,
+   |                                            ^^^^^^^^^^^^^^^^^^ required by this bound in `InventoryBuilder::<R, Cx>::entity`
+   = note: this error originates in the derive macro `gdpr::Category` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `UkFraud` declares no facts of the regime `pgorm_gdpr::Gdpr`
+  --> tests/gdpr-fail/uk_only_refused_by_gdpr.rs:89:41
+   |
+89 |     let _ = Inventory::<(Gdpr,)>::new().entity::<uk_record::Entity>();
+   |                                         ^^^^^^ an inventory applying `pgorm_gdpr::Gdpr` takes only declarations declaring its facts
+   |
+   = note: a declaration declares a regime's facts through the regime's derive beside its own, as `#[derive(Activity, gdpr::Activity)]` does
+help: the trait `Under<pgorm_gdpr::Gdpr>` is not implemented for `UkFraud`
+      but trait `Under<pgorm_gdpr::UkGdpr>` is implemented for it
+  --> tests/gdpr-fail/uk_only_refused_by_gdpr.rs:21:24
+   |
+21 |     #[derive(Activity, gdpr::Activity)]
+   |                        ^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `pgorm_gdpr::UkGdpr`, found `pgorm_gdpr::Gdpr`
+   = note: required for `UkFraud` to implement `UnderAll<(pgorm_gdpr::Gdpr,)>`
+   = note: required for `(UkFraud, ())` to implement `ActivitiesUnder<(pgorm_gdpr::Gdpr,)>`
+   = note: required for `(UkFraudSignal, ())` to implement `CategoriesUnder<(pgorm_gdpr::Gdpr,)>`
+note: required by a bound in `InventoryBuilder::<R, Cx>::entity`
+  --> $WORKSPACE/src/personal/inventory/mod.rs
+   |
+   | impl<R: Regimes, Cx: ScopeContext> InventoryBuilder<R, Cx> {
+...
+   |     pub fn entity<E: ScopedIn<Cx>>(mut self) -> Self
+   |     where
+   |         <E as EntityPersonal>::Categories: CategoriesUnder<R>,
+   |                                            ^^^^^^^^^^^^^^^^^^ required by this bound in `InventoryBuilder::<R, Cx>::entity`
+   = note: this error originates in the derive macro `gdpr::Activity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `UkHosting` declares no facts of the regime `pgorm_gdpr::Gdpr`
+  --> tests/gdpr-fail/uk_only_refused_by_gdpr.rs:89:41
+   |
+89 |     let _ = Inventory::<(Gdpr,)>::new().entity::<uk_record::Entity>();
+   |                                         ^^^^^^ an inventory applying `pgorm_gdpr::Gdpr` takes only declarations declaring its facts
+   |
+   = note: a declaration declares a regime's facts through the regime's derive beside its own, as `#[derive(Activity, gdpr::Activity)]` does
+help: the trait `Under<pgorm_gdpr::Gdpr>` is not implemented for `UkHosting`
+      but trait `Under<pgorm_gdpr::UkGdpr>` is implemented for it
+  --> tests/gdpr-fail/uk_only_refused_by_gdpr.rs:12:25
+   |
+12 |     #[derive(Recipient, gdpr::Recipient)]
+   |                         ^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `pgorm_gdpr::UkGdpr`, found `pgorm_gdpr::Gdpr`
+   = note: required for `UkHosting` to implement `UnderAll<(pgorm_gdpr::Gdpr,)>`
+   = note: required for `(UkHosting, ())` to implement `RecipientsUnder<(pgorm_gdpr::Gdpr,)>`
+   = note: required for `(UkFraud, ())` to implement `ActivitiesUnder<(pgorm_gdpr::Gdpr,)>`
+   = note: required for `(UkFraudSignal, ())` to implement `CategoriesUnder<(pgorm_gdpr::Gdpr,)>`
+note: required by a bound in `InventoryBuilder::<R, Cx>::entity`
+  --> $WORKSPACE/src/personal/inventory/mod.rs
+   |
+   | impl<R: Regimes, Cx: ScopeContext> InventoryBuilder<R, Cx> {
+...
+   |     pub fn entity<E: ScopedIn<Cx>>(mut self) -> Self
+   |     where
+   |         <E as EntityPersonal>::Categories: CategoriesUnder<R>,
+   |                                            ^^^^^^^^^^^^^^^^^^ required by this bound in `InventoryBuilder::<R, Cx>::entity`
+   = note: this error originates in the derive macro `gdpr::Recipient` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `UkHold` is not a hold declaring the facts of every regime of `(pgorm_gdpr::Gdpr,)`
+  --> tests/gdpr-fail/uk_only_refused_by_gdpr.rs:90:68
+   |
+90 |     let _ = Inventory::<(Gdpr,)>::new().evidence(Period::Years(3), privacy::UkHold);
+   |                                         --------                   ^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |                                         |
+   |                                         required by a bound introduced by this call
+   |
+   = note: the evidence's hold is a `HoldDef`, or a type deriving `Hold` and each regime's own hold derive
+help: the trait `Under<pgorm_gdpr::Gdpr>` is not implemented for `UkHold`
+      but trait `Under<pgorm_gdpr::UkGdpr>` is implemented for it
+  --> tests/gdpr-fail/uk_only_refused_by_gdpr.rs:41:20
+   |
+41 |     #[derive(Hold, gdpr::Hold)]
+   |                    ^^^^^^^^^^
+   = help: for that trait implementation, expected `pgorm_gdpr::UkGdpr`, found `pgorm_gdpr::Gdpr`
+   = note: required for `UkHold` to implement `UnderAll<(pgorm_gdpr::Gdpr,)>`
+   = note: required for `UkHold` to implement `IntoHoldDef<(pgorm_gdpr::Gdpr,)>`
+note: required by a bound in `InventoryBuilder::<R, Cx>::evidence`
+  --> $WORKSPACE/src/personal/inventory/mod.rs
+   |
+   | impl<R: Regimes, Cx: ScopeContext> InventoryBuilder<R, Cx> {
+...
+   |     pub fn evidence(mut self, retain: Period, hold: impl IntoHoldDef<R>) -> Self {
+   |                                                          ^^^^^^^^^^^^^^ required by this bound in `InventoryBuilder::<R, Cx>::evidence`
+   = note: this error originates in the derive macro `gdpr::Hold` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `EuHosting` declares no facts of the regime `pgorm_gdpr::UkGdpr`
+  --> tests/gdpr-fail/uk_only_refused_by_gdpr.rs:93:43
+   |
+93 |     let _ = Inventory::<(UkGdpr,)>::new().entity::<eu_record::Entity>();
+   |                                           ^^^^^^ an inventory applying `pgorm_gdpr::UkGdpr` takes only declarations declaring its facts
+   |
+   = note: a declaration declares a regime's facts through the regime's derive beside its own, as `#[derive(Activity, gdpr::Activity)]` does
+help: the trait `Under<pgorm_gdpr::UkGdpr>` is not implemented for `EuHosting`
+      but trait `Under<pgorm_gdpr::Gdpr>` is implemented for it
+  --> tests/gdpr-fail/uk_only_refused_by_gdpr.rs:17:25
+   |
+17 |     #[derive(Recipient, gdpr::Recipient)]
+   |                         ^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `pgorm_gdpr::Gdpr`, found `pgorm_gdpr::UkGdpr`
+   = note: required for `EuHosting` to implement `UnderAll<(pgorm_gdpr::UkGdpr,)>`
+   = note: required for `(EuHosting, ())` to implement `RecipientsUnder<(pgorm_gdpr::UkGdpr,)>`
+   = note: required for `(EuOrder, ())` to implement `ActivitiesUnder<(pgorm_gdpr::UkGdpr,)>`
+   = note: required for `(EuName, ())` to implement `CategoriesUnder<(pgorm_gdpr::UkGdpr,)>`
+note: required by a bound in `InventoryBuilder::<R, Cx>::entity`
+  --> $WORKSPACE/src/personal/inventory/mod.rs
+   |
+   | impl<R: Regimes, Cx: ScopeContext> InventoryBuilder<R, Cx> {
+...
+   |     pub fn entity<E: ScopedIn<Cx>>(mut self) -> Self
+   |     where
+   |         <E as EntityPersonal>::Categories: CategoriesUnder<R>,
+   |                                            ^^^^^^^^^^^^^^^^^^ required by this bound in `InventoryBuilder::<R, Cx>::entity`
+   = note: this error originates in the derive macro `gdpr::Recipient` (in Nightly builds, run with -Z macro-backtrace for more info)

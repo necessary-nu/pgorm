@@ -3839,6 +3839,37 @@ impl_evidence (
         {id pgorm:req:personal.disclose, version 0}
         {id pgorm:req:personal.recipients, version 0}
     )}
+    {id personal-data.gdpr, covered_rules (
+        pgorm:def:gdpr.activity
+        pgorm:def:gdpr.category
+        pgorm:def:gdpr.hold
+        pgorm:def:gdpr.recipient
+        pgorm:def:gdpr.regime
+        pgorm:req:gdpr.checks
+        pgorm:req:gdpr.portable
+        pgorm:req:gdpr.processor-records
+        pgorm:req:gdpr.records
+    ), covered_claims (
+        {impl_name main, rule pgorm:def:gdpr.activity}
+        {impl_name main, rule pgorm:def:gdpr.category}
+        {impl_name main, rule pgorm:def:gdpr.hold}
+        {impl_name main, rule pgorm:def:gdpr.recipient}
+        {impl_name main, rule pgorm:def:gdpr.regime}
+        {impl_name main, rule pgorm:req:gdpr.checks}
+        {impl_name main, rule pgorm:req:gdpr.portable}
+        {impl_name main, rule pgorm:req:gdpr.processor-records}
+        {impl_name main, rule pgorm:req:gdpr.records}
+    ), rule_versions_seen (
+        {id pgorm:def:gdpr.activity, version 0}
+        {id pgorm:def:gdpr.category, version 0}
+        {id pgorm:def:gdpr.hold, version 0}
+        {id pgorm:def:gdpr.recipient, version 0}
+        {id pgorm:def:gdpr.regime, version 0}
+        {id pgorm:req:gdpr.checks, version 0}
+        {id pgorm:req:gdpr.portable, version 0}
+        {id pgorm:req:gdpr.processor-records, version 0}
+        {id pgorm:req:gdpr.records, version 0}
+    )}
     {id personal-data.inventory, covered_rules (
         pgorm:def:personal.inventory
         pgorm:req:personal.completeness

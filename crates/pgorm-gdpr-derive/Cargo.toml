@@ -1,0 +1,31 @@
+[package]
+autotests = false
+name = "pgorm-gdpr-derive"
+version = "0.2.0"
+authors = []
+edition = "2024"
+description = "Derive macros for pgorm-gdpr, adding GDPR and UK GDPR facts and compile-time checks to pgorm personal-data declarations"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/necessary-nu/pgorm"
+categories = ["database"]
+keywords = ["pgorm", "gdpr", "privacy", "postgres"]
+
+[lib]
+proc-macro = true
+
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+[dependencies]
+syn = { version = "3", default-features = false, features = ["parsing", "proc-macro", "derive", "printing"] }
+quote = { version = "1.0.47", default-features = false }
+proc-macro2 = { version = "1.0.107", default-features = false }
+
+[dev-dependencies]
+pgorm = { version = "0.2.0", path = "../..", features = ["macros", "with-json"] }
+pgorm-gdpr = { version = "0.2.0", path = "../pgorm-gdpr" }
+
+[lints.rust]
+dead_code = "deny"
+unused_variables = "deny"
