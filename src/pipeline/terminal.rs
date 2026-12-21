@@ -120,11 +120,15 @@ impl Pipeline {
         Ok(())
     }
 
-    /// prqlc's name resolution and lowering, then the placeholder census.
+    /// prqlc's name resolution and lowering, then the placeholder census and
+    /// purpose-limitation check.
     // [spec:pgorm:req:pipeline.params+5]
+    // [spec:pgorm:req:personal.purpose]
     fn compile(self) -> Result<(String, Values), PipelineError> {
         let sql = adapter::compile(self.bindings, self.stages).map_err(PipelineError::Compile)?;
-        Ok(census::prune(sql, self.values))
+        let (sql, values) = census::prune(sql, self.values);
+        self.purpose.check_sql(&sql).map_err(PipelineError::Scope)?;
+        Ok((sql, values))
     }
 
     /// Compile the pipeline as `M` reads it: as a reader of the columns `M`

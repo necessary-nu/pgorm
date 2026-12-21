@@ -1,6 +1,8 @@
 use crate::entity::entity_table;
+use crate::personal::NoActivity;
+use crate::personal::gate::{PurposeCheck, gate_condition};
 use crate::{
-    Column, Entity, Iterable, QueryFilter, QueryOrder, QuerySelect, ScopeContext, ScopeError,
+    Column, DynScopeContext, Entity, Iterable, QueryFilter, QueryOrder, QuerySelect, ScopeError,
     Statement,
 };
 use core::fmt::Debug;
@@ -13,16 +15,39 @@ use pgorm_query::{
 
 /// Defines a structure to perform select operations
 // [spec:pgorm:req:query.build+3]
-#[derive(Clone, Debug)]
-pub struct Select<E>
+pub struct Select<E, Act: ?Sized = NoActivity>
 where
     E: Entity,
 {
     pub(crate) query: SelectStatement,
-    pub(crate) entity: PhantomData<E>,
-    /// What a scoped table its context does not cover was refused with, the
-    /// root's or a join's, held until the statement would run.
+    pub(crate) entity: PhantomData<fn(&Act) -> E>,
+    /// What a scoped or gated table its context does not cover was refused
+    /// with, the root's or a join's, held until the statement would run.
     pub(crate) refused: Option<ScopeError>,
+    /// Tables with disallowed personal columns under the statement's activity,
+    /// checked against the built SQL before anything is sent.
+    pub(crate) purpose: PurposeCheck,
+}
+
+impl<E: Entity, Act: ?Sized> Clone for Select<E, Act> {
+    fn clone(&self) -> Self {
+        Self {
+            query: self.query.clone(),
+            entity: PhantomData,
+            refused: self.refused.clone(),
+            purpose: self.purpose.clone(),
+        }
+    }
+}
+
+impl<E: Entity, Act: ?Sized> Debug for Select<E, Act> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Select")
+            .field("query", &self.query)
+            .field("refused", &self.refused)
+            .field("purpose", &self.purpose)
+            .finish()
+    }
 }
 
 /// A [`Select<E>`] whose projection list has been cleared by
@@ -34,16 +59,38 @@ where
 /// expression moves to [`SelectProjected<E>`], where the terminal operations
 /// live.
 // [spec:pgorm:sem:query.build.modifiers+12]
-#[derive(Clone, Debug)]
-pub struct SelectCustom<E>
+pub struct SelectCustom<E, Act: ?Sized = NoActivity>
 where
     E: Entity,
 {
     pub(crate) query: SelectStatement,
-    pub(crate) entity: PhantomData<E>,
-    /// What a scoped table its context does not cover was refused with, the
-    /// root's or a join's, held until the statement would run.
+    pub(crate) entity: PhantomData<fn(&Act) -> E>,
+    /// What a scoped or gated table its context does not cover was refused
+    /// with, the root's or a join's, held until the statement would run.
     pub(crate) refused: Option<ScopeError>,
+    /// Tables with disallowed personal columns under the statement's activity.
+    pub(crate) purpose: PurposeCheck,
+}
+
+impl<E: Entity, Act: ?Sized> Clone for SelectCustom<E, Act> {
+    fn clone(&self) -> Self {
+        Self {
+            query: self.query.clone(),
+            entity: PhantomData,
+            refused: self.refused.clone(),
+            purpose: self.purpose.clone(),
+        }
+    }
+}
+
+impl<E: Entity, Act: ?Sized> Debug for SelectCustom<E, Act> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SelectCustom")
+            .field("query", &self.query)
+            .field("refused", &self.refused)
+            .field("purpose", &self.purpose)
+            .finish()
+    }
 }
 
 /// A select carrying a caller-authored projection instead of `E`'s columns.
@@ -55,16 +102,38 @@ where
 /// [`into_tuple`](SelectProjected::into_tuple) or
 /// [`into_values`](SelectProjected::into_values).
 // [spec:pgorm:sem:query.build.modifiers+12]
-#[derive(Clone, Debug)]
-pub struct SelectProjected<E>
+pub struct SelectProjected<E, Act: ?Sized = NoActivity>
 where
     E: Entity,
 {
     pub(crate) query: SelectStatement,
-    pub(crate) entity: PhantomData<E>,
-    /// What a scoped table its context does not cover was refused with, the
-    /// root's or a join's, held until the statement would run.
+    pub(crate) entity: PhantomData<fn(&Act) -> E>,
+    /// What a scoped or gated table its context does not cover was refused
+    /// with, the root's or a join's, held until the statement would run.
     pub(crate) refused: Option<ScopeError>,
+    /// Tables with disallowed personal columns under the statement's activity.
+    pub(crate) purpose: PurposeCheck,
+}
+
+impl<E: Entity, Act: ?Sized> Clone for SelectProjected<E, Act> {
+    fn clone(&self) -> Self {
+        Self {
+            query: self.query.clone(),
+            entity: PhantomData,
+            refused: self.refused.clone(),
+            purpose: self.purpose.clone(),
+        }
+    }
+}
+
+impl<E: Entity, Act: ?Sized> Debug for SelectProjected<E, Act> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("SelectProjected")
+            .field("query", &self.query)
+            .field("refused", &self.refused)
+            .field("purpose", &self.purpose)
+            .finish()
+    }
 }
 
 /// Performs a conversion to [SimpleExpr]
@@ -76,7 +145,7 @@ pub trait IntoSimpleExpr {
 
 macro_rules! impl_trait {
     ( $trait: ident ) => {
-        impl<E> $trait for Select<E>
+        impl<E, Act: ?Sized> $trait for Select<E, Act>
         where
             E: Entity,
         {
@@ -87,7 +156,7 @@ macro_rules! impl_trait {
             }
         }
 
-        impl<E> $trait for SelectCustom<E>
+        impl<E, Act: ?Sized> $trait for SelectCustom<E, Act>
         where
             E: Entity,
         {
@@ -98,7 +167,7 @@ macro_rules! impl_trait {
             }
         }
 
-        impl<E> $trait for SelectProjected<E>
+        impl<E, Act: ?Sized> $trait for SelectProjected<E, Act>
         where
             E: Entity,
         {
@@ -115,10 +184,10 @@ impl_trait!(QueryFilter);
 impl_trait!(QueryOrder);
 
 macro_rules! impl_query_select {
-    ( $selector: ident < $( $param: ident ),+ >, $projected: ty, | $this: ident | $body: expr ) => {
-        impl< $( $param ),+ > QuerySelect for $selector < $( $param ),+ >
+    ( $selector: ident < $param: ident, $act: ident >, $projected: ty, | $this: ident | $body: expr ) => {
+        impl<$param, $act: ?Sized> QuerySelect for $selector<$param, $act>
         where
-            $( $param: Entity, )+
+            $param: Entity,
         {
             type QueryStatement = SelectStatement;
             type Projected = $projected;
@@ -135,19 +204,24 @@ macro_rules! impl_query_select {
             fn refuse(&mut self, refusal: ScopeError) {
                 self.refused.get_or_insert(refusal);
             }
+
+            fn purpose_mut(&mut self) -> Option<&mut PurposeCheck> {
+                Some(&mut self.purpose)
+            }
         }
     };
 }
 
-impl_query_select!(Select<E>, Self, |this| this);
-impl_query_select!(SelectCustom<E>, SelectProjected<E>, |this| {
+impl_query_select!(Select<E, Act>, Self, |this| this);
+impl_query_select!(SelectCustom<E, Act>, SelectProjected<E, Act>, |this| {
     SelectProjected {
         query: this.query,
         entity: PhantomData,
         refused: this.refused,
+        purpose: this.purpose,
     }
 });
-impl_query_select!(SelectProjected<E>, Self, |this| this);
+impl_query_select!(SelectProjected<E, Act>, Self, |this| this);
 
 impl<C> IntoSimpleExpr for C
 where
@@ -340,7 +414,7 @@ impl_select_list_tuple!(A, B, C, D, E, F, G, H, I, J);
 impl_select_list_tuple!(A, B, C, D, E, F, G, H, I, J, K);
 impl_select_list_tuple!(A, B, C, D, E, F, G, H, I, J, K, L);
 
-impl<E> Select<E>
+impl<E, Act: ?Sized> Select<E, Act>
 where
     E: Entity,
 {
@@ -358,25 +432,37 @@ where
         select
     }
 
-    /// [`read`](Self::read) held to the scopes `cx` holds: what every `_for`
-    /// read starts from, and what a read pgorm makes for itself under a
-    /// context whose type it cannot check starts from, refused when `cx`
-    /// does not hold a scope `E` declares.
+    /// [`read`](Self::read) held to the scopes and personal-data gates `cx`
+    /// holds: what every `_for` read starts from, and what a read pgorm
+    /// makes for itself under a context whose type it cannot check starts
+    /// from, refused when `cx` does not hold a scope or activity `E`
+    /// declares.
     // [spec:pgorm:sem:scope.read]
-    pub(crate) fn scoped(entity: &E, cx: &dyn ScopeContext) -> Self {
+    // [spec:pgorm:req:personal.gated]
+    // [spec:pgorm:req:personal.purpose]
+    pub(crate) fn scoped(entity: &E, cx: &dyn DynScopeContext) -> Self {
         let mut select = Self::read(entity);
         select.hold_to(cx);
         select
     }
 
-    /// `E`'s scopes under `cx`, ANDed into the `WHERE` for the rows read under
-    /// `E`'s own name, or the refusal held.
+    /// `E`'s scopes and gates under `cx`, ANDed into the `WHERE` for the rows
+    /// read under `E`'s own name, or the refusal held.
     // [spec:pgorm:sem:scope.read]
-    pub(crate) fn hold_to(&mut self, cx: &dyn ScopeContext) {
-        let Some(scopes) = E::scopes() else {
-            return;
-        };
-        match scopes.condition(cx, Name::new(E::default())) {
+    // [spec:pgorm:req:personal.gated]
+    // [spec:pgorm:req:personal.purpose]
+    pub(crate) fn hold_to(&mut self, cx: &dyn DynScopeContext) {
+        self.purpose.record_entity::<E>(cx, None);
+        if let Some(scopes) = E::scopes() {
+            match scopes.condition(cx, Name::new(E::default())) {
+                Ok(Some(condition)) => {
+                    self.query.cond_where(condition);
+                }
+                Ok(None) => {}
+                Err(refusal) => QuerySelect::refuse(self, refusal),
+            }
+        }
+        match gate_condition::<E>(cx, Name::new(E::default())) {
             Ok(Some(condition)) => {
                 self.query.cond_where(condition);
             }
@@ -393,6 +479,7 @@ where
             query: SelectStatement::new(),
             entity: PhantomData,
             refused: None,
+            purpose: PurposeCheck::none(),
         }
         .prepare_select()
     }
@@ -435,12 +522,13 @@ where
     /// # }
     /// ```
     // [spec:pgorm:sem:query.build.modifiers+12]
-    pub fn select_only(mut self) -> SelectCustom<E> {
+    pub fn select_only(mut self) -> SelectCustom<E, Act> {
         self.query.clear_selects();
         SelectCustom {
             query: self.query,
             entity: PhantomData,
             refused: self.refused,
+            purpose: self.purpose,
         }
     }
 
@@ -494,7 +582,7 @@ where
     /// An empty list projects nothing at all, which the execution-boundary
     /// guard catches for the same reason `columns([])` does.
     // [spec:pgorm:sem:query.build.modifiers+12]
-    pub fn select<L>(mut self, items: L) -> SelectProjected<E>
+    pub fn select<L>(mut self, items: L) -> SelectProjected<E, Act>
     where
         L: SelectList,
     {
@@ -504,17 +592,18 @@ where
             query: self.query,
             entity: PhantomData,
             refused: self.refused,
+            purpose: self.purpose,
         }
     }
 }
 
-impl<E> SelectCustom<E>
+impl<E, Act: ?Sized> SelectCustom<E, Act>
 where
     E: Entity,
 {
     /// Project exactly these items. See [`Select::select`].
     // [spec:pgorm:sem:query.build.modifiers+12]
-    pub fn select<L>(mut self, items: L) -> SelectProjected<E>
+    pub fn select<L>(mut self, items: L) -> SelectProjected<E, Act>
     where
         L: SelectList,
     {
@@ -524,18 +613,19 @@ where
             query: self.query,
             entity: PhantomData,
             refused: self.refused,
+            purpose: self.purpose,
         }
     }
 }
 
-impl<E> SelectProjected<E>
+impl<E, Act: ?Sized> SelectProjected<E, Act>
 where
     E: Entity,
 {
     /// Project exactly these items, discarding the projection built so far.
     /// See [`Select::select`].
     // [spec:pgorm:sem:query.build.modifiers+12]
-    pub fn select<L>(mut self, items: L) -> SelectProjected<E>
+    pub fn select<L>(mut self, items: L) -> SelectProjected<E, Act>
     where
         L: SelectList,
     {
@@ -547,21 +637,22 @@ where
     /// Discard the projection built so far and start over from
     /// [`SelectCustom<E>`].
     // [spec:pgorm:sem:query.build.modifiers+12]
-    pub fn select_only(mut self) -> SelectCustom<E> {
+    pub fn select_only(mut self) -> SelectCustom<E, Act> {
         self.query.clear_selects();
         SelectCustom {
             query: self.query,
             entity: PhantomData,
             refused: self.refused,
+            purpose: self.purpose,
         }
     }
 }
 
 macro_rules! impl_query_trait {
-    ( $selector: ident < $( $param: ident ),+ > ) => {
-        impl< $( $param ),+ > Statement for $selector < $( $param ),+ >
+    ( $selector: ident < $param: ident, $act: ident > ) => {
+        impl<$param, $act: ?Sized> Statement for $selector<$param, $act>
         where
-            $( $param: Entity, )+
+            $param: Entity,
         {
             type QueryStatement = SelectStatement;
             fn query(&mut self) -> &mut SelectStatement {
@@ -577,6 +668,6 @@ macro_rules! impl_query_trait {
     };
 }
 
-impl_query_trait!(Select<E>);
-impl_query_trait!(SelectCustom<E>);
-impl_query_trait!(SelectProjected<E>);
+impl_query_trait!(Select<E, Act>);
+impl_query_trait!(SelectCustom<E, Act>);
+impl_query_trait!(SelectProjected<E, Act>);

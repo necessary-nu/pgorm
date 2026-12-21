@@ -5,6 +5,7 @@
 
 use pgorm_query::ColumnType;
 
+use super::super::super::gate::scope_parameter;
 use super::super::super::shape::base;
 use super::super::super::{CategoryDef, Link, Period, Retain, SubjectDef};
 use super::super::Inventory;
@@ -12,26 +13,6 @@ use super::super::tables::home;
 use super::sql::{all_of, any_of, ident, qualified};
 use crate::entity::{ScopeValue, table_label_of};
 use crate::{ScopeId, TableColumn, TableShape};
-
-/// The parameters the layer's functions take beside a subject's key and
-/// their scopes, and the columns of a subject's records, which a scope's
-/// parameter is renamed past.
-const TAKEN: &[&str] = &[
-    "id",
-    "every",
-    "key",
-    "seq",
-    "at",
-    "activity",
-    "kind",
-    "statement",
-    "by",
-    "recipient",
-    "categories",
-    "source",
-    "authority",
-    "batch",
-];
 
 /// The schema a table names none of is the one PostgreSQL creates every
 /// database with, which an unqualified table lives in unless the program's
@@ -129,7 +110,7 @@ impl<'a> Model<'a> {
             .map(|scope| Scope {
                 id: *scope,
                 name: scope.name(),
-                parameter: parameter(scope.name()),
+                parameter: scope_parameter(scope.name()),
                 sql_type: None,
                 value: None,
             })
@@ -530,17 +511,6 @@ impl<'a> Table<'a> {
             self.scopes.push((index, column.to_owned()));
         }
         self.scopes.sort_by_key(|(index, _)| *index);
-    }
-}
-
-/// The parameter a scope named `name` is taken as: its name in
-/// snake_case, prefixed `scope_` where that is a name the functions or the
-/// records take already.
-fn parameter(name: &str) -> String {
-    let snake = pgorm_case_style::CaseStyle::SnakeCase.convert(name);
-    match TAKEN.contains(&snake.as_str()) {
-        true => format!("scope_{snake}"),
-        false => snake,
     }
 }
 

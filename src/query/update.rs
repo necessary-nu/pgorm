@@ -1,5 +1,6 @@
 use crate::entity::entity_table;
 use crate::entity::{hold_statement, immutable, immutable_set, scope_condition};
+use crate::personal::{NoActivity, gate::PurposeCheck};
 use crate::{
     ActiveModel, ActiveValue, Column, Entity, Error, Iterable, NoContext, PrimaryKeyToColumn,
     QueryFilter, ScopeContext, ScopeError, ScopedIn, Statement, UnscopedFromItem,
@@ -12,8 +13,7 @@ use pgorm_query::{Expr, IntoName, SimpleExpr, UpdateStatement};
 pub struct Update;
 
 /// Defines an UPDATE operation on one ActiveModel
-#[derive(Clone, Debug)]
-pub struct UpdateOne<A>
+pub struct UpdateOne<A, Act: ?Sized = NoActivity>
 where
     A: ActiveModel,
 {
@@ -22,19 +22,75 @@ where
     /// The entity whose table the update writes, which an update with
     /// nothing to set reads its row back from.
     pub(crate) entity: A::Entity,
+    /// Purpose-limitation checks collected from the entity under its activity.
+    pub(crate) purpose: PurposeCheck,
+    pub(crate) activity: PhantomData<fn(&Act)>,
+}
+
+impl<A, Act: ?Sized> Clone for UpdateOne<A, Act>
+where
+    A: ActiveModel + Clone,
+    A::Entity: Clone,
+{
+    fn clone(&self) -> Self {
+        Self {
+            query: self.query.clone(),
+            model: self.model.clone(),
+            entity: self.entity,
+            purpose: self.purpose.clone(),
+            activity: PhantomData,
+        }
+    }
+}
+
+impl<A, Act: ?Sized> std::fmt::Debug for UpdateOne<A, Act>
+where
+    A: ActiveModel + std::fmt::Debug,
+    A::Entity: std::fmt::Debug,
+{
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UpdateOne")
+            .field("query", &self.query)
+            .field("model", &self.model)
+            .field("entity", &self.entity)
+            .field("purpose", &self.purpose)
+            .finish()
+    }
 }
 
 /// Defines an UPDATE operation on multiple ActiveModels
-#[derive(Clone, Debug)]
-pub struct UpdateMany<E>
+pub struct UpdateMany<E, Act: ?Sized = NoActivity>
 where
     E: Entity,
 {
     pub(crate) query: UpdateStatement,
-    pub(crate) entity: PhantomData<E>,
+    pub(crate) entity: PhantomData<fn(&Act) -> E>,
     /// What a context that does not hold a scope of `E` was refused with,
     /// held until the statement would run.
     pub(crate) refused: Option<ScopeError>,
+    /// Purpose-limitation checks collected from every entity under an activity.
+    pub(crate) purpose: PurposeCheck,
+}
+
+impl<E: Entity, Act: ?Sized> Clone for UpdateMany<E, Act> {
+    fn clone(&self) -> Self {
+        Self {
+            query: self.query.clone(),
+            entity: PhantomData,
+            refused: self.refused.clone(),
+            purpose: self.purpose.clone(),
+        }
+    }
+}
+
+impl<E: Entity, Act: ?Sized> std::fmt::Debug for UpdateMany<E, Act> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UpdateMany")
+            .field("query", &self.query)
+            .field("refused", &self.refused)
+            .field("purpose", &self.purpose)
+            .finish()
+    }
 }
 
 impl Update {
@@ -114,13 +170,16 @@ impl Update {
     /// ```
     // [spec:pgorm:sem:query.build.update+6]
     // [spec:pgorm:sem:scope.write]
-    pub fn one_for<Cx, E, A>(cx: &Cx, model: A) -> Result<UpdateOne<A>, Error>
+    // [spec:pgorm:req:personal.gated]
+    // [spec:pgorm:req:personal.purpose]
+    pub fn one_for<Cx, E, A>(cx: &Cx, model: A) -> Result<UpdateOne<A, Cx::Activity>, Error>
     where
         Cx: ScopeContext,
         E: Entity + ScopedIn<Cx>,
         A: ActiveModel<Entity = E>,
     {
-        let mut one = Self::one_unscoped(E::default(), model)?;
+        let mut one = Self::one_unscoped::<E, A, Cx::Activity>(E::default(), model)?;
+        one.purpose.record_entity::<E>(cx, None);
         if let Some(condition) = scope_condition::<E>(cx)? {
             one.query.cond_where(condition);
         }
@@ -161,7 +220,7 @@ impl Update {
     /// The update of `model`'s row of the table `entity` names, by its key
     /// alone.
     // [spec:pgorm:sem:query.build.update+6]
-    fn one_unscoped<E, A>(entity: E, model: A) -> Result<UpdateOne<A>, Error>
+    fn one_unscoped<E, A, Act: ?Sized>(entity: E, model: A) -> Result<UpdateOne<A, Act>, Error>
     where
         E: Entity,
         A: ActiveModel<Entity = E>,
@@ -172,6 +231,8 @@ impl Update {
                 .to_owned(),
             model,
             entity,
+            purpose: PurposeCheck::none(),
+            activity: PhantomData,
         };
         one.prepare_filters()?.prepare_values()
     }
@@ -202,17 +263,19 @@ impl Update {
     /// ANDed into the `WHERE`, so only rows they hold are updated.
     // [spec:pgorm:sem:query.build.update+6]
     // [spec:pgorm:sem:scope.write]
-    pub fn many_for<Cx, E>(cx: &Cx, entity: E) -> UpdateMany<E>
+    // [spec:pgorm:req:personal.gated]
+    // [spec:pgorm:req:personal.purpose]
+    pub fn many_for<Cx, E>(cx: &Cx, entity: E) -> UpdateMany<E, Cx::Activity>
     where
         Cx: ScopeContext,
         E: Entity + ScopedIn<Cx>,
     {
-        let mut many = Self::many_unscoped(&entity);
-        hold_statement::<E>(cx, &mut many.query, &mut many.refused);
+        let mut many = Self::many_unscoped::<E, Cx::Activity>(&entity);
+        hold_statement::<E>(cx, &mut many.query, &mut many.refused, &mut many.purpose);
         many
     }
 
-    fn many_unscoped<E>(entity: &E) -> UpdateMany<E>
+    fn many_unscoped<E, Act: ?Sized>(entity: &E) -> UpdateMany<E, Act>
     where
         E: Entity,
     {
@@ -222,11 +285,12 @@ impl Update {
                 .to_owned(),
             entity: PhantomData,
             refused: None,
+            purpose: PurposeCheck::none(),
         }
     }
 }
 
-impl<A> UpdateOne<A>
+impl<A, Act: ?Sized> UpdateOne<A, Act>
 where
     A: ActiveModel,
 {
@@ -262,16 +326,21 @@ where
     }
 
     /// What every execution path asks before sending anything: a `SET` of a
-    /// column its definition marks immutable. Construction refused the
-    /// model's; this reads the statement, which `Statement::query` may have
-    /// added to since.
+    /// column its definition marks immutable, and any personal column outside
+    /// the activity's categories.
     // [spec:pgorm:req:entity.immutable.writes]
+    // [spec:pgorm:req:personal.purpose]
     pub(crate) fn refusal(&self) -> Result<(), Error> {
-        immutable_set::<A::Entity>(&self.query)
+        immutable_set::<A::Entity>(&self.query)?;
+        if !self.purpose.is_empty() {
+            let (stmt, _) = self.query.build();
+            self.purpose.check_sql(&stmt).map_err(Error::Scope)?;
+        }
+        Ok(())
     }
 }
 
-impl<A> QueryFilter for UpdateOne<A>
+impl<A, Act: ?Sized> QueryFilter for UpdateOne<A, Act>
 where
     A: ActiveModel,
 {
@@ -282,7 +351,7 @@ where
     }
 }
 
-impl<E> QueryFilter for UpdateMany<E>
+impl<E, Act: ?Sized> QueryFilter for UpdateMany<E, Act>
 where
     E: Entity,
 {
@@ -293,7 +362,7 @@ where
     }
 }
 
-impl<A> Statement for UpdateOne<A>
+impl<A, Act: ?Sized> Statement for UpdateOne<A, Act>
 where
     A: ActiveModel,
 {
@@ -312,7 +381,7 @@ where
     }
 }
 
-impl<E> Statement for UpdateMany<E>
+impl<E, Act: ?Sized> Statement for UpdateMany<E, Act>
 where
     E: Entity,
 {
@@ -332,21 +401,27 @@ where
 }
 
 // [spec:pgorm:sem:query.build.update+6]
-impl<E> UpdateMany<E>
+impl<E, Act: ?Sized> UpdateMany<E, Act>
 where
     E: Entity,
 {
     /// What every execution path asks before sending anything: a context
-    /// refused for its scopes, and a `SET` of a column its definition marks
-    /// immutable, whether [`set`](Self::set) or
-    /// [`col_expr`](Self::col_expr) named it.
+    /// refused for its scopes or gate, a `SET` of a column its definition
+    /// marks immutable, and any personal column outside the activity's
+    /// categories.
     // [spec:pgorm:req:scope.refusals+1]
     // [spec:pgorm:req:entity.immutable.writes]
+    // [spec:pgorm:req:personal.purpose]
     pub(crate) fn refusal(&self) -> Result<(), Error> {
         if let Some(refused) = &self.refused {
             return Err(Error::Scope(refused.clone()));
         }
-        immutable_set::<E>(&self.query)
+        immutable_set::<E>(&self.query)?;
+        if !self.purpose.is_empty() {
+            let (stmt, _) = self.query.build();
+            self.purpose.check_sql(&stmt).map_err(Error::Scope)?;
+        }
+        Ok(())
     }
 
     /// Add the models to update to Self
@@ -450,13 +525,15 @@ where
     /// );
     /// ```
     // [spec:pgorm:sem:scope.from-using]
+    // [spec:pgorm:req:personal.gated]
+    // [spec:pgorm:req:personal.purpose]
     pub fn from_for<Cx, R>(mut self, cx: &Cx, entity: R) -> Self
     where
         Cx: ScopeContext,
         R: ScopedIn<Cx>,
     {
         self.query.from(entity_table(&entity));
-        hold_statement::<R>(cx, &mut self.query, &mut self.refused);
+        hold_statement::<R>(cx, &mut self.query, &mut self.refused, &mut self.purpose);
         self
     }
 }

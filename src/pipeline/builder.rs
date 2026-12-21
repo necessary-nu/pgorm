@@ -5,6 +5,7 @@ use std::ops::RangeInclusive;
 
 use pgorm_query::{AliasName, IntoName, Name, SqlName, Value};
 
+use crate::personal::gate::PurposeCheck;
 use crate::{Entity, NoContext, ScopeError, ScopedIn};
 
 use super::adapter::{self, PlExpr, Projected};
@@ -249,6 +250,10 @@ pub struct Pipeline {
     /// [`into_sql`](Pipeline::into_sql).
     // [spec:pgorm:req:scope.refusals+1]
     pub(super) refused: Option<ScopeError>,
+    /// Purpose-limitation checks collected from every source under an activity
+    /// in this pipeline or any embedded pipeline, run on the compiled SQL.
+    // [spec:pgorm:req:personal.purpose]
+    pub(super) purpose: PurposeCheck,
 }
 
 /// Which rows a [`join`](Pipeline::join) keeps.
@@ -488,6 +493,7 @@ impl Pipeline {
             combined: None,
             read: None,
             refused: None,
+            purpose: PurposeCheck::none(),
         };
         let reference = pipeline.embed(source.into_source());
         pipeline.stages.push(adapter::call("from", vec![reference]));
@@ -516,6 +522,7 @@ impl Pipeline {
             combined: None,
             read: None,
             refused: None,
+            purpose: PurposeCheck::none(),
         }
     }
 
@@ -555,6 +562,7 @@ impl Pipeline {
                 if let Some(refused) = other.refused {
                     self.refused.get_or_insert(refused);
                 }
+                self.purpose.merge(&other.purpose);
                 // An embedded pipeline exposes whatever its own stages
                 // projected, so a star crosses the binding only if one was
                 // still there to cross.

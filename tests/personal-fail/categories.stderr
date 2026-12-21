@@ -1,3 +1,65 @@
+error[E0277]: `pgorm::tests_cfg::personal::NotACategory` is not a category of personal data
+ --> tests/personal-fail/categories.rs:4:39
+  |
+4 |     #[derive(Clone, Debug, PartialEq, Entity)]
+  |                                       ^^^^^^ the trait `PersonalData` is not implemented for `pgorm::tests_cfg::personal::NotACategory`
+  |
+  = note: a personal category is a unit struct deriving `PersonalData`
+help: the following other types implement trait `pgorm::personal::CategoriesGated`
+ --> src/personal/mod.rs
+  |
+  |   impl CategoriesGated for () {
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^ `()`
+...
+  | / impl<C: PersonalData, Rest: CategoriesGated> CategoriesGated for (C, Rest)
+  | | where
+  | |     C::Activities: ActivitiesGated,
+  | |___________________________________^ `(C, Rest)`
+  = note: required for `(pgorm::tests_cfg::personal::NotACategory, (pgorm::tests_cfg::personal::Token, ()))` to implement `pgorm::personal::CategoriesGated`
+  = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `pgorm::tests_cfg::personal::Token` is not a category of personal data
+ --> tests/personal-fail/categories.rs:4:39
+  |
+4 |     #[derive(Clone, Debug, PartialEq, Entity)]
+  |                                       ^^^^^^ the trait `PersonalData` is not implemented for `pgorm::tests_cfg::personal::Token`
+  |
+  = note: a personal category is a unit struct deriving `PersonalData`
+help: the following other types implement trait `pgorm::personal::CategoriesGated`
+ --> src/personal/mod.rs
+  |
+  |   impl CategoriesGated for () {
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^ `()`
+...
+  | / impl<C: PersonalData, Rest: CategoriesGated> CategoriesGated for (C, Rest)
+  | | where
+  | |     C::Activities: ActivitiesGated,
+  | |___________________________________^ `(C, Rest)`
+  = note: required for `(pgorm::tests_cfg::personal::Token, ())` to implement `pgorm::personal::CategoriesGated`
+  = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `pgorm::tests_cfg::personal::Token` is not a category of personal data
+ --> tests/personal-fail/categories.rs:4:39
+  |
+4 |     #[derive(Clone, Debug, PartialEq, Entity)]
+  |                                       ^^^^^^ the trait `PersonalData` is not implemented for `pgorm::tests_cfg::personal::Token`
+  |
+  = note: a personal category is a unit struct deriving `PersonalData`
+help: the following other types implement trait `pgorm::personal::CategoriesGated`
+ --> src/personal/mod.rs
+  |
+  |   impl CategoriesGated for () {
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^ `()`
+...
+  | / impl<C: PersonalData, Rest: CategoriesGated> CategoriesGated for (C, Rest)
+  | | where
+  | |     C::Activities: ActivitiesGated,
+  | |___________________________________^ `(C, Rest)`
+  = note: required for `(pgorm::tests_cfg::personal::Token, ())` to implement `pgorm::personal::CategoriesGated`
+  = note: 1 redundant requirement hidden
+  = note: required for `(pgorm::tests_cfg::personal::NotACategory, (pgorm::tests_cfg::personal::Token, ()))` to implement `pgorm::personal::CategoriesGated`
+  = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
 error[E0080]: evaluation panicked: `note.body` is personal in `pgorm::tests_cfg::personal::NotACategory`, which is not a `PersonalData` category: derive `PersonalData` on it
   --> tests/personal-fail/categories.rs:10:17
    |

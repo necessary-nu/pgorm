@@ -152,7 +152,7 @@ impl<R, Cx> Inventory<R, Cx> {
         let mut statements = Vec::new();
         let mut declared = Vec::new();
         for subject in &model.subjects {
-            let made = [
+            let mut made = vec![
                 export::export(&model, subject),
                 erase::erase(
                     &model,
@@ -163,6 +163,11 @@ impl<R, Cx> Inventory<R, Cx> {
                 choices::opt_out(&model, subject),
                 choices::opt_in(&model, subject),
             ];
+            if self.restrictable {
+                // [spec:pgorm:req:personal.restriction]
+                made.push(choices::restrict(&model, subject));
+                made.push(choices::unrestrict(&model, subject));
+            }
             for function in made {
                 declared.push(function.signature(layer));
                 statements.extend(function.statements(layer, self.security));

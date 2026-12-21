@@ -1,8 +1,8 @@
 use crate::entity::scope_condition;
 use crate::{
-    ActiveEnum, ColumnDef, DisjointShape, DisjointValues, Entity, EntityName, EntityScopes, Error,
-    FromQueryResult, IntoPrimaryKey, Iterable, Model, NoContext, PrimaryKey, ScopeContext,
-    ScopedIn, SelectDisjoint, WriteDisjoint,
+    ActiveEnum, ColumnDef, DisjointShape, DisjointValues, DynScopeContext, Entity, EntityName,
+    EntityScopes, Error, FromQueryResult, IntoPrimaryKey, Iterable, Model, NoContext, PrimaryKey,
+    ScopeContext, ScopedIn, SelectDisjoint, WriteDisjoint,
 };
 use pgorm_query::IntoValueTuple;
 use std::{fmt::Debug, hash::Hash};
@@ -178,7 +178,7 @@ pub trait Disjoint: Sized + Send {
 
     #[doc(hidden)]
     fn insert_under(
-        cx: &dyn ScopeContext,
+        cx: &dyn DynScopeContext,
         mut base: <Self::Base as Entity>::ActiveModel,
         kind: <Self as KindedDisjoint>::ActiveModel,
     ) -> Result<WriteDisjoint<Self>, Error>
@@ -248,7 +248,7 @@ pub trait Disjoint: Sized + Send {
 
     #[doc(hidden)]
     fn update_under(
-        cx: &dyn ScopeContext,
+        cx: &dyn DynScopeContext,
         base: <Self::Base as Entity>::ActiveModel,
         kind: <Self as KindedDisjoint>::ActiveModel,
     ) -> Result<WriteDisjoint<Self>, Error>
@@ -315,7 +315,7 @@ pub trait Disjoint: Sized + Send {
 
     #[doc(hidden)]
     fn change_kind_under<T>(
-        cx: &dyn ScopeContext,
+        cx: &dyn DynScopeContext,
         key: T,
         kind: <Self as KindedDisjoint>::ActiveModel,
     ) -> Result<WriteDisjoint<Self>, Error>
@@ -393,7 +393,7 @@ struct KindValues<'a> {
     /// The context an insert fills the row's scope columns from. An update
     /// fills none, and the shape refuses one it sets, as it does any
     /// immutable column.
-    fills: Option<&'a dyn ScopeContext>,
+    fills: Option<&'a dyn DynScopeContext>,
 }
 
 impl<D: Disjoint> ActiveKindVisitor<D> for KindValues<'_> {

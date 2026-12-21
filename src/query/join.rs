@@ -1,13 +1,14 @@
+use crate::personal::gate::PurposeCheck;
 use crate::query::helper::unpack_table_name;
 use crate::{
-    ColumnPairs, Entity, NoContext, QuerySelect, Related, RelationDef, ScopeContext, ScopeError,
-    ScopedIn, Select,
+    ColumnPairs, DynScopeContext, Entity, NoContext, QuerySelect, Related, RelationDef,
+    ScopeContext, ScopedIn, Select,
 };
 pub use pgorm_query::JoinType;
 use pgorm_query::{Condition, ConditionType, Expr, Expression, Name, TypeName};
 
 // [spec:pgorm:sem:query.build.join+5]
-impl<E> Select<E>
+impl<E, Act: ?Sized> Select<E, Act>
 where
     E: Entity,
 {
@@ -100,7 +101,7 @@ where
 // [spec:pgorm:sem:scope.join]
 pub(crate) fn join_related<Q: QuerySelect>(
     mut query: Q,
-    cx: Option<&dyn ScopeContext>,
+    cx: Option<&dyn DynScopeContext>,
     join: JoinType,
     rel: RelationDef,
     via: Option<RelationDef>,
@@ -117,7 +118,7 @@ pub(crate) fn join_related<Q: QuerySelect>(
 // [spec:pgorm:sem:scope.join]
 pub(crate) fn join_related_rev<Q: QuerySelect>(
     mut query: Q,
-    cx: Option<&dyn ScopeContext>,
+    cx: Option<&dyn DynScopeContext>,
     join: JoinType,
     rel: RelationDef,
     via: Option<RelationDef>,
@@ -138,7 +139,7 @@ pub(crate) fn join_related_rev<Q: QuerySelect>(
 // [spec:pgorm:sem:scope.join]
 pub(crate) fn join_side<Q: QuerySelect>(
     mut query: Q,
-    cx: Option<&dyn ScopeContext>,
+    cx: Option<&dyn DynScopeContext>,
     join: JoinType,
     rel: RelationDef,
     joined: Joined,
@@ -150,13 +151,12 @@ pub(crate) fn join_side<Q: QuerySelect>(
     let mut condition = join_condition(rel);
     if let Some(scopes) = scopes {
         let qualifier = Name::clone(table.qualifier());
-        let scoped = match cx {
-            Some(cx) => scopes.condition(cx, qualifier),
-            None => Err(ScopeError::Unscoped {
-                table: unpack_table_name(&table).table().to_string(),
-                scopes: scopes.listed(),
-            }),
-        };
+        let table_name = unpack_table_name(&table).table().to_string();
+        let mut added = PurposeCheck::none();
+        let scoped = scopes.join_condition(cx, &table_name, qualifier, &mut added);
+        if let Some(purpose) = query.purpose_mut() {
+            purpose.merge(&added);
+        }
         match scoped {
             Ok(Some(scope)) => condition = Condition::all().add(condition).add(scope),
             Ok(None) => {}

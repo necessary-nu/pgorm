@@ -50,7 +50,7 @@ pub(super) fn tuple(items: Vec<PlExpr>) -> PlExpr {
 /// reaches the query verbatim, or a node prqlc renders in place.
 // [spec:pgorm:def:pipeline.adapter+3]
 #[derive(Debug, Clone)]
-pub(super) enum Piece {
+pub(crate) enum Piece {
     Text(String),
     Node(PlExpr),
 }

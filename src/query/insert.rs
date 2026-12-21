@@ -1,7 +1,8 @@
 use crate::entity::entity_table;
+use crate::personal::{NoActivity, gate::PurposeCheck};
 use crate::{
-    ActiveModel, ActiveValue, Column, Entity, Error, IntoActiveModel, Iterable, NoContext,
-    RuntimeError, ScopeContext, ScopeError, ScopedIn, Statement, StaticName,
+    ActiveModel, ActiveValue, Column, DynScopeContext, Entity, Error, IntoActiveModel, Iterable,
+    NoContext, RuntimeError, ScopeContext, ScopeError, ScopedIn, Statement, StaticName,
 };
 use core::marker::PhantomData;
 use pgorm_query::{Expr, InsertStatement, OnConflict, SimpleExpr};
@@ -109,24 +110,21 @@ fn columns_mismatch_err(first_only: &[String], later_only: &[String]) -> Error {
     ]
     .into_iter()
     .filter(|(names, _)| !names.is_empty())
-    .map(|(names, side)| format!("{} {side}", quoted_columns(names)))
+    .map(|(names, side)| {
+        let list = names
+            .iter()
+            .map(|name| format!("`{name}`"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let verb = if names.len() == 1 { "is" } else { "are" };
+        format!("{list} {verb} {side}")
+    })
     .collect::<Vec<_>>();
 
     Error::Query(RuntimeError::Internal(format!(
         "models added to one insert do not share a column set: {}",
         sides.join("; ")
     )))
-}
-
-/// Renders `` `id` is `` for one column and `` `id`, `name` are `` for several.
-fn quoted_columns(names: &[String]) -> String {
-    let list = names
-        .iter()
-        .map(|name| format!("`{name}`"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let verb = if names.len() == 1 { "is" } else { "are" };
-    format!("{list} {verb}")
 }
 
 /// The row count an [`Insert`] holding exactly one model is built for: it comes
@@ -152,8 +150,7 @@ pub struct ManyRows;
 /// `exec_returning_models` for a batch. A batch cannot ask for one row's
 /// answer, so it cannot be handed whichever row came back last.
 // [spec:pgorm:sem:query.build.insert+6]
-#[derive(Debug)]
-pub struct Insert<A, R>
+pub struct Insert<A, R, Act: ?Sized = NoActivity>
 where
     A: ActiveModel,
 {
@@ -163,8 +160,26 @@ where
     /// with, held until the statement would run; that model's row was not
     /// taken.
     refused: Option<ScopeError>,
+    /// Purpose-limitation checks collected from every entity under an activity
+    /// in this insert, run before anything is sent.
+    pub(crate) purpose: PurposeCheck,
     pub(crate) model: PhantomData<A>,
     rows: PhantomData<R>,
+    activity: PhantomData<fn(&Act)>,
+}
+
+impl<A, R, Act: ?Sized> std::fmt::Debug for Insert<A, R, Act>
+where
+    A: ActiveModel,
+{
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Insert")
+            .field("query", &self.query)
+            .field("columns", &self.columns)
+            .field("refused", &self.refused)
+            .field("purpose", &self.purpose)
+            .finish()
+    }
 }
 
 impl<A> Default for Insert<A, ManyRows>
@@ -244,13 +259,14 @@ where
     /// ```
     // [spec:pgorm:sem:query.build.insert+6]
     // [spec:pgorm:sem:scope.insert]
-    pub fn one_for<Cx, M>(cx: &Cx, m: M) -> Self
+    // [spec:pgorm:req:personal.purpose]
+    pub fn one_for<Cx, M>(cx: &Cx, m: M) -> Insert<A, OneRow, Cx::Activity>
     where
         Cx: ScopeContext,
         M: IntoActiveModel<A>,
         A::Entity: ScopedIn<Cx> + Entity<ActiveModel = A>,
     {
-        Self::new().push_under(cx, m)
+        Insert::<A, OneRow, Cx::Activity>::new().push_under(cx, m)
     }
 
     /// [`one`](Insert::one) into the table `entity` names: the instance's
@@ -324,14 +340,15 @@ where
     /// checked as [`one_for`](Insert::one_for) fills and checks one.
     // [spec:pgorm:sem:query.build.insert+6]
     // [spec:pgorm:sem:scope.insert]
-    pub fn many_for<Cx, M, I>(cx: &Cx, models: I) -> Self
+    // [spec:pgorm:req:personal.purpose]
+    pub fn many_for<Cx, M, I>(cx: &Cx, models: I) -> Insert<A, ManyRows, Cx::Activity>
     where
         Cx: ScopeContext,
         M: IntoActiveModel<A>,
         I: IntoIterator<Item = M>,
         A::Entity: ScopedIn<Cx> + Entity<ActiveModel = A>,
     {
-        Self::new().add_many_for(cx, models)
+        Insert::<A, ManyRows, Cx::Activity>::new().add_many_for(cx, models)
     }
 
     /// [`many`](Insert::many) into the table `entity` names, as
@@ -348,7 +365,7 @@ where
 }
 
 // [spec:pgorm:sem:query.build.insert+6]
-impl<A, R> Insert<A, R>
+impl<A, R, Act: ?Sized> Insert<A, R, Act>
 where
     A: ActiveModel,
 {
@@ -366,33 +383,45 @@ where
                 .to_owned(),
             columns: InsertColumns::Unset,
             refused: None,
+            purpose: PurposeCheck::none(),
             model: PhantomData,
             rows: PhantomData,
+            activity: PhantomData,
         }
     }
 
-    /// The same statement and recorded columns, built for another row count.
-    fn into_rows<S>(self) -> Insert<A, S> {
+    /// The same statement and recorded columns, built for another row count
+    /// and activity.
+    fn into_shape<S, NextAct: ?Sized>(self) -> Insert<A, S, NextAct> {
         Insert {
             query: self.query,
             columns: self.columns,
             refused: self.refused,
+            purpose: self.purpose,
             model: PhantomData,
             rows: PhantomData,
+            activity: PhantomData,
         }
     }
 
     /// What every execution path asks before sending anything: a model
-    /// refused for its scopes, and an `ON CONFLICT .. DO UPDATE SET` that
+    /// refused for its scopes, an `ON CONFLICT .. DO UPDATE SET` that
     /// would change a column its definition marks immutable in the row
-    /// already written.
+    /// already written, and any personal column outside the activity's
+    /// categories.
     // [spec:pgorm:req:scope.refusals+1]
     // [spec:pgorm:req:entity.immutable.writes]
+    // [spec:pgorm:req:personal.purpose]
     pub(crate) fn refusal(&self) -> Result<(), Error> {
         if let Some(refused) = &self.refused {
             return Err(Error::Scope(refused.clone()));
         }
-        crate::entity::immutable_on_conflict::<A::Entity>(self.query.get_on_conflict())
+        crate::entity::immutable_on_conflict::<A::Entity>(self.query.get_on_conflict())?;
+        if !self.purpose.is_empty() {
+            let (stmt, _) = self.query.build();
+            self.purpose.check_sql(&stmt).map_err(Error::Scope)?;
+        }
+        Ok(())
     }
 
     /// Whether the statement carries no column at all: either no model was
@@ -442,34 +471,37 @@ where
     // [spec:pgorm:req:query.build.insert.uniform-columns+4]
     // [spec:pgorm:sem:query.build.insert+6]
     #[allow(clippy::should_implement_trait)]
-    pub fn add<M>(self, m: M) -> Insert<A, ManyRows>
+    pub fn add<M>(self, m: M) -> Insert<A, ManyRows, Act>
     where
         M: IntoActiveModel<A>,
         A::Entity: ScopedIn<NoContext>,
     {
-        self.push(m).into_rows()
+        self.push(m).into_shape()
     }
 
     /// [`add`](Self::add) under the context `cx`, the row filled and checked
     /// as [`one_for`](Insert::one_for) fills and checks one.
     // [spec:pgorm:sem:scope.insert]
-    pub fn add_for<Cx, M>(self, cx: &Cx, m: M) -> Insert<A, ManyRows>
+    // [spec:pgorm:req:personal.purpose]
+    pub fn add_for<Cx, M>(self, cx: &Cx, m: M) -> Insert<A, ManyRows, Cx::Activity>
     where
         Cx: ScopeContext,
         M: IntoActiveModel<A>,
         A::Entity: ScopedIn<Cx> + Entity<ActiveModel = A>,
     {
-        self.push_under(cx, m).into_rows()
+        self.push_under(cx, m).into_shape()
     }
 
     /// [`push`](Self::push) of a model whose scope columns `cx` fills, or
     /// whose refusal is held and its row left out.
     // [spec:pgorm:sem:scope.insert]
-    fn push_under<M>(mut self, cx: &dyn ScopeContext, m: M) -> Self
+    // [spec:pgorm:req:personal.purpose]
+    fn push_under<M>(mut self, cx: &dyn DynScopeContext, m: M) -> Self
     where
         M: IntoActiveModel<A>,
         A::Entity: Entity<ActiveModel = A>,
     {
+        self.purpose.record_entity::<A::Entity>(cx, None);
         let mut am = m.into_active_model();
         match <A::Entity as crate::EntityScopes>::fill_scopes(cx, &mut am) {
             Ok(()) => self.push(am),
@@ -521,13 +553,13 @@ where
     }
 
     /// Add many Models to Self, which makes it a batch
-    pub fn add_many<M, I>(self, models: I) -> Insert<A, ManyRows>
+    pub fn add_many<M, I>(self, models: I) -> Insert<A, ManyRows, Act>
     where
         M: IntoActiveModel<A>,
         I: IntoIterator<Item = M>,
         A::Entity: ScopedIn<NoContext>,
     {
-        let mut batch = self.into_rows::<ManyRows>();
+        let mut batch = self.into_shape::<ManyRows, Act>();
         for model in models.into_iter() {
             batch = batch.push(model);
         }
@@ -537,14 +569,16 @@ where
     /// [`add_many`](Self::add_many) under the context `cx`, each row filled
     /// and checked as [`one_for`](Insert::one_for) fills and checks one.
     // [spec:pgorm:sem:scope.insert]
-    pub fn add_many_for<Cx, M, I>(self, cx: &Cx, models: I) -> Insert<A, ManyRows>
+    // [spec:pgorm:req:personal.purpose]
+    pub fn add_many_for<Cx, M, I>(self, cx: &Cx, models: I) -> Insert<A, ManyRows, Cx::Activity>
     where
         Cx: ScopeContext,
         M: IntoActiveModel<A>,
         I: IntoIterator<Item = M>,
         A::Entity: ScopedIn<Cx> + Entity<ActiveModel = A>,
     {
-        let mut batch = self.into_rows::<ManyRows>();
+        let mut batch = self.into_shape::<ManyRows, Cx::Activity>();
+        batch.purpose.record_entity::<A::Entity>(cx, None);
         for model in models.into_iter() {
             batch = batch.push_under(cx, model);
         }
@@ -610,7 +644,7 @@ where
     /// attaches an `ON CONFLICT` clause to a statement that does run.
     // [spec:pgorm:sem:query.build.insert.empty-failsafe+5]
     #[doc(alias = "do_nothing")]
-    pub fn on_empty_do_nothing(self) -> TryInsert<A, R>
+    pub fn on_empty_do_nothing(self) -> TryInsert<A, R, Act>
     where
         A: ActiveModel,
     {
@@ -641,7 +675,7 @@ where
     /// );
     /// ```
     // [spec:pgorm:sem:query.build.insert.empty-failsafe+5]
-    pub fn on_conflict_do_nothing(mut self) -> TryInsert<A, R>
+    pub fn on_conflict_do_nothing(mut self) -> TryInsert<A, R, Act>
     where
         A: ActiveModel,
     {
@@ -658,7 +692,7 @@ where
     }
 }
 
-impl<A, R> Statement for Insert<A, R>
+impl<A, R, Act: ?Sized> Statement for Insert<A, R, Act>
 where
     A: ActiveModel,
 {
@@ -682,12 +716,22 @@ where
 /// All functions works the same as if it is `Insert<A, R>`, row count
 /// included. Please refer to the `Insert` page for more information
 // [spec:pgorm:sem:query.build.insert.empty-failsafe+5]
-#[derive(Debug)]
-pub struct TryInsert<A, R>
+pub struct TryInsert<A, R, Act: ?Sized = NoActivity>
 where
     A: ActiveModel,
 {
-    pub(crate) insert_struct: Insert<A, R>,
+    pub(crate) insert_struct: Insert<A, R, Act>,
+}
+
+impl<A, R, Act: ?Sized> std::fmt::Debug for TryInsert<A, R, Act>
+where
+    A: ActiveModel,
+{
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TryInsert")
+            .field("insert_struct", &self.insert_struct)
+            .finish()
+    }
 }
 
 impl<A> Default for TryInsert<A, ManyRows>
@@ -713,13 +757,14 @@ where
     }
 
     // [spec:pgorm:sem:scope.insert]
-    pub fn one_for<Cx, M>(cx: &Cx, m: M) -> Self
+    // [spec:pgorm:req:personal.purpose]
+    pub fn one_for<Cx, M>(cx: &Cx, m: M) -> TryInsert<A, OneRow, Cx::Activity>
     where
         Cx: ScopeContext,
         M: IntoActiveModel<A>,
         A::Entity: ScopedIn<Cx> + Entity<ActiveModel = A>,
     {
-        Self::from_insert(Insert::one_for(cx, m))
+        TryInsert::from_insert(Insert::one_for(cx, m))
     }
 
     // [spec:pgorm:sem:query.build.insert+6]
@@ -747,14 +792,15 @@ where
     }
 
     // [spec:pgorm:sem:scope.insert]
-    pub fn many_for<Cx, M, I>(cx: &Cx, models: I) -> Self
+    // [spec:pgorm:req:personal.purpose]
+    pub fn many_for<Cx, M, I>(cx: &Cx, models: I) -> TryInsert<A, ManyRows, Cx::Activity>
     where
         Cx: ScopeContext,
         M: IntoActiveModel<A>,
         I: IntoIterator<Item = M>,
         A::Entity: ScopedIn<Cx> + Entity<ActiveModel = A>,
     {
-        Self::from_insert(Insert::many_for(cx, models))
+        TryInsert::from_insert(Insert::many_for(cx, models))
     }
 
     // [spec:pgorm:sem:query.build.insert+6]
@@ -769,12 +815,12 @@ where
 }
 
 #[allow(missing_docs)]
-impl<A, R> TryInsert<A, R>
+impl<A, R, Act: ?Sized> TryInsert<A, R, Act>
 where
     A: ActiveModel,
 {
     #[allow(clippy::should_implement_trait)]
-    pub fn add<M>(self, m: M) -> TryInsert<A, ManyRows>
+    pub fn add<M>(self, m: M) -> TryInsert<A, ManyRows, Act>
     where
         M: IntoActiveModel<A>,
         A::Entity: ScopedIn<NoContext>,
@@ -783,7 +829,8 @@ where
     }
 
     // [spec:pgorm:sem:scope.insert]
-    pub fn add_for<Cx, M>(self, cx: &Cx, m: M) -> TryInsert<A, ManyRows>
+    // [spec:pgorm:req:personal.purpose]
+    pub fn add_for<Cx, M>(self, cx: &Cx, m: M) -> TryInsert<A, ManyRows, Cx::Activity>
     where
         Cx: ScopeContext,
         M: IntoActiveModel<A>,
@@ -792,7 +839,7 @@ where
         TryInsert::from_insert(self.insert_struct.add_for(cx, m))
     }
 
-    pub fn add_many<M, I>(self, models: I) -> TryInsert<A, ManyRows>
+    pub fn add_many<M, I>(self, models: I) -> TryInsert<A, ManyRows, Act>
     where
         M: IntoActiveModel<A>,
         I: IntoIterator<Item = M>,
@@ -802,7 +849,8 @@ where
     }
 
     // [spec:pgorm:sem:scope.insert]
-    pub fn add_many_for<Cx, M, I>(self, cx: &Cx, models: I) -> TryInsert<A, ManyRows>
+    // [spec:pgorm:req:personal.purpose]
+    pub fn add_many_for<Cx, M, I>(self, cx: &Cx, models: I) -> TryInsert<A, ManyRows, Cx::Activity>
     where
         Cx: ScopeContext,
         M: IntoActiveModel<A>,
@@ -820,8 +868,8 @@ where
         self
     }
 
-    // helper function for do_nothing in Insert<A, R>
-    pub fn from_insert(insert: Insert<A, R>) -> Self {
+    // helper function for do_nothing in Insert<A, R, Act>
+    pub fn from_insert(insert: Insert<A, R, Act>) -> Self {
         Self {
             insert_struct: insert,
         }
@@ -840,7 +888,7 @@ where
     }
 }
 
-impl<A, R> Statement for TryInsert<A, R>
+impl<A, R, Act: ?Sized> Statement for TryInsert<A, R, Act>
 where
     A: ActiveModel,
 {

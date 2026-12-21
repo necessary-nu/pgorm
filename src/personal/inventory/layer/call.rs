@@ -19,7 +19,7 @@ use super::super::Inventory;
 use super::model::{Model, Table};
 use super::scope::disposal_pseudonymised;
 use super::sql::qualified;
-use crate::{Error, Held, ScopeContext, ScopeError, TableColumn};
+use crate::{DynScopeContext, Error, Held, ScopeError, TableColumn};
 
 /// A call's statement and the arguments it binds after the digest.
 pub(in crate::personal::inventory) struct Call<'k> {
@@ -48,7 +48,7 @@ impl<R, Cx> Inventory<R, Cx> {
         &self,
         function: &str,
         id: Value,
-        cx: &dyn ScopeContext,
+        cx: &dyn DynScopeContext,
         key: Option<&'k [u8]>,
     ) -> Result<Call<'k>, Error> {
         self.call_with(function, id, Vec::new(), cx, Vec::new(), key)
@@ -64,7 +64,7 @@ impl<R, Cx> Inventory<R, Cx> {
         function: &str,
         id: Value,
         leading: Vec<Value>,
-        cx: &dyn ScopeContext,
+        cx: &dyn DynScopeContext,
         trailing: Vec<Value>,
         key: Option<&'k [u8]>,
     ) -> Result<Call<'k>, Error> {
@@ -72,7 +72,7 @@ impl<R, Cx> Inventory<R, Cx> {
         let mut scopes = Vec::with_capacity(model.scopes.len());
         let mut every = Vec::new();
         for scope in &model.scopes {
-            match cx.held(scope.id.type_id()) {
+            match cx.dyn_held(scope.id.type_id()) {
                 Some(Held::Every) => {
                     scopes.push(Value::String(None));
                     every.push(scope.parameter.clone());
@@ -132,7 +132,7 @@ impl<R, Cx> Inventory<R, Cx> {
     pub(in crate::personal::inventory) fn scope_call<'k>(
         &self,
         function: &'static str,
-        cx: &dyn ScopeContext,
+        cx: &dyn DynScopeContext,
         key: Option<&'k [u8]>,
     ) -> Result<Call<'k>, Error> {
         let model = Model::of(self);
@@ -141,7 +141,7 @@ impl<R, Cx> Inventory<R, Cx> {
         }
         let mut scopes = Vec::with_capacity(model.scopes.len());
         for scope in &model.scopes {
-            match cx.held(scope.id.type_id()) {
+            match cx.dyn_held(scope.id.type_id()) {
                 Some(Held::Every) => {
                     return Err(PersonalError::EveryScope {
                         call: function,

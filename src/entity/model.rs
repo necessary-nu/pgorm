@@ -34,7 +34,7 @@ pub trait Model: Clone + Send + Debug {
     /// [`find_related`](Model::find_related) under the context `cx`, as
     /// [`Related::find_related_for`] reads it.
     // [spec:pgorm:sem:scope.join]
-    fn find_related_for<Cx, R>(&self, cx: &Cx, _: R) -> Select<R>
+    fn find_related_for<Cx, R>(&self, cx: &Cx, _: R) -> Select<R, Cx::Activity>
     where
         Cx: ScopeContext,
         R: Entity + ScopedIn<Cx>,
@@ -58,7 +58,7 @@ pub trait Model: Clone + Send + Debug {
     /// [`Linked::find_linked_for`] reads it.
     // [spec:pgorm:req:entity.relation.linked+5]
     // [spec:pgorm:sem:scope.join]
-    fn find_linked_for<Cx, L>(&self, cx: &Cx, l: L) -> Select<L::ToEntity>
+    fn find_linked_for<Cx, L>(&self, cx: &Cx, l: L) -> Select<L::ToEntity, Cx::Activity>
     where
         Cx: ScopeContext,
         L: Linked<FromEntity = Self::Entity>,

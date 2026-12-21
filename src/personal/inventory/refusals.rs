@@ -602,6 +602,7 @@ impl<'a> Found<'a> {
 
     /// Every table holding a personal field gated, which a restriction
     /// reaches every statement through.
+    // [spec:pgorm:req:personal.restriction]
     fn gated(&mut self) {
         let mut refused = Vec::new();
         for (index, shape) in self.tables.shapes.iter().enumerate() {

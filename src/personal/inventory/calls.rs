@@ -4,6 +4,8 @@
 //! key an erasure is lent, and the choice view lending a statement and who
 //! made it.
 
+mod choice_view;
+
 use std::fmt;
 
 use pgorm_driver::error::SqlState;
@@ -19,8 +21,8 @@ use super::scope::{DisposalReport, ScopeExport};
 use super::{Inventory, PERSONAL, Regimes};
 use crate::database::LayerSql;
 use crate::{
-    Connection, ConnectionMut, CoveredBy, Error, HoldsNoScope, NoContext, Reads, RunsOn,
-    ScopeContext, ValueHolder, Writes,
+    Connection, ConnectionMut, CoveredBy, DynScopeContext, Error, HoldsNoScope, NoContext, Reads,
+    RunsOn, ScopeContext, ValueHolder, Writes,
 };
 
 /// One person, by their subject and the identifier their values are: what
@@ -508,11 +510,92 @@ impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
             .await
     }
 
+    /// Record that the person `subject` identifies requested a restriction on
+    /// processing of their data, appending a `restrict` entry to
+    /// `<layer>.choices_<subject>` under the digest check and returning a
+    /// [`ChoiceReport`] of the recorded entry and the recipients their data
+    /// reached across every activity.
+    ///
+    /// Without [`InventoryBuilder::restrictable`](super::InventoryBuilder::restrictable),
+    /// refused with [`PersonalError::NotRestrictable`] before anything is sent.
+    // [spec:pgorm:req:personal.restriction]
+    // [spec:pgorm:req:personal.calls-for]
+    pub async fn restrict<C, S>(&self, conn: &C, subject: &S) -> Result<ChoiceReport, Error>
+    where
+        C: ConnectionMut,
+        S: Identifies + ?Sized,
+        Cx: HoldsNoScope,
+    {
+        self.record_restriction(conn, &NoContext, subject, "restrict", None, None)
+            .await
+    }
+
+    /// Record that the restriction on processing of the person `subject`'s
+    /// data has been lifted, appending an `unrestrict` entry to
+    /// `<layer>.choices_<subject>` under the digest check and returning a
+    /// [`ChoiceReport`] of the recorded entry and the recipients their data
+    /// reached across every activity.
+    ///
+    /// Without [`InventoryBuilder::restrictable`](super::InventoryBuilder::restrictable),
+    /// refused with [`PersonalError::NotRestrictable`] before anything is sent.
+    // [spec:pgorm:req:personal.restriction]
+    // [spec:pgorm:req:personal.calls-for]
+    pub async fn unrestrict<C, S>(&self, conn: &C, subject: &S) -> Result<ChoiceReport, Error>
+    where
+        C: ConnectionMut,
+        S: Identifies + ?Sized,
+        Cx: HoldsNoScope,
+    {
+        self.record_restriction(conn, &NoContext, subject, "unrestrict", None, None)
+            .await
+    }
+
+    /// [`restrict`](Self::restrict) under the context `cx`, which holds each
+    /// scope of the inventory's context.
+    // [spec:pgorm:req:personal.restriction]
+    // [spec:pgorm:req:personal.calls-for]
+    pub async fn restrict_for<C, X, S>(
+        &self,
+        conn: &C,
+        cx: &X,
+        subject: &S,
+    ) -> Result<ChoiceReport, Error>
+    where
+        C: ConnectionMut,
+        X: ScopeContext,
+        S: Identifies + ?Sized,
+        Cx: CoveredBy<X>,
+    {
+        self.record_restriction(conn, cx, subject, "restrict", None, None)
+            .await
+    }
+
+    /// [`unrestrict`](Self::unrestrict) under the context `cx`, which holds
+    /// each scope of the inventory's context.
+    // [spec:pgorm:req:personal.restriction]
+    // [spec:pgorm:req:personal.calls-for]
+    pub async fn unrestrict_for<C, X, S>(
+        &self,
+        conn: &C,
+        cx: &X,
+        subject: &S,
+    ) -> Result<ChoiceReport, Error>
+    where
+        C: ConnectionMut,
+        X: ScopeContext,
+        S: Identifies + ?Sized,
+        Cx: CoveredBy<X>,
+    {
+        self.record_restriction(conn, cx, subject, "unrestrict", None, None)
+            .await
+    }
+
     /// The inventory lent `statement` (the notice or statement version a
     /// choice was made under) and `by` (who made it), whose `opt_out`,
-    /// `opt_in`, `opt_out_for` and `opt_in_for` record them beside the
-    /// entry. Each argument takes either `&str` or `Option<&str>`.
+    /// `opt_in`, `restrict`, `unrestrict` and their `_for` forms record them
+    /// beside the entry. Each argument takes either `&str` or `Option<&str>`.
     // [spec:pgorm:req:personal.choices]
+    // [spec:pgorm:req:personal.restriction]
     pub fn choice<'a>(
         &'a self,
         statement: impl Into<Option<&'a str>>,
@@ -525,13 +608,55 @@ impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
         }
     }
 
+    /// Record a restriction (`restrict` or `unrestrict`) for `subject` under
+    /// `cx`, optionally carrying `statement` and `by`.
+    // [spec:pgorm:req:personal.restriction]
+    async fn record_restriction<C, S>(
+        &self,
+        conn: &C,
+        cx: &dyn DynScopeContext,
+        subject: &S,
+        verb: &'static str,
+        statement: Option<&str>,
+        by: Option<&str>,
+    ) -> Result<ChoiceReport, Error>
+    where
+        C: ConnectionMut,
+        S: Identifies + ?Sized,
+    {
+        if !self.restrictable {
+            return Err(PersonalError::NotRestrictable { call: verb }.into());
+        }
+        let subject_name = subject.subject();
+        if !self.subjects.iter().any(|held| held.name() == subject_name) {
+            return Err(PersonalError::UnknownSubject {
+                subject: subject_name.to_owned(),
+            }
+            .into());
+        }
+        let trailing = vec![
+            Value::String(statement.map(|text| Box::new(text.to_owned()))),
+            Value::String(by.map(|who| Box::new(who.to_owned()))),
+        ];
+        let call = self.call_with(
+            &format!("{verb}_{subject_name}"),
+            subject.identifier(),
+            Vec::new(),
+            cx,
+            trailing,
+            None,
+        )?;
+        let json = self.run::<C, Writes>(conn, call).await?;
+        self.chosen(json)
+    }
+
     /// Record a choice (`opt_out` or `opt_in`) for `subject` and `activity`
     /// under `cx`, optionally carrying `statement` and `by`.
     #[allow(clippy::too_many_arguments)]
     async fn record_choice<C, S>(
         &self,
         conn: &C,
-        cx: &dyn ScopeContext,
+        cx: &dyn DynScopeContext,
         subject: &S,
         activity: &str,
         verb: &str,
@@ -591,7 +716,7 @@ impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
         &self,
         verb: &str,
         subject: &S,
-        cx: &dyn ScopeContext,
+        cx: &dyn DynScopeContext,
         key: Option<&'k [u8]>,
     ) -> Result<Call<'k>, Error> {
         let name = subject.subject();
@@ -733,123 +858,5 @@ impl<R: Regimes, Cx: ScopeContext> Keyed<'_, R, Cx> {
         let call = inventory.scope_call("dispose_scope", cx, Some(&self.key.0))?;
         let json = inventory.run::<C, Writes>(conn, call).await?;
         inventory.scope_disposed(json)
-    }
-}
-
-impl<R: Regimes, Cx: ScopeContext> ChoiceView<'_, R, Cx> {
-    /// [`Inventory::opt_out`] recording the view's `statement` and `by`.
-    // [spec:pgorm:req:personal.choices]
-    // [spec:pgorm:req:personal.calls-for]
-    pub async fn opt_out<C, S, A>(
-        &self,
-        conn: &C,
-        subject: &S,
-        activity: A,
-    ) -> Result<ChoiceReport, Error>
-    where
-        C: ConnectionMut,
-        S: Identifies + ?Sized,
-        A: IdentifiesActivity,
-        Cx: HoldsNoScope,
-    {
-        self.inventory
-            .record_choice(
-                conn,
-                &NoContext,
-                subject,
-                activity.activity(),
-                "opt_out",
-                self.statement,
-                self.by,
-            )
-            .await
-    }
-
-    /// [`Inventory::opt_in`] recording the view's `statement` and `by`.
-    // [spec:pgorm:req:personal.choices]
-    // [spec:pgorm:req:personal.calls-for]
-    pub async fn opt_in<C, S, A>(
-        &self,
-        conn: &C,
-        subject: &S,
-        activity: A,
-    ) -> Result<ChoiceReport, Error>
-    where
-        C: ConnectionMut,
-        S: Identifies + ?Sized,
-        A: IdentifiesActivity,
-        Cx: HoldsNoScope,
-    {
-        self.inventory
-            .record_choice(
-                conn,
-                &NoContext,
-                subject,
-                activity.activity(),
-                "opt_in",
-                self.statement,
-                self.by,
-            )
-            .await
-    }
-
-    /// [`Inventory::opt_out_for`] recording the view's `statement` and `by`.
-    // [spec:pgorm:req:personal.choices]
-    // [spec:pgorm:req:personal.calls-for]
-    pub async fn opt_out_for<C, X, S, A>(
-        &self,
-        conn: &C,
-        cx: &X,
-        subject: &S,
-        activity: A,
-    ) -> Result<ChoiceReport, Error>
-    where
-        C: ConnectionMut,
-        X: ScopeContext,
-        S: Identifies + ?Sized,
-        A: IdentifiesActivity,
-        Cx: CoveredBy<X>,
-    {
-        self.inventory
-            .record_choice(
-                conn,
-                cx,
-                subject,
-                activity.activity(),
-                "opt_out",
-                self.statement,
-                self.by,
-            )
-            .await
-    }
-
-    /// [`Inventory::opt_in_for`] recording the view's `statement` and `by`.
-    // [spec:pgorm:req:personal.choices]
-    // [spec:pgorm:req:personal.calls-for]
-    pub async fn opt_in_for<C, X, S, A>(
-        &self,
-        conn: &C,
-        cx: &X,
-        subject: &S,
-        activity: A,
-    ) -> Result<ChoiceReport, Error>
-    where
-        C: ConnectionMut,
-        X: ScopeContext,
-        S: Identifies + ?Sized,
-        A: IdentifiesActivity,
-        Cx: CoveredBy<X>,
-    {
-        self.inventory
-            .record_choice(
-                conn,
-                cx,
-                subject,
-                activity.activity(),
-                "opt_in",
-                self.statement,
-                self.by,
-            )
-            .await
     }
 }

@@ -1,3 +1,4 @@
+use crate::personal::{PartialModelPurpose, PurposeAllowed, gate::PurposeCheck};
 use crate::{
     Connection, Entity, FromQueryResult, PartialModel, QueryResult, Reads, RunsOn, ScopeError,
     Select, SelectProjected, SqlText, Statement, TryGetableMany, Writes, database::Kinded,
@@ -88,6 +89,9 @@ where
     /// What a table the statement's context does not cover was refused with,
     /// held until it would run.
     pub(crate) refused: Option<ScopeError>,
+    /// Purpose-limitation checks collected from every entity under an activity
+    /// in this statement, run before the SQL is sent.
+    pub(crate) purpose: PurposeCheck,
 }
 
 /// Performs a raw `SELECT` operation on a model.
@@ -205,7 +209,7 @@ where
     }
 }
 
-impl<E> Select<E>
+impl<E, Act: ?Sized> Select<E, Act>
 where
     E: Entity,
 {
@@ -225,14 +229,17 @@ where
     }
 
     /// Return a [Selector] from `Self` that wraps a [SelectModel]
+    // [spec:pgorm:req:personal.purpose]
     pub fn into_model<M>(self) -> Selector<SelectModel<M>>
     where
         M: FromQueryResult,
+        E: PurposeAllowed<Act>,
     {
         Selector {
             query: self.query,
             selector: SelectModel { model: PhantomData },
             refused: self.refused,
+            purpose: self.purpose,
         }
     }
 
@@ -301,9 +308,10 @@ where
     /// # }
     /// # }
     /// ```
+    // [spec:pgorm:req:personal.purpose]
     pub fn into_partial_model<M>(self) -> Selector<SelectModel<M>>
     where
-        M: PartialModel,
+        M: PartialModel + PartialModelPurpose<Act>,
     {
         M::select_cols(self.select_only()).into_model::<M>()
     }
@@ -388,7 +396,9 @@ where
         T: TryGetableMany,
         C: strum::IntoEnumIterator + pgorm_query::SqlName,
     {
-        Selector::<SelectGetableValue<T, C>>::with_columns(self.query).holding(self.refused)
+        Selector::<SelectGetableValue<T, C>>::with_columns(self.query)
+            .holding(self.refused)
+            .with_purpose(self.purpose)
     }
 
     /// Decode selected columns into a value or tuple by ordinal position.
@@ -436,41 +446,51 @@ where
     where
         T: TryGetableMany,
     {
-        Selector::<SelectGetableTuple<T>>::into_tuple(self.query).holding(self.refused)
+        Selector::<SelectGetableTuple<T>>::into_tuple(self.query)
+            .holding(self.refused)
+            .with_purpose(self.purpose)
     }
 
     /// Get one Model from the SELECT query
+    // [spec:pgorm:req:personal.purpose]
     pub async fn one<C>(self, db: &C) -> Result<E::Model, Error>
     where
         C: Connection,
+        E: PurposeAllowed<Act>,
     {
         self.into_model().one(db).await
     }
 
     /// Get one Model from the SELECT query
+    // [spec:pgorm:req:personal.purpose]
     pub async fn one_opt<C>(self, db: &C) -> Result<Option<E::Model>, Error>
     where
         C: Connection,
+        E: PurposeAllowed<Act>,
     {
         self.into_model().one_opt(db).await
     }
 
     /// Get all Models from the SELECT query
+    // [spec:pgorm:req:personal.purpose]
     pub async fn all<C>(self, db: &C) -> Result<Vec<E::Model>, Error>
     where
         C: Connection,
+        E: PurposeAllowed<Act>,
     {
         self.into_model().all(db).await
     }
 
     /// Stream the results of a SELECT operation on a Model
     // [spec:pgorm:def:exec.stream+4]
+    // [spec:pgorm:req:personal.purpose]
     pub async fn stream<'b, C>(
         self,
         db: &C,
     ) -> Result<PinBoxSendStream<'b, Result<E::Model, Error>>, Error>
     where
         C: Connection,
+        E: PurposeAllowed<Act>,
         E::Model: 'b,
     {
         self.into_model().stream(db).await
@@ -478,20 +498,21 @@ where
 
     /// Stream the result of the operation with PartialModel
     // [spec:pgorm:def:exec.stream+4]
+    // [spec:pgorm:req:personal.purpose]
     pub async fn stream_partial_model<'b, C, M>(
         self,
         db: &C,
     ) -> Result<PinBoxSendStream<'b, Result<M, Error>>, Error>
     where
         C: Connection,
-        M: PartialModel + 'b,
+        M: PartialModel + PartialModelPurpose<Act> + 'b,
     {
         self.into_partial_model::<M>().stream(db).await
     }
 }
 
 // [spec:pgorm:sem:query.build.modifiers+12]
-impl<E> SelectProjected<E>
+impl<E, Act: ?Sized> SelectProjected<E, Act>
 where
     E: Entity,
 {
@@ -528,6 +549,7 @@ where
             query: self.query,
             selector: SelectModel { model: PhantomData },
             refused: self.refused,
+            purpose: self.purpose,
         }
     }
 
@@ -538,7 +560,9 @@ where
         T: TryGetableMany,
         C: strum::IntoEnumIterator + pgorm_query::SqlName,
     {
-        Selector::<SelectGetableValue<T, C>>::with_columns(self.query).holding(self.refused)
+        Selector::<SelectGetableValue<T, C>>::with_columns(self.query)
+            .holding(self.refused)
+            .with_purpose(self.purpose)
     }
 
     /// Decode the custom projection into a value or tuple by ordinal
@@ -547,7 +571,9 @@ where
     where
         T: TryGetableMany,
     {
-        Selector::<SelectGetableTuple<T>>::into_tuple(self.query).holding(self.refused)
+        Selector::<SelectGetableTuple<T>>::into_tuple(self.query)
+            .holding(self.refused)
+            .with_purpose(self.purpose)
     }
 
     /// Replace the projection with the one the partial model declares.
@@ -555,9 +581,10 @@ where
     /// The partial model owns the whole select list, exactly as it does on
     /// [`Select::into_partial_model`]; the projection built so far is
     /// discarded, while filters, joins and ordering are kept.
+    // [spec:pgorm:req:personal.purpose]
     pub fn into_partial_model<M>(self) -> Selector<SelectModel<M>>
     where
-        M: PartialModel,
+        M: PartialModel + PartialModelPurpose<Act>,
     {
         M::select_cols(self.select_only()).into_model::<M>()
     }
@@ -628,6 +655,7 @@ where
             query,
             selector: SelectModel { model: PhantomData },
             refused: None,
+            purpose: PurposeCheck::none(),
         }
     }
 }
@@ -644,6 +672,7 @@ where
             query,
             selector: SelectGetableTuple { model: PhantomData },
             refused: None,
+            purpose: PurposeCheck::none(),
         }
     }
 }
@@ -664,6 +693,7 @@ where
                 model: PhantomData,
             },
             refused: None,
+            purpose: PurposeCheck::none(),
         }
     }
 }
@@ -678,13 +708,21 @@ where
         self
     }
 
+    /// Carry the statement's purpose-limitation checks into this selector.
+    pub(crate) fn with_purpose(mut self, purpose: PurposeCheck) -> Self {
+        self.purpose = purpose;
+        self
+    }
+
     // [spec:pgorm:req:scope.refusals+1]
+    // [spec:pgorm:req:personal.purpose]
     fn into_selector_raw(self) -> Result<SelectorRaw<S, Reads>, Error> {
         if let Some(refused) = self.refused {
             return Err(Error::Scope(refused));
         }
         ensure_select_list(&self.query)?;
         let (stmt, values) = self.query.build();
+        self.purpose.check_sql(&stmt).map_err(Error::Scope)?;
 
         Ok(SelectorRaw {
             stmt,

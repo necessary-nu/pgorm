@@ -509,6 +509,8 @@ impl Scoping {
 }
 
 impl ScopeContext for Scoping {
+    type Activity = pgorm::personal::NoActivity;
+
     fn held(&self, scope: TypeId) -> Option<Held<'_, dyn Any>> {
         self.held
             .iter()

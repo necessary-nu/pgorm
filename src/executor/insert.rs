@@ -1,3 +1,4 @@
+use crate::personal::{PurposeAllowed, gate::PurposeCheck};
 use crate::{
     ActiveModel, Column, ConnectionMut, Entity, Insert, IntoActiveModel, Iterable, ManyRows,
     OneRow, PrimaryKey, PrimaryKeyToColumn, QueryResult, SelectModel, SelectorRaw, TryInsert,
@@ -29,7 +30,7 @@ pub enum TryInsertResult<T> {
 }
 
 // [spec:pgorm:sem:exec.crud.try-insert+4]
-impl<A, R> TryInsert<A, R>
+impl<A, R, Act: ?Sized> TryInsert<A, R, Act>
 where
     A: ActiveModel,
 {
@@ -77,7 +78,7 @@ where
 }
 
 // [spec:pgorm:sem:exec.crud.try-insert+4]
-impl<A> TryInsert<A, OneRow>
+impl<A, Act: ?Sized> TryInsert<A, OneRow, Act>
 where
     A: ActiveModel,
 {
@@ -104,12 +105,14 @@ where
 
     /// Execute the insert and return the inserted row as a model.
     // [spec:pgorm:req:exec.crud.exec-vocabulary+2]
+    // [spec:pgorm:req:personal.purpose]
     pub async fn exec_returning_model<C>(
         self,
         db: &C,
     ) -> Result<TryInsertResult<InsertedModel<A>>, Error>
     where
         InsertedModel<A>: IntoActiveModel<A>,
+        A::Entity: PurposeAllowed<Act>,
         C: ConnectionMut,
     {
         self.refusal()?;
@@ -128,7 +131,7 @@ where
 }
 
 // [spec:pgorm:sem:exec.crud.try-insert+4]
-impl<A> TryInsert<A, ManyRows>
+impl<A, Act: ?Sized> TryInsert<A, ManyRows, Act>
 where
     A: ActiveModel,
 {
@@ -157,12 +160,14 @@ where
     /// order the database wrote them.
     // [spec:pgorm:req:query.build.insert.uniform-columns+4]
     // [spec:pgorm:req:exec.crud.exec-vocabulary+2]
+    // [spec:pgorm:req:personal.purpose]
     pub async fn exec_returning_models<C>(
         self,
         db: &C,
     ) -> Result<TryInsertResult<Vec<InsertedModel<A>>>, Error>
     where
         InsertedModel<A>: IntoActiveModel<A>,
+        A::Entity: PurposeAllowed<Act>,
         C: ConnectionMut,
     {
         self.refusal()?;
@@ -177,7 +182,7 @@ where
 }
 
 // [spec:pgorm:req:read-only.writes]    every insert terminal takes a connection that may write
-impl<A, R> Insert<A, R>
+impl<A, R, Act: ?Sized> Insert<A, R, Act>
 where
     A: ActiveModel,
 {
@@ -212,7 +217,7 @@ where
     }
 }
 
-impl<A> Insert<A, OneRow>
+impl<A, Act: ?Sized> Insert<A, OneRow, Act>
 where
     A: ActiveModel,
 {
@@ -230,7 +235,7 @@ where
         C: ConnectionMut,
     {
         self.refusal()?;
-        exec_insert_returning_pks::<A, _>(self.query, db)
+        exec_insert_returning_pks::<A, _>(self.query, &self.purpose, db)
             .await?
             .pop()
             .ok_or(Error::RecordNotInserted)
@@ -243,10 +248,12 @@ where
     // [spec:pgorm:sem:exec.crud.insert-returning+3]
     // [spec:pgorm:req:exec.crud.exec-vocabulary+2]
     // [spec:pgorm:sem:query.build.insert+6]
+    // [spec:pgorm:req:personal.purpose]
     #[doc(alias = "exec_with_returning")]
     pub async fn exec_returning_model<C>(self, db: &C) -> Result<InsertedModel<A>, Error>
     where
         InsertedModel<A>: IntoActiveModel<A>,
+        A::Entity: PurposeAllowed<Act>,
         C: ConnectionMut,
     {
         self.refusal()?;
@@ -257,7 +264,7 @@ where
     }
 }
 
-impl<A> Insert<A, ManyRows>
+impl<A, Act: ?Sized> Insert<A, ManyRows, Act>
 where
     A: ActiveModel,
 {
@@ -282,7 +289,7 @@ where
         if self.has_no_models() {
             return Ok(Vec::new());
         }
-        exec_insert_returning_pks::<A, _>(self.query, db).await
+        exec_insert_returning_pks::<A, _>(self.query, &self.purpose, db).await
     }
 
     /// Execute the insert and return every row written as a model, in the
@@ -295,10 +302,12 @@ where
     // [spec:pgorm:req:exec.crud.exec-vocabulary+2]
     // [spec:pgorm:sem:query.build.insert+6]
     // [spec:pgorm:req:query.build.insert.uniform-columns+4]
+    // [spec:pgorm:req:personal.purpose]
     #[doc(alias = "exec_with_returning")]
     pub async fn exec_returning_models<C>(self, db: &C) -> Result<Vec<InsertedModel<A>>, Error>
     where
         InsertedModel<A>: IntoActiveModel<A>,
+        A::Entity: PurposeAllowed<Act>,
         C: ConnectionMut,
     {
         self.refusal()?;
@@ -317,6 +326,7 @@ where
 // [spec:pgorm:sem:exec.crud.insert+6]
 async fn exec_insert_returning_pks<A, C>(
     mut statement: InsertStatement,
+    purpose: &PurposeCheck,
     db: &C,
 ) -> Result<Vec<InsertedPrimaryKey<A>>, Error>
 where
@@ -330,6 +340,7 @@ where
             .select_as(c.into_column().into_returning_expr())
     })));
     let (stmt, values) = statement.build();
+    purpose.check_sql(&stmt).map_err(Error::Scope)?;
     let values = values.into_iter().map(ValueHolder).collect::<Vec<_>>();
     #[cfg(feature = "turso")]
     let stmt = crate::database::ValueSql::new(&stmt, &values);

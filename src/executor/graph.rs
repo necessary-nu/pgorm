@@ -112,6 +112,7 @@ where
             query: self.query,
             selector: GraphRow::new(),
             refused: self.refused,
+            purpose: self.purpose,
         }
     }
 

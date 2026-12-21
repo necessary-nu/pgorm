@@ -1,3 +1,4 @@
+use crate::personal::{PurposeAllowed, gate::PurposeCheck};
 use crate::{
     Connection, DecodeRow, Entity, FromQueryResult, RunsOn, ScopeError, Select, SelectModel,
     Selector, SelectorRaw, database::Kinded, error::*,
@@ -41,6 +42,9 @@ where
     /// What a table the statement's context does not cover was refused with,
     /// which every page and count fails with.
     pub(crate) refused: Option<ScopeError>,
+    /// Purpose-limitation checks collected from every entity under an activity
+    /// in this statement, run before any page or count is sent.
+    pub(crate) purpose: PurposeCheck,
 }
 
 /// Define a structure containing the numbers of items and pages of a Paginator
@@ -135,11 +139,16 @@ where
     }
 
     // [spec:pgorm:req:scope.refusals+1]
+    // [spec:pgorm:req:personal.purpose]
     fn refusal(&self) -> Result<(), Error> {
-        match &self.refused {
-            Some(refused) => Err(Error::Scope(refused.clone())),
-            None => Ok(()),
+        if let Some(refused) = &self.refused {
+            return Err(Error::Scope(refused.clone()));
         }
+        if !self.purpose.is_empty() {
+            let (stmt, _) = self.query.build();
+            self.purpose.check_sql(&stmt).map_err(Error::Scope)?;
+        }
+        Ok(())
     }
 
     /// Fetch the current page
@@ -341,6 +350,7 @@ where
             db,
             selector: PhantomData,
             refused: self.refused,
+            purpose: self.purpose,
         }
     }
 }
@@ -398,6 +408,7 @@ where
             db,
             selector: PhantomData,
             refused: None,
+            purpose: PurposeCheck::none(),
         })
     }
 
@@ -585,10 +596,10 @@ fn parser_message(error: &pgsql_syntax::Error) -> String {
     }
 }
 
-impl<'db, C, M, E> Paginate<'db, C> for Select<E>
+impl<'db, C, M, E, Act: ?Sized> Paginate<'db, C> for Select<E, Act>
 where
     C: Connection,
-    E: Entity<Model = M>,
+    E: Entity<Model = M> + PurposeAllowed<Act>,
     M: FromQueryResult + Sized + Send + Sync + 'db,
 {
     type Selector = SelectModel<M>;

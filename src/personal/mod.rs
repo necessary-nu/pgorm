@@ -124,11 +124,13 @@ mod column;
 mod comment;
 mod countries;
 mod facts;
+pub(crate) mod gate;
 mod hold;
 #[cfg(feature = "with-json")]
 mod inventory;
 mod link;
 mod probe;
+mod purpose;
 mod recipient;
 #[cfg(feature = "with-json")]
 mod regime;
@@ -146,6 +148,8 @@ pub use category::*;
 pub use classification::*;
 pub(crate) use comment::column_comment;
 pub use facts::*;
+#[doc(hidden)]
+pub use gate::ViaTarget;
 pub use hold::*;
 #[cfg(feature = "with-json")]
 pub use inventory::*;
@@ -153,6 +157,8 @@ pub use link::*;
 pub use probe::SubjectColumn;
 #[doc(hidden)]
 pub use probe::{ClassificationFacts, Clock, ErasureInto, Probe, Probe2, Text, Unprobed};
+#[doc(hidden)]
+pub use purpose::PurposeCheck;
 pub use recipient::*;
 #[cfg(feature = "with-json")]
 pub use regime::*;
@@ -213,6 +219,145 @@ pub trait Recipient: 'static {
     fn def() -> RecipientDef;
 }
 
+/// Marker for a [`ScopeContext`] holding no processing activity.
+// [spec:pgorm:req:personal.gated]
+// [spec:pgorm:req:personal.purpose]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NoActivity;
+
+/// Implemented by every type that stands for a processing activity in a
+/// [`ScopeContext`], and not by [`NoActivity`]: what a gated entity's
+/// `ScopedIn` bound asks of its context's activity.
+// [spec:pgorm:req:personal.gated]
+#[doc(hidden)]
+pub trait HasActivity {}
+
+impl<A: Activity> HasActivity for A {}
+
+/// Type-level flag for whether a gate or set of categories is gated.
+// [spec:pgorm:req:personal.gated]
+#[doc(hidden)]
+pub trait GateFlag {
+    /// Logical OR with `Other`: `Gated` if either is `Gated`.
+    type Or<Other: GateFlag>: GateFlag;
+}
+
+/// Type-level flag: no gate (`gate = none` everywhere and no `#[pgorm(gated)]`).
+// [spec:pgorm:req:personal.gated]
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Ungated;
+
+/// Type-level flag: gated (at least one `opt_out` / `opt_in` activity or `#[pgorm(gated)]`).
+// [spec:pgorm:req:personal.gated]
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Gated;
+
+impl GateFlag for Ungated {
+    type Or<Other: GateFlag> = Other;
+}
+
+impl GateFlag for Gated {
+    type Or<Other: GateFlag> = Gated;
+}
+
+/// Type-level representation of an activity's `gate` key.
+// [spec:pgorm:req:personal.gated]
+#[doc(hidden)]
+pub trait ActivityGate {
+    /// Whether this gate gates statements (`Gated` for `opt_out`/`opt_in`, `Ungated` for `none`).
+    type IsGated: GateFlag;
+}
+
+/// Type-level marker for `gate = none`.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GateNone;
+
+/// Type-level marker for `gate = opt_out`.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GateOptOut;
+
+/// Type-level marker for `gate = opt_in`.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GateOptIn;
+
+impl ActivityGate for GateNone {
+    type IsGated = Ungated;
+}
+
+impl ActivityGate for GateOptOut {
+    type IsGated = Gated;
+}
+
+impl ActivityGate for GateOptIn {
+    type IsGated = Gated;
+}
+
+/// Whether a list of activities `(First, (Second, ()))` includes any gated
+/// activity (`opt_out` or `opt_in`).
+// [spec:pgorm:req:personal.gated]
+#[doc(hidden)]
+pub trait ActivitiesGated {
+    type IsGated: GateFlag;
+}
+
+impl ActivitiesGated for () {
+    type IsGated = Ungated;
+}
+
+impl<A: Activity, Rest: ActivitiesGated> ActivitiesGated for (A, Rest) {
+    type IsGated = <<A::GateType as ActivityGate>::IsGated as GateFlag>::Or<Rest::IsGated>;
+}
+
+/// Whether a list of personal categories `(First, (Second, ()))` reaches any
+/// gated activity (`opt_out` or `opt_in`).
+// [spec:pgorm:req:personal.gated]
+#[doc(hidden)]
+pub trait CategoriesGated {
+    type IsGated: GateFlag;
+}
+
+impl CategoriesGated for () {
+    type IsGated = Ungated;
+}
+
+impl<C: PersonalData, Rest: CategoriesGated> CategoriesGated for (C, Rest)
+where
+    C::Activities: ActivitiesGated,
+{
+    type IsGated = <<C::Activities as ActivitiesGated>::IsGated as GateFlag>::Or<Rest::IsGated>;
+}
+
+/// Implemented for each personal category `Self` and each activity `A` that
+/// serves it (by `#[derive(PersonalData)]`), and for [`NoActivity`] on every
+/// category (a statement under no activity is outside purposes).
+// [spec:pgorm:req:personal.purpose]
+#[doc(hidden)]
+pub trait Serves<A: ?Sized> {}
+
+// [spec:pgorm:req:personal.purpose]
+impl<C: ?Sized> Serves<NoActivity> for C {}
+
+/// Every personal field of `Self` (an entity's whole `Model` / `ActiveModel`)
+/// belongs to a category serving `Act`, or `Act` is [`NoActivity`].
+// [spec:pgorm:req:personal.purpose]
+pub trait PurposeAllowed<Act: ?Sized> {}
+
+/// The column at discriminant `COLUMN` of `Self` is either not personal or
+/// belongs to a category serving `Act`, or `Act` is [`NoActivity`].
+// [spec:pgorm:req:personal.purpose]
+#[doc(hidden)]
+pub trait ColumnPurpose<const COLUMN: usize, Act: ?Sized> {}
+
+/// Every column a [`PartialModel`](crate::PartialModel) selects is either not
+/// personal or belongs to a category serving `Act`, or `Act` is [`NoActivity`].
+// [spec:pgorm:req:personal.purpose]
+pub trait PartialModelPurpose<Act: ?Sized> {}
+
 /// A processing activity: one entry of a record of processing.
 /// `#[derive(Activity)]` on a unit struct implements it, and implements
 /// [`ScopeContext`] for it, a context holding the activity and no scope.
@@ -235,6 +380,11 @@ pub trait Activity: ScopeContext + 'static {
 
     /// What it does with a restricted subject's data.
     const WHEN_RESTRICTED: WhenRestricted;
+
+    /// Type-level gate marker (`GateNone`, `GateOptOut` or `GateOptIn`), read
+    /// by an entity's `ScopedIn` bound (`personal.gated`).
+    #[doc(hidden)]
+    type GateType: ActivityGate;
 
     /// The recipients it discloses the data to, as a list of their types,
     /// `(First, (Second, ()))`, which an inventory's regimes walk
@@ -357,6 +507,13 @@ pub trait EntityPersonal {
     /// their types, `(First, (Second, ()))`, which an inventory's regimes
     /// walk (`personal.regime-checks`).
     type Categories;
+
+    /// Metadata for each `via(E)` target entity referenced by this entity's
+    /// personal fields, used by statement gates at run time.
+    #[doc(hidden)]
+    fn via_targets() -> Vec<ViaTarget> {
+        vec![]
+    }
 }
 
 /// Why declarations of personal or classified data were refused, or a call
@@ -470,6 +627,18 @@ pub enum PersonalError {
         call: &'static str,
         /// The scope held under `Every`.
         scope: &'static str,
+    },
+    /// Restriction (`restrict` or `unrestrict`) called on an inventory not
+    /// declared [`restrictable`](InventoryBuilder::restrictable). Nothing was
+    /// sent.
+    // [spec:pgorm:req:personal.restriction]
+    #[error(
+        "the inventory is not `restrictable()`, so `{call}` is not declared: build the \
+         inventory with `.restrictable()` and gate every personal table"
+    )]
+    NotRestrictable {
+        /// The call refused, `restrict` or `unrestrict`.
+        call: &'static str,
     },
 }
 

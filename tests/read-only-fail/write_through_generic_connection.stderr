@@ -7,15 +7,15 @@ error[E0277]: `C` may only read, so it cannot run this write
   |          required by a bound introduced by this call
   |
   = note: a `DatabaseConnection` or `DatabaseTransaction`, and the metrics wrappers around them, may write; a `ReadOnlyConnection`, a `ReadOnlyTransaction`, a connection's `read_only()`, and code generic over `Connection` may only read
-note: required by a bound in `pgorm::executor::update::<impl UpdateMany<E>>::exec`
+note: required by a bound in `pgorm::executor::update::<impl UpdateMany<E, Act>>::exec`
  --> src/executor/update.rs
   |
-  | impl<E> UpdateMany<E>
+  | impl<E, Act: ?Sized> UpdateMany<E, Act>
 ...
   |     pub async fn exec<C>(self, db: &C) -> Result<u64, Error>
   |     where
   |         C: ConnectionMut,
-  |            ^^^^^^^^^^^^^ required by this bound in `pgorm::executor::update::<impl UpdateMany<E>>::exec`
+  |            ^^^^^^^^^^^^^ required by this bound in `pgorm::executor::update::<impl UpdateMany<E, Act>>::exec`
 help: consider further restricting type parameter `C` with trait `ConnectionMut`
   |
 4 | async fn rename<C: Connection + pgorm::ConnectionMut>(db: &C) -> Result<(), Error> {
@@ -30,15 +30,15 @@ error[E0277]: `C` may only read, so it cannot run this write
   | |_________________^ this writes, which needs a `ConnectionMut`
   |
   = note: a `DatabaseConnection` or `DatabaseTransaction`, and the metrics wrappers around them, may write; a `ReadOnlyConnection`, a `ReadOnlyTransaction`, a connection's `read_only()`, and code generic over `Connection` may only read
-note: required by a bound in `pgorm::executor::update::<impl UpdateMany<E>>::exec`
+note: required by a bound in `pgorm::executor::update::<impl UpdateMany<E, Act>>::exec`
  --> src/executor/update.rs
   |
-  | impl<E> UpdateMany<E>
+  | impl<E, Act: ?Sized> UpdateMany<E, Act>
 ...
   |     pub async fn exec<C>(self, db: &C) -> Result<u64, Error>
   |     where
   |         C: ConnectionMut,
-  |            ^^^^^^^^^^^^^ required by this bound in `pgorm::executor::update::<impl UpdateMany<E>>::exec`
+  |            ^^^^^^^^^^^^^ required by this bound in `pgorm::executor::update::<impl UpdateMany<E, Act>>::exec`
 help: consider further restricting type parameter `C` with trait `ConnectionMut`
   |
 4 | async fn rename<C: Connection + pgorm::ConnectionMut>(db: &C) -> Result<(), Error> {
@@ -51,15 +51,15 @@ error[E0277]: `C` may only read, so it cannot run this write
   |          ^^^^^ this writes, which needs a `ConnectionMut`
   |
   = note: a `DatabaseConnection` or `DatabaseTransaction`, and the metrics wrappers around them, may write; a `ReadOnlyConnection`, a `ReadOnlyTransaction`, a connection's `read_only()`, and code generic over `Connection` may only read
-note: required by a bound in `pgorm::executor::update::<impl UpdateMany<E>>::exec`
+note: required by a bound in `pgorm::executor::update::<impl UpdateMany<E, Act>>::exec`
  --> src/executor/update.rs
   |
-  | impl<E> UpdateMany<E>
+  | impl<E, Act: ?Sized> UpdateMany<E, Act>
 ...
   |     pub async fn exec<C>(self, db: &C) -> Result<u64, Error>
   |     where
   |         C: ConnectionMut,
-  |            ^^^^^^^^^^^^^ required by this bound in `pgorm::executor::update::<impl UpdateMany<E>>::exec`
+  |            ^^^^^^^^^^^^^ required by this bound in `pgorm::executor::update::<impl UpdateMany<E, Act>>::exec`
 help: consider further restricting type parameter `C` with trait `ConnectionMut`
   |
 4 | async fn rename<C: Connection + pgorm::ConnectionMut>(db: &C) -> Result<(), Error> {

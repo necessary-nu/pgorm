@@ -1,0 +1,449 @@
+error: this context already holds an activity; a context holds at most one `#[pgorm(activity)]` field
+   --> tests/personal-fail/gates.rs:120:5
+    |
+120 |     #[pgorm(activity)]
+    |     ^
+
+error[E0277]: `NotAnActivity` is not a processing activity
+   --> tests/personal-fail/gates.rs:129:10
+    |
+129 |     act: NotAnActivity,
+    |          ^^^^^^^^^^^^^ unsatisfied trait bound
+    |
+help: the trait `pgorm::personal::Activity` is not implemented for `NotAnActivity`
+   --> tests/personal-fail/gates.rs:124:1
+    |
+124 | struct NotAnActivity;
+    | ^^^^^^^^^^^^^^^^^^^^
+    = note: an activity is a unit struct deriving `Activity`, naming its `purposes`, `gate` and `automated_decisions`
+    = help: the following other types implement trait `pgorm::personal::Activity`:
+              Analytics
+              Messaging
+              Newsletter
+              Ops
+              Orders
+              Profiling
+
+error[E0277]: the trait bound `NotAnActivity: pgorm::ScopeContext` is not satisfied
+   --> tests/personal-fail/gates.rs:129:10
+    |
+129 |     act: NotAnActivity,
+    |          ^^^^^^^^^^^^^ unsatisfied trait bound
+    |
+help: the trait `pgorm::Scope` is not implemented for `NotAnActivity`
+   --> tests/personal-fail/gates.rs:124:1
+    |
+124 | struct NotAnActivity;
+    | ^^^^^^^^^^^^^^^^^^^^
+help: the following other types implement trait `pgorm::Scope`
+   --> crates/pgorm-guide-support/src/privacy.rs
+    |
+    |     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, ValueType, Scope)]
+    |                                                                  ^^^^^ `pgorm_guide_support::privacy::declared::BakeryId`
+    |
+   ::: crates/pgorm-guide-support/src/notes.rs
+    |
+    | #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, ValueType, Scope)]
+    |                                                              ^^^^^ `pgorm_guide_support::notes::CompanyId`
+...
+    | #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, ValueType, Scope)]
+    |                                                              ^^^^^ `UserId`
+    = note: required for `NotAnActivity` to implement `pgorm::ScopeContext`
+note: required by a bound in `pgorm::personal::Activity::def`
+   --> src/personal/mod.rs
+    |
+    | pub trait Activity: ScopeContext + 'static {
+    |                     ^^^^^^^^^^^^ required by this bound in `Activity::def`
+...
+    |     fn def() -> ActivityDef;
+    = note: this error originates in the derive macro `Scope` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `pgorm_guide_support::privacy::customer::Entity` holds data whose processing a subject's choice gates, so a statement on it names the activity it runs for, which `NoContext` does not
+   --> tests/personal-fail/gates.rs:134:13
+    |
+134 |     let _ = customer::Entity::find();
+    |             ^^^^^^^^^^^^^^^^ `pgorm_guide_support::privacy::customer::Entity` needs a context holding an activity
+    |
+    = help: the trait `CustomerGated<pgorm_guide_support::privacy::customer::Entity, pgorm::personal::Gated>` is not implemented for `NoContext`
+    = note: a statement on `pgorm_guide_support::privacy::customer::Entity` starts from a `_for` form, given an activity or a `ScopeContext` with a `#[pgorm(activity)]` field: `pgorm_guide_support::privacy::customer::Entity::find_for(&Activity)`
+help: the trait `ScopedIn<Cx>` is conditionally implemented for `pgorm_guide_support::privacy::customer::Entity`
+   --> crates/pgorm-guide-support/src/privacy.rs
+    |
+    |     #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    |                                           ^^^^^^ unsatisfied requirement introduced here: `NoContext: CustomerGated<pgorm_guide_support::privacy::customer::Entity, <<pgorm_guide_support::privacy::customer::Entity as EntityPersonal>::Categories as pgorm::personal::CategoriesGated>::IsGated>`
+    = note: required for `pgorm_guide_support::privacy::customer::Entity` to implement `ScopedIn<NoContext>`
+note: required by a bound in `pgorm::Entity::find`
+   --> src/entity/base_entity.rs
+    |
+    | pub trait Entity:
+...
+    |     fn find() -> Select<Self>
+    |     where
+    |         Self: ScopedIn<NoContext>,
+    |               ^^^^^^^^^^^^^^^^^^^ required by this bound in `Entity::find`
+    = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `pgorm_guide_support::privacy::customer::Entity` holds data whose processing a subject's choice gates, so a statement on it names the activity it runs for, which `NoContext` does not
+   --> tests/personal-fail/gates.rs:135:13
+    |
+135 |     let _ = customer::Entity::find_by_id(CustomerId(1));
+    |             ^^^^^^^^^^^^^^^^ `pgorm_guide_support::privacy::customer::Entity` needs a context holding an activity
+    |
+    = help: the trait `CustomerGated<pgorm_guide_support::privacy::customer::Entity, pgorm::personal::Gated>` is not implemented for `NoContext`
+    = note: a statement on `pgorm_guide_support::privacy::customer::Entity` starts from a `_for` form, given an activity or a `ScopeContext` with a `#[pgorm(activity)]` field: `pgorm_guide_support::privacy::customer::Entity::find_for(&Activity)`
+help: the trait `ScopedIn<Cx>` is conditionally implemented for `pgorm_guide_support::privacy::customer::Entity`
+   --> crates/pgorm-guide-support/src/privacy.rs
+    |
+    |     #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    |                                           ^^^^^^ unsatisfied requirement introduced here: `NoContext: CustomerGated<pgorm_guide_support::privacy::customer::Entity, <<pgorm_guide_support::privacy::customer::Entity as EntityPersonal>::Categories as pgorm::personal::CategoriesGated>::IsGated>`
+    = note: required for `pgorm_guide_support::privacy::customer::Entity` to implement `ScopedIn<NoContext>`
+note: required by a bound in `pgorm::Entity::find_by_id`
+   --> src/entity/base_entity.rs
+    |
+    | pub trait Entity:
+...
+    |     fn find_by_id<T>(values: T) -> Select<Self>
+...
+    |         Self: ScopedIn<NoContext>,
+    |               ^^^^^^^^^^^^^^^^^^^ required by this bound in `Entity::find_by_id`
+    = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `pgorm_guide_support::privacy::customer::Entity` holds data whose processing a subject's choice gates, so a statement on it names the activity it runs for, which `NoContext` does not
+   --> tests/personal-fail/gates.rs:136:13
+    |
+136 |     let _ = customer::Entity::graph();
+    |             ^^^^^^^^^^^^^^^^ `pgorm_guide_support::privacy::customer::Entity` needs a context holding an activity
+    |
+    = help: the trait `CustomerGated<pgorm_guide_support::privacy::customer::Entity, pgorm::personal::Gated>` is not implemented for `NoContext`
+    = note: a statement on `pgorm_guide_support::privacy::customer::Entity` starts from a `_for` form, given an activity or a `ScopeContext` with a `#[pgorm(activity)]` field: `pgorm_guide_support::privacy::customer::Entity::find_for(&Activity)`
+help: the trait `ScopedIn<Cx>` is conditionally implemented for `pgorm_guide_support::privacy::customer::Entity`
+   --> crates/pgorm-guide-support/src/privacy.rs
+    |
+    |     #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    |                                           ^^^^^^ unsatisfied requirement introduced here: `NoContext: CustomerGated<pgorm_guide_support::privacy::customer::Entity, <<pgorm_guide_support::privacy::customer::Entity as EntityPersonal>::Categories as pgorm::personal::CategoriesGated>::IsGated>`
+    = note: required for `pgorm_guide_support::privacy::customer::Entity` to implement `ScopedIn<NoContext>`
+note: required by a bound in `graph`
+   --> src/entity/base_entity.rs
+    |
+    | pub trait Entity:
+...
+    |     fn graph() -> SelectGraph<Self>
+    |     where
+    |         Self: ScopedIn<NoContext>,
+    |               ^^^^^^^^^^^^^^^^^^^ required by this bound in `Entity::graph`
+    = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `pgorm_guide_support::privacy::customer::Entity` holds data whose processing a subject's choice gates, so a statement on it names the activity it runs for, which `NoContext` does not
+   --> tests/personal-fail/gates.rs:137:13
+    |
+137 |     let _ = Insert::one(am.clone());
+    |             ^^^^^^^^^^^^^^^^^^^^^^^ `pgorm_guide_support::privacy::customer::Entity` needs a context holding an activity
+    |
+    = help: the trait `CustomerGated<pgorm_guide_support::privacy::customer::Entity, pgorm::personal::Gated>` is not implemented for `NoContext`
+    = note: a statement on `pgorm_guide_support::privacy::customer::Entity` starts from a `_for` form, given an activity or a `ScopeContext` with a `#[pgorm(activity)]` field: `pgorm_guide_support::privacy::customer::Entity::find_for(&Activity)`
+help: the trait `ScopedIn<Cx>` is conditionally implemented for `pgorm_guide_support::privacy::customer::Entity`
+   --> crates/pgorm-guide-support/src/privacy.rs
+    |
+    |     #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    |                                           ^^^^^^ unsatisfied requirement introduced here: `NoContext: CustomerGated<pgorm_guide_support::privacy::customer::Entity, <<pgorm_guide_support::privacy::customer::Entity as EntityPersonal>::Categories as pgorm::personal::CategoriesGated>::IsGated>`
+    = note: required for `pgorm_guide_support::privacy::customer::Entity` to implement `ScopedIn<NoContext>`
+note: required by a bound in `pgorm::Insert::<A, OneRow>::one`
+   --> src/query/insert.rs
+    |
+    | impl<A> Insert<A, OneRow>
+...
+    |     pub fn one<M>(m: M) -> Self
+...
+    |         A::Entity: ScopedIn<NoContext>,
+    |                    ^^^^^^^^^^^^^^^^^^^ required by this bound in `Insert::<A, OneRow>::one`
+    = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `pgorm_guide_support::privacy::customer::Entity` holds data whose processing a subject's choice gates, so a statement on it names the activity it runs for, which `NoContext` does not
+   --> tests/personal-fail/gates.rs:138:13
+    |
+138 |     let _ = Update::one(am.clone());
+    |             ^^^^^^^^^^^^^^^^^^^^^^^ `pgorm_guide_support::privacy::customer::Entity` needs a context holding an activity
+    |
+    = help: the trait `CustomerGated<pgorm_guide_support::privacy::customer::Entity, pgorm::personal::Gated>` is not implemented for `NoContext`
+    = note: a statement on `pgorm_guide_support::privacy::customer::Entity` starts from a `_for` form, given an activity or a `ScopeContext` with a `#[pgorm(activity)]` field: `pgorm_guide_support::privacy::customer::Entity::find_for(&Activity)`
+help: the trait `ScopedIn<Cx>` is conditionally implemented for `pgorm_guide_support::privacy::customer::Entity`
+   --> crates/pgorm-guide-support/src/privacy.rs
+    |
+    |     #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    |                                           ^^^^^^ unsatisfied requirement introduced here: `NoContext: CustomerGated<pgorm_guide_support::privacy::customer::Entity, <<pgorm_guide_support::privacy::customer::Entity as EntityPersonal>::Categories as pgorm::personal::CategoriesGated>::IsGated>`
+    = note: required for `pgorm_guide_support::privacy::customer::Entity` to implement `ScopedIn<NoContext>`
+note: required by a bound in `pgorm::Update::one`
+   --> src/query/update.rs
+    |
+    | impl Update {
+...
+    |     pub fn one<E, A>(model: A) -> Result<UpdateOne<A>, Error>
+    |     where
+    |         E: Entity + ScopedIn<NoContext>,
+    |                     ^^^^^^^^^^^^^^^^^^^ required by this bound in `Update::one`
+    = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `pgorm_guide_support::privacy::customer::Entity` holds data whose processing a subject's choice gates, so a statement on it names the activity it runs for, which `NoContext` does not
+   --> tests/personal-fail/gates.rs:139:26
+    |
+139 |     let _ = Update::many(customer::Entity);
+    |                          ^^^^^^^^^^^^^^^^ `pgorm_guide_support::privacy::customer::Entity` needs a context holding an activity
+    |
+    = help: the trait `CustomerGated<pgorm_guide_support::privacy::customer::Entity, pgorm::personal::Gated>` is not implemented for `NoContext`
+    = note: a statement on `pgorm_guide_support::privacy::customer::Entity` starts from a `_for` form, given an activity or a `ScopeContext` with a `#[pgorm(activity)]` field: `pgorm_guide_support::privacy::customer::Entity::find_for(&Activity)`
+help: the trait `ScopedIn<Cx>` is conditionally implemented for `pgorm_guide_support::privacy::customer::Entity`
+   --> crates/pgorm-guide-support/src/privacy.rs
+    |
+    |     #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    |                                           ^^^^^^ unsatisfied requirement introduced here: `NoContext: CustomerGated<pgorm_guide_support::privacy::customer::Entity, <<pgorm_guide_support::privacy::customer::Entity as EntityPersonal>::Categories as pgorm::personal::CategoriesGated>::IsGated>`
+    = note: required for `pgorm_guide_support::privacy::customer::Entity` to implement `ScopedIn<NoContext>`
+note: required by a bound in `pgorm::Update::many`
+   --> src/query/update.rs
+    |
+    | impl Update {
+...
+    |     pub fn many<E>(entity: E) -> UpdateMany<E>
+    |     where
+    |         E: Entity + ScopedIn<NoContext>,
+    |                     ^^^^^^^^^^^^^^^^^^^ required by this bound in `Update::many`
+    = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `pgorm_guide_support::privacy::customer::Entity` holds data whose processing a subject's choice gates, so a statement on it names the activity it runs for, which `NoContext` does not
+   --> tests/personal-fail/gates.rs:140:13
+    |
+140 |     let _ = Delete::one(am);
+    |             ^^^^^^^^^^^^^^^ `pgorm_guide_support::privacy::customer::Entity` needs a context holding an activity
+    |
+    = help: the trait `CustomerGated<pgorm_guide_support::privacy::customer::Entity, pgorm::personal::Gated>` is not implemented for `NoContext`
+    = note: a statement on `pgorm_guide_support::privacy::customer::Entity` starts from a `_for` form, given an activity or a `ScopeContext` with a `#[pgorm(activity)]` field: `pgorm_guide_support::privacy::customer::Entity::find_for(&Activity)`
+help: the trait `ScopedIn<Cx>` is conditionally implemented for `pgorm_guide_support::privacy::customer::Entity`
+   --> crates/pgorm-guide-support/src/privacy.rs
+    |
+    |     #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    |                                           ^^^^^^ unsatisfied requirement introduced here: `NoContext: CustomerGated<pgorm_guide_support::privacy::customer::Entity, <<pgorm_guide_support::privacy::customer::Entity as EntityPersonal>::Categories as pgorm::personal::CategoriesGated>::IsGated>`
+    = note: required for `pgorm_guide_support::privacy::customer::Entity` to implement `ScopedIn<NoContext>`
+note: required by a bound in `pgorm::Delete::one`
+   --> src/query/delete.rs
+    |
+    | impl Delete {
+...
+    |     pub fn one<E, A, M>(model: M) -> Result<DeleteOne<A>, Error>
+    |     where
+    |         E: Entity + ScopedIn<NoContext>,
+    |                     ^^^^^^^^^^^^^^^^^^^ required by this bound in `Delete::one`
+    = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `pgorm_guide_support::privacy::customer::Entity` holds data whose processing a subject's choice gates, so a statement on it names the activity it runs for, which `NoContext` does not
+   --> tests/personal-fail/gates.rs:141:26
+    |
+141 |     let _ = Delete::many(customer::Entity);
+    |                          ^^^^^^^^^^^^^^^^ `pgorm_guide_support::privacy::customer::Entity` needs a context holding an activity
+    |
+    = help: the trait `CustomerGated<pgorm_guide_support::privacy::customer::Entity, pgorm::personal::Gated>` is not implemented for `NoContext`
+    = note: a statement on `pgorm_guide_support::privacy::customer::Entity` starts from a `_for` form, given an activity or a `ScopeContext` with a `#[pgorm(activity)]` field: `pgorm_guide_support::privacy::customer::Entity::find_for(&Activity)`
+help: the trait `ScopedIn<Cx>` is conditionally implemented for `pgorm_guide_support::privacy::customer::Entity`
+   --> crates/pgorm-guide-support/src/privacy.rs
+    |
+    |     #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    |                                           ^^^^^^ unsatisfied requirement introduced here: `NoContext: CustomerGated<pgorm_guide_support::privacy::customer::Entity, <<pgorm_guide_support::privacy::customer::Entity as EntityPersonal>::Categories as pgorm::personal::CategoriesGated>::IsGated>`
+    = note: required for `pgorm_guide_support::privacy::customer::Entity` to implement `ScopedIn<NoContext>`
+note: required by a bound in `pgorm::Delete::many`
+   --> src/query/delete.rs
+    |
+    | impl Delete {
+...
+    |     pub fn many<E>(entity: E) -> DeleteMany<E>
+    |     where
+    |         E: Entity + ScopedIn<NoContext>,
+    |                     ^^^^^^^^^^^^^^^^^^^ required by this bound in `Delete::many`
+    = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `pgorm_guide_support::privacy::customer::Entity` holds data whose processing a subject's choice gates, so a statement on it names the activity it runs for, which `NoContext` does not
+   --> tests/personal-fail/gates.rs:142:28
+    |
+142 |     let _ = Pipeline::from(customer::Entity);
+    |                            ^^^^^^^^^^^^^^^^ `pgorm_guide_support::privacy::customer::Entity` needs a context holding an activity
+    |
+    = help: the trait `CustomerGated<pgorm_guide_support::privacy::customer::Entity, pgorm::personal::Gated>` is not implemented for `NoContext`
+    = note: a statement on `pgorm_guide_support::privacy::customer::Entity` starts from a `_for` form, given an activity or a `ScopeContext` with a `#[pgorm(activity)]` field: `pgorm_guide_support::privacy::customer::Entity::find_for(&Activity)`
+    = help: the following other types implement trait `IntoSource`:
+              AliasName
+              Pipeline
+              pgorm::Name
+              pgorm::pipeline::Named<R>
+              pgorm::pipeline::Source
+    = note: required for `pgorm_guide_support::privacy::customer::Entity` to implement `ScopedIn<NoContext>`
+    = note: required for `pgorm_guide_support::privacy::customer::Entity` to implement `IntoSource`
+note: required by a bound in `Pipeline::from`
+   --> src/pipeline/builder.rs
+    |
+    | impl Pipeline {
+...
+    |     pub fn from(source: impl IntoSource) -> Self {
+    |                              ^^^^^^^^^^ required by this bound in `Pipeline::from`
+
+error[E0277]: `pgorm_guide_support::privacy::customer::Entity` holds data whose processing a subject's choice gates, so a statement on it names the activity it runs for, which `pgorm_guide_support::privacy::declared::BakeryId` does not
+   --> tests/personal-fail/gates.rs:144:13
+    |
+144 |     let _ = customer::Entity::find_for(bakery);
+    |             ^^^^^^^^^^^^^^^^ `pgorm_guide_support::privacy::customer::Entity` needs a context holding an activity
+    |
+    = help: the trait `CustomerGated<pgorm_guide_support::privacy::customer::Entity, pgorm::personal::Gated>` is not implemented for `pgorm_guide_support::privacy::declared::BakeryId`
+    = note: a statement on `pgorm_guide_support::privacy::customer::Entity` starts from a `_for` form, given an activity or a `ScopeContext` with a `#[pgorm(activity)]` field: `pgorm_guide_support::privacy::customer::Entity::find_for(&Activity)`
+help: the trait `ScopedIn<Cx>` is conditionally implemented for `pgorm_guide_support::privacy::customer::Entity`
+   --> crates/pgorm-guide-support/src/privacy.rs
+    |
+    |     #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    |                                           ^^^^^^ unsatisfied requirement introduced here: `pgorm_guide_support::privacy::declared::BakeryId: CustomerGated<pgorm_guide_support::privacy::customer::Entity, <<pgorm_guide_support::privacy::customer::Entity as EntityPersonal>::Categories as pgorm::personal::CategoriesGated>::IsGated>`
+    = note: required for `pgorm_guide_support::privacy::customer::Entity` to implement `ScopedIn<pgorm_guide_support::privacy::declared::BakeryId>`
+note: required by a bound in `pgorm::Entity::find_for`
+   --> src/entity/base_entity.rs
+    |
+    | pub trait Entity:
+...
+    |     fn find_for<Cx>(cx: &Cx) -> Select<Self, Cx::Activity>
+...
+    |         Self: ScopedIn<Cx>,
+    |               ^^^^^^^^^^^^ required by this bound in `Entity::find_for`
+    = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `pgorm_guide_support::privacy::customer::Entity` holds data whose processing a subject's choice gates, so a statement on it names the activity it runs for, which `pgorm::tests_cfg::scoped::Member` does not
+   --> tests/personal-fail/gates.rs:145:13
+    |
+145 |     let _ = customer::Entity::find_for(member);
+    |             ^^^^^^^^^^^^^^^^ `pgorm_guide_support::privacy::customer::Entity` needs a context holding an activity
+    |
+    = help: the trait `CustomerGated<pgorm_guide_support::privacy::customer::Entity, pgorm::personal::Gated>` is not implemented for `pgorm::tests_cfg::scoped::Member`
+    = note: a statement on `pgorm_guide_support::privacy::customer::Entity` starts from a `_for` form, given an activity or a `ScopeContext` with a `#[pgorm(activity)]` field: `pgorm_guide_support::privacy::customer::Entity::find_for(&Activity)`
+help: the trait `ScopedIn<Cx>` is conditionally implemented for `pgorm_guide_support::privacy::customer::Entity`
+   --> crates/pgorm-guide-support/src/privacy.rs
+    |
+    |     #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    |                                           ^^^^^^ unsatisfied requirement introduced here: `pgorm::tests_cfg::scoped::Member: CustomerGated<pgorm_guide_support::privacy::customer::Entity, <<pgorm_guide_support::privacy::customer::Entity as EntityPersonal>::Categories as pgorm::personal::CategoriesGated>::IsGated>`
+    = note: required for `pgorm_guide_support::privacy::customer::Entity` to implement `ScopedIn<pgorm::tests_cfg::scoped::Member>`
+note: required by a bound in `pgorm::Entity::find_for`
+   --> src/entity/base_entity.rs
+    |
+    | pub trait Entity:
+...
+    |     fn find_for<Cx>(cx: &Cx) -> Select<Self, Cx::Activity>
+...
+    |         Self: ScopedIn<Cx>,
+    |               ^^^^^^^^^^^^ required by this bound in `Entity::find_for`
+    = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `analytics_row::Entity` holds data whose processing a subject's choice gates, so a statement on it names the activity it runs for, which `NoContext` does not
+   --> tests/personal-fail/gates.rs:148:13
+    |
+148 |     let _ = analytics_row::Entity::find();
+    |             ^^^^^^^^^^^^^^^^^^^^^ `analytics_row::Entity` needs a context holding an activity
+    |
+    = help: the trait `AnalyticsRowGated<analytics_row::Entity, pgorm::personal::Gated>` is not implemented for `NoContext`
+    = note: a statement on `analytics_row::Entity` starts from a `_for` form, given an activity or a `ScopeContext` with a `#[pgorm(activity)]` field: `analytics_row::Entity::find_for(&Activity)`
+help: the trait `ScopedIn<Cx>` is conditionally implemented for `analytics_row::Entity`
+   --> tests/personal-fail/gates.rs:68:43
+    |
+ 68 |     #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    |                                           ^^^^^^ unsatisfied requirement introduced here: `NoContext: AnalyticsRowGated<analytics_row::Entity, <<analytics_row::Entity as EntityPersonal>::Categories as pgorm::personal::CategoriesGated>::IsGated>`
+note: required for `analytics_row::Entity` to implement `ScopedIn<NoContext>`
+   --> tests/personal-fail/gates.rs:68:43
+    |
+ 68 |     #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    |                                           ^^^^^^ type parameter would need to implement `ScopedIn<NoContext>`
+note: required by a bound in `pgorm::Entity::find`
+   --> src/entity/base_entity.rs
+    |
+    | pub trait Entity:
+...
+    |     fn find() -> Select<Self>
+    |     where
+    |         Self: ScopedIn<NoContext>,
+    |               ^^^^^^^^^^^^^^^^^^^ required by this bound in `Entity::find`
+    = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `derived_row::Entity` holds data whose processing a subject's choice gates, so a statement on it names the activity it runs for, which `NoContext` does not
+   --> tests/personal-fail/gates.rs:150:13
+    |
+150 |     let _ = derived_row::Entity::find();
+    |             ^^^^^^^^^^^^^^^^^^^ `derived_row::Entity` needs a context holding an activity
+    |
+    = help: the trait `DerivedRowGated<derived_row::Entity, pgorm::personal::Gated>` is not implemented for `NoContext`
+    = note: a statement on `derived_row::Entity` starts from a `_for` form, given an activity or a `ScopeContext` with a `#[pgorm(activity)]` field: `derived_row::Entity::find_for(&Activity)`
+help: the trait `ScopedIn<Cx>` is conditionally implemented for `derived_row::Entity`
+   --> tests/personal-fail/gates.rs:85:43
+    |
+ 85 |     #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    |                                           ^^^^^^ unsatisfied requirement introduced here: `NoContext: DerivedRowGated<derived_row::Entity, <<derived_row::Entity as EntityPersonal>::Categories as pgorm::personal::CategoriesGated>::IsGated>`
+note: required for `derived_row::Entity` to implement `ScopedIn<NoContext>`
+   --> tests/personal-fail/gates.rs:85:43
+    |
+ 85 |     #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    |                                           ^^^^^^ type parameter would need to implement `ScopedIn<NoContext>`
+note: required by a bound in `pgorm::Entity::find`
+   --> src/entity/base_entity.rs
+    |
+    | pub trait Entity:
+...
+    |     fn find() -> Select<Self>
+    |     where
+    |         Self: ScopedIn<NoContext>,
+    |               ^^^^^^^^^^^^^^^^^^^ required by this bound in `Entity::find`
+    = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `explicit_gated::Entity` holds data whose processing a subject's choice gates, so a statement on it names the activity it runs for, which `NoContext` does not
+   --> tests/personal-fail/gates.rs:152:13
+    |
+152 |     let _ = explicit_gated::Entity::find();
+    |             ^^^^^^^^^^^^^^^^^^^^^^ `explicit_gated::Entity` needs a context holding an activity
+    |
+    = help: the trait `ExplicitGatedGated<explicit_gated::Entity, pgorm::personal::Gated>` is not implemented for `NoContext`
+    = note: a statement on `explicit_gated::Entity` starts from a `_for` form, given an activity or a `ScopeContext` with a `#[pgorm(activity)]` field: `explicit_gated::Entity::find_for(&Activity)`
+help: the trait `ScopedIn<Cx>` is conditionally implemented for `explicit_gated::Entity`
+   --> tests/personal-fail/gates.rs:102:43
+    |
+102 |     #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    |                                           ^^^^^^ unsatisfied requirement introduced here: `NoContext: ExplicitGatedGated<explicit_gated::Entity, pgorm::personal::Gated>`
+note: required for `explicit_gated::Entity` to implement `ScopedIn<NoContext>`
+   --> tests/personal-fail/gates.rs:102:43
+    |
+102 |     #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    |                                           ^^^^^^ type parameter would need to implement `ScopedIn<NoContext>`
+note: required by a bound in `pgorm::Entity::find`
+   --> src/entity/base_entity.rs
+    |
+    | pub trait Entity:
+...
+    |     fn find() -> Select<Self>
+    |     where
+    |         Self: ScopedIn<NoContext>,
+    |               ^^^^^^^^^^^^^^^^^^^ required by this bound in `Entity::find`
+    = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `explicit_gated::Entity` holds data whose processing a subject's choice gates, so a statement on it names the activity it runs for, which `pgorm_guide_support::privacy::declared::BakeryId` does not
+   --> tests/personal-fail/gates.rs:153:13
+    |
+153 |     let _ = explicit_gated::Entity::find_for(bakery);
+    |             ^^^^^^^^^^^^^^^^^^^^^^ `explicit_gated::Entity` needs a context holding an activity
+    |
+    = help: the trait `ExplicitGatedGated<explicit_gated::Entity, pgorm::personal::Gated>` is not implemented for `pgorm_guide_support::privacy::declared::BakeryId`
+    = note: a statement on `explicit_gated::Entity` starts from a `_for` form, given an activity or a `ScopeContext` with a `#[pgorm(activity)]` field: `explicit_gated::Entity::find_for(&Activity)`
+help: the trait `ScopedIn<Cx>` is conditionally implemented for `explicit_gated::Entity`
+   --> tests/personal-fail/gates.rs:102:43
+    |
+102 |     #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    |                                           ^^^^^^ unsatisfied requirement introduced here: `pgorm_guide_support::privacy::declared::BakeryId: ExplicitGatedGated<explicit_gated::Entity, pgorm::personal::Gated>`
+note: required for `explicit_gated::Entity` to implement `ScopedIn<pgorm_guide_support::privacy::declared::BakeryId>`
+   --> tests/personal-fail/gates.rs:102:43
+    |
+102 |     #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    |                                           ^^^^^^ type parameter would need to implement `ScopedIn<pgorm_guide_support::privacy::declared::BakeryId>`
+note: required by a bound in `pgorm::Entity::find_for`
+   --> src/entity/base_entity.rs
+    |
+    | pub trait Entity:
+...
+    |     fn find_for<Cx>(cx: &Cx) -> Select<Self, Cx::Activity>
+...
+    |         Self: ScopedIn<Cx>,
+    |               ^^^^^^^^^^^^ required by this bound in `Entity::find_for`
+    = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)

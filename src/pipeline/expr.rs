@@ -26,7 +26,7 @@ use super::funcs::CastType;
 // [spec:pgorm:req:pipeline.params+5]
 #[derive(Debug, Clone)]
 pub struct Expr<'brand> {
-    pub(super) node: PlExpr,
+    pub(crate) node: PlExpr,
     /// The type this column is cast to as a comparison's operand: the enum an
     /// entity column whose domain is over one compares as, or the type
     /// [`compares_as`](ExprOps::compares_as) names. Only the column itself

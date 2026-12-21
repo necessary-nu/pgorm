@@ -2,6 +2,7 @@ use super::QueryResult;
 use super::graph::GraphRow;
 use super::select::{ensure_select_list, refuse_tie_limit};
 use crate::entity::{compared_enum, compared_value};
+use crate::personal::{PurposeAllowed, gate::PurposeCheck};
 use crate::query::graph::{Tiebreak, Tiebreaks, qualified_pk_tiebreaks};
 use crate::{
     Column, Connection, DecodeRow, Entity, Error, FromQueryResult, IntoBoundary, IntoKey, Key,
@@ -138,6 +139,9 @@ pub struct Cursor<S, K = ValueTuple> {
     /// What a table the statement's context does not cover was refused with,
     /// held until the cursor would run.
     refused: Option<ScopeError>,
+    /// Purpose-limitation checks collected from every entity under an activity
+    /// in this statement, run before the SQL is sent.
+    purpose: PurposeCheck,
     phantom: PhantomData<(S, K)>,
 }
 
@@ -145,6 +149,12 @@ impl<S, K> Cursor<S, K> {
     /// The cursor holding `refused` until it would run.
     pub(crate) fn holding(mut self, refused: Option<ScopeError>) -> Self {
         self.refused = refused;
+        self
+    }
+
+    /// Carry the statement's purpose-limitation checks into this cursor.
+    pub(crate) fn with_purpose(mut self, purpose: PurposeCheck) -> Self {
+        self.purpose = purpose;
         self
     }
 
@@ -164,6 +174,7 @@ impl<S, K> Cursor<S, K> {
             sort_asc: true,
             is_result_reversed: false,
             refused: None,
+            purpose: PurposeCheck::none(),
             phantom: PhantomData,
             secondary_order_by: Default::default(),
         }
@@ -406,6 +417,7 @@ impl<S, K> Cursor<S, K> {
     // [spec:pgorm:sem:exec.cursor.order+4]
     // [spec:pgorm:req:exec.tie-limit+2]
     // [spec:pgorm:req:scope.refusals+1]
+    // [spec:pgorm:req:personal.purpose]
     fn compose(&mut self) -> Result<SelectStatement, Error> {
         if let Some(refused) = &self.refused {
             return Err(Error::Scope(refused.clone()));
@@ -416,6 +428,10 @@ impl<S, K> Cursor<S, K> {
         self.apply_order_by(&mut query);
         self.apply_filters(&mut query)?;
         ensure_select_list(&query)?;
+        if !self.purpose.is_empty() {
+            let (stmt, _) = query.build();
+            self.purpose.check_sql(&stmt).map_err(Error::Scope)?;
+        }
         Ok(query)
     }
 
@@ -455,6 +471,7 @@ impl<S, K> Cursor<S, K> {
             sort_asc: self.sort_asc,
             is_result_reversed: self.is_result_reversed,
             refused: self.refused,
+            purpose: self.purpose,
             phantom: PhantomData,
             secondary_order_by: self.secondary_order_by,
         }
@@ -594,6 +611,10 @@ impl<S, K> QuerySelect for Cursor<S, K> {
     fn refuse(&mut self, refusal: ScopeError) {
         self.refused.get_or_insert(refusal);
     }
+
+    fn purpose_mut(&mut self) -> Option<&mut PurposeCheck> {
+        Some(&mut self.purpose)
+    }
 }
 
 impl<S, K> QueryOrder for Cursor<S, K> {
@@ -611,7 +632,7 @@ pub trait CursorSource {
     type Selector: DecodeRow + Send + Sync;
 }
 
-impl<E, M> CursorSource for Select<E>
+impl<E, M, Act: ?Sized> CursorSource for Select<E, Act>
 where
     E: Entity<Model = M>,
     M: FromQueryResult + Sized + Send + Sync,
@@ -619,7 +640,7 @@ where
     type Selector = SelectModel<M>;
 }
 
-impl<E, M> Select<E>
+impl<E, M, Act: ?Sized> Select<E, Act>
 where
     E: Entity<Model = M>,
     M: FromQueryResult + Sized + Send + Sync,
@@ -654,13 +675,16 @@ where
     /// cake::Entity::find().cursor_by(cake::Column::Id).after((1, "cheese"));
     /// ```
     // [spec:pgorm:sem:exec.cursor.keyset+8/test]
+    // [spec:pgorm:req:personal.purpose]
     pub fn cursor_by<C>(self, order_columns: C) -> Cursor<SelectModel<M>, C::ValueType>
     where
         C: IntoKey,
+        E: PurposeAllowed<Act>,
     {
         Cursor::new(self.query, Name::new(E::default()), order_columns)
             .with_boundary_casts::<E::Column>()
             .holding(self.refused)
+            .with_purpose(self.purpose)
     }
 }
 
@@ -744,7 +768,8 @@ where
 
         let mut cursor = Cursor::new(self.query, table, order_columns)
             .with_boundary_casts::<E::Column>()
-            .holding(self.refused);
+            .holding(self.refused)
+            .with_purpose(self.purpose);
         cursor.set_graph_tiebreaks(tiebreaks);
         cursor
     }
@@ -808,14 +833,15 @@ where
 
         let mut cursor = Cursor::new(self.query, table, order_columns)
             .with_boundary_casts::<<<<S as SlotAt<I>>::Slot as Slot>::Entity as Entity>::Column>()
-            .holding(self.refused);
+            .holding(self.refused)
+            .with_purpose(self.purpose);
         cursor.set_graph_tiebreaks(tiebreaks);
         cursor
     }
 }
 
 // [spec:pgorm:sem:query.build.modifiers+12]
-impl<E> SelectProjected<E>
+impl<E, Act: ?Sized> SelectProjected<E, Act>
 where
     E: Entity,
 {
@@ -830,6 +856,7 @@ where
         Cursor::new(self.query, Name::new(E::default()), order_columns)
             .with_boundary_casts::<E::Column>()
             .holding(self.refused)
+            .with_purpose(self.purpose)
     }
 }
 

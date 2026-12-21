@@ -17,10 +17,10 @@
 //! }
 //! ```
 
-use super::export::{digest, entries, scopes_of, subject_object};
+use super::export::{digest, disclosures, entries, recipients_of, scopes_of, subject_object};
 use super::functions::{Function, Volatility, checks, declare_scopes, raise_if};
 use super::model::{Model, Subject};
-use super::sql::{ident, literal, qualified};
+use super::sql::{any_of, ident, literal, qualified};
 
 /// `<layer>.opt_out_<subject>`: record an opt-out or withdrawal of consent
 /// for a gated activity.
@@ -34,6 +34,75 @@ pub(super) fn opt_out(model: &Model<'_>, subject: &Subject<'_>) -> Function {
 // [spec:pgorm:req:personal.choices]
 pub(super) fn opt_in(model: &Model<'_>, subject: &Subject<'_>) -> Function {
     choice(model, subject, "opt_in", "an opt-in")
+}
+
+/// `<layer>.restrict_<subject>`: record a restriction on processing of the
+/// subject's data.
+// [spec:pgorm:req:personal.restriction]
+pub(super) fn restrict(model: &Model<'_>, subject: &Subject<'_>) -> Function {
+    restriction(model, subject, "restrict", "a restriction")
+}
+
+/// `<layer>.unrestrict_<subject>`: lift a restriction on processing of the
+/// subject's data.
+// [spec:pgorm:req:personal.restriction]
+pub(super) fn unrestrict(model: &Model<'_>, subject: &Subject<'_>) -> Function {
+    restriction(model, subject, "unrestrict", "lifting a restriction")
+}
+
+fn restriction(model: &Model<'_>, subject: &Subject<'_>, kind: &str, label: &str) -> Function {
+    let builder = Function::of_subject_with(
+        model,
+        subject,
+        kind,
+        &[],
+        &[
+            ("statement", "text", Some("NULL")),
+            ("by", "text", Some("NULL")),
+        ],
+    );
+    let function = builder.name().to_owned();
+    let mut body = String::from("#variable_conflict use_variable\nDECLARE\n");
+    body.push_str(&declare_scopes(model));
+    body.push_str("  _entry jsonb;\n  _categories text[] := ARRAY[]::text[];\nBEGIN\n");
+    body.push_str(&checks(model, &function));
+    body.push_str(&insert_entry(model, subject, "NULL", kind));
+    for table in &subject.tables {
+        let info = &model.tables[table.table];
+        let mut by_category: Vec<(&str, Vec<String>)> = Vec::new();
+        for field in &table.fields {
+            let name = field.category.name();
+            match by_category.iter_mut().find(|(seen, _)| *seen == name) {
+                Some((_, matches)) => matches.push(field.matches.clone()),
+                None => by_category.push((name, vec![field.matches.clone()])),
+            }
+        }
+        body.push_str(&format!("  IF {} THEN\n", model.reach(table.table)));
+        for (category, matches) in by_category {
+            body.push_str(&format!(
+                "    IF EXISTS (SELECT 1 FROM {} AS r WHERE ({}) AND ({})) THEN\n      \
+                 _categories := pg_catalog.array_append(_categories, {});\n    END IF;\n",
+                qualified(&info.schema, &info.name),
+                any_of(&matches),
+                model.scoped(table.table, "r"),
+                literal(category),
+            ));
+        }
+        body.push_str("  END IF;\n");
+    }
+    body.push_str(&format!(
+        "  RETURN pg_catalog.jsonb_build_object(\n    'subject', {},\n    'digest', {},\n    \
+         'entry', _entry,\n    'recipients', {},\n    'disclosures', {}\n  );\nEND;\n",
+        subject_object(subject),
+        digest(model),
+        entries(model, "recipients", &recipients_of(model)),
+        disclosures(model, subject),
+    ));
+    builder.with_body(
+        Volatility::Volatile,
+        format!("{label} of the subject {}", subject.def.name()),
+        body,
+    )
 }
 
 fn choice(model: &Model<'_>, subject: &Subject<'_>, kind: &str, label: &str) -> Function {
@@ -71,7 +140,7 @@ fn choice(model: &Model<'_>, subject: &Subject<'_>, kind: &str, label: &str) -> 
          pg_catalog.format({}, \"activity\");\n  END IF;\n",
         literal(&format!("pgorm: {function}'s activity %L has gate none")),
     ));
-    body.push_str(&insert(model, subject, kind));
+    body.push_str(&insert_entry(model, subject, &ident("activity"), kind));
     let activity_recipients = format!(
         "SELECT pg_catalog.unnest(a.\"recipients\") FROM {} AS a WHERE a.\"name\" = \"activity\"",
         qualified(model.layer, "activities"),
@@ -94,7 +163,7 @@ fn choice(model: &Model<'_>, subject: &Subject<'_>, kind: &str, label: &str) -> 
 /// Append the entry to `<layer>.choices_<subject>` under the call's scope
 /// values (`NULL` for each under `every`), capturing the inserted row into
 /// `_entry`.
-fn insert(model: &Model<'_>, subject: &Subject<'_>, kind: &str) -> String {
+fn insert_entry(model: &Model<'_>, subject: &Subject<'_>, activity: &str, kind: &str) -> String {
     let mut columns = vec![ident("id")];
     let mut values = vec![ident("id")];
     for (index, scope) in model.scopes.iter().enumerate() {
@@ -112,7 +181,7 @@ fn insert(model: &Model<'_>, subject: &Subject<'_>, kind: &str) -> String {
         ident("by"),
     ]);
     values.extend([
-        ident("activity"),
+        activity.to_owned(),
         literal(kind),
         ident("statement"),
         ident("by"),

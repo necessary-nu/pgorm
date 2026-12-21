@@ -17,6 +17,7 @@ where
     where
         C: ConnectionMut,
     {
+        self.refusal()?;
         exec_delete(self.query, db).await
     }
 }

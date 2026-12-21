@@ -11,12 +11,14 @@
 //! answers no is refused by a check in pgorm's words rather than by an
 //! unsatisfied bound in the compiler's.
 
+use std::any::Any;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
-use pgorm_query::TableName;
+use pgorm_query::{TableName, Value};
 
 use super::check::CategoryFacts;
+use super::gate::{ViaTarget, via_target_of};
 use super::{CategoryDef, Classification, ClassificationDef, DataCategory, Subject, SubjectDef};
 use crate::{Entity, Related};
 
@@ -42,6 +44,8 @@ pub trait Unprobed {
     const CATEGORY_DEF: Option<fn() -> Arc<CategoryDef>> = None;
     const CLASSIFICATION: Option<ClassificationFacts> = None;
     const TABLE: Option<fn() -> TableName> = None;
+    const VIA_TARGET: Option<fn() -> Option<ViaTarget>> = None;
+    const SCOPE_VALUE: Option<fn(&dyn Any) -> Value> = None;
     const CLOCK: bool = false;
     const TEXT: bool = false;
     const WRITES: bool = false;
@@ -133,6 +137,17 @@ impl<T: Classification> Probe<T> {
 #[doc(hidden)]
 impl<T: Entity> Probe<T> {
     pub const TABLE: Option<fn() -> TableName> = Some(|| T::default().table_ref());
+    pub const VIA_TARGET: Option<fn() -> Option<ViaTarget>> = Some(|| via_target_of::<T>());
+}
+
+#[doc(hidden)]
+impl<T: Clone + Into<Value> + 'static> Probe<T> {
+    pub const SCOPE_VALUE: Option<fn(&dyn Any) -> Value> = Some(|value| {
+        value
+            .downcast_ref::<T>()
+            .map(|v| v.clone().into())
+            .unwrap_or(Value::String(None))
+    });
 }
 
 // [spec:pgorm:req:personal.retention-clock]

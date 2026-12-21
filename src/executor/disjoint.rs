@@ -379,6 +379,7 @@ impl<D: Disjoint> SelectDisjoint<D> {
             query: self.query,
             selector: DisjointRow(PhantomData),
             refused: self.refused,
+            purpose: crate::personal::gate::PurposeCheck::none(),
         })
     }
 

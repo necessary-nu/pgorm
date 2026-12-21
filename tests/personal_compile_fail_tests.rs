@@ -401,6 +401,9 @@ fn fixture_shapes() -> Vec<(TableShape, usize)> {
 // [spec:pgorm:def:personal.inventory/test]    a scoped entity added to an inventory whose context does not hold its scopes does not compile, refused in the entity's own words
 // [spec:pgorm:req:personal.calls-for/test]    a call taking no context on an inventory under a context of scopes does not compile, refused in pgorm's words naming the scopes, a derived context's each, and pointing to the `_for` forms; and a `_for` call given a context not holding each of the inventory's scopes does not compile, naming both contexts
 // [spec:pgorm:req:personal.choices/test]    `opt_out`, `opt_in` and `choice(..)`'s forms taking no context on a scoped inventory, `_for` forms under an incomplete context, and choice calls on a read-only connection do not compile
+// [spec:pgorm:req:personal.gated/test]    plain statement forms and `_for` forms under a context holding no activity do not compile on a gated entity (gated by `opt_in`, `opt_out`, `derived` + `opt_in`, or `#[pgorm(gated)]`), refused in the entity's exact spec words, and `#[derive(ScopeContext)]` refuses two `#[pgorm(activity)]` fields or a non-`Activity` field
+// [spec:pgorm:req:personal.purpose/test]    whole-model reads (`find_for`, `graph_for`, `paginate`, `cursor_by`), `PartialModel`s selecting a disallowed personal field, and `ActiveModel` `insert_for`/`update_for` and `exec_returning_model(s)` do not compile when a field's category does not serve the activity, naming the field, its category, and the activity
+// [spec:pgorm:req:personal.restriction/test]    `restrict`, `unrestrict` and `choice(..).restrict` taking no context on a scoped inventory, `_for` forms under an incomplete context, and restriction calls on a read-only connection do not compile
 // [spec:pgorm:req:personal.key/test]    a `PseudonymKey` has no `Display`, `Deref` or `Serialize`
 #[test]
 fn personal_compile_fail_tests() -> Result<(), String> {

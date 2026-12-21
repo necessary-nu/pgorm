@@ -308,7 +308,7 @@ impl<R: Regimes, Cx: ScopeContext> InventoryBuilder<R, Cx> {
     // [spec:pgorm:req:personal.regime-checks]
     // [spec:pgorm:def:personal.regime-facts]
     #[must_use]
-    pub fn entity<E: ScopedIn<Cx>>(mut self) -> Self
+    pub fn entity<E: ScopedIn<Cx, crate::InventoryContext>>(mut self) -> Self
     where
         <E as EntityPersonal>::Categories: CategoriesUnder<R>,
     {

@@ -1047,6 +1047,7 @@ pub fn expand_derive_entity_model(
                     column: column_name
                         .clone()
                         .unwrap_or_else(|| field_name.to_string().to_snake_case()),
+                    variant: (!ignore).then(|| field_name.clone()),
                     ty: field.ty.clone(),
                     inner: unwrap_option(&field.ty).unwrap_or(&field.ty).clone(),
                     span: declared_at,
@@ -1173,6 +1174,7 @@ pub fn expand_derive_entity_model(
     let PersonalExpansion {
         items: entity_personal,
         column_parts,
+        gating,
     } = expand_entity_personal(model_label, &personal_fields, &personal);
     for (index, arm) in arms {
         let part = &column_parts[index];
@@ -1318,7 +1320,7 @@ pub fn expand_derive_entity_model(
         })
         .unwrap_or_default();
 
-    let entity_scopes = expand_entity_scopes(&scopes, table.as_deref());
+    let entity_scopes = expand_entity_scopes(&scopes, table.as_deref(), gating);
 
     let column_ident = Ident::new("Column", Span::call_site());
     let column_impls = column_impls(&column_ident, &syn::parse_quote!(pub), &columns_enum);
