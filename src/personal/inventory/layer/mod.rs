@@ -15,6 +15,7 @@ mod export;
 mod functions;
 mod model;
 mod records;
+mod scope;
 mod sql;
 mod verify;
 
@@ -158,6 +159,16 @@ impl<R, Cx> Inventory<R, Cx> {
                     &self.pgcrypto_schema,
                     (self.evidence.retain(), self.evidence.hold().name()),
                 ),
+            ];
+            for function in made {
+                declared.push(function.signature(layer));
+                statements.extend(function.statements(layer, self.security));
+            }
+        }
+        if !model.scopes.is_empty() {
+            let made = [
+                scope::export_scope(&model),
+                scope::dispose_scope(&model, &self.pgcrypto_schema),
             ];
             for function in made {
                 declared.push(function.signature(layer));

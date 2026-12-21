@@ -211,6 +211,39 @@ impl<'a> Model<'a> {
         all_of(&held)
     }
 
+    /// The table at `index`'s rows under `alias` held to exact scope values
+    /// (with no `every`), for a scope's export and disposal.
+    // [spec:pgorm:req:personal.offboarding]
+    pub(super) fn exact_scoped(&self, index: usize, alias: &str) -> String {
+        let held: Vec<String> = self.tables[index]
+            .scopes
+            .iter()
+            .map(|(scope, column)| {
+                format!(
+                    "{alias}.{} = {}",
+                    ident(column),
+                    ident(&self.scopes[*scope].parameter)
+                )
+            })
+            .collect();
+        all_of(&held)
+    }
+
+    /// A subject's records under `alias` held to exact scope values (with no
+    /// `every`), for a scope's export and disposal.
+    // [spec:pgorm:req:personal.offboarding]
+    pub(super) fn exact_scoped_records(&self, alias: &str) -> String {
+        let held: Vec<String> = self
+            .scopes
+            .iter()
+            .map(|scope| {
+                let parameter = ident(&scope.parameter);
+                format!("{alias}.{parameter} = {parameter}")
+            })
+            .collect();
+        all_of(&held)
+    }
+
     /// The table a relation or a `via` names `label`, as the inventory's
     /// refusals name its tables.
     fn index_of(&self, label: &str) -> Option<usize> {
@@ -255,7 +288,8 @@ impl<'a> Model<'a> {
     /// it references through a belongs-to relation, ties and cycles broken
     /// by name.
     // [spec:pgorm:sem:personal.erase-function]
-    fn erase_order(&self) -> Vec<usize> {
+    // [spec:pgorm:req:personal.offboarding]
+    pub(super) fn erase_order(&self) -> Vec<usize> {
         let shapes: Vec<&TableShape> = self.tables.iter().map(|table| table.shape).collect();
         let references: Vec<Vec<usize>> = shapes
             .iter()
@@ -525,7 +559,7 @@ fn equals(name: &str) -> String {
 
 /// A held category's period on the row `r` of `shape`: counted from the
 /// table's clock, running while it has not started or has not ended.
-fn held(shape: &TableShape, category: &CategoryDef) -> Option<Held> {
+pub(super) fn held(shape: &TableShape, category: &CategoryDef) -> Option<Held> {
     category.hold()?;
     let Retain::For { period, from } = category.retain() else {
         return None;
