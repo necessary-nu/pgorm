@@ -1826,6 +1826,7 @@ assertions (
     {id napi.stream-batches, kind @complete, author "brendan@necessary.nu", at 2026-11-28T03:16:58.256994Z}
     {id napi.stream-end, kind @complete, author "brendan@necessary.nu", at 2026-11-28T19:39:53.966772Z}
     {id napi.stream-pool-release, kind @complete, author "brendan@necessary.nu", at 2026-12-19T17:25:00.906563Z}
+    {id napi.terse-models, kind @complete, author "brendan@necessary.nu", at 2026-12-22T15:12:47.668362Z}
     {id napi.transaction-cost, kind @complete, author "brendan@necessary.nu", at 2026-12-19T18:00:02.197663Z}
     {id nested-source-from-entry, kind @complete, author "brendan@necessary.nu", at 2026-09-15T12:40:14.356897Z}
     {id nopanic.codegen-gate, kind @complete, author "brendan@necessary.nu", at 2026-09-02T16:09:12.032584Z}
@@ -1921,6 +1922,7 @@ assertions (
     {id python-application-check-names, kind @complete, author "brendan@necessary.nu", at 2026-10-06T12:22:29.683239Z}
     {id python-campaign-entity-key-attributes, kind @complete, author "brendan@necessary.nu", at 2026-10-09T00:36:38.298184Z}
     {id python-campaign-write-versions, kind @complete, author "brendan@necessary.nu", at 2026-10-09T01:01:46.308791Z}
+    {id python-class-models, kind @complete, author "brendan@necessary.nu", at 2026-12-22T15:25:17.432517Z}
     {id python-column-collation, kind @complete, author "brendan@necessary.nu", at 2026-11-01T14:52:18.979779Z}
     {id python-conflict-merge-shapes, kind @complete, author "brendan@necessary.nu", at 2026-11-01T12:27:44.044976Z}
     {id python-copy-typing-cases, kind @complete, author "brendan@necessary.nu", at 2026-10-19T10:48:39.938347Z}
@@ -4006,12 +4008,26 @@ impl_evidence (
     ), rule_versions_seen (
         {id pgorm:req:napi.personal-data, version 0}
     )}
+    {id personal-data.napi-terse, covered_rules (
+        pgorm:req:napi.personal-data-terse
+    ), covered_claims (
+        {impl_name javascript, rule pgorm:req:napi.personal-data-terse}
+    ), rule_versions_seen (
+        {id pgorm:req:napi.personal-data-terse, version 0}
+    )}
     {id personal-data.python, covered_rules (
         pgorm:req:python.personal-data
     ), covered_claims (
         {impl_name python, rule pgorm:req:python.personal-data}
     ), rule_versions_seen (
         {id pgorm:req:python.personal-data, version 0}
+    )}
+    {id personal-data.python-classes, covered_rules (
+        pgorm:req:python.personal-data-classes
+    ), covered_claims (
+        {impl_name python, rule pgorm:req:python.personal-data-classes}
+    ), rule_versions_seen (
+        {id pgorm:req:python.personal-data-classes, version 0}
     )}
     {id personal-data.regimes, covered_rules (
         pgorm:def:personal.regime

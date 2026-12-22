@@ -15,7 +15,7 @@ from ..scopes import Context, held
 from .record import Source, decode_all
 
 if TYPE_CHECKING:
-    from .model import Model
+    from .model import Model, ModelLike
     from .clauses import Joined, Recipe
     from .queries import ModelQuery
     from .record import Database, ModelRecord
@@ -81,8 +81,8 @@ class Relation:
     def __init__(
         self,
         kind: Literal["belongs_to", "has_one", "has_many"],
-        origin: Model,
-        target: Model,
+        origin: ModelLike[Any],
+        target: ModelLike[Any],
         from_: str | Sequence[str],
         to: str | Sequence[str],
         on_delete: ReferentialAction | None = None,
@@ -91,12 +91,16 @@ class Relation:
         on_condition: OnCondition | None = None,
         condition_type: ConditionType = "all",
     ) -> None:
-        from .model import Model
+        from .model import unwrap_model
 
         if kind not in KINDS:
             raise TypeError("a relation is belongs_to, has_one or has_many")
-        if not isinstance(origin, Model) or not isinstance(target, Model):
+        origin_model = unwrap_model(origin)
+        target_model = unwrap_model(target)
+        if origin_model is None or target_model is None:
             raise TypeError("a relation joins two models")
+        origin = origin_model
+        target = target_model
         if on_condition is not None and not callable(on_condition):
             raise TypeError(
                 "a relation's on_condition is a function of the two ends, giving a condition"
@@ -237,11 +241,13 @@ class Related:
     via: Relation
     relation: Relation
 
-    def __init__(self, origin: Model, relation: Relation, via: Relation) -> None:
-        from .model import Model
+    def __init__(self, origin: ModelLike[Any], relation: Relation, via: Relation) -> None:
+        from .model import unwrap_model
 
-        if not isinstance(origin, Model):
+        resolved = unwrap_model(origin)
+        if resolved is None:
             raise TypeError("a related path starts at a model")
+        origin = resolved
         if not isinstance(relation, Relation) or not isinstance(via, Relation):
             raise TypeError("a related path is a Relation through a via Relation")
         if relation.start is not None or via.start is not None:
@@ -339,11 +345,13 @@ class Linked:
 
     relations: tuple[Relation, ...]
 
-    def __init__(self, origin: Model, relations: Sequence[Relation]) -> None:
-        from .model import Model
+    def __init__(self, origin: ModelLike[Any], relations: Sequence[Relation]) -> None:
+        from .model import unwrap_model
 
-        if not isinstance(origin, Model):
+        resolved = unwrap_model(origin)
+        if resolved is None:
             raise TypeError("a linked chain starts at a model")
+        origin = resolved
         chain = tuple(relations)
         if not chain:
             raise p.ConstructionError("a linked chain has at least one relation")

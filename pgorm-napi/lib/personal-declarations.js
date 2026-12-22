@@ -4,8 +4,11 @@
 // recipients, activities, holds, retention periods, replacements, and personal
 // or classified categories.
 // [spec:pgorm:req:napi.personal-data]
+// [spec:pgorm:req:napi.personal-data-terse]
 
 import { ConstructionError } from "./errors.js";
+import { Column, column } from "./model-columns.js";
+import { cloneColumn } from "./model-helpers.js";
 import { native } from "./operations.js";
 import { checkOptions, handleOf, handles, MADE, withCustomInspect } from "./personal-masking.js";
 import { readRegimeFacts } from "./personal-regimes.js";
@@ -13,6 +16,30 @@ import { ACTIVITY_HANDLE } from "./scopes.js";
 
 /** @type {WeakMap<object, { name: string, key: unknown, label: string, layer: string }>} */
 const subjectMeta = new WeakMap();
+
+/**
+ * @type {WeakMap<object, {
+ *   name: string,
+ *   label: string,
+ *   activities: readonly Activity[],
+ *   retain: string | RetainFor,
+ *   erase: string | ReplaceValue,
+ *   level: ClassificationLevel | null,
+ *   hold: Hold | null,
+ * }>}
+ */
+const personalMeta = new WeakMap();
+
+/**
+ * @type {WeakMap<object, {
+ *   name: string,
+ *   label: string,
+ *   retain: string | RetainFor,
+ *   erase: string | ReplaceValue,
+ *   level: ClassificationLevel | null,
+ * }>}
+ */
+const classifiedMeta = new WeakMap();
 
 // ---------------------------------------------------------------------------
 // Subject & SubjectValue
@@ -31,8 +58,21 @@ export class Subject {
     return /** @type {{ name: string }} */ (subjectMeta.get(this)).name;
   }
 
-  get key() {
-    return /** @type {{ key: unknown }} */ (subjectMeta.get(this)).key;
+  /**
+   * Declare a column of this subject's key kind holding this subject.
+   *
+   * @param {unknown} [options]
+   */
+  key(options = {}) {
+    if (typeof options !== "object" || options === null || Array.isArray(options)) {
+      throw new TypeError("a column's options are an object");
+    }
+    const opts = /** @type {Record<string, unknown>} */ (options);
+    if (opts.subject !== undefined && opts.subject !== this) {
+      throw new ConstructionError("a subject's key() already sets its subject");
+    }
+    const kind = /** @type {{ key: unknown }} */ (subjectMeta.get(this)).key;
+    return column(kind, { ...opts, subject: this });
   }
 
   get label() {
@@ -443,30 +483,41 @@ export function replace(value) {
   return new ReplaceValue(value, native.personalReplace(value), MADE);
 }
 
-/** A personal-data category declared by {@link personalData}. */
+/** A personal-data category declared by {@link personalData}; callable as `CvAnswer("text", options?)`. */
 export class PersonalCategory {
-  /**
-   * @param {string} name
-   * @param {string} label
-   * @param {readonly Activity[]} activities
-   * @param {string | RetainFor} retain
-   * @param {string | ReplaceValue} erase
-   * @param {ClassificationLevel | null} level
-   * @param {Hold | null} hold
-   * @param {unknown} nativeHandle
-   * @param {symbol} token
-   */
-  constructor(name, label, activities, retain, erase, level, hold, nativeHandle, token) {
-    if (token !== MADE) throw new TypeError("a PersonalCategory is made by personalData(name, options)");
-    this.name = name;
-    this.label = label;
-    this.activities = Object.freeze([...activities]);
-    this.retain = retain;
-    this.erase = erase;
-    this.level = level;
-    this.hold = hold;
-    handles.set(this, nativeHandle);
-    Object.freeze(this);
+  /** @param {symbol} token */
+  constructor(token) {
+    if (token !== MADE || new.target === PersonalCategory) {
+      throw new TypeError("a PersonalCategory is made by personalData(name, options)");
+    }
+  }
+
+  get name() {
+    return /** @type {{ name: string }} */ (personalMeta.get(this)).name;
+  }
+
+  get label() {
+    return /** @type {{ label: string }} */ (personalMeta.get(this)).label;
+  }
+
+  get activities() {
+    return /** @type {{ activities: readonly Activity[] }} */ (personalMeta.get(this)).activities;
+  }
+
+  get retain() {
+    return /** @type {{ retain: string | RetainFor }} */ (personalMeta.get(this)).retain;
+  }
+
+  get erase() {
+    return /** @type {{ erase: string | ReplaceValue }} */ (personalMeta.get(this)).erase;
+  }
+
+  get level() {
+    return /** @type {{ level: ClassificationLevel | null }} */ (personalMeta.get(this)).level;
+  }
+
+  get hold() {
+    return /** @type {{ hold: Hold | null }} */ (personalMeta.get(this)).hold;
   }
 }
 
@@ -560,39 +611,65 @@ export function personalData(name, options) {
     opts.anon ?? null,
     facts,
   );
-  return new PersonalCategory(
+  /**
+   * @param {unknown} kindOrColumn
+   * @param {unknown} [colOptions]
+   */
+  const made = (kindOrColumn, colOptions = {}) => {
+    if (typeof colOptions !== "object" || colOptions === null || Array.isArray(colOptions)) {
+      throw new TypeError("a column's options are an object");
+    }
+    const extra = /** @type {Record<string, unknown>} */ (colOptions);
+    if (extra.personal !== undefined && extra.personal !== made) {
+      throw new ConstructionError("a personal category call already sets personal");
+    }
+    if (kindOrColumn instanceof Column) {
+      return cloneColumn(kindOrColumn, { ...extra, personal: made });
+    }
+    return column(kindOrColumn, { ...extra, personal: made });
+  };
+  Object.setPrototypeOf(made, PersonalCategory.prototype);
+  Object.defineProperty(made, "name", { value: name, enumerable: true, writable: false, configurable: false });
+  handles.set(made, nativeHandle);
+  personalMeta.set(made, {
     name,
-    /** @type {string} */ (opts.label ?? name),
-    rawActs,
-    /** @type {string | RetainFor} */ (opts.retain),
-    /** @type {string | ReplaceValue} */ (opts.erase),
-    levelObj,
-    holdObj,
-    nativeHandle,
-    MADE,
-  );
+    label: /** @type {string} */ (opts.label ?? name),
+    activities: Object.freeze([...rawActs]),
+    retain: /** @type {string | RetainFor} */ (opts.retain),
+    erase: /** @type {string | ReplaceValue} */ (opts.erase),
+    level: levelObj,
+    hold: holdObj,
+  });
+  return Object.freeze(made);
 }
 
-/** A classified-data category (relating to no subject) declared by {@link classifiedData}. */
+/** A classified-data category (relating to no subject) declared by {@link classifiedData}; callable as `ApiToken("text", options?)`. */
 export class ClassifiedCategory {
-  /**
-   * @param {string} name
-   * @param {string} label
-   * @param {string | RetainFor} retain
-   * @param {string | ReplaceValue} erase
-   * @param {ClassificationLevel | null} level
-   * @param {unknown} nativeHandle
-   * @param {symbol} token
-   */
-  constructor(name, label, retain, erase, level, nativeHandle, token) {
-    if (token !== MADE) throw new TypeError("a ClassifiedCategory is made by classifiedData(name, options)");
-    this.name = name;
-    this.label = label;
-    this.retain = retain;
-    this.erase = erase;
-    this.level = level;
-    handles.set(this, nativeHandle);
-    Object.freeze(this);
+  /** @param {symbol} token */
+  constructor(token) {
+    if (token !== MADE || new.target === ClassifiedCategory) {
+      throw new TypeError("a ClassifiedCategory is made by classifiedData(name, options)");
+    }
+  }
+
+  get name() {
+    return /** @type {{ name: string }} */ (classifiedMeta.get(this)).name;
+  }
+
+  get label() {
+    return /** @type {{ label: string }} */ (classifiedMeta.get(this)).label;
+  }
+
+  get retain() {
+    return /** @type {{ retain: string | RetainFor }} */ (classifiedMeta.get(this)).retain;
+  }
+
+  get erase() {
+    return /** @type {{ erase: string | ReplaceValue }} */ (classifiedMeta.get(this)).erase;
+  }
+
+  get level() {
+    return /** @type {{ level: ClassificationLevel | null }} */ (classifiedMeta.get(this)).level;
   }
 }
 
@@ -644,13 +721,32 @@ export function classifiedData(name, options) {
     levelObj ? handleOf(levelObj, "a ClassificationLevel") : null,
     opts.anon ?? null,
   );
-  return new ClassifiedCategory(
+  /**
+   * @param {unknown} kindOrColumn
+   * @param {unknown} [colOptions]
+   */
+  const made = (kindOrColumn, colOptions = {}) => {
+    if (typeof colOptions !== "object" || colOptions === null || Array.isArray(colOptions)) {
+      throw new TypeError("a column's options are an object");
+    }
+    const extra = /** @type {Record<string, unknown>} */ (colOptions);
+    if (extra.classified !== undefined && extra.classified !== made) {
+      throw new ConstructionError("a classified category call already sets classified");
+    }
+    if (kindOrColumn instanceof Column) {
+      return cloneColumn(kindOrColumn, { ...extra, classified: made });
+    }
+    return column(kindOrColumn, { ...extra, classified: made });
+  };
+  Object.setPrototypeOf(made, ClassifiedCategory.prototype);
+  Object.defineProperty(made, "name", { value: name, enumerable: true, writable: false, configurable: false });
+  handles.set(made, nativeHandle);
+  classifiedMeta.set(made, {
     name,
-    /** @type {string} */ (opts.label ?? name),
-    /** @type {string | RetainFor} */ (opts.retain),
-    /** @type {string | ReplaceValue} */ (opts.erase),
-    levelObj,
-    nativeHandle,
-    MADE,
-  );
+    label: /** @type {string} */ (opts.label ?? name),
+    retain: /** @type {string | RetainFor} */ (opts.retain),
+    erase: /** @type {string | ReplaceValue} */ (opts.erase),
+    level: levelObj,
+  });
+  return Object.freeze(made);
 }

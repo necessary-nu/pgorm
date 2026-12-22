@@ -16,7 +16,7 @@ from typing import Any, Generic, Literal, TypeVar, cast, overload
 
 from .. import _native as p
 from .disjoint_query import DisjointWrite, _Disjoint
-from .model import Model
+from .model import Model, ModelLike, unwrap_model
 from .record import ModelRecord
 
 # Whether a disjoint model is written through: a kinded one is, an unkinded
@@ -47,8 +47,10 @@ def _named(fields: Mapping[str, Any], expected: Sequence[str], what: str) -> Non
 
 
 def _model(value: object, what: str) -> Model:
-    if not isinstance(value, Model):
+    resolved = unwrap_model(value)
+    if resolved is None:
         raise TypeError(f"{what} is a Model")
+    value = resolved
     # [spec:pgorm:req:python.scopes]    a declaration whose reads take no context is over unscoped models
     if value.scopes:
         raise p.ConstructionError(
@@ -112,8 +114,8 @@ class Disjoint(_Disjoint[ModelRow], Generic[W]):
     def __init__(
         self: Disjoint[Literal["kinded"]],
         name: str,
-        base: Model,
-        kinds: Mapping[str, Model | None],
+        base: ModelLike[Any],
+        kinds: Mapping[str, ModelLike[Any] | None],
         *,
         kind: str = ...,
         enum_name: str | None = ...,
@@ -125,8 +127,8 @@ class Disjoint(_Disjoint[ModelRow], Generic[W]):
     def __init__(
         self: Disjoint[Literal["unkinded"]],
         name: str,
-        base: Model,
-        kinds: Mapping[str, Model | None],
+        base: ModelLike[Any],
+        kinds: Mapping[str, ModelLike[Any] | None],
         *,
         unkinded: Literal[True],
     ) -> None: ...
@@ -134,8 +136,8 @@ class Disjoint(_Disjoint[ModelRow], Generic[W]):
     def __init__(
         self,
         name: str,
-        base: Model,
-        kinds: Mapping[str, Model | None],
+        base: ModelLike[Any],
+        kinds: Mapping[str, ModelLike[Any] | None],
         *,
         kind: str = _UNSET,
         enum_name: str | None = None,

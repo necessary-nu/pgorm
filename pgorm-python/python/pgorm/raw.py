@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, Generic, TypeVar, cast
 
 from . import _native as p
 from .models.cursors import Pageable, Paginator
-from .models.model import Model
+from .models.model import Model, ModelLike, unwrap_model
 from .models.record import ModelRecord
 
 if TYPE_CHECKING:
@@ -27,9 +27,10 @@ def _statement(statement: object) -> p.RawSQL:
 
 
 def _model(model: object) -> Model:
-    if not isinstance(model, Model):
+    resolved = unwrap_model(model)
+    if resolved is None:
         raise TypeError("a raw statement decodes into a declared Model")
-    return model
+    return resolved
 
 
 def _record(model: Model, row: Record) -> ModelRecord:
@@ -60,7 +61,7 @@ class SelectorRaw(Generic[R]):
     statement: p.RawSQL
     model: Model | None
 
-    def __init__(self, statement: p.RawSQL, model: Model | None) -> None:
+    def __init__(self, statement: p.RawSQL, model: ModelLike[Any] | None) -> None:
         object.__setattr__(self, "statement", _statement(statement))
         object.__setattr__(self, "model", None if model is None else _model(model))
 

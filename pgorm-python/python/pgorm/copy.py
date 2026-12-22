@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 from . import _native
 
 if TYPE_CHECKING:
-    from .models.model import Model
+    from .models.model import Model, ModelLike
     from .models.record import ModelRecord
     from .runtime import Connection
 
@@ -296,15 +296,17 @@ class CopyRowStream:
         return self._rows.pop()
 
     # [spec:pgorm:req:bindings.copy-rows+3]
-    async def models(self, model: Model) -> AsyncGenerator[ModelRecord]:
+    async def models(self, model: ModelLike[Any]) -> AsyncGenerator[ModelRecord]:
         """Read the stream's rows as ``model``'s records instead of tuples, each
         field found by its column among the COPY's and held to its kind as a
         model's terminals hold it. The stream closes once the records end."""
-        from .models.model import Model
+        from .models.model import unwrap_model
         from .models.record import ModelRecord
 
-        if not isinstance(model, Model):
+        resolved = unwrap_model(model)
+        if resolved is None:
             raise TypeError("models reads a stream's rows as a Model's records")
+        model = resolved
         if self._rows:
             raise _native.LifecycleError("models reads a copy stream none of whose rows were read")
         fields = tuple(model.columns)

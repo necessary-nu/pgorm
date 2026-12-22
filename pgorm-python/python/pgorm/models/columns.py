@@ -405,6 +405,20 @@ class Column[S: Scope[Any] = Never]:
         column's ``encode`` first, where it has one and ``data`` is no
         ``Value``."""
         kind = self.kind
+        if isinstance(data, Scope):
+            if self.scope is not None and type(data) is self.scope:
+                data = data.value
+            elif self.scope is not None:
+                raise TypeError(
+                    f"expected {self.scope.__name__} for scope column, not {type(data).__name__}"
+                )
+        elif isinstance(data, Subject):
+            if self.subject is not None and type(data) is self.subject:
+                data = data.value
+            elif self.subject is not None:
+                raise TypeError(
+                    f"expected {self.subject.__name__} for subject column, not {type(data).__name__}"
+                )
         if (
             self.encode is not None
             and data is not None

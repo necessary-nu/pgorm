@@ -4,96 +4,76 @@
 import assert from "node:assert/strict";
 import {
   activity,
-  app,
-  ccpa,
-  column,
-  gdpr,
+  allOf,
+  classifiedData,
   hold,
+  key,
   model,
+  nullable,
   personal,
   personalData,
   recipient,
+  retainFor,
+  retainFrom,
   subject,
-  ukGdpr,
+  via,
 } from "@necessary/pgorm";
 
 export default async function example(): Promise<void> {
-  const CustomerId = subject("customer", { key: "i64", label: "Customers" });
+  const CustomerId = subject("customer", { key: "i64" });
+  const Hosting = recipient("hosting", { kind: "processor", countries: ["NO"] });
+  const Orders = activity("orders", { purposes: ["order fulfilment"], recipients: [Hosting], gate: "none" });
+  const Bookkeeping = hold("bookkeeping", { label: "Bookkeeping" });
+  const Evidence = hold("evidence", { label: "Accountability" });
 
-  const lgpd = {
-    name: "lgpd",
-    readFacts(decl: { readonly kind: string; readonly name: string }, facts: Record<string, unknown>) {
-      if (decl.kind === "activity" && typeof facts.legalBasis !== "string") {
-        throw new Error(`lgpd activity ${decl.name} requires legalBasis`);
-      }
-      return facts;
-    },
-    check() {},
-  };
-
-  const Hosting = recipient("hosting", {
-    kind: "processor",
-    countries: ["NO"],
-    gdpr: gdpr.recipient(),
-    ukGdpr: ukGdpr.recipient({ transfers: { NO: "adequacy" } }),
-    ccpa: ccpa.recipient({ kind: "serviceProvider" }),
-    app: app.recipient({ overseas: { NO: "reasonableSteps" } }),
-    facts: { lgpd: { role: "operador" } },
-  });
-
-  const Orders = activity("orders", {
-    purposes: ["taking and delivering orders"],
-    recipients: [Hosting],
-    gate: "none",
-    automatedDecisions: [],
-    gdpr: gdpr.activity({ basis: "contract", directMarketing: false }),
-    ukGdpr: ukGdpr.activity({ basis: "contract", directMarketing: false }),
-    ccpa: ccpa.activity({ businessPurposes: ["performingServices"], sold: false, shared: false }),
-    app: app.activity({ purpose: "primary", directMarketing: false }),
-    facts: { lgpd: { legalBasis: "execucao_contrato" } },
-  });
-
-  const Accountability = hold("accountability", {
-    label: "Accountability evidence",
-    gdpr: gdpr.hold({ ground: "legalObligation" }),
-    ukGdpr: ukGdpr.hold({ ground: "legalObligation" }),
-    ccpa: ccpa.hold({ exception: "legalObligation" }),
-    app: app.hold({ reason: "requiredByLaw" }),
-    facts: { lgpd: { article: "16-I" } },
-  });
-
-  const Email = personalData("email", {
-    label: "Email address",
+  const Contact = personalData("contact", { activity: Orders, retain: "untilErasure", erase: "null" });
+  const InvoiceNote = personalData("invoice_note", {
     activity: Orders,
-    retain: "untilErasure",
-    erase: "pseudonymise",
-    gdpr: gdpr.category(),
-    ukGdpr: ukGdpr.category(),
-    ccpa: ccpa.category({ category: "identifiers", retentionCriteria: "While the account is open" }),
-    app: app.category(),
-    facts: { lgpd: { sensitive: false } },
+    retain: retainFor({ years: 5, from: "issuedAt" }),
+    erase: "null",
+    hold: Bookkeeping,
   });
+  const GiftLink = personalData("gift_link", { activity: Orders, retain: "untilErasure", erase: "null" });
+  const GiftNote = personalData("gift_note", { activity: Orders, retain: "untilErasure", erase: "deleteRow" });
+  const SupportBody = personalData("support_body", { activity: Orders, retain: "untilErasure", erase: "deleteRow" });
+  const ApiToken = classifiedData("api_token", { retain: "untilDeleted", erase: "null" });
 
   const Customer = model("customer", {
-    schema: "guide_regimes",
-    columns: {
-      id: column("i64", { primaryKey: true, subject: CustomerId }),
-      email: column("text", { personal: Email }),
-    },
-  });
+    id: CustomerId.key({ primaryKey: true }),
+    name: nullable(Contact("text")),
+    token: nullable(ApiToken("text")),
+  }, { schema: "guide_pd" });
 
-  const inv = personal.inventory([Customer], {
-    regimes: [gdpr.regime, ukGdpr.regime, ccpa.regime, app.regime, lgpd],
+  const Invoice = model("invoice", {
+    id: key("i64", { generated: "byDefault" }),
+    customerId: CustomerId.key(),
+    issuedAt: retainFrom("timestamptz"),
+    summary: nullable(InvoiceNote("text")),
+  }, { schema: "guide_pd" });
+
+  const Gift = model("gift", {
+    id: key("i64", { generated: "byDefault" }),
+    giverId: nullable(GiftLink(CustomerId.key(), { of: "giverId" })),
+    receiverId: nullable(GiftLink(CustomerId.key(), { of: "receiverId" })),
+    note: GiftNote("text", { of: allOf("giverId", "receiverId") }),
+  }, { schema: "guide_pd" });
+
+  const Thread = model("thread", {
+    id: key("i64", { generated: "byDefault" }),
+    customerId: CustomerId.key(),
+  }, { schema: "guide_pd", noPersonalData: true });
+
+  const Message = model("message", {
+    id: key("i64", { generated: "byDefault" }),
+    threadId: "i64",
+    body: SupportBody("text", { of: via(Thread) }),
+  }, { schema: "guide_pd" });
+  Message.belongsTo(Thread, { from: "threadId", to: "id" });
+
+  const inv = personal.inventory([Customer, Invoice, Gift, Thread, Message], {
     functions: "invoker",
-    evidence: { years: 6, hold: Accountability },
+    evidence: { years: 6, hold: Evidence },
   });
 
-  const rop = gdpr.records(inv);
-  const notice = ccpa.disclosures(inv);
-  const policy = app.policyFacts(inv);
-
-  assert.equal(rop.regimes[0]?.activities[0]?.basis, "Contract");
-  assert.equal(notice.categories[0]?.category, "Identifiers");
-  assert.ok(policy.purposes.includes("taking and delivering orders"));
-  assert.ok(rop.toString().includes("orders"));
+  assert.deepEqual(inv.completeness(), []);
 }

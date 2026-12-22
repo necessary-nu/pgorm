@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from ..results import RowStream
     from ..runtime import Connection, Pool
     from ..transactions import Transaction
-    from .model import Model
+    from .model import Model, ModelLike
 
 Database: TypeAlias = "Connection | Pool | Transaction"
 Row: TypeAlias = "ModelRecord | tuple[ModelRecord | None, ...] | p.Record"
@@ -45,15 +45,17 @@ class ModelRecord(Mapping[str, Any]):
 
     def __init__(
         self,
-        model: Model,
+        model: ModelLike[Any],
         native: p.Record,
         selected: Sequence[str],
         columns: Sequence[str] | None = None,
     ) -> None:
-        from .model import Model
+        from .model import unwrap_model
 
-        if not isinstance(model, Model) or not isinstance(native, p.Record):
+        resolved = unwrap_model(model)
+        if resolved is None or not isinstance(native, p.Record):
             raise TypeError("a model record is a Model's view of a native Record")
+        model = resolved
         fields = model._selection(tuple(selected))
         if columns is None:
             names = fields
