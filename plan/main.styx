@@ -23645,6 +23645,13 @@ children (
                 kind @decision
                 text "2026-12-19, operator, asked to endorse the Python class form proposed above: \"endorsed\". It is built on its own schedule, independently of personal data. personal-data.python-classes depends on it, not the other way round, and no hold is on it."
             }
+
+            {
+                at 2026-12-22T14:59:15.07002Z
+                author "brendan@necessary.nu"
+                kind @status
+                text "Todo → Doing (nplan worktree)"
+            }
         )
     }
 

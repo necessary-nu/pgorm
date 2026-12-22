@@ -23,7 +23,7 @@ from .record import Database, ModelRecord, Source, _executable, decode_all, deco
 
 if TYPE_CHECKING:
     from .columns import Column
-    from .model import Model
+    from .model import Model, ModelLike
     from .try_inserts import ModelTryInsert, ModelTryInsertMany
 
 # The names a RETURNING list reads a written row's versions by: always
@@ -159,35 +159,39 @@ class _Insert(_Write[p.Insert | None]):
         key = [model._sql(field) for field in model.primary_key]
         return self.on_conflict(p.Conflict.on(*key).do_nothing() if key else p.Conflict.do_nothing())
 
-    def add(self, values: Mapping[str, Any]) -> ModelInsertMany:
+    def add(self, values: Mapping[str, Any] | Model[Any]) -> ModelInsertMany:
         """The insert with one more row, which makes it a batch, as Rust's
         ``Insert::add`` does; its conflict clause is kept. A scoped model's
         row is added by ``add_for``."""
         return self._added(None, [values])
 
-    def add_for(self, cx: Context, values: Mapping[str, Any]) -> ModelInsertMany:
+    def add_for(self, cx: Context, values: Mapping[str, Any] | Model[Any]) -> ModelInsertMany:
         """Rust's ``Insert::add_for``: ``add`` of a row whose scope columns
         ``cx`` fills."""
         return self._added(held(cx), [values])
 
-    def add_many(self, rows: Sequence[Mapping[str, Any]]) -> ModelInsertMany:
+    def add_many(self, rows: Sequence[Mapping[str, Any] | Model[Any]]) -> ModelInsertMany:
         """The insert with ``rows`` after its own, a batch, as Rust's
         ``Insert::add_many`` makes one."""
         return self._added(None, rows)
 
-    def add_many_for(self, cx: Context, rows: Sequence[Mapping[str, Any]]) -> ModelInsertMany:
+    def add_many_for(
+        self, cx: Context, rows: Sequence[Mapping[str, Any] | Model[Any]]
+    ) -> ModelInsertMany:
         """Rust's ``Insert::add_many_for``: ``add_many`` of rows whose scope
         columns ``cx`` fills."""
         return self._added(held(cx), rows)
 
     def _added(
-        self, cx: p._ScopeContext | None, rows: Sequence[Mapping[str, Any]]
+        self, cx: p._ScopeContext | None, rows: Sequence[Mapping[str, Any] | Model[Any]]
     ) -> ModelInsertMany:
+        from .class_models import row_mapping as _row_mapping
+
         if not isinstance(rows, (list, tuple)):
             raise TypeError("add_many takes a list or tuple of rows")
         self.model._held(cx)
         gate = self.model._gate()
-        filled = [self.model._filled(cx, row) for row in rows]
+        filled = [self.model._filled(cx, _row_mapping(self.model, row)) for row in rows]
         if gate is not None and cx is not None and cx.has_activity:
             for row in filled:
                 gate.check_columns(cx, [self.model._sql(name) for name in row])
@@ -323,7 +327,7 @@ class ModelUpdate(_Guarded[p.Update]):
         return [change(pair) for pair in await decode_all(db, statement, sources)]
 
     # [spec:pgorm:req:bindings.model-write-sources]
-    def from_(self, source: Model | p.Table | p.FromItem) -> ModelUpdate:
+    def from_(self, source: ModelLike[Any] | p.Table | p.FromItem) -> ModelUpdate:
         """The update reading ``source`` too, PostgreSQL's ``UPDATE ..
         FROM``, as Rust's ``Update::many(..).from(..)`` adds it: another
         model's table, or a table or FROM item of the statement builders,
@@ -346,7 +350,7 @@ class ModelDelete(_Guarded[p.Delete]):
     _made_by = "delete()"
 
     # [spec:pgorm:req:bindings.model-write-sources]
-    def using(self, source: Model | p.Table | p.FromItem) -> ModelDelete:
+    def using(self, source: ModelLike[Any] | p.Table | p.FromItem) -> ModelDelete:
         """The delete reading ``source`` too, PostgreSQL's ``DELETE ..
         USING``, as Rust's ``Delete::many(..).using(..)`` adds it: another
         model's table, or a table or FROM item of the statement builders,
@@ -355,15 +359,16 @@ class ModelDelete(_Guarded[p.Delete]):
 
 
 def _source(source: object) -> p.Table | p.FromItem:
-    from .model import Model
+    from .model import unwrap_model
 
-    if isinstance(source, Model):
-        if source._scopes is not None:
-            source._scopes.join()
-        gate = source._gate()
+    resolved = unwrap_model(source)
+    if resolved is not None:
+        if resolved._scopes is not None:
+            resolved._scopes.join()
+        gate = resolved._gate()
         if gate is not None:
-            gate.join_condition(None, source.qualifier)
-        return source.table
+            gate.join_condition(None, resolved.qualifier)
+        return resolved.table
     if not isinstance(source, (p.Table, p.FromItem)):
         raise TypeError("a write reads another model, a Table or a FROM item")
     return source

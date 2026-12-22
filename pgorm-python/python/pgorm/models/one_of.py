@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import Any, Generic, TypeVar, cast
 
 from .. import _native as p
-from .model import Model
+from .model import Model, ModelLike
 from .record import Database, ModelRecord
 
 # What a reference's records are: a model's, or a registration's entities'.
@@ -138,8 +138,8 @@ class OneOf(_OneOf[ModelRecord]):
     def __init__(
         self,
         name: str,
-        model: Model,
-        targets: Mapping[str, tuple[str, Model]],
+        model: ModelLike[Any],
+        targets: Mapping[str, tuple[str, ModelLike[Any]]],
         *,
         optional: bool = False,
     ) -> None:

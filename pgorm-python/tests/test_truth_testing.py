@@ -21,7 +21,7 @@ from pgorm._registered import disjoints as disjoint_views, entities as views, gr
 from pgorm.codegen import models as codegen_models, source
 from pgorm.codegen.types import FieldType
 from pgorm.models import (
-    Column, Linked, Model, ModelRecord, Related, Relation, active, clauses, cursors, disjoint_query,
+    Column, Linked, Model, ModelRecord, Related, Relation, active, class_models, clauses, cursors, disjoint_query,
     graphs, model, one_of, projections, record, try_inserts, writes,
 )
 from pgorm.runtime import PoolStatus
@@ -65,7 +65,8 @@ EXEMPT = {
     # is; the queries they start refuse.
     p.Entity, p.EntityGraph, p.EntityRelation, Model, Column, _native._ModelColumnCasts, Relation,
     Related, Linked, pl.SourceSelection, pl.Binder,
-    model.UniqueKey, model._DeclaredKey, active.ModelHooks, p.PartialModel, p.FromExpr, p.Skip,
+    model.UniqueKey, model._DeclaredKey, model._ModelMeta, class_models._ModelProp,
+    class_models._ModelMethod, class_models._FieldSpec, active.ModelHooks, p.PartialModel, p.FromExpr, p.Skip,
     views.EntityView, graph_views.GraphView, FieldType,
     # The layout the codegen writes source with, and the unkinded set
     # models_from_sql reads, a TypedDict whose instances are dicts: build-time

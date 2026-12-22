@@ -8,7 +8,7 @@ mints placeholders to reuse within its stage, which cannot escape it.
 from __future__ import annotations
 
 from functools import reduce
-from typing import TYPE_CHECKING, Any, overload
+from typing import TYPE_CHECKING, Any, cast, overload
 
 from .. import _native
 from .._native import (
@@ -27,7 +27,7 @@ from .._native import (
     pipeline_sources as sources,
     pipeline_source_tuples as source_tuples,
 )
-from ..models import Model
+from ..models.model import Model, ModelLike, unwrap_model
 from ..scopes import Context, held
 from ._typed import PipelineSelector as PipelineSelector, model_col
 
@@ -42,24 +42,25 @@ from_ = Pipeline
 
 # [spec:pgorm:req:python.scopes]
 # [spec:pgorm:req:bindings.personal-gates]
-def from_for(cx: Context, relation: Model[Any] | Entity) -> Pipeline:
+def from_for(cx: Context, relation: ModelLike[Any] | Entity) -> Pipeline:
     """Rust's ``Pipeline::from_for``: the rows ``cx``'s scopes and gates hold
     of a model or a registered entity, each scope it holds the value of a
     ``filter`` stage binding the value. Another scoped table joins the
     pipeline as a pipeline of its own, ``from_for(cx, other)``."""
     context = held(cx)
-    if isinstance(relation, Model):
-        pipeline = Pipeline(relation.table)
-        if relation._scopes is not None:
+    resolved = unwrap_model(relation)
+    if resolved is not None:
+        pipeline = Pipeline(resolved.table)
+        if resolved._scopes is not None:
             compared = [
-                model_col(relation, field) == value
-                for field, value in relation._scopes.condition(context)
+                model_col(resolved, field) == value
+                for field, value in resolved._scopes.condition(context)
             ]
             if compared:
                 pipeline = pipeline.filter(reduce(lambda a, b: a & b, compared))
-        gate = relation._gate()
+        gate = resolved._gate()
         if gate is not None:
-            pipeline = gate.filter_pipeline(pipeline, context, relation.qualifier)
+            pipeline = gate.filter_pipeline(pipeline, context, resolved.qualifier)
         return pipeline
     if isinstance(relation, _native.Entity):
         return relation._pipeline_for(cx)
@@ -67,20 +68,21 @@ def from_for(cx: Context, relation: Model[Any] | Entity) -> Pipeline:
 
 
 @overload
-def col(table: Model, column: str) -> PipelineExpr: ...
+def col(table: ModelLike[Any], column: str) -> PipelineExpr: ...
 @overload
 def col(table: Name, column: Name | EntityColumn) -> PipelineExpr: ...
 
 
 # [spec:pgorm:req:bindings.pipeline-models+1]
-def col(table: Name | Model, column: Name | EntityColumn) -> PipelineExpr:
+def col(table: Name | ModelLike[Any], column: Name | EntityColumn) -> PipelineExpr:
     """A column of the relation ``table`` names; of a model, its field
     ``column``, typed by the field's declaration."""
-    if isinstance(table, Model):
+    resolved = unwrap_model(table)
+    if resolved is not None:
         if not isinstance(column, str):
             raise TypeError("a model's column is named by its field")
-        return model_col(table, column)
-    return _native.pipeline_col(table, column)
+        return model_col(resolved, column)
+    return _native.pipeline_col(cast("Name", table), column)
 
 
 # [spec:pgorm:req:python.pipeline+1]

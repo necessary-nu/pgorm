@@ -18,7 +18,7 @@ from .record import Database, decode_all, decode_single, decode_stream
 if TYPE_CHECKING:
     from ..results import RowStream
     from .cursors import Cursor, Paginator
-    from .model import Model
+    from .model import Model, ModelLike
 
 
 # [spec:pgorm:req:bindings.model-projections]
@@ -303,11 +303,13 @@ class PartialModel:
     model: Model
     fields: Mapping[str, ModelColumn | FromExpr | Skip]
 
-    def __init__(self, model: Model, fields: Mapping[str, ModelColumn | FromExpr | Skip]) -> None:
-        from .model import Model
+    def __init__(self, model: ModelLike[Any], fields: Mapping[str, ModelColumn | FromExpr | Skip]) -> None:
+        from .model import unwrap_model
 
-        if not isinstance(model, Model):
+        resolved = unwrap_model(model)
+        if resolved is None:
             raise TypeError("a partial model is a read shape over a Model")
+        model = resolved
         if not isinstance(fields, Mapping):
             raise TypeError("a partial model's fields are a mapping of names to fields")
         declared: dict[str, ModelColumn | FromExpr | Skip] = {}

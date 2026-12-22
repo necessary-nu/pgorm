@@ -1,6 +1,7 @@
 """Static rejection cases; each marker must correspond to an installed-stub diagnostic."""
 
 from contextlib import AbstractAsyncContextManager
+from typing import Annotated
 
 import pgorm as p
 from pgorm import codegen, pipeline as pl, schema as s
@@ -8,6 +9,18 @@ from pgorm import codegen, pipeline as pl, schema as s
 
 class TenantId(p.Scope[int]):
     pass
+
+
+class ClassCustomer(p.Model, table="class_customer"):
+    id: Annotated[int, p.key(auto_increment=True)]
+    email: str
+    notes: str | None = None
+
+
+class ScopedClassCustomer(p.Model[TenantId], table="scoped_class_customer"):
+    id: Annotated[int, p.key(auto_increment=True)]
+    tenant_id: TenantId
+    email: str
 
 
 Scoped = p.Model("scoped", {
@@ -240,3 +253,11 @@ async def invalid(connection: p.Connection) -> None:
     p.Activity("x", purposes=["p"], gate="opt_in")  # expected-error: arg-type
     p.personal.PseudonymKey("not-bytes")  # expected-error: arg-type
     p.Column("i64", subject=int)  # expected-error: arg-type
+    # Class-form models: dataclass_transform constructor types, immutability, class keywords, and explicit scope params
+    ClassCustomer(id="not-an-int", email="a@b.c")  # expected-error: arg-type
+    ClassCustomer(id=1)  # expected-error: call-arg
+    ClassCustomer(id=1, email="a@b.c").email = "x"  # expected-error: misc
+    ScopedClassCustomer.find()  # expected-error: misc
+    ScopedClassCustomer.insert({"email": "a@b.c"})  # expected-error: misc
+    pl.from_(ScopedClassCustomer)  # expected-error: arg-type
+    ScopedClassCustomer.find_for(TenantId(1))

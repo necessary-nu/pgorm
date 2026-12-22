@@ -171,7 +171,7 @@ from .metrics import (
 )
 from .results import Record, Field, RowStream, Query
 from .models import (
-    Column, ModelColumn, Model, ModelActive, ModelRecord, ModelQuery, ModelRows, ModelInsert,
+    Column, column, key, ModelColumn, Model, ModelActive, ModelRecord, ModelQuery, ModelRows, ModelInsert,
     ModelInsertMany, ModelUpdate,
     ModelDelete, ModelTryInsert, ModelTryInsertMany, ModelTryRow, ModelTryRows, TryInsertResult,
     Relation, Related, Linked, Graph,
@@ -255,6 +255,8 @@ __all__ = [
     "RowStream",
     "Query",
     "Column",
+    "column",
+    "key",
     "ModelColumn",
     "Model",
     "Scope",
