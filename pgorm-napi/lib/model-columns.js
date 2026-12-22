@@ -68,6 +68,9 @@ let keyOf;
 /** @type {(column: Column) => unknown} */
 let castsOf;
 
+/** @type {WeakMap<Column, Record<string, unknown>>} */
+export const columnOptions = new WeakMap();
+
 /**
  * @param {unknown} flag
  * @param {string} what
@@ -122,12 +125,20 @@ export class Column {
    */
   constructor(kind, options, token) {
     if (token !== DECLARED) throw new TypeError("a Column is made by column(kind, options)");
-    if (typeof options !== "object" || options === null) throw new TypeError("a column's options are an object");
+    if (typeof options !== "object" || options === null || Array.isArray(options)) {
+      throw new TypeError("a column's options are an object");
+    }
     for (const option of Object.keys(options)) {
       if (!OPTIONS.has(option)) throw new TypeError(`${JSON.stringify(option)} is no column option`);
     }
     const declared = /** @type {Record<string, unknown>} */ (options);
     if (kind === "timestamptz") kind = "datetime_utc";
+    /** @type {string | null} */
+    let impliedColumnType = null;
+    if (kind === "varchar") {
+      kind = "text";
+      impliedColumnType = "varchar";
+    }
     if (typeof kind === "string") {
       if (UNDECODED.has(kind)) {
         throw new ConstructionError(`a result never decodes as ${kind}, so no model column declares it`);
@@ -143,6 +154,12 @@ export class Column {
     }
     /** @readonly */
     this.kind = kind;
+    columnOptions.set(
+      this,
+      impliedColumnType !== null && declared.columnType === undefined
+        ? { ...declared, columnType: impliedColumnType }
+        : { ...declared },
+    );
     if (declared.name !== undefined && typeof declared.name !== "string") {
       throw new TypeError("a column's name is a string");
     }
@@ -166,7 +183,7 @@ export class Column {
     this.values = labels(declared.values, kind);
     if (this.primaryKey && this.nullable) throw new ConstructionError("a primary-key column is not nullable");
     /** @readonly @type {unknown} */
-    this.columnType = declared.columnType ?? null;
+    this.columnType = declared.columnType ?? impliedColumnType;
     /** @readonly */
     this.defaultExpr = expressionOf(declared.defaultExpr, "defaultExpr");
     /** @readonly */

@@ -111,6 +111,9 @@ export function fieldOf(shape, name) {
   return field;
 }
 
+/** @type {WeakMap<import("./model-columns.js").ModelColumn, string>} */
+const columnSqlNames = new WeakMap();
+
 /**
  * A field's column as an expression qualified by `qualifier`, as pgorm
  * qualifies an entity's columns: by the table's alias or its name, not its
@@ -120,7 +123,19 @@ export function fieldOf(shape, name) {
  * @param {string} qualifier
  */
 export function qualified(field, qualifier) {
-  return modelColumn(reference(field, qualifier), field.field, field.column);
+  const col = modelColumn(reference(field, qualifier), field.field, field.column);
+  columnSqlNames.set(col, field.sql);
+  return col;
+}
+
+/**
+ * The SQL column name of a `ModelColumn` (accounting for `renameAll` as well
+ * as explicit `column.name`).
+ *
+ * @param {import("./model-columns.js").ModelColumn} column
+ */
+export function sqlNameOf(column) {
+  return columnSqlNames.get(column) ?? column.column.name ?? column.field;
 }
 
 /**

@@ -6,11 +6,12 @@
  */
 
 // [spec:pgorm:req:napi.personal-data]
+// [spec:pgorm:req:napi.personal-data-terse]
 
 import type { Entity } from "./entities.d.ts";
 import type { JsonValue, OperationOptions, Param, Queryable } from "./index.d.ts";
 import type { MigrationFile } from "./disjoint.d.ts";
-import type { ColumnKind, KindInput, Model } from "./models.d.ts";
+import type { Column, ColumnKind, ColumnOptions, KindInput, Model } from "./models.d.ts";
 import type { ScopeContext, ScopeOf } from "./scopes.d.ts";
 
 // ---------------------------------------------------------------------------
@@ -217,9 +218,12 @@ export interface SubjectOptions<K extends ColumnKind = ColumnKind> {
 export declare class Subject<N extends string = string, K extends ColumnKind = ColumnKind> {
   private constructor();
   readonly subjectName: N;
-  readonly key: K;
   readonly label: string;
   readonly layer: string;
+  /** Declare a column of this subject's key kind holding this subject. */
+  key<const O extends ColumnOptions = {}>(
+    options?: O,
+  ): Column<K, NoInfer<O> & { readonly subject: SubjectOf<N, K> }>;
 }
 
 export type SubjectOf<N extends string = string, K extends ColumnKind = ColumnKind> =
@@ -407,7 +411,20 @@ export declare class PersonalCategory<N extends string = string> {
   readonly hold: Hold | null;
 }
 
-export declare function personalData<const N extends string>(name: N, options: PersonalDataOptions): PersonalCategory<N>;
+export type PersonalCategoryOf<N extends string = string> =
+  & PersonalCategory<N>
+  & {
+    <const K extends ColumnKind, const O extends ColumnOptions = {}>(
+      kind: K,
+      options?: O,
+    ): Column<K, NoInfer<O> & { readonly personal: PersonalCategory<N> }>;
+    <K extends ColumnKind, O extends ColumnOptions, const Extra extends ColumnOptions = {}>(
+      column: Column<K, O>,
+      options?: Extra,
+    ): Column<K, O & NoInfer<Extra> & { readonly personal: PersonalCategory<N> }>;
+  };
+
+export declare function personalData<const N extends string>(name: N, options: PersonalDataOptions): PersonalCategoryOf<N>;
 
 export interface ClassifiedDataOptions {
   readonly retain: ClassifiedRetainChoice;
@@ -427,10 +444,23 @@ export declare class ClassifiedCategory<N extends string = string> {
   readonly level: ClassificationLevel | null;
 }
 
+export type ClassifiedCategoryOf<N extends string = string> =
+  & ClassifiedCategory<N>
+  & {
+    <const K extends ColumnKind, const O extends ColumnOptions = {}>(
+      kind: K,
+      options?: O,
+    ): Column<K, NoInfer<O> & { readonly classified: ClassifiedCategory<N> }>;
+    <K extends ColumnKind, O extends ColumnOptions, const Extra extends ColumnOptions = {}>(
+      column: Column<K, O>,
+      options?: Extra,
+    ): Column<K, O & NoInfer<Extra> & { readonly classified: ClassifiedCategory<N> }>;
+  };
+
 export declare function classifiedData<const N extends string>(
   name: N,
   options: ClassifiedDataOptions,
-): ClassifiedCategory<N>;
+): ClassifiedCategoryOf<N>;
 
 export declare class PseudonymKey {
   private constructor();
