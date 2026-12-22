@@ -1,7 +1,8 @@
 // @ts-check
 
 // Column shorthand factories for the terse model form: key(), varchar(),
-// numeric(), nullable() and scoped().
+// numeric(), nullable(), scoped() and retainFrom().
+// [spec:pgorm:req:napi.personal-data-terse]
 
 import { DataType } from "./data-type.js";
 import { ConstructionError } from "./errors.js";
@@ -165,4 +166,20 @@ export function scoped(scope, kindOrOptions, maybeOptions) {
     throw new ConstructionError("scoped() already sets the column's scope");
   }
   return column(kind, { ...opts, scope });
+}
+
+/**
+ * Mark a bare column kind or an existing `Column` as the row's retention clock
+ * (`retainFrom: true`), preserving every other option.
+ *
+ * @param {unknown} kindOrColumn
+ * @param {unknown} [options]
+ */
+export function retainFrom(kindOrColumn, options = {}) {
+  const opts = checkOptions(options);
+  if (opts.retainFrom === false) throw new ConstructionError("retainFrom() marks a column as the retention clock");
+  if (kindOrColumn instanceof Column) {
+    return cloneColumn(kindOrColumn, { ...opts, retainFrom: true });
+  }
+  return column(kindOrColumn, { ...opts, retainFrom: true });
 }

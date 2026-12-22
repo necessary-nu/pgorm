@@ -8,6 +8,7 @@
 // [spec:pgorm:req:bindings.models+7]
 // [spec:pgorm:req:bindings.model-unique-keys+2]
 // [spec:pgorm:req:bindings.schema-from-model]
+// [spec:pgorm:req:napi.personal-data-terse]
 
 import { Condition } from "./conditions.js";
 import { ConstructionError } from "./errors.js";

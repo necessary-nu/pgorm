@@ -321,6 +321,16 @@ export declare function scoped<N extends string, V = unknown, const O extends Co
   options?: O,
 ): Column<"i64", NoInfer<O> & { readonly scope: ScopeOf<N, V> }>;
 
+/** Mark a bare column kind or an existing {@link Column} as the row's retention clock (`retainFrom: true`). */
+export declare function retainFrom<const K extends ColumnKind, const O extends ColumnOptions = {}>(
+  kind: K,
+  options?: O,
+): Column<K, NoInfer<O> & { readonly retainFrom: true }>;
+export declare function retainFrom<K extends ColumnKind, O extends ColumnOptions, const Extra extends ColumnOptions = {}>(
+  column: Column<K, O>,
+  options?: Extra,
+): Column<K, O & NoInfer<Extra> & { readonly retainFrom: true }>;
+
 type Labels<O> = O extends { readonly values: readonly (infer L extends string)[] } ? L : string;
 
 /** What one value of a column of kind `K`, declared with `O`, reads as, before arrays and NULL. */

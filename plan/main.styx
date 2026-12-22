@@ -14960,6 +14960,7 @@ children (
                 id napi.terse-models
                 title "A JavaScript model is declared in the lighter object form: fields at the top level with relations and options in a third argument, a bare kind string for a column without options, key(), numeric(), varchar(n) and nullable() for the common shapes, and camelCase fields named as snake_case columns by default, every type still inferred from the one declaration"
                 kind @feat
+                sealed true
                 log (
                     {
                         at 2026-11-28T03:21:20.415567Z
@@ -14973,6 +14974,13 @@ children (
                         author "brendan@necessary.nu"
                         kind @status
                         text "Todo → Doing (nplan worktree)"
+                    }
+
+                    {
+                        at 2026-12-22T15:12:47.668362Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
                     }
                 )
             }
@@ -23987,6 +23995,14 @@ children (
                     javascript ([spec:pgorm:req:napi.personal-data-terse])
                 }
                 deps (napi.terse-models personal-data.napi)
+                log (
+                    {
+                        at 2026-12-22T15:12:54.659176Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {
