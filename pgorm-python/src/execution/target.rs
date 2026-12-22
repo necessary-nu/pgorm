@@ -65,9 +65,7 @@ impl Target {
                 let operation = Operation::begin(state.clone()).py()?;
                 let pool = state.pool.clone();
                 ConnectionState::run(operation, &CancellationToken::new(), async |db| {
-                    work.run(db.database())
-                        .await
-                        .map_err(|error| pool.failure(&error))
+                    work.run_classified(db.database(), &pool.secrets).await
                 })
                 .await
                 .py()

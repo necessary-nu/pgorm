@@ -246,10 +246,7 @@ impl PyCopyTo {
 
     /// COPY takes no bind parameters: Rust renders every value inline.
     fn inspect(&self) -> Compiled {
-        Compiled {
-            sql: self.inner.rendered(),
-            values: Values(Vec::new()),
-        }
+        Compiled::new(self.inner.rendered(), Values(Vec::new()))
     }
 
     fn __bool__(&self) -> PyResult<bool> {

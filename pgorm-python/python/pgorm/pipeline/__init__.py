@@ -41,18 +41,26 @@ from_ = Pipeline
 
 
 # [spec:pgorm:req:python.scopes]
+# [spec:pgorm:req:bindings.personal-gates]
 def from_for(cx: Context, relation: Model[Any] | Entity) -> Pipeline:
-    """Rust's ``Pipeline::from_for``: the rows ``cx``'s scopes hold of a
-    model or a registered entity, each scope it holds the value of a
+    """Rust's ``Pipeline::from_for``: the rows ``cx``'s scopes and gates hold
+    of a model or a registered entity, each scope it holds the value of a
     ``filter`` stage binding the value. Another scoped table joins the
     pipeline as a pipeline of its own, ``from_for(cx, other)``."""
     context = held(cx)
     if isinstance(relation, Model):
         pipeline = Pipeline(relation.table)
-        if relation._scopes is None:
-            return pipeline
-        compared = [model_col(relation, field) == value for field, value in relation._scopes.condition(context)]
-        return pipeline if not compared else pipeline.filter(reduce(lambda a, b: a & b, compared))
+        if relation._scopes is not None:
+            compared = [
+                model_col(relation, field) == value
+                for field, value in relation._scopes.condition(context)
+            ]
+            if compared:
+                pipeline = pipeline.filter(reduce(lambda a, b: a & b, compared))
+        gate = relation._gate()
+        if gate is not None:
+            pipeline = gate.filter_pipeline(pipeline, context, relation.qualifier)
+        return pipeline
     if isinstance(relation, _native.Entity):
         return relation._pipeline_for(cx)
     raise TypeError("from_for reads a Model or a registered Entity")

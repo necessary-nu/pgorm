@@ -191,7 +191,7 @@ impl PyCondition {
             .expr(SimpleExpr::Constant(true.into()))
             .cond_where(self.inner.clone())
             .build();
-        Compiled { sql, values }
+        Compiled::new(sql, values)
     }
 
     fn __repr__(&self) -> String {

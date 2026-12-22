@@ -4006,6 +4006,13 @@ impl_evidence (
     ), rule_versions_seen (
         {id pgorm:req:napi.personal-data, version 0}
     )}
+    {id personal-data.python, covered_rules (
+        pgorm:req:python.personal-data
+    ), covered_claims (
+        {impl_name python, rule pgorm:req:python.personal-data}
+    ), rule_versions_seen (
+        {id pgorm:req:python.personal-data, version 0}
+    )}
     {id personal-data.regimes, covered_rules (
         pgorm:def:personal.regime
         pgorm:def:personal.regime-facts

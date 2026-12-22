@@ -234,3 +234,9 @@ async def invalid(connection: p.Connection) -> None:
     p.Every(int)  # expected-error: type-var
     p.Column("i64", scope=int)  # expected-error: type-var
     Scoped.find_for(TenantId(1))
+    # [spec:pgorm:req:python.personal-data/test]    closed choices, Inventory required keywords, PseudonymKey bytes, and subject classes are checked statically
+    p.personal.Inventory([], functions=p.personal.Functions.Invoker)  # expected-error: call-arg
+    p.Recipient("x", kind="processor", countries=["US"])  # expected-error: arg-type
+    p.Activity("x", purposes=["p"], gate="opt_in")  # expected-error: arg-type
+    p.personal.PseudonymKey("not-bytes")  # expected-error: arg-type
+    p.Column("i64", subject=int)  # expected-error: arg-type

@@ -123,7 +123,17 @@ class State:
         ordering = self.orders if orders is None else orders
         if ordering:
             query = query.order_by(*ordering)
-        return query.limit(limit).offset(offset)
+        query = query.limit(limit).offset(offset)
+        if self.cx is not None and self.cx.has_activity:
+            entries: list[tuple[p._ModelGate, str | None, p._ScopeContext | None]] = []
+            for tbl in self.tables:
+                gate = tbl.model._gate()
+                if gate is not None:
+                    alias = tbl.qualifier if tbl.qualifier != tbl.model.table.name else None
+                    entries.append((gate, alias, self.cx))
+            if entries:
+                p._check_purpose_sql(entries, query.inspect().sql)
+        return query
 
 
 # [spec:pgorm:req:bindings.graphs+2]
@@ -201,7 +211,8 @@ class Graph(Generic[S]):
             narrowed = extra(answering(start, left.qualifier), answering(end, qualifier))
             on = p.Condition.all(on, condition_of(narrowed, "a join's condition"))
         # [spec:pgorm:req:python.scopes]    each slot and hop is held to the graph's context in its ON
-        scoped = end._held(state.cx, qualifier)
+        # [spec:pgorm:req:bindings.personal-gates]
+        scoped = end._held(state.cx, qualifier, join=True)
         if scoped is not None:
             on = p.Condition.all(on, scoped)
         return Graph(

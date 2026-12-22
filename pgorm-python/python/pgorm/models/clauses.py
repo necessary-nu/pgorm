@@ -37,6 +37,7 @@ class Joined:
     qualifier: str
     on: p.Condition
     kind: p.Join
+    cx: p._ScopeContext | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,10 +69,32 @@ class Recipe:
     havings: tuple[p.Expr | p.Condition, ...] = ()
     lock: Lock | None = None
     items: tuple[Item, ...] | None = None
+    cx: p._ScopeContext | None = None
 
     def tables(self) -> tuple[tuple[Model, str], ...]:
         """Each model the query reads, with the name its table answers to."""
         return ((self.model, self.model.qualifier), *((j.model, j.qualifier) for j in self.joins))
+
+    def _purpose_entries(
+        self,
+    ) -> list[tuple[p._ModelGate, str | None, p._ScopeContext | None]]:
+        entries: list[tuple[p._ModelGate, str | None, p._ScopeContext | None]] = []
+        if self.cx is not None and self.cx.has_activity:
+            gate = self.model._gate()
+            if gate is not None:
+                alias = (
+                    self.model.qualifier
+                    if self.model.qualifier != self.model.table.name
+                    else None
+                )
+                entries.append((gate, alias, self.cx))
+        for j in self.joins:
+            if j.cx is not None and j.cx.has_activity:
+                gate = j.model._gate()
+                if gate is not None:
+                    alias = j.qualifier if j.qualifier != j.model.table.name else None
+                    entries.append((gate, alias, j.cx))
+        return entries
 
     def select(
         self,
@@ -106,6 +129,9 @@ class Recipe:
         query = query.limit(limit).offset(self.offset)
         if self.lock is not None:
             query = query.lock(self.lock.strength, of=self.lock.of, wait=self.lock.wait)
+        purpose_entries = self._purpose_entries()
+        if purpose_entries:
+            p._check_purpose_sql(purpose_entries, query.inspect().sql)
         return query
 
 
@@ -258,10 +284,10 @@ class Clauses:
         on = joined_on(relation, qualifier, start) if reverse else joined_on(relation, start, qualifier)
         if cx is None and end._scopes is not None:
             end._scopes.join()
-        scoped = end._held(cx, qualifier)
+        scoped = end._held(cx, qualifier, join=True)
         if scoped is not None:
             on = p.Condition.all(on, scoped)
-        return self._joined(Joined(end, table, qualifier, on, kind))
+        return self._joined(Joined(end, table, qualifier, on, kind, cx=cx))
 
     def _start(self, model: Model, end: str, kind: p.Join, named: str | None = None) -> str:
         """The name of the table the join starts from, ``model``'s, which the

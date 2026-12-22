@@ -69,7 +69,7 @@ impl fmt::Debug for NativeDisjoint {
 fn compiled(query: &SelectStatement) -> PyResult<Compiled> {
     let (sql, values) = query.build();
     pgorm_bindings::parameter_count(values.0.len()).py()?;
-    Ok(Compiled { sql, values })
+    Ok(Compiled::new(sql, values))
 }
 
 /// Which terminal a fetch is.

@@ -7,6 +7,14 @@ from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any, Literal, Never, cast
 
 from .. import _native as p
+from ..personal_decl import (
+    ClassifiedData,
+    ColumnLink,
+    PersonalData,
+    Subject,
+    _column_link_of,
+    _subject_def_of,
+)
 from ..scopes import Scope, scope_name
 from . import casts
 
@@ -126,22 +134,52 @@ class Column[S: Scope[Any] = Never]:
     decode: Callable[[Any], Any] | None = None
     encode: Callable[[Any], Any] | None = None
     scope: type[S] | None = None
+    subject: type[Subject[Any]] | None = None
+    personal: PersonalData | None = None
+    classified: ClassifiedData | None = None
+    of: str | ColumnLink | None = None
+    retain_from: bool = False
+    personal_label: str | None = None
     _null: p.Value = field(init=False, repr=False, compare=False)
     # The kind, type name, created type and element type of `_null`, which a
     # value of the column's kind has.
     _signature: tuple[Any, ...] = field(init=False, repr=False, compare=False)
     _default: p.Value | None = field(init=False, repr=False, compare=False)
     _casts: p._ModelColumnCasts | None = field(init=False, repr=False, compare=False)
+    _subject_def: p._SubjectDef | None = field(init=False, repr=False, compare=False)
+    _link: ColumnLink | None = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         for option in (
-            "nullable", "primary_key", "array", "default", "auto_increment", "indexed",
+            "nullable",
+            "primary_key",
+            "array",
+            "default",
+            "auto_increment",
+            "indexed",
             "without_overlaps",
+            "retain_from",
         ):
             _flag(getattr(self, option), option)
         if self.primary_key and self.nullable:
             raise p.ConstructionError("primary-key columns cannot be nullable")
         self._check_scope()
+        object.__setattr__(
+            self,
+            "_subject_def",
+            None if self.subject is None else _subject_def_of(self.subject),
+        )
+        if self.personal is not None and not isinstance(self.personal, PersonalData):
+            raise TypeError("a column's personal category must be a pgorm.PersonalData")
+        if self.classified is not None and not isinstance(
+            self.classified, ClassifiedData
+        ):
+            raise TypeError(
+                "a column's classified category must be a pgorm.ClassifiedData"
+            )
+        if self.personal_label is not None and type(self.personal_label) is not str:
+            raise TypeError("a column's personal_label must be a str")
+        object.__setattr__(self, "_link", _column_link_of(self.of))
         if self.generated is not None:
             if type(self.generated) is not str:
                 raise TypeError('a column is generated "always" or "by_default"')
@@ -149,12 +187,22 @@ class Column[S: Scope[Any] = Never]:
                 raise TypeError('a column is generated "always" or "by_default"')
         if self.comment is not None and type(self.comment) is not str:
             raise TypeError("a column's comment is a string")
-        for option in ("select_with", "save_with", "save_array_with", "decode", "encode"):
+        for option in (
+            "select_with",
+            "save_with",
+            "save_array_with",
+            "decode",
+            "encode",
+        ):
             _callable(getattr(self, option), option)
         if self.select_as is not None and self.select_with is not None:
-            raise p.ConstructionError("a column is read through select_as or select_with, not both")
+            raise p.ConstructionError(
+                "a column is read through select_as or select_with, not both"
+            )
         if self.save_as is not None and self.save_with is not None:
-            raise p.ConstructionError("a column is written through save_as or save_with, not both")
+            raise p.ConstructionError(
+                "a column is written through save_as or save_with, not both"
+            )
         # [spec:pgorm:req:bindings.model-array-casts]
         if self.save_with is not None and self.save_array_with is None:
             raise p.ConstructionError(
@@ -219,12 +267,18 @@ class Column[S: Scope[Any] = Never]:
         null = p.Value.array(kind, None) if self.array else p.Value.null(kind)
         object.__setattr__(self, "_null", null)
         object.__setattr__(
-            self, "_signature", (null.kind, null.type_name, null.created_type, null.element_type)
+            self,
+            "_signature",
+            (null.kind, null.type_name, null.created_type, null.element_type),
         )
         self._check_ddl()
-        default = None if self.default_value is None else self._value(self.default_value)
+        default = (
+            None if self.default_value is None else self._value(self.default_value)
+        )
         if default is not None and default.is_null:
-            raise p.ConstructionError("a column's default_value is a value: NULL is every column's default")
+            raise p.ConstructionError(
+                "a column's default_value is a value: NULL is every column's default"
+            )
         object.__setattr__(self, "_default", default)
         casted = (self.column_type, self.select_as, self.save_as) != (None, None, None)
         handle = p._model_casts(self._described("column")) if casted else None
@@ -273,10 +327,11 @@ class Column[S: Scope[Any] = Never]:
             or self.auto_increment
         )
 
-    def _described(self, name: str) -> dict[str, Any]:
+    def _described(self, name: str, *, field_name: str = "") -> dict[str, Any]:
         """The column as the native table shape is described from."""
         return {
             "name": name,
+            "field": field_name,
             "kind": self.kind,
             "array": self.array,
             "nullable": self.nullable,
@@ -292,6 +347,12 @@ class Column[S: Scope[Any] = Never]:
             "comment": self.comment,
             "select_as": self.select_as,
             "save_as": self.save_as,
+            "subject": self._subject_def,
+            "personal": None if self.personal is None else self.personal._native,
+            "classified": None if self.classified is None else self.classified._native,
+            "of": None if self._link is None else self._link._native,
+            "retain_from": self.retain_from,
+            "personal_label": self.personal_label,
         }
 
     def _accepts(self, value: p.Value) -> bool:
@@ -300,9 +361,17 @@ class Column[S: Scope[Any] = Never]:
         text is projected as. The test a row's decode applies, so a statement
         described without running it is held to the same one
         (``bindings.verify``)."""
-        if self._read_as_text and (value.kind, value.element_type) in (("text", None), ("array", "text")):
+        if self._read_as_text and (value.kind, value.element_type) in (
+            ("text", None),
+            ("array", "text"),
+        ):
             return True
-        return (value.kind, value.type_name, value.created_type, value.element_type) == self._signature
+        return (
+            value.kind,
+            value.type_name,
+            value.created_type,
+            value.element_type,
+        ) == self._signature
 
     @property
     def _kind_name(self) -> str:
@@ -315,7 +384,12 @@ class Column[S: Scope[Any] = Never]:
         """``value``, refused unless it is of the declared kind, null only
         where the column is nullable and an enum's label one it lists."""
         error = p.DecodeError if decoding else p.ConstructionError
-        if (value.kind, value.type_name, value.created_type, value.element_type) != self._signature:
+        if (
+            value.kind,
+            value.type_name,
+            value.created_type,
+            value.element_type,
+        ) != self._signature:
             raise error("value type differs from the declared model column")
         if value.is_null and not self.nullable:
             raise error("non-nullable model column received SQL NULL")
@@ -331,7 +405,11 @@ class Column[S: Scope[Any] = Never]:
         column's ``encode`` first, where it has one and ``data`` is no
         ``Value``."""
         kind = self.kind
-        if self.encode is not None and data is not None and not isinstance(data, p.Value):
+        if (
+            self.encode is not None
+            and data is not None
+            and not isinstance(data, p.Value)
+        ):
             data = self.encode(data)
         if isinstance(data, p.Value):
             result = data
@@ -358,7 +436,10 @@ class Column[S: Scope[Any] = Never]:
         """``value``, the column as its projection read it, as the declared
         kind and validated: a created multirange's text, or each of an
         array's, is read as the multirange of its declared subtype it spells."""
-        if self._read_as_text and (value.kind, value.element_type) in (("text", None), ("array", "text")):
+        if self._read_as_text and (value.kind, value.element_type) in (
+            ("text", None),
+            ("array", "text"),
+        ):
             try:
                 if self.array:
                     value = p.Value.array(self.kind, value.value)
@@ -429,7 +510,9 @@ class ModelColumn(p._DeclaredColumn):
                     f"{self.field_name} compared with None is never true: test it with is_null()"
                 )
             elements.append(self.declaration._value(value).value)
-        array = casts.compared_array(self.declaration, p.Value.array(self.declaration.kind, elements))
+        array = casts.compared_array(
+            self.declaration, p.Value.array(self.declaration.kind, elements)
+        )
         return p.all_(array) if every else p.any_(array)
 
     def _operand(self, value: Any) -> p.Expr | p.Value | p.Quantified:
@@ -493,15 +576,16 @@ class ModelColumn(p._DeclaredColumn):
         return self._apply("is_not_distinct_from", self._operand(other))
 
     def between(self, lower: Any, upper: Any, *, symmetric: bool = False) -> p.Expr:
-        return self._apply("between", 
-            self._operand(lower), self._operand(upper), symmetric=symmetric
+        return self._apply(
+            "between", self._operand(lower), self._operand(upper), symmetric=symmetric
         )
 
-    def not_between(
-        self, lower: Any, upper: Any, *, symmetric: bool = False
-    ) -> p.Expr:
-        return self._apply("not_between", 
-            self._operand(lower), self._operand(upper), symmetric=symmetric
+    def not_between(self, lower: Any, upper: Any, *, symmetric: bool = False) -> p.Expr:
+        return self._apply(
+            "not_between",
+            self._operand(lower),
+            self._operand(upper),
+            symmetric=symmetric,
         )
 
     def contains(self, other: Any) -> p.Expr:
@@ -534,9 +618,7 @@ class ModelColumn(p._DeclaredColumn):
     def is_not_in(self, values: list[Any] | tuple[Any, ...] | p.Select) -> p.Expr:
         return self._apply("is_not_in", self._members(values))
 
-    def _members(
-        self, values: Any
-    ) -> list[p.Expr | p.Value | p.Quantified] | p.Select:
+    def _members(self, values: Any) -> list[p.Expr | p.Value | p.Quantified] | p.Select:
         if isinstance(values, p.Select):
             return values
         if type(values) not in (list, tuple):

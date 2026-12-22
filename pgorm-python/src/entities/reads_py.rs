@@ -38,7 +38,7 @@ use crate::{
 /// The statement, refused when it binds more values than PostgreSQL takes.
 pub(crate) fn compiled((sql, values): (String, Values)) -> PyResult<Compiled> {
     pgorm_bindings::parameter_count(values.0.len()).py()?;
-    Ok(Compiled { sql, values })
+    Ok(Compiled::new(sql, values))
 }
 
 /// Run `read`, whose output is rows, and give them as Python reads them: a

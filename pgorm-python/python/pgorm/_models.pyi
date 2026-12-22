@@ -1,6 +1,7 @@
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from ._personal_decl import _ActivityDef
 from ._statements import Select
 from ._writes import Conflict, ConflictUpdate
 from ._native import Value
@@ -9,9 +10,16 @@ def _model_result_names(prefix: str, columns: list[str]) -> list[str]: ...
 def _model_count(select: Select) -> Select: ...
 
 class _ScopeContext:
-    def __init__(self, label: str, held: list[tuple[str, object, bool]]) -> None: ...
+    def __init__(
+        self,
+        label: str,
+        held: list[tuple[str, object, bool]],
+        activities: list[_ActivityDef] = ...,
+    ) -> None: ...
     @property
     def label(self) -> str: ...
+    @property
+    def has_activity(self) -> bool: ...
 
 class _ModelScopes:
     def __init__(self, table: str, columns: list[tuple[str, str, str]]) -> None: ...

@@ -108,10 +108,7 @@ pub struct PyDDL {
 impl PyDDL {
     // [spec:pgorm:req:bindings.schema]
     pub fn inspect(&self) -> Compiled {
-        Compiled {
-            sql: self.inner.sql(),
-            values: Values(Vec::new()),
-        }
+        Compiled::new(self.inner.sql(), Values(Vec::new()))
     }
 
     // [spec:pgorm:req:python.truth-testing+5]
