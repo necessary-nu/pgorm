@@ -28,6 +28,7 @@ mod metrics;
 pub mod migrations;
 mod model;
 mod panic;
+pub mod personal;
 pub mod pipeline;
 mod pool;
 pub mod scope;

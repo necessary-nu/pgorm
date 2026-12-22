@@ -135,6 +135,7 @@ mod recipient;
 #[cfg(feature = "with-json")]
 mod regime;
 mod shape;
+mod shape_gate;
 mod subject;
 
 use std::sync::Arc;
@@ -149,7 +150,7 @@ pub use classification::*;
 pub(crate) use comment::column_comment;
 pub use facts::*;
 #[doc(hidden)]
-pub use gate::ViaTarget;
+pub use gate::{ViaTarget, scope_parameter};
 pub use hold::*;
 #[cfg(feature = "with-json")]
 pub use inventory::*;
@@ -162,6 +163,8 @@ pub use purpose::PurposeCheck;
 pub use recipient::*;
 #[cfg(feature = "with-json")]
 pub use regime::*;
+#[doc(hidden)]
+pub use shape_gate::ShapeGate;
 pub use subject::*;
 
 /// The derives of this module's traits, each sharing its trait's name, and
@@ -233,6 +236,18 @@ pub struct NoActivity;
 pub trait HasActivity {}
 
 impl<A: Activity> HasActivity for A {}
+
+/// Marker activity for a dynamic binding context (`pgorm-bindings`'s
+/// `Scoping`): satisfies `HasActivity` and `Serves` at the type level while
+/// enforcing gates and purpose limitation at run time from the context's
+/// actual [`ActivityDef`].
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DynamicActivity;
+
+impl HasActivity for DynamicActivity {}
+
+impl<C: ?Sized> Serves<DynamicActivity> for C {}
 
 /// Type-level flag for whether a gate or set of categories is gated.
 // [spec:pgorm:req:personal.gated]

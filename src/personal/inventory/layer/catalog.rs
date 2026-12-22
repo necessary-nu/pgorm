@@ -174,7 +174,7 @@ fn facts(facts: &RegimeFacts) -> String {
 }
 
 fn regimes<R, Cx>(inventory: &Inventory<R, Cx>) -> Vec<String> {
-    let mut names: Vec<&str> = inventory.regimes.clone();
+    let mut names: Vec<&str> = inventory.applied_regimes();
     names.sort_unstable();
     names
         .iter()
@@ -295,7 +295,7 @@ fn category(category: &CategoryDef) -> String {
 fn scopes(model: &Model<'_>) -> Vec<String> {
     let mut rows = Vec::new();
     for (index, scope) in model.scopes.iter().enumerate() {
-        let name = literal(scope.name);
+        let name = literal(&scope.name);
         let parameter = literal(&scope.parameter);
         let mut scoped = false;
         for table in &model.tables {

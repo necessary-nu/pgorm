@@ -126,6 +126,7 @@ mod tests {
             primary_key: false,
             tag: Tag::of_column(ty),
             labels: None,
+            mask: None,
         }
     }
 

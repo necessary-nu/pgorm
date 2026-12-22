@@ -61,6 +61,24 @@ impl PurposeCheck {
         }
     }
 
+    /// An empty runtime purpose check (for language bindings).
+    #[doc(hidden)]
+    pub fn new() -> Self {
+        Self::none()
+    }
+
+    /// Record a [`ShapeGate`](super::ShapeGate)'s disallowed personal columns
+    /// under `cx` (for language bindings).
+    #[doc(hidden)]
+    pub fn record_shape(
+        &mut self,
+        gate: &super::ShapeGate,
+        cx: &dyn DynScopeContext,
+        alias: Option<String>,
+    ) {
+        self.record_gate(&gate.0, cx, alias);
+    }
+
     /// Whether any table has disallowed personal columns to check.
     pub(crate) fn is_empty(&self) -> bool {
         self.entries.is_empty()
@@ -105,7 +123,8 @@ impl PurposeCheck {
 
     /// Merge another check's entries into this one (e.g., when embedding a
     /// pipeline inside another).
-    pub(crate) fn merge(&mut self, other: &Self) {
+    #[doc(hidden)]
+    pub fn merge(&mut self, other: &Self) {
         for entry in &other.entries {
             if !self.entries.contains(entry) {
                 self.entries.push(entry.clone());
@@ -119,7 +138,8 @@ impl PurposeCheck {
     /// `RETURNING` clause references a disallowed personal column (excluding
     /// pgorm's own `_pgorm_gate` / `_pgorm_via` subqueries).
     // [spec:pgorm:req:personal.purpose]
-    pub(crate) fn check_sql(&self, sql: &str) -> Result<(), ScopeError> {
+    #[doc(hidden)]
+    pub fn check_sql(&self, sql: &str) -> Result<(), ScopeError> {
         if self.entries.is_empty() {
             return Ok(());
         }

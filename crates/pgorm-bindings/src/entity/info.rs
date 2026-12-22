@@ -2,12 +2,15 @@
 //! one's SQL name, nullability, key membership and the kind its values bind
 //! and read as, and its relations as `describe()` reports them.
 
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 
-use pgorm::pgorm_query::{ArrayType, ConditionType, Deferrability, Enforcement, FromItem, Value};
+use pgorm::personal::ShapeGate;
+use pgorm::pgorm_query::{
+    ArrayType, ConditionType, Deferrability, Enforcement, FromItem, Mask, Value,
+};
 use pgorm::{
     Column, Entity, FromQueryResult, IntoActiveModel, Iterable, NoContext, PrimaryKey,
-    PrimaryKeyToColumn, Relation, RelationDef, RelationType, ScopedIn, StaticName,
+    PrimaryKeyToColumn, Relation, RelationDef, RelationType, ScopedIn, StaticName, TableShape,
 };
 use serde_json::{Map, Value as Json};
 
@@ -49,6 +52,9 @@ pub struct ColumnInfo {
     pub tag: Option<Tag>,
     /// An enum column's labels, an array's or a domain's over one included.
     pub labels: Option<Vec<String>>,
+    /// The column's masking class (`Personal`, `Classified`, or `Redacted`),
+    /// if any, used when formatting a record as text (`bindings.personal-masking`).
+    pub mask: Option<Mask>,
 }
 
 impl ColumnInfo {
@@ -120,6 +126,8 @@ fn identifier(name: &str) -> Result<(), Failure> {
     Ok(())
 }
 
+type RegimeFiller = fn(&mut TableShape);
+
 /// A registered entity: its registration name, table, columns, key and
 /// relations, and the Rust types behind it.
 #[derive(Debug)]
@@ -144,6 +152,17 @@ pub struct EntityInfo {
     rust: [&'static str; 4],
     /// The scopes the entity declares, by name, empty for an unscoped one.
     pub scoped: Vec<&'static str>,
+    /// Whether the entity is gated by personal-data choices (`#[pgorm(gated)]`
+    /// or any personal category with an `opt_out` or `opt_in` activity).
+    pub gated: bool,
+    /// Personal-data gate and purpose metadata for this entity, if it is gated
+    /// or holds any personal column.
+    pub gate: Option<ShapeGate>,
+    /// Masked columns `(column_name, mask)` of this entity for record text
+    /// masking and error scrubbing.
+    pub masked_columns: Vec<(String, Mask)>,
+    /// Attached Rust regime-facts fillers registered via `Registry::under`.
+    pub(crate) regime_fillers: Arc<RwLock<Vec<RegimeFiller>>>,
     /// The scopes the registry knows, through which a program's context
     /// becomes the Rust scope values its statements run under.
     pub scopes: ScopeList,
@@ -210,12 +229,19 @@ impl EntityInfo {
                 nullable: definition.is_null(),
                 tag: Tag::of_column(definition.get_column_type()),
                 labels: labels(definition.get_column_type()),
+                mask: definition.mask(),
                 name: column_name,
             });
         }
         if columns.is_empty() {
             return Err(Failure::Construction(format!("{name} has no column")));
         }
+        let gate = ShapeGate::of_entity::<E>();
+        let gated = gate.as_ref().is_some_and(ShapeGate::is_gated);
+        let masked_columns = columns
+            .iter()
+            .filter_map(|col| col.mask.map(|mask| (col.name.clone(), mask)))
+            .collect();
         Ok(Self {
             name: name.to_owned(),
             schema,
@@ -236,6 +262,10 @@ impl EntityInfo {
             scoped: E::scopes()
                 .map(|scopes| scopes.names().to_vec())
                 .unwrap_or_default(),
+            gated,
+            gate,
+            masked_columns,
+            regime_fillers: Arc::new(RwLock::new(Vec::new())),
             scopes,
             reach: Arc::new(reach),
         })
@@ -253,28 +283,99 @@ impl EntityInfo {
             })
     }
 
+    /// Attach a Rust regime-facts filler to this entity's registration.
+    pub(crate) fn add_regime_filler(&self, filler: fn(&mut TableShape)) {
+        let mut fillers = self
+            .regime_fillers
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        fillers.push(filler);
+    }
+
+    /// Apply all attached Rust regime-facts fillers to `shape`.
+    pub(crate) fn apply_regime_fillers(&self, shape: &mut TableShape) {
+        let fillers = self
+            .regime_fillers
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+        for filler in fillers.iter() {
+            filler(shape);
+        }
+    }
+
     /// Refuse a statement on the entity under `cx`, `None` for one given no
-    /// context, unless it holds each scope the entity declares; otherwise
-    /// the Rust scope values it runs under.
+    /// context, unless it holds each scope the entity declares and, when the
+    /// entity is gated, a processing activity serving at least one of its
+    /// personal categories; otherwise the Rust [`Scoping`] it runs under.
     // [spec:pgorm:req:bindings.scopes-registered]
+    // [spec:pgorm:req:bindings.personal-gates]
     pub fn scoping(
         &self,
         cx: Option<&crate::scope::Context<Value>>,
         dialect: Dialect,
     ) -> Result<Arc<Scoping>, Failure> {
         crate::scope::check(&self.name, &self.scoped, cx, dialect)?;
+        if self.gated {
+            match cx {
+                None => return Err(crate::personal::gate_no_activity(&self.name, None, dialect)),
+                Some(cx) if cx.activity().is_none() => {
+                    return Err(crate::personal::gate_no_activity(
+                        &self.name,
+                        Some(cx.label()),
+                        dialect,
+                    ));
+                }
+                Some(cx) => {
+                    if let (Some(gate), Some(activity)) = (&self.gate, cx.activity()) {
+                        gate.check_serves(activity)
+                            .map_err(|err| Failure::Construction(err.to_string()))?;
+                    }
+                }
+            }
+        }
         match cx {
             Some(cx) => Ok(Arc::new(Scoping::new(&self.scopes.get(), cx)?)),
             None => Ok(Arc::new(Scoping::default())),
         }
     }
 
-    /// How a join along `def` is held to its joined table's scopes under
-    /// `cx`: under none, refused where the table is scoped, as Rust's plain
-    /// join is held refused, and otherwise joined plainly (`None`); under a
-    /// context, refused unless it holds each scope, and otherwise the Rust
-    /// scope values `join_for` runs under.
+    /// Refuse a whole-model read or write under `cx` when `cx` holds an
+    /// activity and any personal column of this entity does not serve it.
+    // [spec:pgorm:req:bindings.personal-gates]
+    pub fn check_whole_model_purpose(
+        &self,
+        cx: Option<&crate::scope::Context<Value>>,
+    ) -> Result<(), Failure> {
+        if let (Some(gate), Some(activity)) = (&self.gate, cx.and_then(|c| c.activity())) {
+            gate.check_whole_model(activity)
+                .map_err(|err| Failure::Construction(err.to_string()))?;
+        }
+        Ok(())
+    }
+
+    /// Refuse a projected read, filter, ordering or write touching `columns`
+    /// under `cx` when any named column is personal and does not serve `cx`'s
+    /// activity.
+    // [spec:pgorm:req:bindings.personal-gates]
+    pub fn check_columns_purpose(
+        &self,
+        cx: Option<&crate::scope::Context<Value>>,
+        columns: &[&str],
+    ) -> Result<(), Failure> {
+        if let (Some(gate), Some(activity)) = (&self.gate, cx.and_then(|c| c.activity())) {
+            gate.check_columns(activity, columns)
+                .map_err(|err| Failure::Construction(err.to_string()))?;
+        }
+        Ok(())
+    }
+
+    /// How a join along `def` is held to its joined table's scopes and gates
+    /// under `cx`: under none, refused where the table is scoped or gated,
+    /// and otherwise joined plainly (`None`); under a context, refused unless
+    /// it holds each scope and (when gated) an activity, and otherwise the
+    /// Rust [`Scoping`] `join_for` runs under.
     // [spec:pgorm:req:bindings.scopes-registered]
+    // [spec:pgorm:req:bindings.personal-gates]
     pub fn join_scoping(
         &self,
         def: &RelationDef,
@@ -286,11 +387,19 @@ impl EntityInfo {
             .map(|scopes| scopes.names())
             .unwrap_or_default();
         let table = def.to_tbl.qualifier().to_string();
+        let to_gated = def
+            .to_scopes
+            .map(|scopes| scopes.is_gated())
+            .unwrap_or(false);
         match cx {
-            None if names.is_empty() => Ok(None),
-            None => Err(crate::scope::unscoped_join(&table, names, dialect)),
+            None if names.is_empty() && !to_gated => Ok(None),
+            None if !names.is_empty() => Err(crate::scope::unscoped_join(&table, names, dialect)),
+            None => Err(crate::personal::ungated_join(&table, dialect)),
             Some(cx) => {
                 crate::scope::check(&table, names, Some(cx), dialect)?;
+                if to_gated && cx.activity().is_none() {
+                    return Err(crate::personal::ungated_join(&table, dialect));
+                }
                 Ok(Some(Arc::new(Scoping::new(&self.scopes.get(), cx)?)))
             }
         }

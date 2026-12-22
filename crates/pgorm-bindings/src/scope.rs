@@ -15,6 +15,7 @@ use std::{
     sync::{Arc, PoisonError, RwLock},
 };
 
+use pgorm::personal::{ActivityDef, DynamicActivity, scope_parameter};
 use pgorm::pgorm_query::{OnConflict, Value, ValueType};
 use pgorm::{Held, Provides, Scope, ScopeContext};
 
@@ -43,13 +44,16 @@ impl<V> Holding<V> {
 }
 
 /// A context as a program gave it: the scopes it holds, each by its name,
-/// and the name of its type, which a refusal names it by as Rust names a
-/// context by its type.
+/// optionally one processing activity (`bindings.personal-gates`), and the
+/// name of its type, which a refusal names it by as Rust names a context by
+/// its type.
 // [spec:pgorm:req:bindings.scopes]
+// [spec:pgorm:req:bindings.personal-gates]
 #[derive(Clone, Debug)]
 pub struct Context<V> {
     label: String,
     held: Vec<(String, Holding<V>)>,
+    activity: Option<ActivityDef>,
 }
 
 impl<V> Context<V> {
@@ -57,6 +61,27 @@ impl<V> Context<V> {
     /// scope twice, as Rust's `ScopeContext` derive refuses a struct that
     /// does.
     pub fn new(label: impl Into<String>, held: Vec<(String, Holding<V>)>) -> Result<Self, Failure> {
+        Self::with_activity(label, held, None)
+    }
+
+    /// A context holding `activity` alone and no scope: an activity is itself
+    /// a context (`[spec:pgorm:req:bindings.personal-gates]`).
+    pub fn of_activity(activity: ActivityDef) -> Self {
+        let label = activity.name().to_owned();
+        Self {
+            label,
+            held: Vec::new(),
+            activity: Some(activity),
+        }
+    }
+
+    /// The context `label` names, holding `held` and optionally one
+    /// processing `activity`.
+    pub fn with_activity(
+        label: impl Into<String>,
+        held: Vec<(String, Holding<V>)>,
+        activity: Option<ActivityDef>,
+    ) -> Result<Self, Failure> {
         let label = label.into();
         for (index, (name, _)) in held.iter().enumerate() {
             if held[..index].iter().any(|(seen, _)| seen == name) {
@@ -65,7 +90,33 @@ impl<V> Context<V> {
                 )));
             }
         }
-        Ok(Self { label, held })
+        Ok(Self {
+            label,
+            held,
+            activity,
+        })
+    }
+
+    /// Attach a processing `activity` to this context, refusing a context
+    /// that already holds one (as Rust's `ScopeContext` derive refuses two
+    /// `#[pgorm(activity)]` fields).
+    pub fn try_with_activity(mut self, activity: ActivityDef) -> Result<Self, Failure> {
+        if let Some(existing) = &self.activity {
+            return Err(Failure::Construction(format!(
+                "`{}` holds two processing activities (`{}` and `{}`): a context holds at most \
+                 one processing activity",
+                self.label,
+                existing.name(),
+                activity.name(),
+            )));
+        }
+        self.activity = Some(activity);
+        Ok(self)
+    }
+
+    /// The processing activity this context holds, if any.
+    pub fn activity(&self) -> Option<&ActivityDef> {
+        self.activity.as_ref()
     }
 
     /// The name a refusal names the context by.
@@ -107,6 +158,7 @@ impl<V> Context<V> {
         Ok(Context {
             label: self.label,
             held,
+            activity: self.activity,
         })
     }
 }
@@ -423,6 +475,7 @@ impl RegisteredScope {
                 primary_key: false,
                 tag: Tag::of_column(&ty),
                 labels: None,
+                mask: None,
             },
             id: TypeId::of::<S>(),
             make: |value| {
@@ -465,33 +518,43 @@ impl ScopeList {
     }
 }
 
-/// A context of Rust scope values, made from a program's [`Context`] through
-/// the scopes a registration knows: a `ScopeContext` written by hand,
-/// providing every scope to the type checker and answering at run time with
-/// what the program gave, so a registered entity's `_for` forms run under
-/// it as they run under a derived context.
+/// A context of Rust scope values, dynamic named scopes, and an optional
+/// processing activity, made from a program's [`Context`] through the scopes
+/// a registration knows: a `ScopeContext` written by hand, providing every
+/// scope and [`DynamicActivity`] to the type checker and answering at run
+/// time with what the program gave, so a registered entity's `_for` forms
+/// and inventory calls run under it as they run under a derived context.
 // [spec:pgorm:req:bindings.scopes-registered]
+// [spec:pgorm:req:bindings.personal-gates]
 #[derive(Default)]
 pub struct Scoping {
     held: Vec<(TypeId, Option<Box<dyn Any + Send + Sync>>)>,
+    named: Vec<(String, Holding<Value>)>,
+    activity: Option<ActivityDef>,
 }
 
 impl fmt::Debug for Scoping {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Scoping")
             .field("held", &self.held.len())
+            .field("named", &self.named.len())
+            .field("activity", &self.activity.as_ref().map(ActivityDef::name))
             .finish()
     }
 }
 
 impl Scoping {
-    /// `cx`'s values as the Rust scopes of `scopes` they name: a scope
-    /// `scopes` does not list is no Rust scope a registered statement
-    /// reads, and is left out; a value its scope's type does not take is
-    /// refused.
+    /// `cx`'s values as the Rust scopes of `scopes` they name, plus all
+    /// named scope values and any processing activity `cx` holds.
     pub fn new(scopes: &[Arc<RegisteredScope>], cx: &Context<Value>) -> Result<Self, Failure> {
         let mut held = Vec::new();
+        let mut named = Vec::new();
         for (name, holding) in cx.held() {
+            let owned = match holding {
+                Holding::One(value) => Holding::One(value.clone()),
+                Holding::Every => Holding::Every,
+            };
+            named.push((name.to_owned(), owned));
             let Some(scope) = scopes.iter().find(|scope| scope.name == name) else {
                 continue;
             };
@@ -504,12 +567,41 @@ impl Scoping {
                 };
             held.push((scope.id, value));
         }
-        Ok(Self { held })
+        Ok(Self {
+            held,
+            named,
+            activity: cx.activity().cloned(),
+        })
+    }
+
+    /// Build a [`Scoping`] from a binding [`Context`] with no registered Rust
+    /// scope types (used for declared models and dynamic inventories).
+    pub fn from_context(cx: &Context<Value>) -> Self {
+        let named = cx
+            .held()
+            .map(|(name, holding)| {
+                let owned = match holding {
+                    Holding::One(v) => Holding::One(v.clone()),
+                    Holding::Every => Holding::Every,
+                };
+                (name.to_owned(), owned)
+            })
+            .collect();
+        Self {
+            held: Vec::new(),
+            named,
+            activity: cx.activity().cloned(),
+        }
+    }
+
+    /// The processing activity this scoping holds, if any.
+    pub fn activity_def(&self) -> Option<&ActivityDef> {
+        self.activity.as_ref()
     }
 }
 
 impl ScopeContext for Scoping {
-    type Activity = pgorm::personal::NoActivity;
+    type Activity = DynamicActivity;
 
     fn held(&self, scope: TypeId) -> Option<Held<'_, dyn Any>> {
         self.held
@@ -519,6 +611,33 @@ impl ScopeContext for Scoping {
                 Some(value) => Held::One(value.as_ref() as &dyn Any),
                 None => Held::Every,
             })
+    }
+
+    fn held_named(&self, name: &str) -> Option<Held<'_, Value>> {
+        self.named
+            .iter()
+            .find(|(held_name, _)| held_name == name)
+            .map(|(_, holding)| match holding {
+                Holding::One(value) => Held::One(value),
+                Holding::Every => Held::Every,
+            })
+    }
+
+    fn activity(&self) -> Option<ActivityDef> {
+        self.activity.clone()
+    }
+
+    fn scope_values(&self) -> Vec<(String, Option<Value>)> {
+        self.named
+            .iter()
+            .map(|(name, holding)| {
+                let value = match holding {
+                    Holding::One(v) => Some(v.clone()),
+                    Holding::Every => None,
+                };
+                (scope_parameter(name), value)
+            })
+            .collect()
     }
 }
 

@@ -6,16 +6,16 @@ use std::{fmt, sync::Arc};
 use futures_util::future::BoxFuture;
 use pgorm::pgorm_query::{Expr, Name, SelectStatement, SimpleExpr, Value, Values};
 use pgorm::{
-    ActiveModelBehavior, Change as RustChange, Column, DecodeRow, Entity, Error, FromQueryResult,
-    IntoActiveModel, Iterable, QueryFilter, QueryOrder, QuerySelect, Relation, RelationDef,
-    SelectModel, Statement, StaticName, Upserted,
+    ActiveModelBehavior, Column, DecodeRow, Entity, Error, FromQueryResult, IntoActiveModel,
+    Iterable, QueryFilter, QueryOrder, QuerySelect, Relation, RelationDef, SelectModel, Statement,
+    StaticName, TableShape,
 };
 
 use super::{
-    Active, Assignment, Between, Change, Comparison, EntityBackend, EntityInfo, EntitySchema,
-    Insertion, Insertions, Members, Model, PipelineColumn, Read, Select, SelectBackend,
-    VersionWrite, Versions,
-    active::{ActiveAdapter, concrete, model_of},
+    Active, Between, Change, Comparison, EntityBackend, EntityInfo, EntitySchema, Insertion,
+    Insertions, Members, Model, PipelineColumn, Read, Select, SelectBackend, VersionWrite,
+    Versions,
+    active::{ActiveAdapter, model_of},
     reach::Reach,
     reads::{self, Decode, Keyset, Pages},
 };
@@ -66,6 +66,13 @@ where
         &self.info
     }
 
+    // [spec:pgorm:req:bindings.personal-data]
+    fn table_shape(&self) -> TableShape {
+        let mut shape = TableShape::of_entity(self.reach.entity());
+        self.info.apply_regime_fillers(&mut shape);
+        shape
+    }
+
     // [spec:pgorm:req:bindings.schema-from-entity]
     fn schema(&self) -> Result<EntitySchema, Error> {
         let (schema, entity) = (pgorm::Schema::new(), self.reach.entity());
@@ -86,10 +93,7 @@ where
     }
 
     fn select(&self, cx: &Scoping) -> Select {
-        Arc::new(SelectAdapter::<E> {
-            query: self.reach.find(cx),
-            info: self.info.clone(),
-        })
+        self.reach.select(cx, &self.info)
     }
 
     fn active(&self) -> Active {
@@ -200,7 +204,7 @@ where
         write: VersionWrite,
         cx: &'a Scoping,
     ) -> BoxFuture<'a, Result<Vec<Versions>, Error>> {
-        Box::pin(self.write_versions(db, write, cx))
+        self.reach.write_versions(cx, db, write, &self.info)
     }
 
     fn insert<'a>(
@@ -209,7 +213,7 @@ where
         insertion: Insertion,
         cx: &'a Scoping,
     ) -> BoxFuture<'a, Result<Insertions, Error>> {
-        Box::pin(self.write_insert(db, insertion, cx))
+        self.reach.write_insert(cx, db, insertion, &self.info)
     }
 
     // [spec:pgorm:req:bindings.disjoint+2]
@@ -218,101 +222,25 @@ where
     }
 }
 
-impl<E> EntityAdapter<E>
-where
-    E: Entity + Send + Sync + 'static,
-    E::Model: IntoActiveModel<E::ActiveModel> + Sync + 'static,
-    E::ActiveModel: Send + Sync + 'static,
-{
-    fn model(&self, value: E::Model) -> Model {
-        model_of::<E>(value, &self.info)
-    }
-
-    fn change(&self, change: RustChange<E::Model>) -> Versions {
-        Versions {
-            old: Some(self.model(change.old)),
-            new: self.model(change.new),
-        }
-    }
-
-    /// A row an upsert wrote, as its versions.
-    pub fn upserted(&self, upserted: Upserted<E::Model>) -> Versions {
-        match upserted {
-            Upserted::Inserted(model) => Versions {
-                old: None,
-                new: self.model(model),
-            },
-            Upserted::Updated(change) => self.change(change),
-        }
-    }
-
-    // [spec:pgorm:req:bindings.entity-versions+3]
-    async fn write_versions(
-        &self,
-        db: Database<'_>,
-        write: VersionWrite,
-        cx: &Scoping,
-    ) -> Result<Vec<Versions>, Error> {
-        match write {
-            VersionWrite::Change(active) => {
-                let change = self
-                    .reach
-                    .update_one(cx, concrete::<E>(&active)?)?
-                    .exec_returning_change(&db)
-                    .await?;
-                Ok(vec![self.change(change)])
-            }
-            VersionWrite::Changes(assignments, filter) => {
-                let mut update = self.reach.update_many(cx);
-                for (name, assignment) in assignments {
-                    let column = column::<E>(&self.info, &name)
-                        .map_err(|failure| Error::Custom(failure.message().to_owned()))?;
-                    let expression = match assignment {
-                        Assignment::Value(value) => column.save_as(Expr::val(value)),
-                        Assignment::Expr(expression) => expression,
-                    };
-                    update = update.col_expr(column, expression);
-                }
-                let changes = update.filter(filter).exec_returning_changes(&db).await?;
-                Ok(changes
-                    .into_iter()
-                    .map(|change| self.change(change))
-                    .collect())
-            }
-        }
-    }
-
-    // [spec:pgorm:req:bindings.entity-inserts]
-    // [spec:pgorm:req:bindings.entity-try-inserts]
-    async fn write_insert(
-        &self,
-        db: Database<'_>,
-        insertion: Insertion,
-        cx: &Scoping,
-    ) -> Result<Insertions, Error> {
-        crate::insert::<E, _, _, _>(
-            |model| self.reach.insert_one(cx, model),
-            |models| self.reach.insert_many(cx, models),
-            &db,
-            insertion.try_map(concrete::<E>)?,
-            |model| self.model(model),
-            |row| self.upserted(row),
-        )
-        .await
-    }
-}
-
-/// A registered entity's query, the real `Select<E>`.
-#[derive(Debug)]
-pub(crate) struct SelectAdapter<E: Entity> {
-    pub(crate) query: pgorm::Select<E>,
+/// A registered entity's query, the real `Select<E, Act>`.
+pub(crate) struct SelectAdapter<E: Entity, Act: ?Sized = pgorm::personal::NoActivity> {
+    pub(crate) query: pgorm::Select<E, Act>,
     pub(crate) info: Arc<EntityInfo>,
 }
 
+impl<E: Entity, Act: ?Sized> fmt::Debug for SelectAdapter<E, Act> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SelectAdapter")
+            .field("info", &self.info)
+            .finish_non_exhaustive()
+    }
+}
+
 // [spec:pgorm:req:bindings.entity-reads+5]
-impl<E> SelectBackend for SelectAdapter<E>
+impl<E, Act> SelectBackend for SelectAdapter<E, Act>
 where
-    E: Entity + Send + Sync + 'static,
+    Act: ?Sized + Send + Sync + 'static,
+    E: Entity + pgorm::personal::PurposeAllowed<Act> + Send + Sync + 'static,
     E::Model: IntoActiveModel<E::ActiveModel> + Sync + 'static,
     E::ActiveModel: Send + Sync + 'static,
 {
@@ -414,8 +342,9 @@ where
     }
 }
 
-impl<E> SelectAdapter<E>
+impl<E, Act> SelectAdapter<E, Act>
 where
+    Act: ?Sized,
     E: Entity + Send + Sync + 'static,
     E::Model: IntoActiveModel<E::ActiveModel> + Sync + 'static,
     E::ActiveModel: Send + Sync + 'static,

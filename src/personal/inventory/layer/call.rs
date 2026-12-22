@@ -17,7 +17,7 @@ use pgorm_query::Value;
 use super::super::super::{Erase, PersonalError};
 use super::super::Inventory;
 use super::super::calls::PseudonymKey;
-use super::model::{Model, Table};
+use super::model::{Model, Scope as ModelScope, Table};
 use super::scope::disposal_pseudonymised;
 use super::sql::qualified;
 use super::sweep::sweep_pseudonymised;
@@ -88,32 +88,15 @@ impl<R, Cx> Inventory<R, Cx> {
         let mut scopes = Vec::with_capacity(model.scopes.len());
         let mut every = Vec::new();
         for scope in &model.scopes {
-            match cx.dyn_held(scope.id.type_id()) {
-                Some(Held::Every) => {
-                    scopes.push(Value::String(None));
-                    every.push(scope.parameter.clone());
-                }
-                Some(Held::One(held)) => {
-                    let value = scope.value.and_then(|value| value(held));
-                    let Some(value) = value else {
-                        return Err(ScopeError::Refused(format!(
-                            "the inventory's context holds `{}`, which scopes none of its tables, \
-                             so `{function}` cannot be given a value of it: give the call every \
-                             value of it, `Every<{}>`",
-                            scope.name, scope.name
-                        ))
-                        .into());
-                    };
-                    scopes.push(value);
-                }
-                None => {
-                    return Err(ScopeError::NotHeld {
-                        table: format!("{}.{function}", model.layer),
-                        scope: scope.name,
-                    }
-                    .into());
-                }
-            }
+            bind_scope_arg(
+                scope,
+                cx,
+                model.layer,
+                function,
+                None,
+                &mut scopes,
+                Some(&mut every),
+            )?;
         }
         let mut arguments = 1 + leading.len() + scopes.len() + trailing.len();
         if !model.scopes.is_empty() {
@@ -157,34 +140,15 @@ impl<R, Cx> Inventory<R, Cx> {
         }
         let mut scopes = Vec::with_capacity(model.scopes.len());
         for scope in &model.scopes {
-            match cx.dyn_held(scope.id.type_id()) {
-                Some(Held::Every) => {
-                    return Err(PersonalError::EveryScope {
-                        call: function,
-                        scope: scope.name,
-                    }
-                    .into());
-                }
-                Some(Held::One(held)) => {
-                    let value = scope.value.and_then(|value| value(held));
-                    let Some(value) = value else {
-                        return Err(ScopeError::Refused(format!(
-                            "the inventory's context holds `{}`, which scopes none of its tables, \
-                             so `{function}` cannot be given a value of it",
-                            scope.name
-                        ))
-                        .into());
-                    };
-                    scopes.push(value);
-                }
-                None => {
-                    return Err(ScopeError::NotHeld {
-                        table: format!("{}.{function}", model.layer),
-                        scope: scope.name,
-                    }
-                    .into());
-                }
-            }
+            bind_scope_arg(
+                scope,
+                cx,
+                model.layer,
+                function,
+                Some(function),
+                &mut scopes,
+                None,
+            )?;
         }
         let mut arguments = scopes.len();
         if key.is_some() {
@@ -254,32 +218,15 @@ impl<R, Cx> Inventory<R, Cx> {
             }
             Some(cx) => {
                 for scope in &model.scopes {
-                    match cx.dyn_held(scope.id.type_id()) {
-                        Some(Held::Every) => {
-                            scopes.push(Value::String(None));
-                            every.push(scope.parameter.clone());
-                        }
-                        Some(Held::One(held)) => {
-                            let value = scope.value.and_then(|value| value(held));
-                            let Some(value) = value else {
-                                return Err(ScopeError::Refused(format!(
-                                    "the inventory's context holds `{}`, which scopes none of its \
-                                     tables, so `sweep` cannot be given a value of it: give the \
-                                     call every value of it, `Every<{}>`",
-                                    scope.name, scope.name
-                                ))
-                                .into());
-                            };
-                            scopes.push(value);
-                        }
-                        None => {
-                            return Err(ScopeError::NotHeld {
-                                table: format!("{}.sweep", model.layer),
-                                scope: scope.name,
-                            }
-                            .into());
-                        }
-                    }
+                    bind_scope_arg(
+                        scope,
+                        cx,
+                        model.layer,
+                        "sweep",
+                        None,
+                        &mut scopes,
+                        Some(&mut every),
+                    )?;
                 }
             }
         }
@@ -368,5 +315,91 @@ impl<R, Cx> Inventory<R, Cx> {
             })
             .and_then(TableColumn::personal_field)
             .unwrap_or_else(|| column.to_owned())
+    }
+}
+
+/// Bind one scope argument for `call_with`, `scope_call`, or `sweep_call`,
+/// supporting both statically typed Rust scopes and dynamic named scopes.
+fn bind_scope_arg(
+    scope: &ModelScope,
+    cx: &dyn DynScopeContext,
+    layer: &str,
+    function: &str,
+    forbid_every_call: Option<&'static str>,
+    scopes: &mut Vec<Value>,
+    mut every: Option<&mut Vec<String>>,
+) -> Result<(), Error> {
+    if let Some(id) = scope.id {
+        match cx.dyn_held(id.type_id()) {
+            Some(Held::Every) => {
+                if let Some(call) = forbid_every_call {
+                    return Err(PersonalError::EveryScope {
+                        call,
+                        scope: id.name(),
+                    }
+                    .into());
+                }
+                scopes.push(Value::String(None));
+                if let Some(list) = every.as_mut() {
+                    list.push(scope.parameter.clone());
+                }
+                return Ok(());
+            }
+            Some(Held::One(held)) => {
+                let value = scope.value.and_then(|convert| convert(held));
+                let Some(value) = value else {
+                    let hint = match forbid_every_call.is_none() {
+                        true => {
+                            format!(": give the call every value of it, `Every<{}>`", scope.name)
+                        }
+                        false => String::new(),
+                    };
+                    return Err(ScopeError::Refused(format!(
+                        "the inventory's context holds `{}`, which scopes none of its tables, \
+                         so `{function}` cannot be given a value of it{hint}",
+                        scope.name
+                    ))
+                    .into());
+                };
+                scopes.push(value);
+                return Ok(());
+            }
+            None => {}
+        }
+    }
+    if let Some(held) = cx.dyn_held_named(&scope.name) {
+        match held {
+            Held::Every => {
+                if let Some(call) = forbid_every_call {
+                    return Err(ScopeError::Refused(format!(
+                        "`{call}` acts on one customer's scope, and the context holds `{}` \
+                         under `Every`: give it one value of `{}` instead",
+                        scope.name, scope.name
+                    ))
+                    .into());
+                }
+                scopes.push(Value::String(None));
+                if let Some(list) = every.as_mut() {
+                    list.push(scope.parameter.clone());
+                }
+                return Ok(());
+            }
+            Held::One(val) => {
+                scopes.push(val.clone());
+                return Ok(());
+            }
+        }
+    }
+    match scope.id {
+        Some(id) => Err(ScopeError::NotHeld {
+            table: format!("{layer}.{function}"),
+            scope: id.name(),
+        }
+        .into()),
+        None => Err(ScopeError::Refused(format!(
+            "`{layer}.{function}` is scoped by `{}`, which the context does not hold",
+            scope.name
+        ))
+        .into()),
     }
 }
