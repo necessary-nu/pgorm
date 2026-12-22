@@ -47,7 +47,13 @@ import type {
  * and `char` are not among them, because no column decodes as either: an
  * `int8` reads as `i64` and a `bpchar` as `text`.
  */
-export type ColumnKind = Exclude<ScalarKind, "u64" | "char"> | "timestamptz" | TypeName | CreatedRange | CreatedMultirange;
+export type ColumnKind =
+  | Exclude<ScalarKind, "u64" | "char">
+  | "timestamptz"
+  | "varchar"
+  | TypeName
+  | CreatedRange
+  | CreatedMultirange;
 
 /** What a value of each scalar kind reads as. */
 export interface KindValues {
@@ -60,6 +66,7 @@ export interface KindValues {
   f32: number;
   f64: number;
   text: string;
+  varchar: string;
   bytes: Uint8Array;
   json: JsonValue;
   decimal: Decimal;
@@ -104,6 +111,7 @@ export interface SubtypeValues {
   f64: number;
   decimal: Decimal;
   text: string;
+  varchar: string;
   date: Temporal.PlainDate;
   time: Temporal.PlainTime;
   datetime: Temporal.PlainDateTime;
@@ -248,6 +256,70 @@ export declare function column<const K extends ColumnKind, const O extends Colum
   kind: K,
   options?: O,
 ): Column<K, NoInfer<O>>;
+
+type KeyOptions<K extends ColumnKind, O extends ColumnOptions> = O extends
+  | { readonly autoIncrement: boolean }
+  | { readonly generated: "always" | "byDefault" }
+  | { readonly default: true }
+  | { readonly defaultValue: unknown }
+  | { readonly defaultExpr: Expr }
+  | { readonly generatedStored: Expr }
+  | { readonly generatedVirtual: Expr }
+  ? O & { readonly primaryKey: true }
+  : K extends "i16" | "i32" | "i64"
+    ? O & { readonly primaryKey: true; readonly autoIncrement: true }
+    : O & { readonly primaryKey: true };
+
+/**
+ * Declare a primary-key column, defaulting to `"i32"` with `autoIncrement: true`
+ * for the serial integer kinds (`"i16"`, `"i32"`, `"i64"`) unless another fill
+ * option or `autoIncrement: false` is specified.
+ */
+export declare function key<const K extends ColumnKind = "i32", const O extends ColumnOptions = {}>(
+  kind?: K,
+  options?: O,
+): Column<K, KeyOptions<K, NoInfer<O>>>;
+
+export declare function varchar<const O extends ColumnOptions = {}>(
+  length: number,
+  options?: O,
+): Column<"text", NoInfer<O>>;
+export declare function varchar<const O extends ColumnOptions = {}>(
+  options?: O,
+): Column<"text", NoInfer<O>>;
+
+export declare function numeric<const O extends ColumnOptions = {}>(
+  precision: number,
+  scale: number,
+  options?: O,
+): Column<"decimal", NoInfer<O>>;
+export declare function numeric<const O extends ColumnOptions = {}>(
+  precision: number,
+  options?: O,
+): Column<"decimal", NoInfer<O>>;
+export declare function numeric<const O extends ColumnOptions = {}>(
+  options?: O,
+): Column<"decimal", NoInfer<O>>;
+
+/** Mark a bare column kind or an existing {@link Column} as nullable, preserving all other options. */
+export declare function nullable<const K extends ColumnKind, const O extends ColumnOptions = {}>(
+  kind: K,
+  options?: O,
+): Column<K, NoInfer<O> & { readonly nullable: true }>;
+export declare function nullable<K extends ColumnKind, O extends ColumnOptions, const Extra extends ColumnOptions = {}>(
+  column: Column<K, O>,
+  options?: Extra,
+): Column<K, O & NoInfer<Extra> & { readonly nullable: true }>;
+
+export declare function scoped<N extends string, V = unknown, const K extends ColumnKind = "i64", const O extends ColumnOptions = {}>(
+  scope: ScopeOf<N, V>,
+  kind: K,
+  options?: O,
+): Column<K, NoInfer<O> & { readonly scope: ScopeOf<N, V> }>;
+export declare function scoped<N extends string, V = unknown, const O extends ColumnOptions = {}>(
+  scope: ScopeOf<N, V>,
+  options?: O,
+): Column<"i64", NoInfer<O> & { readonly scope: ScopeOf<N, V> }>;
 
 type Labels<O> = O extends { readonly values: readonly (infer L extends string)[] } ? L : string;
 
@@ -601,6 +673,28 @@ export interface ModelDeclaration<C extends Columns> {
   readonly gated?: boolean;
 }
 
+/** Options for the terse model form `model(name, fields, options)`. */
+export interface ModelOptions<C extends Columns> {
+  readonly schema?: string;
+  readonly uniqueKeys?: readonly UniqueKey<C>[];
+  readonly comment?: string;
+  /** Defaults to `"snake_case"` in the terse form; `null` keeps field names verbatim. */
+  readonly renameAll?: CaseStyle | null;
+  readonly hooks?: ModelHooks<C>;
+  readonly noPersonalData?: boolean;
+  readonly gated?: boolean;
+}
+
+export type TerseField = ColumnKind | Column<any, any>;
+export type TerseFields = { readonly [field: string]: TerseField };
+export type NormalizedColumns<F extends TerseFields> = {
+  readonly [K in keyof F]: F[K] extends Column<any, any>
+    ? F[K]
+    : F[K] extends ColumnKind
+      ? Column<F[K], {}>
+      : never;
+};
+
 type LinkFieldNames<L> =
   L extends string ? L
   : L extends SubjectLink<any, infer F> ? F
@@ -623,15 +717,20 @@ export type ValidOfLinks<C extends Columns> = string extends keyof C ? unknown
 
 /**
  * Declare a model of the table `name`, schema-qualified when `schema` is
- * given, with the table's `uniqueKeys`. A field is a key of `columns`, and
- * its SQL column the column's `name`, or else the field written in the case
- * style `renameAll` names, or else the field; two fields of one column are a
- * {@link ConstructionError}.
+ * given, with the table's `uniqueKeys`. Accepts either the object form
+ * `model(name, { columns, ... })` or the terse form `model(name, fields, options?)`
+ * where fields are top-level properties, bare kind strings declare columns
+ * without options, and camelCase fields map to `snake_case` columns by default.
  */
 export declare function model<const C extends Columns>(
   name: string,
   declaration: ModelDeclaration<C> & ValidOfLinks<C>,
 ): Model<C>;
+export declare function model<const F extends TerseFields>(
+  name: string,
+  fields: F & ValidOfLinks<NormalizedColumns<F>>,
+  options?: ModelOptions<NormalizedColumns<NoInfer<F>>>,
+): Model<NormalizedColumns<F>>;
 
 /** The fields a record write sets: any of the model's, as an update names them. */
 export type ActiveValues<C extends Columns> = { readonly [F in keyof C]?: FieldInput<C[F]> };

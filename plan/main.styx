@@ -14967,6 +14967,13 @@ children (
                         kind @decision
                         text "2026-11-26, operator: \"Can we use decorators in TS and/or Python as well? Right now it's quite object heavy\", then, of the proposed lighter object form, \"your js proposals are good\". Not decorators: Node 26.11 refuses `@decorator` syntax, both in .mjs and under its own type stripping, so every user would need a transpile step, and a decorator cannot produce a type, so each field would carry a TypeScript type and a decorator naming its SQL type, two declarations that can drift. The proposed form: model(name, fields, options) with no `columns:` level; a bare kind string (\"varchar\", \"bool\") for a column with no options; key(\"i32\") (primary key, auto-increment), numeric(10, 2), varchar(n), nullable(\"text\"); camelCase fields map to snake_case column names by default, a breaking change to today's default. Scopes and personal data take the same form: scoped(CompanyId), personal(CvAnswer, \"text\")."
                     }
+
+                    {
+                        at 2026-12-22T14:59:15.799012Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
                 )
             }
 

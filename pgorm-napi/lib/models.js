@@ -12,7 +12,7 @@
 import { Condition } from "./conditions.js";
 import { ConstructionError } from "./errors.js";
 import { graphOf } from "./graphs.js";
-import { Column, columnKey } from "./model-columns.js";
+import { Column, column, columnKey } from "./model-columns.js";
 import { query } from "./model-queries.js";
 import { described, fieldOf, qualified, register, shapeOf } from "./model-shape.js";
 import { heldOf } from "./scopes.js";
@@ -23,34 +23,67 @@ import { deleteRows, insertMany, insertOne, updateSet } from "./model-writes.js"
 import { native } from "./operations.js";
 import { linked, related, relation } from "./relations.js";
 import { Table } from "./select.js";
-import { isIdentifier } from "./values.js";
+import { CreatedMultirange, CreatedRange, isIdentifier, TypeName } from "./values.js";
 
 /** Marks a construction from `model()`. */
 const MADE = Symbol("pgorm-napi model");
 
 /**
+ * Whether `spec` is a bare column kind accepted in the terse model form.
+ *
+ * @param {unknown} spec
+ */
+function isBareKind(spec) {
+  return typeof spec === "string" || spec instanceof TypeName || spec instanceof CreatedRange ||
+    spec instanceof CreatedMultirange;
+}
+
+/**
  * The fields of `columns`, each with the SQL column it names, refusing a
- * field that is no column declaration and two fields of one column.
+ * field that is no column declaration (or bare kind when `terse` is true) and
+ * two fields of one column.
  *
  * @param {unknown} columns
  * @param {string | null} renameAll The case style a field's column is named in, where its column names none.
+ * @param {boolean} terse Whether bare kind values are accepted alongside `Column` instances.
  * @returns {import("./model-shape.js").Field[]}
  */
-function fieldsOf(columns, renameAll) {
+function fieldsOf(columns, renameAll, terse) {
   if (typeof columns !== "object" || columns === null || Array.isArray(columns)) {
     throw new TypeError("a model's columns are an object of column() declarations");
   }
-  const fields = Object.entries(columns).map(([field, column]) => {
-    if (!(column instanceof Column)) throw new TypeError(`${field} is no column() declaration`);
+  const fields = Object.entries(columns).map(([field, declared]) => {
+    /** @type {Column} */
+    let col;
+    if (declared instanceof Column) {
+      col = declared;
+    } else if (terse && isBareKind(declared)) {
+      col = column(declared);
+    } else {
+      throw new TypeError(terse ? `${field} is no column declaration or kind` : `${field} is no column() declaration`);
+    }
     if (field === "") throw new ConstructionError("a field has a name");
-    const sql = column.name ?? (renameAll === null ? field : native.modelRenamed(field, renameAll));
+    const sql = col.name ?? (renameAll === null ? field : native.modelRenamed(field, renameAll));
     if (!isIdentifier(sql)) throw new ConstructionError("an identifier is 1–63 UTF-8 bytes without NUL");
-    return { field, sql, column };
+    return { field, sql, column: col };
   });
   if (fields.length === 0) throw new ConstructionError("a model has at least one column");
   const sql = new Set(fields.map((field) => field.sql));
   if (sql.size !== fields.length) throw new ConstructionError("two fields of a model name one column");
   return fields;
+}
+
+/**
+ * Whether a 2-argument `model(name, second)` call uses the object form
+ * `{ columns: { ... }, schema?, ... }` rather than the terse form `{ id: key("i32"), ... }`.
+ *
+ * @param {object} declaration
+ */
+function isObjectForm(declaration) {
+  if (!Object.hasOwn(declaration, "columns")) return false;
+  const cols = /** @type {{ columns?: unknown }} */ (declaration).columns;
+  return typeof cols === "object" && cols !== null && !Array.isArray(cols) &&
+    !(cols instanceof Column) && !isBareKind(cols);
 }
 
 /**
@@ -567,37 +600,60 @@ export class Model {
 }
 
 /**
- * Declare a model of the table `name`.
+ * Declare a model of the table `name`, in either the object form
+ * `model(name, { columns, schema?, uniqueKeys?, ... })` or the terse form
+ * `model(name, fields, options?)` where fields live at the top level, bare
+ * kind strings declare columns without options, and camelCase fields map to
+ * `snake_case` columns by default.
  *
  * @param {unknown} name
  * @param {unknown} declaration
+ * @param {unknown} [options]
  */
-export function model(name, declaration) {
+export function model(name, declaration, options) {
   if (typeof name !== "string") throw new TypeError("a model's table name is a string");
-  if (typeof declaration !== "object" || declaration === null) {
-    throw new TypeError("a model's declaration is { columns, schema?, uniqueKeys? }");
+  if (typeof declaration !== "object" || declaration === null || Array.isArray(declaration)) {
+    throw new TypeError("a model's declaration is a fields object or { columns, schema?, uniqueKeys? }");
   }
-  for (const key of Object.keys(declaration)) {
-    if (!MODEL_OPTIONS.has(key)) throw new TypeError(`${JSON.stringify(key)} is no model option`);
+  const terse = options !== undefined || !isObjectForm(declaration);
+  /** @type {unknown} */
+  let rawColumns;
+  /** @type {Record<string, unknown>} */
+  let rawOptions;
+  if (terse) {
+    rawColumns = declaration;
+    if (options === undefined) {
+      rawOptions = {};
+    } else if (typeof options !== "object" || options === null || Array.isArray(options)) {
+      throw new TypeError("a model's options are an object");
+    } else {
+      for (const key of Object.keys(options)) {
+        if (!TERSE_MODEL_OPTIONS.has(key)) throw new TypeError(`${JSON.stringify(key)} is no model option`);
+      }
+      rawOptions = /** @type {Record<string, unknown>} */ (options);
+    }
+  } else {
+    for (const key of Object.keys(declaration)) {
+      if (!MODEL_OPTIONS.has(key)) throw new TypeError(`${JSON.stringify(key)} is no model option`);
+    }
+    rawOptions = /** @type {Record<string, unknown>} */ (declaration);
+    rawColumns = rawOptions.columns;
   }
   const {
-    columns,
     schema = null,
     uniqueKeys = [],
     comment = null,
-    renameAll = null,
+    renameAll = terse ? "snake_case" : null,
     hooks,
     noPersonalData = false,
     gated = false,
-  } = /** @type {{ columns?: unknown, schema?: unknown, uniqueKeys?: unknown, comment?: unknown, renameAll?: unknown, hooks?: unknown, noPersonalData?: unknown, gated?: unknown }} */ (
-    declaration
-  );
+  } = rawOptions;
   if (schema !== null && typeof schema !== "string") throw new TypeError("a model's schema is a string");
   if (comment !== null && typeof comment !== "string") throw new TypeError("a model's comment is a string");
   if (renameAll !== null && typeof renameAll !== "string") throw new TypeError("a model's renameAll is a case style's name");
   if (typeof noPersonalData !== "boolean") throw new TypeError("a model's noPersonalData is a boolean");
   if (typeof gated !== "boolean") throw new TypeError("a model's gated is a boolean");
-  const fields = fieldsOf(columns, renameAll);
+  const fields = fieldsOf(rawColumns, renameAll, terse);
   return new Model(
     name,
     schema,
@@ -612,8 +668,7 @@ export function model(name, declaration) {
   );
 }
 
-const MODEL_OPTIONS = new Set([
-  "columns",
+const TERSE_MODEL_OPTIONS = new Set([
   "schema",
   "uniqueKeys",
   "comment",
@@ -621,4 +676,9 @@ const MODEL_OPTIONS = new Set([
   "hooks",
   "noPersonalData",
   "gated",
+]);
+
+const MODEL_OPTIONS = new Set([
+  "columns",
+  ...TERSE_MODEL_OPTIONS,
 ]);

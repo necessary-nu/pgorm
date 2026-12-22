@@ -10,7 +10,7 @@ import { Expr } from "./expressions.js";
 import { checkRecipePurpose, Clauses, countOf, keyedCursor, pagesOf, recipeOf, selectOf, sourcesOf } from "./model-clauses.js";
 import { Column, ModelColumn, selected } from "./model-columns.js";
 import { decodeAll, decodeCount, decodeOne, decodeOptional, decodeStream } from "./model-decode.js";
-import { sameTable, shapeOf } from "./model-shape.js";
+import { sameTable, shapeOf, sqlNameOf } from "./model-shape.js";
 import { isIdentifier } from "./values.js";
 
 /** Marks a construction from within the module. */
@@ -63,7 +63,7 @@ function columnItem(column, name, always) {
   if (!(column instanceof ModelColumn)) {
     throw new TypeError("a projection's column is a model's column, model.col(field)");
   }
-  const sql = column.column.name ?? column.field;
+  const sql = sqlNameOf(column);
   const key = name ?? column.field;
   const result = name ?? sql;
   return itemOf(column, key, result, column.column, always || result !== sql);

@@ -134,6 +134,7 @@ export {
   windowFunction,
 } from "./windows.js";
 export { Column, column, ModelColumn } from "./model-columns.js";
+export { key, nullable, numeric, scoped, varchar } from "./model-helpers.js";
 export { Model, model } from "./models.js";
 export { ModelQuery } from "./model-queries.js";
 export {
