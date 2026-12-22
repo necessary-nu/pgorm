@@ -261,3 +261,6 @@ async def invalid(connection: p.Connection) -> None:
     ScopedClassCustomer.insert({"email": "a@b.c"})  # expected-error: misc
     pl.from_(ScopedClassCustomer)  # expected-error: arg-type
     ScopedClassCustomer.find_for(TenantId(1))
+    # [spec:pgorm:req:python.personal-data-classes/test]    pgorm.of() requires a column name or ColumnLink, and pgorm.retain_from is a marker, not callable
+    p.of(123)  # expected-error: arg-type
+    p.retain_from()  # expected-error: operator

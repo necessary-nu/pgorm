@@ -204,8 +204,10 @@ from .personal_decl import (
     WhenRestricted,
     all_of,
     any_of,
+    of,
     replace,
     retain_for,
+    retain_from,
     via,
 )
 from . import app as app, ccpa as ccpa, gdpr as gdpr, personal as personal
@@ -277,10 +279,12 @@ __all__ = [
     "Erase",
     "ColumnLink",
     "retain_for",
+    "retain_from",
     "replace",
     "any_of",
     "all_of",
     "via",
+    "of",
     "personal",
     "gdpr",
     "ccpa",

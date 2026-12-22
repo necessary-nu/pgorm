@@ -83,6 +83,7 @@ EXEMPT = {
     p.Subject, p.Classification, p.Recipient, p.Activity, p.Hold, p.PersonalData,
     p.ClassifiedData, p.RecipientKind, p.Gate, p.WhenRestricted, p.Source, p.Retain,
     p.Erase, p.ColumnLink, personal_decl._ClassificationMeta, personal_decl._Choice,
+    personal_decl._OfOption, personal_decl._RetainFrom,
     _native._SubjectDef, _native._ClassificationDef, _native._Level, _native._Retain,
     _native._Period, _native._Erase, _native._ColumnLink, _native._RecipientDef,
     _native._ActivityDef, _native._HoldDef, _native._CategoryDef, _native._ModelGate,

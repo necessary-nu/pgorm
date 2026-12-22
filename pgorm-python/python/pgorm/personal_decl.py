@@ -397,6 +397,41 @@ def _column_link_of(of: object) -> ColumnLink | None:
     )
 
 
+# [spec:pgorm:req:python.personal-data-classes]
+@dataclass(frozen=True, slots=True)
+class _OfOption:
+    """An ``Annotated`` metadata option linking a personal field on a class
+    model to its subject(s), created by ``pgorm.of(...)``."""
+
+    link: ColumnLink
+
+
+# [spec:pgorm:req:python.personal-data-classes]
+def of(link: str | ColumnLink) -> _OfOption:
+    """Link a personal field in a class model's ``Annotated[...]`` to its
+    subject(s): ``pgorm.of("sender_id")``, ``pgorm.of(pgorm.via(Model))``,
+    ``pgorm.of(pgorm.any_of(...))`` or ``pgorm.of(pgorm.all_of(...))``."""
+    resolved = _column_link_of(link)
+    if resolved is None:
+        raise TypeError(
+            "of() takes a column name (str), via(model), any_of(...), or all_of(...)"
+        )
+    return _OfOption(resolved)
+
+
+# [spec:pgorm:req:python.personal-data-classes]
+@dataclass(frozen=True, slots=True)
+class _RetainFrom:
+    """An ``Annotated`` metadata marker marking a class model field as the
+    table's retention clock, used as ``Annotated[datetime, pgorm.retain_from]``."""
+
+    def __repr__(self) -> str:
+        return "pgorm.retain_from"
+
+
+retain_from: _RetainFrom = _RetainFrom()
+
+
 # ---------------------------------------------------------------------------
 # Regime fact packing helper
 # ---------------------------------------------------------------------------

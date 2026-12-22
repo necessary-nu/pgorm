@@ -27,7 +27,14 @@ from typing import (
 )
 
 from .. import _native as p
-from ..personal_decl import ClassifiedData, ColumnLink, PersonalData, Subject
+from ..personal_decl import (
+    ClassifiedData,
+    ColumnLink,
+    PersonalData,
+    Subject,
+    _OfOption,
+    _RetainFrom,
+)
 from ..scopes import Scope
 from .columns import Column
 
@@ -311,6 +318,7 @@ def _unwrap_annotation(annotation: Any) -> tuple[Any, bool, list[Any]]:
     return current, nullable, metadata
 
 
+# [spec:pgorm:req:python.personal-data-classes]
 def _infer_type(
     field_name: str,
     inner: Any,
@@ -321,8 +329,9 @@ def _infer_type(
     str | p.TypeName | p.CreatedRange | p.CreatedMultirange,
     bool,
     type[Scope[Any]] | None,
+    type[Subject[Any]] | None,
 ]:
-    """Infer ``(kind, array, scope)`` from an unwrapped Python type annotation."""
+    """Infer ``(kind, array, scope, subject)`` from an unwrapped Python type annotation."""
     origin = get_origin(inner)
     args = get_args(inner)
 
@@ -333,7 +342,7 @@ def _infer_type(
             )
         if inner is list or len(args) != 1:
             if explicit_kind is not None:
-                return explicit_kind, True, None
+                return explicit_kind, True, None, None
             raise p.ConstructionError(
                 f"field {field_name!r} annotated as bare `list` must specify an element type "
                 "such as `list[str]`, or an explicit kind via pgorm.column(...)"
@@ -346,39 +355,39 @@ def _infer_type(
                 f"field {field_name!r} has nested list annotation; pgorm columns support 1D arrays"
             )
         if explicit_kind is not None:
-            return explicit_kind, True, None
-        elem_kind, _, elem_scope = _infer_type(
+            return explicit_kind, True, None, None
+        elem_kind, _, elem_scope, elem_subject = _infer_type(
             field_name,
             elem_inner,
             explicit_kind=None,
             explicit_array=False,
         )
-        return elem_kind, True, elem_scope
+        return elem_kind, True, elem_scope, elem_subject
 
     array = False if explicit_array is None else explicit_array
 
     if origin in (dict, Mapping):
         kind: Any = "json" if explicit_kind is None else explicit_kind
-        return kind, array, None
+        return kind, array, None, None
 
     if origin is p.Range:
         if explicit_kind is not None:
-            return explicit_kind, array, None
+            return explicit_kind, array, None, None
         if len(args) == 1 and isinstance(args[0], type) and args[0] in _RANGE_TYPE_KINDS:
-            return _RANGE_TYPE_KINDS[args[0]], array, None
+            return _RANGE_TYPE_KINDS[args[0]], array, None, None
         raise p.ConstructionError(
             f"field {field_name!r} has unsupported Range type {inner!r}: pass an explicit kind "
             "via pgorm.column(...)"
         )
     if origin is p.Multirange:
         if explicit_kind is not None:
-            return explicit_kind, array, None
+            return explicit_kind, array, None, None
         if (
             len(args) == 1
             and isinstance(args[0], type)
             and args[0] in _MULTIRANGE_TYPE_KINDS
         ):
-            return _MULTIRANGE_TYPE_KINDS[args[0]], array, None
+            return _MULTIRANGE_TYPE_KINDS[args[0]], array, None, None
         raise p.ConstructionError(
             f"field {field_name!r} has unsupported Multirange type {inner!r}: pass an explicit "
             "kind via pgorm.column(...)"
@@ -390,7 +399,7 @@ def _infer_type(
                 "a scope is a subclass of Scope: class CompanyId(Scope[int])"
             )
         if explicit_kind is not None:
-            return explicit_kind, array, inner
+            return explicit_kind, array, inner, None
         py_type = _scope_type_arg(inner)
         if py_type is None:
             raise p.ConstructionError(
@@ -404,13 +413,21 @@ def _infer_type(
                 f"unsupported scope value type `{py_type.__name__}` on `{inner.__name__}`: "
                 "pass an explicit kind via pgorm.column(...)"
             )
-        return mapped, array, inner
+        return mapped, array, inner, None
+
+    if isinstance(inner, type) and issubclass(inner, Subject):
+        if inner is Subject:
+            raise TypeError(
+                "a subject is a subclass of Subject: class CustomerId(Subject[int])"
+            )
+        resolved_kind = inner._subject_kind if explicit_kind is None else explicit_kind
+        return resolved_kind, array, None, inner
 
     if explicit_kind is not None:
-        return explicit_kind, array, None
+        return explicit_kind, array, None, None
 
     if isinstance(inner, type) and inner in _SIMPLE_TYPE_KINDS:
-        return _SIMPLE_TYPE_KINDS[inner], array, None
+        return _SIMPLE_TYPE_KINDS[inner], array, None, None
 
     raise p.ConstructionError(
         f"cannot infer a PostgreSQL column kind for field {field_name!r} from annotation "
@@ -687,9 +704,26 @@ def build_class_model(
         inner, is_optional, metadata = _unwrap_annotation(annotation)
 
         specs: list[_FieldSpec] = []
+        personal_metas: list[PersonalData] = []
+        classified_metas: list[ClassifiedData] = []
+        of_metas: list[ColumnLink] = []
+        annotated_retain_from = False
         for meta in metadata:
             if isinstance(meta, _FieldSpec):
                 specs.append(meta)
+            elif isinstance(meta, PersonalData):
+                personal_metas.append(meta)
+            elif isinstance(meta, ClassifiedData):
+                classified_metas.append(meta)
+            elif isinstance(meta, _OfOption):
+                of_metas.append(meta.link)
+            elif isinstance(meta, _RetainFrom):
+                annotated_retain_from = True
+            elif isinstance(meta, ColumnLink):
+                raise p.ConstructionError(
+                    f"field {field_name!r} on {cls.__name__} places a column link directly in "
+                    "Annotated; wrap it in pgorm.of(...)"
+                )
             elif isinstance(meta, Column):
                 raise TypeError(
                     f"field {field_name!r} on {cls.__name__} places pgorm.Column in Annotated; "
@@ -715,7 +749,7 @@ def build_class_model(
             )
         nullable = is_optional if spec.nullable is None else spec.nullable
 
-        inferred_kind, array, inferred_scope = _infer_type(
+        inferred_kind, array, inferred_scope, inferred_subject = _infer_type(
             field_name,
             inner,
             explicit_kind=spec.kind,
@@ -728,6 +762,38 @@ def build_class_model(
                 f"which conflicts with scope={spec.scope.__name__}"
             )
         scope = inferred_scope if inferred_scope is not None else spec.scope
+
+        if (
+            inferred_subject is not None
+            and spec.subject is not None
+            and spec.subject is not inferred_subject
+        ):
+            raise p.ConstructionError(
+                f"field {field_name!r} is annotated as subject `{inferred_subject.__name__}`, "
+                f"which conflicts with subject={spec.subject.__name__}"
+            )
+        subject = inferred_subject if inferred_subject is not None else spec.subject
+
+        if len(personal_metas) > 1 or (personal_metas and spec.personal is not None):
+            raise p.ConstructionError(
+                f"field {field_name!r} sets a personal category more than once"
+            )
+        personal = personal_metas[0] if personal_metas else spec.personal
+
+        if len(classified_metas) > 1 or (
+            classified_metas and spec.classified is not None
+        ):
+            raise p.ConstructionError(
+                f"field {field_name!r} sets a classified category more than once"
+            )
+        classified = classified_metas[0] if classified_metas else spec.classified
+
+        if len(of_metas) > 1 or (of_metas and spec.of is not None):
+            raise p.ConstructionError(
+                f"field {field_name!r} sets 'of' more than once"
+            )
+        of_link: str | ColumnLink | None = of_metas[0] if of_metas else spec.of
+        retain_from_flag = spec.retain_from or annotated_retain_from
 
         default_value = None if spec.default_value is _UNSET else spec.default_value
         if has_py_default:
@@ -761,11 +827,11 @@ def build_class_model(
             decode=spec.decode,
             encode=spec.encode,
             scope=scope,
-            subject=spec.subject,
-            personal=spec.personal,
-            classified=spec.classified,
-            of=spec.of,
-            retain_from=spec.retain_from,
+            subject=subject,
+            personal=personal,
+            classified=classified,
+            of=of_link,
+            retain_from=retain_from_flag,
             personal_label=spec.personal_label,
         )
         columns[field_name] = col_decl
