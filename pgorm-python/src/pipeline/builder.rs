@@ -1,5 +1,7 @@
 use crate::errors::Raise as _;
+use pgorm::personal::PurposeCheck;
 use pgorm::pipeline as pl;
+use pgorm_bindings::personal::check_statement_sql;
 use pyo3::{exceptions::PyTypeError, prelude::*, types::PyTuple};
 
 use pgorm_bindings::pipeline::{self as stages, Stage};
@@ -23,6 +25,23 @@ use pgorm::pgorm_query::Name;
 #[derive(Clone, Debug)]
 pub struct PyPipeline {
     pub inner: pl::Pipeline,
+    pub(crate) purpose: Option<PurposeCheck>,
+}
+
+impl PyPipeline {
+    pub(crate) fn with_purpose(inner: pl::Pipeline, purpose: PurposeCheck) -> Self {
+        Self {
+            inner,
+            purpose: Some(purpose),
+        }
+    }
+
+    fn next(&self, inner: pl::Pipeline) -> Self {
+        Self {
+            inner,
+            purpose: self.purpose.clone(),
+        }
+    }
 }
 
 pub(super) fn join_side(kind: Join) -> pl::JoinSide {
@@ -45,7 +64,10 @@ impl PyPipeline {
             .into_sql()
             .map_err(|error| ConstructionError::new_err(error.to_string()))?;
         pgorm_bindings::parameter_count(values.0.len()).py()?;
-        Ok(Compiled { sql, values })
+        if let Some(purpose) = &self.purpose {
+            check_statement_sql(purpose, &sql).py()?;
+        }
+        Ok(Compiled::new(sql, values))
     }
 
     /// `Pipeline::all`, `one` or `one_opt`: the latter two compile with the
@@ -70,130 +92,124 @@ impl PyPipeline {
     fn new(source: &Bound<'_, PyAny>) -> PyResult<Self> {
         Ok(Self {
             inner: pipeline_source(source)?.pipeline(),
+            purpose: None,
         })
     }
 
     fn filter(&self, condition: &Bound<'_, PyAny>) -> PyResult<Self> {
         let plan = scope::plain(vec![PyPipelineExpr::coerce(condition)?])?;
-        Ok(Self {
-            inner: stages::filter(self.inner.clone(), plan).py()?,
-        })
+        Ok(self.next(stages::filter(self.inner.clone(), plan).py()?))
     }
 
     fn filter_with(&self, function: &Bound<'_, PyAny>) -> PyResult<Self> {
-        Ok(Self {
-            inner: stages::filter(self.inner.clone(), callback(function, true)?).py()?,
-        })
+        Ok(self.next(stages::filter(self.inner.clone(), callback(function, true)?).py()?))
     }
 
     #[pyo3(signature = (*columns))]
     fn derive(&self, columns: &Bound<'_, PyTuple>) -> PyResult<Self> {
-        Ok(Self {
-            inner: stages::list(self.inner.clone(), Stage::Derive, plan(columns)?).py()?,
-        })
+        Ok(self.next(stages::list(self.inner.clone(), Stage::Derive, plan(columns)?).py()?))
     }
 
     fn derive_with(&self, function: &Bound<'_, PyAny>) -> PyResult<Self> {
-        Ok(Self {
-            inner: stages::list(
+        Ok(self.next(
+            stages::list(
                 self.inner.clone(),
                 Stage::Derive,
                 callback(function, false)?,
             )
             .py()?,
-        })
+        ))
     }
 
     #[pyo3(signature = (*columns))]
     fn select(&self, columns: &Bound<'_, PyTuple>) -> PyResult<Self> {
-        Ok(Self {
-            inner: stages::list(self.inner.clone(), Stage::Select, plan(columns)?).py()?,
-        })
+        let next = self.next(stages::list(self.inner.clone(), Stage::Select, plan(columns)?).py()?);
+        if next.purpose.is_some() {
+            next.compile("all")?;
+        }
+        Ok(next)
     }
 
     fn select_with(&self, function: &Bound<'_, PyAny>) -> PyResult<Self> {
-        Ok(Self {
-            inner: stages::list(
+        let next = self.next(
+            stages::list(
                 self.inner.clone(),
                 Stage::Select,
                 callback(function, false)?,
             )
             .py()?,
-        })
+        );
+        if next.purpose.is_some() {
+            next.compile("all")?;
+        }
+        Ok(next)
     }
 
     #[pyo3(signature = (*keys))]
     fn group(&self, keys: &Bound<'_, PyTuple>) -> PyResult<PyGrouped> {
         Ok(PyGrouped {
             inner: stages::group(self.inner.clone(), plan(keys)?).py()?,
+            purpose: self.purpose.clone(),
         })
     }
 
     fn group_with(&self, function: &Bound<'_, PyAny>) -> PyResult<PyGrouped> {
         Ok(PyGrouped {
             inner: stages::group(self.inner.clone(), callback(function, false)?).py()?,
+            purpose: self.purpose.clone(),
         })
     }
 
     #[pyo3(signature = (*columns, over))]
     fn window(&self, columns: &Bound<'_, PyTuple>, over: PyRef<'_, PyOver>) -> PyResult<Self> {
-        Ok(Self {
-            inner: stages::list(
+        Ok(self.next(
+            stages::list(
                 self.inner.clone(),
                 Stage::Window(over.inner.clone()),
                 plan(columns)?,
             )
             .py()?,
-        })
+        ))
     }
 
     fn window_with(&self, over: PyRef<'_, PyOver>, function: &Bound<'_, PyAny>) -> PyResult<Self> {
-        Ok(Self {
-            inner: stages::list(
+        Ok(self.next(
+            stages::list(
                 self.inner.clone(),
                 Stage::Window(over.inner.clone()),
                 callback(function, false)?,
             )
             .py()?,
-        })
+        ))
     }
 
     #[pyo3(signature = (*keys))]
     fn sort(&self, keys: &Bound<'_, PyTuple>) -> PyResult<Self> {
-        Ok(Self {
-            inner: stages::list(self.inner.clone(), Stage::Sort, plan(keys)?).py()?,
-        })
+        Ok(self.next(stages::list(self.inner.clone(), Stage::Sort, plan(keys)?).py()?))
     }
 
     fn sort_with(&self, function: &Bound<'_, PyAny>) -> PyResult<Self> {
-        Ok(Self {
-            inner: stages::list(self.inner.clone(), Stage::Sort, callback(function, false)?)
-                .py()?,
-        })
+        Ok(self
+            .next(stages::list(self.inner.clone(), Stage::Sort, callback(function, false)?).py()?))
     }
 
     fn take(&self, rows: &Bound<'_, PyAny>) -> PyResult<Self> {
-        Ok(Self {
-            inner: self.inner.clone().take(integer(rows)?),
-        })
+        Ok(self.next(self.inner.clone().take(integer(rows)?)))
     }
 
     fn take_range(&self, start: &Bound<'_, PyAny>, end: &Bound<'_, PyAny>) -> PyResult<Self> {
-        Ok(Self {
-            inner: self
-                .inner
+        Ok(self.next(
+            self.inner
                 .clone()
                 .take_range(integer(start)?..=integer(end)?),
-        })
+        ))
     }
 
     #[pyo3(signature = (source, on, *, kind=Join::Inner))]
     fn join(&self, source: &Bound<'_, PyAny>, on: &Bound<'_, PyAny>, kind: Join) -> PyResult<Self> {
         let source = pipeline_source(source)?.source();
         let plan = scope::plain(vec![PyPipelineExpr::coerce(on)?])?;
-        Ok(Self {
-            inner: stages::join(self.inner.clone(), join_side(kind), source, plan).py()?,
-        })
+        Ok(self.next(stages::join(self.inner.clone(), join_side(kind), source, plan).py()?))
     }
 
     #[pyo3(signature = (source, function, *, kind=Join::Inner))]
@@ -205,36 +221,27 @@ impl PyPipeline {
     ) -> PyResult<Self> {
         let source = pipeline_source(source)?.source();
         let plan = callback(function, true)?;
-        Ok(Self {
-            inner: stages::join(self.inner.clone(), join_side(kind), source, plan).py()?,
-        })
+        Ok(self.next(stages::join(self.inner.clone(), join_side(kind), source, plan).py()?))
     }
 
     fn append(&self, source: &Bound<'_, PyAny>) -> PyResult<Self> {
-        Ok(Self {
-            inner: self.inner.clone().append(pipeline_source(source)?.source()),
-        })
+        Ok(self.next(self.inner.clone().append(pipeline_source(source)?.source())))
     }
 
     fn intersect(&self, source: &Bound<'_, PyAny>) -> PyResult<Self> {
-        Ok(Self {
-            inner: self
-                .inner
+        Ok(self.next(
+            self.inner
                 .clone()
                 .intersect(pipeline_source(source)?.source()),
-        })
+        ))
     }
 
     fn remove(&self, source: &Bound<'_, PyAny>) -> PyResult<Self> {
-        Ok(Self {
-            inner: self.inner.clone().remove(pipeline_source(source)?.source()),
-        })
+        Ok(self.next(self.inner.clone().remove(pipeline_source(source)?.source())))
     }
 
     fn distinct(&self) -> Self {
-        Self {
-            inner: self.inner.clone().distinct(),
-        }
+        self.next(self.inner.clone().distinct())
     }
 
     // [spec:pgorm:req:bindings.pipeline-terminals+1]
@@ -317,7 +324,11 @@ impl PyPipeline {
             .clone()
             .select_described(described)
             .map_err(|error| ConstructionError::new_err(error.to_string()))?;
-        Ok(Self { inner })
+        let next = self.next(inner);
+        if next.purpose.is_some() {
+            next.compile("all")?;
+        }
+        Ok(next)
     }
 
     /// pgorm's `read_columns`: the pipeline compiled as a declared model's
@@ -332,9 +343,11 @@ impl PyPipeline {
             .into_iter()
             .map(|(column, read, array)| Ok((column, read_type(read.as_ref(), array)?)))
             .collect::<PyResult<Vec<_>>>()?;
-        Ok(Self {
-            inner: self.inner.clone().read_columns(columns),
-        })
+        let next = self.next(self.inner.clone().read_columns(columns));
+        if next.purpose.is_some() {
+            next.compile("all")?;
+        }
+        Ok(next)
     }
 
     fn all<'py>(
@@ -402,6 +415,7 @@ pub(super) fn pipeline_tuples<'py>(
 #[derive(Clone, Debug)]
 pub struct PyGrouped {
     inner: pl::Grouped,
+    purpose: Option<PurposeCheck>,
 }
 
 #[pymethods]
@@ -410,12 +424,14 @@ impl PyGrouped {
     fn aggregate(&self, columns: &Bound<'_, PyTuple>) -> PyResult<PyPipeline> {
         Ok(PyPipeline {
             inner: stages::aggregate(self.inner.clone(), plan(columns)?).py()?,
+            purpose: self.purpose.clone(),
         })
     }
 
     fn aggregate_with(&self, function: &Bound<'_, PyAny>) -> PyResult<PyPipeline> {
         Ok(PyPipeline {
             inner: stages::aggregate(self.inner.clone(), callback(function, false)?).py()?,
+            purpose: self.purpose.clone(),
         })
     }
 

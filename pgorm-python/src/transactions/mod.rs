@@ -60,9 +60,7 @@ pub(crate) async fn run(state: &Arc<State>, work: Work) -> PyResult<Output> {
     state
         .request(
             lock,
-            move |db| {
-                Box::pin(async move { work.run(db).await.map_err(|error| pool.failure(&error)) })
-            },
+            move |db| Box::pin(async move { work.run_classified(db, &pool.secrets).await }),
             &CancellationToken::new(),
         )
         .await

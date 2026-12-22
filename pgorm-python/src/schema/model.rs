@@ -5,6 +5,10 @@ use pgorm::pgorm_query::{ColumnType, Expr, GeneratedKind, Name, TableName, TypeN
 use pgorm::{CaseStyle, ColumnDef, ColumnTypeExt, Schema, TableColumn, TableShape};
 use pyo3::{exceptions::PyTypeError, prelude::*, types::PyDict};
 
+use pgorm_bindings::personal::{
+    ColumnPersonalOptions, apply_column_personal, apply_table_personal,
+};
+
 use super::{
     PyDataType, PyEntitySchema,
     args::{ACTIONS, choice},
@@ -12,6 +16,7 @@ use super::{
 use crate::{
     errors::{ConstructionError, Raise},
     expressions::{self, PyExpr},
+    personal::{PyCategoryDef, PyColumnLink, PySubjectDef},
     values::{PyValue, Tag, TagPy},
 };
 
@@ -115,8 +120,80 @@ pub(crate) fn column_of(column: &Bound<'_, PyAny>) -> PyResult<(String, ColumnDe
         def = def.comment(&comment);
     }
     let def = filled(described, def)?;
+    let def = apply_personal_column(described, &name, def)?;
     let unstated = item(described, "default")?.extract::<bool>()?;
     Ok((name, def, unstated))
+}
+
+fn optional_item<'py>(
+    table: &Bound<'py, PyDict>,
+    key: &str,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
+    match table.get_item(key)? {
+        Some(value) if !value.is_none() => Ok(Some(value)),
+        _ => Ok(None),
+    }
+}
+
+/// Apply personal/classified options on a described model column via
+/// `pgorm_bindings::personal::apply_column_personal`.
+// [spec:pgorm:req:bindings.personal-data]
+// [spec:pgorm:req:python.personal-data]
+fn apply_personal_column(
+    described: &Bound<'_, PyDict>,
+    column_name: &str,
+    def: ColumnDef,
+) -> PyResult<ColumnDef> {
+    let field: String = optional_item(described, "field")?
+        .map(|v| v.extract())
+        .transpose()?
+        .unwrap_or_default();
+    let subject = match optional_item(described, "subject")? {
+        Some(v) => Some(v.extract::<PyRef<'_, PySubjectDef>>()?.inner.clone()),
+        None => None,
+    };
+    let personal = match optional_item(described, "personal")? {
+        Some(v) => Some(v.extract::<PyRef<'_, PyCategoryDef>>()?.inner.clone()),
+        None => None,
+    };
+    let classified = match optional_item(described, "classified")? {
+        Some(v) => Some(v.extract::<PyRef<'_, PyCategoryDef>>()?.inner.clone()),
+        None => None,
+    };
+    let of = match optional_item(described, "of")? {
+        Some(v) => Some(v.extract::<PyRef<'_, PyColumnLink>>()?.inner.clone()),
+        None => None,
+    };
+    let retain_from: bool = optional_item(described, "retain_from")?
+        .map(|v| v.extract())
+        .transpose()?
+        .unwrap_or(false);
+    let personal_label: Option<String> = optional_item(described, "personal_label")?
+        .map(|v| v.extract())
+        .transpose()?;
+    if subject.is_none()
+        && personal.is_none()
+        && classified.is_none()
+        && of.is_none()
+        && !retain_from
+        && personal_label.is_none()
+    {
+        return Ok(def);
+    }
+    apply_column_personal(
+        def,
+        column_name,
+        ColumnPersonalOptions {
+            field,
+            subject,
+            personal,
+            classified,
+            of,
+            retain_from,
+            personal_label,
+        },
+    )
+    .py()
 }
 
 /// A unique key of a model's table, as Python describes it: the
@@ -134,12 +211,21 @@ pub(crate) fn table_name(described: &Bound<'_, PyDict>) -> PyResult<TableName> {
     })
 }
 
-/// One model's table, as Python describes it: its schema, its name, its
-/// columns in field order, its key's columns and how the key is generated,
-/// its unique keys and its comment.
+/// Build a [`TableShape`] from a described model table and its `belongs_to`
+/// relations, applying `no_personal_data`, `gated`, scopes, and immediate
+/// `check_personal()` validation. When `defer_via` is `true` (used only
+/// during `Model.__init__`, before `Model.belongs_to(...)` can be called),
+/// declared `via_targets` are temporarily attached as placeholder targets so
+/// all other personal-data checks run immediately while real `belongs_to`
+/// verification runs on `Inventory` and `ModelGate` build.
 // [spec:pgorm:req:bindings.schema-from-model]
 // [spec:pgorm:req:bindings.model-unique-keys+2]
-pub(crate) fn shape_of(table: &Bound<'_, PyAny>) -> PyResult<TableShape> {
+// [spec:pgorm:req:python.personal-data]
+pub(crate) fn shape_of_with_relations(
+    table: &Bound<'_, PyAny>,
+    relations: &[Bound<'_, PyAny>],
+    defer_via: bool,
+) -> PyResult<TableShape> {
     let refused = |error: pgorm::Error| ConstructionError::new_err(error.to_string());
     let described = table.cast::<PyDict>()?;
     let columns = item(described, "columns")?
@@ -176,7 +262,45 @@ pub(crate) fn shape_of(table: &Bound<'_, PyAny>) -> PyResult<TableShape> {
     if let Some(comment) = item(described, "comment")?.extract::<Option<String>>()? {
         shape = shape.with_comment(comment);
     }
-    Ok(shape)
+    for relation in relations {
+        shape = with_relation(shape, relation)?;
+    }
+    if defer_via && let Some(targets) = optional_item(described, "via_targets")? {
+        let targets: Vec<(Option<String>, String)> = targets.extract()?;
+        let placeholder_col = shape
+            .columns()
+            .first()
+            .map(|c| c.name().to_string())
+            .unwrap_or_else(|| "id".to_owned());
+        for (target_schema, target_table) in targets {
+            let target = match target_schema {
+                Some(s) => TableName::SchemaTable(Name::runtime(s), Name::runtime(target_table)),
+                None => TableName::Table(Name::runtime(target_table)),
+            };
+            let rel = pgorm_bindings::BelongsTo {
+                from: vec![placeholder_col.clone()],
+                to: vec!["id".to_owned()],
+                target,
+                on_delete: None,
+                on_update: None,
+                fk_name: None,
+            };
+            shape = pgorm_bindings::with_relation(shape, rel).py()?;
+        }
+    }
+    let no_personal_data: bool = optional_item(described, "no_personal_data")?
+        .map(|v| v.extract())
+        .transpose()?
+        .unwrap_or(false);
+    let gated: bool = optional_item(described, "gated")?
+        .map(|v| v.extract())
+        .transpose()?
+        .unwrap_or(false);
+    let scopes: Vec<(String, String)> = optional_item(described, "scopes")?
+        .map(|v| v.extract())
+        .transpose()?
+        .unwrap_or_default();
+    apply_table_personal(shape, no_personal_data, gated, &scopes).py()
 }
 
 /// `shape` with the foreign key of one `belongs_to` relation, as Python
@@ -201,13 +325,14 @@ fn with_relation(shape: TableShape, relation: &Bound<'_, PyAny>) -> PyResult<Tab
     pgorm_bindings::with_relation(shape, relation).py()
 }
 
-/// `_model_table(table)`: the table a model declares, checked as pgorm's
-/// `TableShape` checks it, so what it cannot describe is refused as the
-/// model is declared.
+/// `_model_table(table, defer_via=False)`: the table a model declares,
+/// checked as pgorm's `TableShape` checks it, so what it cannot describe is
+/// refused as the model is declared.
 // [spec:pgorm:req:bindings.schema-from-model]
 #[pyfunction(name = "_model_table")]
-pub(super) fn model_table(table: &Bound<'_, PyAny>) -> PyResult<()> {
-    shape_of(table).map(drop)
+#[pyo3(signature = (table, defer_via=false))]
+pub(super) fn model_table(table: &Bound<'_, PyAny>, defer_via: bool) -> PyResult<()> {
+    shape_of_with_relations(table, &[], defer_via).map(drop)
 }
 
 /// `_model_schema(table, relations)`: the schema of the table a model
@@ -220,10 +345,7 @@ pub(super) fn model_schema(
     relations: Vec<Bound<'_, PyAny>>,
 ) -> PyResult<PyEntitySchema> {
     let refused = |error: pgorm::Error| ConstructionError::new_err(error.to_string());
-    let mut shape = shape_of(table)?;
-    for relation in &relations {
-        shape = with_relation(shape, relation)?;
-    }
+    let shape = shape_of_with_relations(table, &relations, false)?;
     let schema = Schema::new();
     Ok(PyEntitySchema {
         table: schema.create_table_from_shape(&shape).map_err(refused)?,

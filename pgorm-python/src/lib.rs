@@ -25,6 +25,7 @@ mod migrations;
 mod models;
 mod one_of;
 mod panics;
+pub mod personal;
 pub mod pipeline;
 mod raw;
 pub mod results;
@@ -90,6 +91,7 @@ pub fn install(module: &Bound<'_, PyModule>, registry: entities::Registry) -> Py
     raw::register(module)?;
     models::register(module)?;
     scopes::register(module)?;
+    personal::register(module)?;
     entities::install(module, registry)?;
     disjoint::register(module)?;
     one_of::register(module)?;

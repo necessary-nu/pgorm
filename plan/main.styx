@@ -23934,6 +23934,14 @@ children (
                     python ([spec:pgorm:req:python.personal-data])
                 }
                 deps (personal-data.bindings)
+                log (
+                    {
+                        at 2026-12-22T01:17:38.469299Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
+                )
             }
 
             {

@@ -205,7 +205,16 @@ class Signatures(unittest.TestCase):
                         )
 
     def test_public_exports_exist(self):
-        for name in ("pgorm", "pgorm.pipeline", "pgorm.schema", "pgorm.codegen"):
+        for name in (
+            "pgorm",
+            "pgorm.pipeline",
+            "pgorm.schema",
+            "pgorm.codegen",
+            "pgorm.personal",
+            "pgorm.gdpr",
+            "pgorm.ccpa",
+            "pgorm.app",
+        ):
             module = importlib.import_module(name)
             for export in module.__all__:
                 with self.subTest(module=name, export=export):

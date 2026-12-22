@@ -107,7 +107,18 @@ class ModelRecord(Mapping[str, Any]):
         return self.columns[self.selected.index(name)]
 
     def __repr__(self) -> str:
-        return f"ModelRecord({dict(self)!r})"
+        fields = []
+        for name in self.selected:
+            col = self.model.columns[name]
+            mask = (
+                "personal"
+                if col.personal is not None
+                else "classified"
+                if col.classified is not None
+                else None
+            )
+            fields.append((name, mask, "" if mask is not None else repr(self[name])))
+        return p._format_record_text("ModelRecord", fields)
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,31 +165,70 @@ def _record(row: p.Record, source: Source) -> ModelRecord | None:
     return ModelRecord(source.model, row, source.fields, source.names)
 
 
-async def decode_all(db: Database, statement: Any, sources: Decode) -> list[Any]:
+def _executable(statement: Any, masked: tuple[tuple[str, str], ...] = ()) -> Any:
+    if not masked:
+        return statement
+    compiled = statement if isinstance(statement, p.Compiled) else statement.inspect()
+    return compiled._with_masked(list(masked))
+
+
+def masked_columns_of(sources: Decode) -> tuple[tuple[str, str], ...]:
+    if callable(sources):
+        return ()
+    seen: list[tuple[str, str]] = []
+    for source in sources:
+        for pair in source.model._masked_columns:
+            if pair not in seen:
+                seen.append(pair)
+    return tuple(seen)
+
+
+async def decode_all(
+    db: Database,
+    statement: Any,
+    sources: Decode,
+    *,
+    masked: tuple[tuple[str, str], ...] = (),
+) -> list[Any]:
     decode = decoder(sources)
-    return [decode(row) for row in await db.query(statement)]
+    cols = masked or masked_columns_of(sources)
+    return [decode(row) for row in await db.query(_executable(statement, cols))]
 
 
 async def decode_single(
-    db: Database, statement: Any, sources: Decode, *, optional: bool
+    db: Database,
+    statement: Any,
+    sources: Decode,
+    *,
+    optional: bool,
+    masked: tuple[tuple[str, str], ...] = (),
 ) -> Any:
     """The one row ``statement`` reads, decoded: exactly one, or with
     ``optional`` at most one, None when it reads none."""
+    cols = masked or masked_columns_of(sources)
+    stmt = _executable(statement, cols)
     if not optional:
-        return decoder(sources)(await db.one(statement))
-    row = await db.optional(statement)
+        return decoder(sources)(await db.one(stmt))
+    row = await db.optional(stmt)
     return None if row is None else decoder(sources)(row)
 
 
 async def decode_stream(
-    db: Database, statement: Any, sources: Decode
+    db: Database,
+    statement: Any,
+    sources: Decode,
+    *,
+    masked: tuple[tuple[str, str], ...] = (),
 ) -> RowStream[Any]:
     from ..runtime import Connection, Pool
     from ..transactions import Transaction
 
     if not isinstance(db, (Connection, Pool, Transaction)):
-        raise TypeError("a model's rows stream from a Pool, a Connection or a Transaction")
-    stream = await db.stream(statement)
+        raise TypeError(
+            "a model's rows stream from a Pool, a Connection or a Transaction"
+        )
+    cols = masked or masked_columns_of(sources)
+    stream = await db.stream(_executable(statement, cols))
     return stream._decoding(decoder(sources))
 
 

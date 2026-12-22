@@ -5,7 +5,17 @@ import pkgutil
 import unittest
 
 import pgorm as p
-from pgorm import _native, copy_rows, pipeline as pl, pool_options, raw_methods, schema as s
+from pgorm import (
+    _native, app as app_mod, ccpa as ccpa_mod, copy_rows, gdpr as gdpr_mod,
+    personal as personal_mod, personal_decl, pipeline as pl, pool_options,
+    raw_methods, schema as s,
+)
+from pgorm.personal import (
+    inventory as personal_inv,
+    regime as personal_regime,
+    reports as personal_reports,
+    views as personal_views,
+)
 from pgorm.schema import changes
 from pgorm._registered import disjoints as disjoint_views, entities as views, graphs as graph_views, reads as read_views, versions as version_views
 from pgorm.codegen import models as codegen_models, source
@@ -67,6 +77,62 @@ EXEMPT = {
     # Scopes and the contexts holding them, and their native forms: values a
     # statement is built under, as a declaration is, which name no SQL.
     p.Scope, p.Every, p.ScopeContext, _native._ScopeContext, _native._ModelScopes,
+    # Personal-data declarations, closed choices, regime fact records, inventory
+    # and frozen report dataclasses: declarations, values and results, not SQL.
+    p.Subject, p.Classification, p.Recipient, p.Activity, p.Hold, p.PersonalData,
+    p.ClassifiedData, p.RecipientKind, p.Gate, p.WhenRestricted, p.Source, p.Retain,
+    p.Erase, p.ColumnLink, personal_decl._ClassificationMeta, personal_decl._Choice,
+    _native._SubjectDef, _native._ClassificationDef, _native._Level, _native._Retain,
+    _native._Period, _native._Erase, _native._ColumnLink, _native._RecipientDef,
+    _native._ActivityDef, _native._HoldDef, _native._CategoryDef, _native._ModelGate,
+    _native._Disclosure, _native._SubjectExport, _native._Inventory,
+    personal_mod.PseudonymKey, personal_views.Functions, personal_views.Evidence,
+    personal_views.Disclosure, personal_views.KeyedInventory, personal_views.ChoiceInventory,
+    personal_inv.Inventory, personal_regime.BuiltInRegime, personal_regime.DeclarationInfo,
+    personal_regime.Regime,
+    personal_reports.Gap, personal_reports.Person, personal_reports.ChoiceRecord,
+    personal_reports.DisclosureRecord, personal_reports.Disclosed, personal_reports.Recipients,
+    personal_reports.ExportedField, personal_reports.ExportedRow, personal_reports.ExportedTable,
+    personal_reports.SubjectExport, personal_reports.ErasedField,
+    personal_reports.PseudonymisedField, personal_reports.HeldField, personal_reports.SharedField,
+    personal_reports.OutsideTable, personal_reports.KeptRecords, personal_reports.ErasedTable,
+    personal_reports.ErasureReport, personal_reports.SweptCategory, personal_reports.SweptTable,
+    personal_reports.SweptRecords, personal_reports.SweepReport, personal_reports.ChoiceReport,
+    personal_reports.ScopeExportTable, personal_reports.ScopeChoiceRecord,
+    personal_reports.ScopeDisclosureRecord, personal_reports.ScopeExport,
+    personal_reports.DisposedTable, personal_reports.DisposedRecords,
+    personal_reports.DisposalReport, personal_reports.Customer,
+    personal_reports.ProcessorActivity, personal_reports.CustomerSection,
+    personal_reports.ProcessorReport, personal_reports.ReportLevel,
+    personal_reports.ReportClassification, personal_reports.ReportTable,
+    personal_reports.ReportSubject, personal_reports.ReportActivity,
+    personal_reports.ReportRetention, personal_reports.ReportColumn, personal_reports.ReportGate,
+    personal_reports.ReportCategory, personal_reports.ReportHold, personal_reports.ReportEvidence,
+    personal_reports.ReportScopeColumn, personal_reports.ReportScope,
+    personal_reports.InventoryReport,
+    gdpr_mod._Choice, gdpr_mod.Basis, gdpr_mod.SpecialCategory, gdpr_mod.SpecialCondition,
+    gdpr_mod.Transfer, gdpr_mod.HoldGround, gdpr_mod.RestrictedGround, gdpr_mod.AutomatedGround,
+    gdpr_mod.CriminalAuthority, gdpr_mod.Recipient, gdpr_mod.Activity, gdpr_mod.Category,
+    gdpr_mod.Hold, gdpr_mod.Ground, gdpr_mod.SubjectEntry, gdpr_mod.CategoryKind,
+    gdpr_mod.HoldRecord, gdpr_mod.RetentionRecord, gdpr_mod.ColumnRecord,
+    gdpr_mod.CategoryRecord, gdpr_mod.TransferRecord, gdpr_mod.RecipientRecord,
+    gdpr_mod.ActivityRecord, gdpr_mod.RegimeRecords, gdpr_mod.Records,
+    gdpr_mod.ProcessorCategoryRecord, gdpr_mod.ProcessorActivityRecord,
+    gdpr_mod.CustomerProcessorSection, gdpr_mod.RegimeProcessorRecords,
+    gdpr_mod.ProcessorRecords,
+    ccpa_mod._Choice, ccpa_mod.RecipientKind, ccpa_mod.BusinessPurpose, ccpa_mod.SensitiveUse,
+    ccpa_mod.SignificantDecision, ccpa_mod.CategoryKind, ccpa_mod.SensitiveKind,
+    ccpa_mod.Exception, ccpa_mod.Recipient, ccpa_mod.Activity, ccpa_mod.Category,
+    ccpa_mod.Hold, ccpa_mod.DisclosedRecipient, ccpa_mod.RetentionDisclosure,
+    ccpa_mod.CategoryDisclosure, ccpa_mod.SensitiveDisclosure,
+    ccpa_mod.SignificantDecisionDisclosure, ccpa_mod.Disclosures,
+    app_mod._Choice, app_mod.OverseasGround, app_mod.Relation, app_mod.Purpose,
+    app_mod.SensitiveKind, app_mod.SensitiveCollection, app_mod.CollectedFrom,
+    app_mod.HoldReason, app_mod.Recipient, app_mod.Activity, app_mod.Category,
+    app_mod.Hold, app_mod.PolicyTable, app_mod.PolicyHold, app_mod.PolicyCategory,
+    app_mod.PolicyActivity, app_mod.PolicyOverseasRecipient, app_mod.OverseasDisclosure,
+    app_mod.PolicyChoiceActivity, app_mod.PolicyChoices, app_mod.PolicyDecisionCategory,
+    app_mod.PolicyAutomatedDecision, app_mod.PolicyFacts,
     # The private state a model query, graph, cursor or paginator holds and
     # builds its statements from: data the application never handles, held by
     # a query that refuses.

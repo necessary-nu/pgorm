@@ -204,6 +204,7 @@ class Relation:
             to._selection(()),
             joins=(_scoped(cx, _back(self, start, to.qualifier, p.Join.Inner)),),
             wheres=_wheres(to._held(cx)),
+            cx=cx,
         )
         return _keyed(ModelQuery(recipe), self.from_, start, _start_key(self.from_, self.from_fields), row)
 
@@ -304,6 +305,7 @@ class Related:
                 _scoped(cx, _back(self.via, start, junction, p.Join.Inner)),
             ),
             wheres=_wheres(to._held(cx)),
+            cx=cx,
         )
         return _keyed(
             ModelQuery(recipe), self.from_, start, _start_key(self.from_, self.via.from_fields), row
@@ -408,7 +410,13 @@ class Linked:
             joins.append(_scoped(cx, _back(relation, left, right, p.Join.Inner)))
             right = left
         return ModelQuery(
-            Recipe(to, to._selection(()), joins=tuple(joins), wheres=_wheres(to._held(cx)))
+            Recipe(
+                to,
+                to._selection(()),
+                joins=tuple(joins),
+                wheres=_wheres(to._held(cx)),
+                cx=cx,
+            )
         )
 
     def find(self, row: Mapping[str, Any]) -> ModelQuery:
@@ -442,8 +450,10 @@ def _wheres(scoped: p.Condition | None) -> tuple[p.Condition, ...]:
 def _scoped(cx: p._ScopeContext | None, join: Joined) -> Joined:
     """``join`` held to its table's scopes as ``cx`` holds them, ANDed into
     its ``ON``: refused where its table is scoped and ``cx`` is None."""
-    scoped = join.model._held(cx, join.qualifier)
-    return join if scoped is None else replace(join, on=p.Condition.all(join.on, scoped))
+    scoped = join.model._held(cx, join.qualifier, join=True)
+    if scoped is None:
+        return join if cx is None else replace(join, cx=cx)
+    return replace(join, on=p.Condition.all(join.on, scoped), cx=cx)
 
 
 def answering(model: Model, qualifier: str) -> Model:

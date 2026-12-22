@@ -177,14 +177,20 @@ impl PyEntity {
         PyEntityInsertMany::new(self.backend.clone(), &actives, cx)
     }
 
-    /// `Pipeline::from_for`: a pipeline over the rows `cx`'s scopes hold.
+    /// `Pipeline::from_for`: a pipeline over the rows `cx`'s scopes and gates hold.
     // [spec:pgorm:req:bindings.scopes-registered]
+    // [spec:pgorm:req:bindings.personal-gates]
     fn _pipeline_for(&self, cx: &Bound<'_, PyAny>) -> PyResult<crate::pipeline::PyPipeline> {
         let cx =
             PyScopeContext::scoping(Some(PyScopeContext::read(cx)?.get()), self.backend.info())?;
-        Ok(crate::pipeline::PyPipeline {
-            inner: self.backend.pipeline(&cx),
-        })
+        let mut purpose = pgorm::personal::PurposeCheck::new();
+        if let Some(gate) = &self.backend.info().gate {
+            purpose.record_shape(gate, cx.as_ref(), None);
+        }
+        Ok(crate::pipeline::PyPipeline::with_purpose(
+            self.backend.pipeline(&cx),
+            purpose,
+        ))
     }
 
     fn __repr__(&self) -> String {
