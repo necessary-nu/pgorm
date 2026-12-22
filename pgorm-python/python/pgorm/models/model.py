@@ -5,7 +5,16 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Literal, Never, Required, TypeAlias, TypedDict, cast
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Literal,
+    Never,
+    Required,
+    TypeAlias,
+    TypedDict,
+    cast,
+)
 
 from .. import _native as p
 from ..scopes import Context, Scope, held
@@ -18,15 +27,30 @@ if TYPE_CHECKING:
     from ..raw import SelectorRaw
     from .queries import ModelQuery
     from .record import ModelRecord
-    from .relations import ConditionType, Linked, OnCondition, ReferentialAction, Related, Relation
+    from .relations import (
+        ConditionType,
+        Linked,
+        OnCondition,
+        ReferentialAction,
+        Related,
+        Relation,
+    )
     from .writes import ModelDelete, ModelInsert, ModelInsertMany, ModelUpdate
 
 
 # The case styles a model's rename_all renames its columns by, as Rust's
 # entity derive spells them.
 CaseStyle: TypeAlias = Literal[
-    "camelCase", "PascalCase", "kebab-case", "snake_case", "SCREAMING_SNAKE_CASE",
-    "SCREAMING-KEBAB-CASE", "lowercase", "UPPERCASE", "title_case", "mixed_case",
+    "camelCase",
+    "PascalCase",
+    "kebab-case",
+    "snake_case",
+    "SCREAMING_SNAKE_CASE",
+    "SCREAMING-KEBAB-CASE",
+    "lowercase",
+    "UPPERCASE",
+    "title_case",
+    "mixed_case",
 ]
 
 
@@ -63,7 +87,9 @@ def _check_key(declarations: Mapping[str, Column[Any]], key: tuple[str, ...]) ->
     is preceded by another, as PostgreSQL requires of ``WITHOUT OVERLAPS``."""
     columns = [declarations[field] for field in key]
     if any(column.auto_increment for column in columns) and len(columns) != 1:
-        raise p.ConstructionError("auto_increment draws a one-column key from the serial family")
+        raise p.ConstructionError(
+            "auto_increment draws a one-column key from the serial family"
+        )
     periods = [index for index, column in enumerate(columns) if column.without_overlaps]
     if periods and (periods != [len(columns) - 1] or len(columns) < 2):
         raise p.ConstructionError(
@@ -93,7 +119,9 @@ def _unique_key(key: object, declarations: Mapping[str, Column[Any]]) -> _Declar
         if type(field) is not str:
             raise TypeError("a unique key's field is named by a string")
         if field not in declarations:
-            raise p.ConstructionError(f"a unique key names {field!r}, which is no field of the model")
+            raise p.ConstructionError(
+                f"a unique key names {field!r}, which is no field of the model"
+            )
         if field in fields:
             raise p.ConstructionError(
                 f"a unique key names {field!r} twice, which PostgreSQL refuses"
@@ -125,9 +153,15 @@ class Model[S: Scope[Any] = Any]:
     columns: Mapping[str, Column[Any]]
     primary_key: tuple[str, ...]
     comment: str | None
+    no_personal_data: bool
+    gated: bool
     _unique_keys: tuple[_DeclaredKey, ...]
     _hooks: Mapping[str, Callable[..., Any]]
     _scopes: p._ModelScopes | None
+    _via_models: tuple[Model[Any], ...]
+    _belongs_to: list[Relation]
+    _gate_cache: list[Any]
+    _masked_columns: tuple[tuple[str, str], ...]
     # Each selection `_selection` has read, by the fields it was given: a
     # row's record reads its model's selection once per row.
     _selections: dict[tuple[str, ...], tuple[str, ...]] = field(
@@ -144,6 +178,8 @@ class Model[S: Scope[Any] = Any]:
         comment: str | None = None,
         rename_all: CaseStyle | None = None,
         hooks: ModelHooks | None = None,
+        no_personal_data: bool = False,
+        gated: bool = False,
     ) -> None:
         from .active import hooks_of
 
@@ -163,6 +199,10 @@ class Model[S: Scope[Any] = Any]:
             raise TypeError("a model's comment is a string")
         if rename_all is not None and type(rename_all) is not str:
             raise TypeError("a model's rename_all is a case style's name")
+        if type(no_personal_data) is not bool:
+            raise TypeError("a model's no_personal_data is a bool")
+        if type(gated) is not bool:
+            raise TypeError("a model's gated is a bool")
         declarations = {}
         physical = set()
         for identity, column in columns.items():
@@ -172,7 +212,9 @@ class Model[S: Scope[Any] = Any]:
             if not isinstance(column, Column):
                 raise TypeError("each model field is a Column declaration")
             if column.name is None:
-                name = identity if rename_all is None else p._renamed(identity, rename_all)
+                name = (
+                    identity if rename_all is None else p._renamed(identity, rename_all)
+                )
                 column = replace(column, name=name)
             if column.name in physical:
                 raise p.ConstructionError(
@@ -187,6 +229,8 @@ class Model[S: Scope[Any] = Any]:
         _check_key(declarations, key)
         object.__setattr__(self, "primary_key", key)
         object.__setattr__(self, "comment", comment)
+        object.__setattr__(self, "no_personal_data", no_personal_data)
+        object.__setattr__(self, "gated", gated)
         if not isinstance(unique_keys, (list, tuple)):
             raise TypeError("a model's unique_keys are a list or tuple of keys")
         object.__setattr__(
@@ -200,8 +244,30 @@ class Model[S: Scope[Any] = Any]:
             for field, column in declarations.items()
             if column.scope is not None
         ]
-        object.__setattr__(self, "_scopes", p._ModelScopes(native.name, scoped) if scoped else None)
-        p._model_table(self._described())
+        object.__setattr__(
+            self, "_scopes", p._ModelScopes(native.name, scoped) if scoped else None
+        )
+        via_models: list[Model[Any]] = []
+        masked: list[tuple[str, str]] = []
+        for column in declarations.values():
+            if column._link is not None:
+                for target in column._link._via_models:
+                    if target not in via_models:
+                        via_models.append(target)
+            mask = (
+                "personal"
+                if column.personal is not None
+                else "classified"
+                if column.classified is not None
+                else None
+            )
+            if mask is not None:
+                masked.append((cast(str, column.name), mask))
+        object.__setattr__(self, "_via_models", tuple(via_models))
+        object.__setattr__(self, "_belongs_to", [])
+        object.__setattr__(self, "_gate_cache", [])
+        object.__setattr__(self, "_masked_columns", tuple(masked))
+        p._model_table(self._described(), bool(via_models))
 
     @property
     def qualifier(self) -> str:
@@ -216,48 +282,126 @@ class Model[S: Scope[Any] = Any]:
         return () if self._scopes is None else tuple(self._scopes.names)
 
     def as_(self, alias: str) -> Model[S]:
-        aliased: Model[S] = Model(self.table.as_(alias), self.columns, comment=self.comment)
+        aliased: Model[S] = Model(
+            self.table.as_(alias),
+            self.columns,
+            comment=self.comment,
+            no_personal_data=self.no_personal_data,
+            gated=self.gated,
+        )
         object.__setattr__(aliased, "_unique_keys", self._unique_keys)
         object.__setattr__(aliased, "_hooks", self._hooks)
+        object.__setattr__(aliased, "_belongs_to", self._belongs_to)
         return aliased
 
+    # [spec:pgorm:req:bindings.personal-gates]
+    def _gate(self) -> p._ModelGate | None:
+        """Runtime gate and purpose helper for this model, or None when it is
+        neither gated nor holds any personal column."""
+        if not self.gated and not any(
+            col.personal is not None for col in self.columns.values()
+        ):
+            return None
+        rel_count = len(self._belongs_to)
+        if self._gate_cache and self._gate_cache[0] == rel_count:
+            return cast(p._ModelGate | None, self._gate_cache[1])
+        gate = p._ModelGate.of(
+            self._described(),
+            [rel._described() for rel in self._belongs_to],
+            [
+                (target._described(), [rel._described() for rel in target._belongs_to])
+                for target in self._via_models
+            ],
+        )
+        self._gate_cache[:] = [rel_count, gate]
+        return gate
+
     # [spec:pgorm:req:python.scopes]
-    def _held(self, cx: p._ScopeContext | None, qualifier: str | None = None) -> p.Condition | None:
-        """The condition ``cx``'s scopes put on a row of the model read under
-        ``qualifier``, its own by default: None where it holds every value
-        of each, or the model is unscoped. Refused, as Rust's compile error
-        stops the statement, where ``cx`` is None or does not hold a scope."""
-        if self._scopes is None:
+    # [spec:pgorm:req:bindings.personal-gates]
+    def _held(
+        self,
+        cx: p._ScopeContext | None,
+        qualifier: str | None = None,
+        *,
+        join: bool = False,
+    ) -> p.Condition | None:
+        """The condition ``cx``'s scopes and activity gate put on a row of the
+        model read under ``qualifier``, its own by default."""
+        parts: list[p.Condition] = []
+        if self._scopes is not None:
+            pairs = self._scopes.condition(cx)
+            if pairs:
+                model = (
+                    self
+                    if qualifier is None or qualifier == self.qualifier
+                    else self.as_(qualifier)
+                )
+                parts.append(
+                    p.Condition.all(
+                        *(model.col(field).eq(value) for field, value in pairs)
+                    )
+                )
+        gate = self._gate()
+        if gate is not None:
+            target_qualifier = self.qualifier if qualifier is None else qualifier
+            gate_cond = (
+                gate.join_condition(cx, target_qualifier)
+                if join
+                else gate.gate_condition(cx, target_qualifier)
+            )
+            if gate_cond is not None:
+                parts.append(gate_cond)
+        if not parts:
             return None
-        pairs = self._scopes.condition(cx)
-        if not pairs:
-            return None
-        model = self if qualifier is None or qualifier == self.qualifier else self.as_(qualifier)
-        return p.Condition.all(*(model.col(field).eq(value) for field, value in pairs))
+        return parts[0] if len(parts) == 1 else p.Condition.all(*parts)
 
     def _query(self, cx: p._ScopeContext | None, fields: tuple[str, ...]) -> ModelQuery:
         from .clauses import Recipe
         from .queries import ModelQuery
 
         scoped = self._held(cx)
-        return ModelQuery(Recipe(self, self._selection(fields), wheres=() if scoped is None else (scoped,)))
+        return ModelQuery(
+            Recipe(
+                self,
+                self._selection(fields),
+                wheres=() if scoped is None else (scoped,),
+                cx=cx,
+            )
+        )
 
     def _described(self) -> dict[str, Any]:
         """The model's table as the native table shape is described from:
-        its columns, key, unique keys and comment."""
+        its columns, key, unique keys, comment, scopes, and personal options."""
         key = [self.columns[field] for field in self.primary_key]
         return {
             "schema": self.table.schema,
             "table": self.table.name,
-            "columns": [column._described(self._sql(name)) for name, column in self.columns.items()],
+            "columns": [
+                column._described(self._sql(name), field_name=name)
+                for name, column in self.columns.items()
+            ],
             "key": [self._sql(field) for field in self.primary_key],
             "auto_increment": any(column.auto_increment for column in key),
             "without_overlaps": any(column.without_overlaps for column in key),
             "unique_keys": [
-                (unique.name, [self._sql(field) for field in unique.fields], unique.nulls_not_distinct)
+                (
+                    unique.name,
+                    [self._sql(field) for field in unique.fields],
+                    unique.nulls_not_distinct,
+                )
                 for unique in self._unique_keys
             ],
             "comment": self.comment,
+            "no_personal_data": self.no_personal_data,
+            "gated": self.gated,
+            "scopes": [
+                (column.scope.__name__, self._sql(name))
+                for name, column in self.columns.items()
+                if column.scope is not None
+            ],
+            "via_targets": [
+                (target.table.schema, target.table.name) for target in self._via_models
+            ],
         }
 
     def col(self, field: str) -> ModelColumn:
@@ -267,7 +411,9 @@ class Model[S: Scope[Any] = Any]:
         name = p._identifier(field)
         if name not in self.columns:
             raise p.ConstructionError(f"{self.table.name} has no field {name!r}")
-        return ModelColumn(name, self.columns[name], p.col(self._sql(name), table=qualifier))
+        return ModelColumn(
+            name, self.columns[name], p.col(self._sql(name), table=qualifier)
+        )
 
     def _sql(self, field: str) -> str:
         return cast(str, self.columns[field].name)
@@ -351,7 +497,9 @@ class Model[S: Scope[Any] = Any]:
         return ModelActive(self, {} if values is None else values)
 
     # [spec:pgorm:req:python.scopes]
-    def _filled(self, cx: p._ScopeContext | None, values: Mapping[str, Any]) -> Mapping[str, Any]:
+    def _filled(
+        self, cx: p._ScopeContext | None, values: Mapping[str, Any]
+    ) -> Mapping[str, Any]:
         """``values``, a row an insert under ``cx`` writes, with each scope
         column it leaves out set to the value ``cx`` holds, refused where it
         sets one to another value or leaves one out under every value."""
@@ -361,14 +509,24 @@ class Model[S: Scope[Any] = Any]:
             raise TypeError("a model write takes a mapping of the fields it sets")
         for name in values:
             self.col(name)
-        fills = self._scopes.fill(cx, values, lambda field, value: self.columns[field]._value(value))
+        fills = self._scopes.fill(
+            cx, values, lambda field, value: self.columns[field]._value(value)
+        )
         return {**values, **dict(fills)} if fills else values
 
-    def _insert(self, cx: p._ScopeContext | None, values: Mapping[str, Any]) -> ModelInsert:
+    def _insert(
+        self, cx: p._ScopeContext | None, values: Mapping[str, Any]
+    ) -> ModelInsert:
         from .writes import ModelInsert, appended
 
-        statement, fields = appended(self, None, None, [self._filled(cx, values)])
-        return ModelInsert(self, statement, fields)
+        gate = self._gate()
+        if gate is not None:
+            gate.check_context(cx)
+        filled = self._filled(cx, values)
+        if gate is not None and cx is not None and cx.has_activity:
+            gate.check_columns(cx, [self._sql(name) for name in filled])
+        statement, fields = appended(self, None, None, [filled])
+        return ModelInsert(self, statement, cx=cx, fields=fields)
 
     def _insert_many(
         self, cx: p._ScopeContext | None, rows: Sequence[Mapping[str, Any]]
@@ -378,9 +536,13 @@ class Model[S: Scope[Any] = Any]:
         if not isinstance(rows, (list, tuple)):
             raise TypeError("insert_many takes a list or tuple of rows")
         self._held(cx)
+        gate = self._gate()
         filled = [self._filled(cx, row) for row in rows]
+        if gate is not None and cx is not None and cx.has_activity:
+            for row in filled:
+                gate.check_columns(cx, [self._sql(name) for name in row])
         statement, fields = appended(self, None, None, filled)
-        return ModelInsertMany(self, statement, fields)
+        return ModelInsertMany(self, statement, cx=cx, fields=fields)
 
     def insert(self: Model[Never], values: Mapping[str, Any]) -> ModelInsert:
         """An INSERT of one row, Rust's ``Insert::one``."""
@@ -391,20 +553,29 @@ class Model[S: Scope[Any] = Any]:
         ``cx``, a row setting one to another value refused."""
         return self._insert(held(cx), values)
 
-    def insert_many(self: Model[Never], rows: Sequence[Mapping[str, Any]]) -> ModelInsertMany:
+    def insert_many(
+        self: Model[Never], rows: Sequence[Mapping[str, Any]]
+    ) -> ModelInsertMany:
         """An INSERT of rows that each set the same fields, Rust's
         ``Insert::many``; no rows writes nothing and sends nothing."""
         return self._insert_many(None, rows)
 
-    def insert_many_for(self, cx: Context, rows: Sequence[Mapping[str, Any]]) -> ModelInsertMany:
+    def insert_many_for(
+        self, cx: Context, rows: Sequence[Mapping[str, Any]]
+    ) -> ModelInsertMany:
         """Rust's ``Insert::many_for``: each row's scope columns filled from
         ``cx``."""
         return self._insert_many(held(cx), rows)
 
-    def _update(self, cx: p._ScopeContext | None, values: Mapping[str, Any]) -> ModelUpdate:
+    def _update(
+        self, cx: p._ScopeContext | None, values: Mapping[str, Any]
+    ) -> ModelUpdate:
         from .writes import updated
 
-        update = updated(self, values)
+        gate = self._gate()
+        if gate is not None and cx is not None and cx.has_activity:
+            gate.check_columns(cx, [self._sql(name) for name in values])
+        update = updated(self, values, cx=cx)
         scoped = self._held(cx)
         return update if scoped is None else update.where(scoped)
 
@@ -419,7 +590,7 @@ class Model[S: Scope[Any] = Any]:
     def _delete(self, cx: p._ScopeContext | None) -> ModelDelete:
         from .writes import ModelDelete
 
-        delete = ModelDelete(self, p.Delete(self.table))
+        delete = ModelDelete(self, p.Delete(self.table), cx=cx)
         scoped = self._held(cx)
         return delete if scoped is None else delete.where(scoped)
 
@@ -452,7 +623,7 @@ class Model[S: Scope[Any] = Any]:
         fields' equality, or ORed when ``condition_type`` is ``"any"``."""
         from .relations import Relation
 
-        return Relation(
+        rel = Relation(
             "belongs_to",
             self,
             target,
@@ -464,6 +635,10 @@ class Model[S: Scope[Any] = Any]:
             on_condition=on_condition,
             condition_type=condition_type,
         )
+        if rel not in self._belongs_to:
+            self._belongs_to.append(rel)
+            self._gate_cache.clear()
+        return rel
 
     def has_one(
         self,
@@ -478,7 +653,13 @@ class Model[S: Scope[Any] = Any]:
         from .relations import Relation
 
         return Relation(
-            "has_one", self, target, from_, to, on_condition=on_condition, condition_type=condition_type
+            "has_one",
+            self,
+            target,
+            from_,
+            to,
+            on_condition=on_condition,
+            condition_type=condition_type,
         )
 
     def has_many(
@@ -494,7 +675,13 @@ class Model[S: Scope[Any] = Any]:
         from .relations import Relation
 
         return Relation(
-            "has_many", self, target, from_, to, on_condition=on_condition, condition_type=condition_type
+            "has_many",
+            self,
+            target,
+            from_,
+            to,
+            on_condition=on_condition,
+            condition_type=condition_type,
         )
 
     def related(self, relation: Relation, *, via: Relation) -> Related:

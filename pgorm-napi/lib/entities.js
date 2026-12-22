@@ -18,6 +18,7 @@ import { EntityRelation, READS } from "./entity-reads.js";
 import { EntityInsert, EntityInsertMany, inserted } from "./entity-inserts.js";
 import { EntityUpdate, EntityUpdateMany, VERSIONS } from "./entity-versions.js";
 import { native } from "./operations.js";
+import { maskRecord } from "./personal-masking.js";
 import { heldOf } from "./scopes.js";
 
 /** Marks a construction from within the module. */
@@ -33,6 +34,26 @@ const MADE = Symbol("pgorm-napi entity");
  */
 const models = new WeakMap();
 
+/** @type {Map<string, ReadonlyMap<string, string>>} */
+const entityMaskCache = new Map();
+
+/**
+ * Cached column-name -> mask-label map for a registered entity.
+ *
+ * @param {string} entityName
+ * @returns {ReadonlyMap<string, string>}
+ */
+function masksForEntity(entityName) {
+  let cached = entityMaskCache.get(entityName);
+  if (cached === undefined) {
+    const handle = native.entityGet(native.registry, entityName);
+    const pairs = /** @type {[string, string][]} */ (native.entityMasks(handle));
+    cached = new Map(pairs);
+    entityMaskCache.set(entityName, cached);
+  }
+  return cached;
+}
+
 /**
  * A record of `columns` holding `values`, the model `handle` behind it.
  *
@@ -41,7 +62,10 @@ const models = new WeakMap();
  * @param {[unknown[], unknown]} pair
  */
 export function recordOf(entity, columns, [values, handle]) {
-  const record = Object.freeze(Object.fromEntries(columns.map((column, index) => [column, values[index]])));
+  const record = Object.fromEntries(columns.map((column, index) => [column, values[index]]));
+  const masks = masksForEntity(entity);
+  if (masks.size > 0) maskRecord(record, masks);
+  Object.freeze(record);
   models.set(record, { handle, entity });
   return record;
 }

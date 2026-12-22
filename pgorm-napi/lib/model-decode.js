@@ -16,6 +16,7 @@ import { runStatement } from "./runs.js";
 import { DecodeError } from "./errors.js";
 import { columnKey, readsText, readValue } from "./model-columns.js";
 import { native } from "./operations.js";
+import { maskRecord } from "./personal-masking.js";
 import { CreatedMultirange } from "./values.js";
 import { decodedWith } from "./streams.js";
 
@@ -124,7 +125,7 @@ function checked(field, value, textual) {
  * How a decoder reads one source: its fields, a template defining each, and
  * whether each is read from its text.
  *
- * @typedef {{ source: Source, template: Record<string, null>, textual: boolean[] }} Reader
+ * @typedef {{ source: Source, template: Record<string, null>, textual: boolean[], masks: ReadonlyMap<string, string> }} Reader
  */
 
 /**
@@ -139,7 +140,7 @@ function checked(field, value, textual) {
  * @param {readonly unknown[][]} columns
  * @param {number} at
  */
-function record({ source, template, textual }, indexes, columns, at) {
+function record({ source, template, textual, masks }, indexes, columns, at) {
   if (source.optional && indexes.every((index) => /** @type {unknown[]} */ (columns[index])[at] === null)) return null;
   /** @type {Record<string, unknown>} */
   const made = { ...template };
@@ -149,7 +150,7 @@ function record({ source, template, textual }, indexes, columns, at) {
     const column = /** @type {unknown[]} */ (columns[/** @type {number} */ (indexes[position])]);
     made[field.field] = checked(field, column[at], /** @type {boolean} */ (textual[position]));
   }
-  return made;
+  return masks.size > 0 ? maskRecord(made, masks) : made;
 }
 
 /** @type {WeakMap<readonly import("./model-shape.js").Field[], Map<boolean, Omit<Reader, "source">>>} */
@@ -171,9 +172,16 @@ function readingOf(fields, castsText) {
   }
   let reading = kept.get(castsText);
   if (reading === undefined) {
+    /** @type {Map<string, string>} */
+    const masks = new Map();
+    for (const field of fields) {
+      if (field.column.classified !== null) masks.set(field.field, "<classified>");
+      else if (field.column.personal !== null) masks.set(field.field, "<personal>");
+    }
     reading = {
       template: Object.freeze(Object.fromEntries(fields.map((field) => [field.field, null]))),
       textual: fields.map((field) => fromText(field, castsText)),
+      masks,
     };
     kept.set(castsText, reading);
   }
@@ -218,6 +226,25 @@ export function rowDecoder(sources, reading) {
 }
 
 /**
+ * Collect `[sql, "personal" | "classified"]` masks from decoded sources so
+ * PostgreSQL errors and metrics hooks scrub masked column values.
+ *
+ * @param {readonly Source[]} sources
+ * @returns {[string, "personal" | "classified"][] | undefined}
+ */
+function sourceMasks(sources) {
+  /** @type {[string, "personal" | "classified"][]} */
+  const masks = [];
+  for (const source of sources) {
+    for (const field of source.fields) {
+      if (field.column.classified !== null) masks.push([field.sql, "classified"]);
+      else if (field.column.personal !== null) masks.push([field.sql, "personal"]);
+    }
+  }
+  return masks.length > 0 ? masks : undefined;
+}
+
+/**
  * Every row of `statement`, decoded.
  *
  * @param {unknown} db
@@ -228,7 +255,7 @@ export function rowDecoder(sources, reading) {
  * @returns {Promise<any[]>}
  */
 export async function decodeAll(db, statement, sources, options, reading) {
-  const [names, columns, kinds, count] = await runStatement(db, "all", statement, options);
+  const [names, columns, kinds, count] = await runStatement(db, "all", statement, options, sourceMasks(sources));
   const decode = decoder(sources, reading);
   const decoded = [];
   for (let at = 0; at < count; at++) decoded.push(decode(names, columns, kinds, at));
@@ -246,7 +273,7 @@ export async function decodeAll(db, statement, sources, options, reading) {
  * @param {Reading} [reading]
  */
 export async function decodeOne(db, statement, sources, options, reading) {
-  const [names, columns, kinds] = await runStatement(db, "one", statement, options);
+  const [names, columns, kinds] = await runStatement(db, "one", statement, options, sourceMasks(sources));
   return decoder(sources, reading)(names, columns, kinds, 0);
 }
 
@@ -260,7 +287,7 @@ export async function decodeOne(db, statement, sources, options, reading) {
  * @param {Reading} [reading]
  */
 export async function decodeOptional(db, statement, sources, options, reading) {
-  const [names, columns, kinds, count] = await runStatement(db, "optional", statement, options);
+  const [names, columns, kinds, count] = await runStatement(db, "optional", statement, options, sourceMasks(sources));
   return count === 0 ? null : decoder(sources, reading)(names, columns, kinds, 0);
 }
 

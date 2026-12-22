@@ -9,6 +9,9 @@ import { arg, operandArg, TRUSTED } from "./builder.js";
 import { ConstructionError, DecodeError } from "./errors.js";
 import { Expr, Quantified, all, any, bind, listedValues } from "./expressions.js";
 import { native } from "./operations.js";
+import { ClassifiedCategory, PersonalCategory, Subject } from "./personal-declarations.js";
+import { lowerLink, SubjectLink } from "./personal-links.js";
+import { handleOf } from "./personal-masking.js";
 import { Scope } from "./scopes.js";
 import { Select } from "./select.js";
 import { CreatedMultirange, CreatedRange, TypeName, Value } from "./values.js";
@@ -21,6 +24,7 @@ const OPTIONS = new Set([
   "columnType", "defaultValue", "defaultExpr", "generatedStored", "generatedVirtual",
   "autoIncrement", "indexed", "comment", "withoutOverlaps",
   "selectAs", "saveAs", "selectWith", "saveWith", "saveArrayWith", "decode", "encode", "scope",
+  "subject", "personal", "classified", "of", "retainFrom", "personalLabel",
 ]);
 
 /**
@@ -123,6 +127,7 @@ export class Column {
       if (!OPTIONS.has(option)) throw new TypeError(`${JSON.stringify(option)} is no column option`);
     }
     const declared = /** @type {Record<string, unknown>} */ (options);
+    if (kind === "timestamptz") kind = "datetime_utc";
     if (typeof kind === "string") {
       if (UNDECODED.has(kind)) {
         throw new ConstructionError(`a result never decodes as ${kind}, so no model column declares it`);
@@ -240,6 +245,35 @@ export class Column {
     /** @readonly @type {Scope | null} */
     this.scope = declared.scope ?? null;
     if (this.scope !== null) native.scopeColumn(this.nullable, this.array, this.generated !== null);
+    if (declared.subject !== undefined && !(declared.subject instanceof Subject)) {
+      throw new TypeError("a column's subject is a Subject made by subject(..)");
+    }
+    /** @readonly @type {Subject | null} */
+    this.subject = declared.subject ?? null;
+    if (declared.personal !== undefined && !(declared.personal instanceof PersonalCategory)) {
+      throw new TypeError("a column's personal is a PersonalCategory made by personalData(..)");
+    }
+    /** @readonly @type {PersonalCategory | null} */
+    this.personal = declared.personal ?? null;
+    if (declared.classified !== undefined && !(declared.classified instanceof ClassifiedCategory)) {
+      throw new TypeError("a column's classified is a ClassifiedCategory made by classifiedData(..)");
+    }
+    /** @readonly @type {ClassifiedCategory | null} */
+    this.classified = declared.classified ?? null;
+    if (
+      declared.of !== undefined && typeof declared.of !== "string" && !(declared.of instanceof SubjectLink)
+    ) {
+      throw new TypeError("a column's of is a field name, anyOf(..), allOf(..) or via(..)");
+    }
+    /** @readonly @type {string | SubjectLink | null} */
+    this.of = declared.of ?? null;
+    /** @readonly */
+    this.retainFrom = flag(declared.retainFrom, "retainFrom");
+    if (declared.personalLabel !== undefined && typeof declared.personalLabel !== "string") {
+      throw new TypeError("a column's personalLabel is a string");
+    }
+    /** @readonly @type {string | null} */
+    this.personalLabel = declared.personalLabel ?? null;
     checkDdl(this);
     this.#key = native.modelKindKey(kind, this.array);
     /** @readonly @type {Value | null} */
@@ -346,10 +380,14 @@ export function readsText(column) {
  *
  * @param {string} name
  * @param {Column} column
+ * @param {string} [field]
+ * @param {ReadonlyMap<string, string>} [fieldToSql]
+ * @param {Set<object>} [viaModels]
  */
-export function describedColumn(name, column) {
+export function describedColumn(name, column, field = name, fieldToSql = new Map(), viaModels = new Set()) {
   return {
     name,
+    field,
     kind: column.kind,
     array: column.array,
     nullable: column.nullable,
@@ -365,6 +403,12 @@ export function describedColumn(name, column) {
     comment: column.comment,
     selectAs: arg(column.selectAs),
     saveAs: arg(column.saveAs),
+    subject: column.subject === null ? null : handleOf(column.subject, "a Subject"),
+    personal: column.personal === null ? null : handleOf(column.personal, "a PersonalCategory"),
+    classified: column.classified === null ? null : handleOf(column.classified, "a ClassifiedCategory"),
+    of: lowerLink(column.of, fieldToSql, viaModels),
+    retainFrom: column.retainFrom,
+    personalLabel: column.personalLabel,
   };
 }
 

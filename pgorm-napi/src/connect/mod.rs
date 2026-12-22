@@ -27,7 +27,8 @@ use crate::errors::FailureJs as _;
 use std::{future::Future, ops::Deref, sync::Arc};
 
 use neon::{prelude::*, types::Finalize};
-use pgorm::{Connection, ConnectionMut, metric::InstrumentedPool, types::ToSql};
+use pgorm::{Connection, ConnectionMut, metric::InstrumentedPool, pgorm_query::Mask, types::ToSql};
+use pgorm_bindings::personal::ScrubbedSql;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -145,20 +146,60 @@ pub(crate) struct Statement {
     sql: String,
     params: Vec<Param>,
     tagged: bool,
+    masked_columns: Vec<(String, Mask)>,
+}
+
+/// Optional masked columns `[[columnName, "personal" | "classified" | "redacted"], ...]`
+/// at argument `index`, for scrubbing PostgreSQL errors and metrics hooks
+/// (`[spec:pgorm:req:bindings.personal-masking]`).
+fn masks_argument(cx: &mut FunctionContext, index: usize) -> NeonResult<Vec<(String, Mask)>> {
+    let Some(val) = cx.argument_opt(index) else {
+        return Ok(Vec::new());
+    };
+    if val.is_a::<JsUndefined, _>(cx) || val.is_a::<JsNull, _>(cx) {
+        return Ok(Vec::new());
+    }
+    let arr = val.downcast_or_throw::<JsArray, _>(cx)?;
+    let mut out = Vec::with_capacity(arr.len(cx) as usize);
+    for entry in arr.to_vec(cx)? {
+        let pair = entry.downcast_or_throw::<JsArray, _>(cx)?;
+        let col = pair.get::<JsString, _, _>(cx, 0)?.value(cx);
+        let kind = pair.get::<JsString, _, _>(cx, 1)?.value(cx);
+        let mask = match kind.as_str() {
+            "personal" => Mask::Personal,
+            "classified" => Mask::Classified,
+            "redacted" => Mask::Redacted,
+            _ => return cx.throw_type_error("unknown mask kind"),
+        };
+        out.push((col, mask));
+    }
+    Ok(out)
 }
 
 impl Statement {
     /// The terminal, statement text, parameters and `tagged` at `index`
-    /// onwards.
-    fn read(cx: &mut FunctionContext, index: usize) -> NeonResult<Self> {
+    /// onwards, with no masked columns.
+    pub(crate) fn read(cx: &mut FunctionContext, index: usize) -> NeonResult<Self> {
+        Self::read_with_masks(cx, index, usize::MAX)
+    }
+
+    /// The terminal, statement text, parameters and `tagged` at `index`
+    /// onwards, plus optional masked columns at `masks_index`.
+    pub(crate) fn read_with_masks(
+        cx: &mut FunctionContext,
+        index: usize,
+        masks_index: usize,
+    ) -> NeonResult<Self> {
         let terminal = Terminal::read(cx, index)?;
         let (sql, params) = sql_and_params(cx, index + 1)?;
         let tagged = cx.argument::<JsBoolean>(index + 3)?.value(cx);
+        let masked_columns = masks_argument(cx, masks_index)?;
         Ok(Self {
             terminal,
             sql,
             params,
             tagged,
+            masked_columns,
         })
     }
 
@@ -166,30 +207,40 @@ impl Statement {
     /// A cardinality the terminal does not admit is a `DecodeError`, decided
     /// after the query and never in place of a database or decode failure.
     // [spec:pgorm:req:bindings.results+3]
+    // [spec:pgorm:req:bindings.personal-masking]
     pub(crate) async fn run<C>(self, db: &C, secrets: &Redactions) -> Result<Outcome, Failure>
     where
         C: ConnectionMut + ?Sized,
     {
         #[cfg(feature = "turso")]
-        let sql = &pgorm::ValueSql::mapped(&self.sql, &self.params, Param::native_value);
+        let base_sql = pgorm::ValueSql::mapped(&self.sql, &self.params, Param::native_value);
+        #[cfg(feature = "turso")]
+        let sql_ref = &base_sql;
         #[cfg(not(feature = "turso"))]
-        let sql = &self.sql;
+        let sql_ref = &self.sql;
         let bound: Vec<&(dyn ToSql + Sync)> = self
             .params
             .iter()
             .map(|param| param as &(dyn ToSql + Sync))
             .collect();
         if self.terminal == Terminal::Execute {
-            return db
-                .execute(sql, &bound)
-                .await
+            let res = if self.masked_columns.is_empty() {
+                db.execute(sql_ref, &bound).await
+            } else {
+                let scrubbed = ScrubbedSql::new(sql_ref, &[], &self.masked_columns);
+                db.execute(&scrubbed, &bound).await
+            };
+            return res
                 .map(Outcome::Count)
                 .map_err(|error| failure(&error, secrets));
         }
-        let rows = db
-            .query_all(sql, &bound)
-            .await
-            .map_err(|error| failure(&error, secrets))?;
+        let rows = if self.masked_columns.is_empty() {
+            db.query_all(sql_ref, &bound).await
+        } else {
+            let scrubbed = ScrubbedSql::new(sql_ref, &[], &self.masked_columns);
+            db.query_all(&scrubbed, &bound).await
+        }
+        .map_err(|error| failure(&error, secrets))?;
         let expected = match self.terminal {
             // [spec:pgorm:req:bindings.row-count]
             Terminal::One if rows.len() != 1 => "exactly one row",
@@ -372,7 +423,7 @@ fn pool_acquire(mut cx: FunctionContext) -> JsResult<JsPromise> {
 // [spec:pgorm:req:bindings.connections+5]
 fn pool_run(mut cx: FunctionContext) -> JsResult<JsPromise> {
     let state = pool(&mut cx)?;
-    let statement = Statement::read(&mut cx, 1)?;
+    let statement = Statement::read_with_masks(&mut cx, 1, 6)?;
     let abort = abort_argument(&mut cx, 5)?;
     let work = async move {
         on_pool(&state, &abort, async |db| {
@@ -415,7 +466,7 @@ where
 // [spec:pgorm:req:bindings.connections+5]
 fn connection_run(mut cx: FunctionContext) -> JsResult<JsPromise> {
     let state = connection(&mut cx)?;
-    let statement = Statement::read(&mut cx, 1)?;
+    let statement = Statement::read_with_masks(&mut cx, 1, 6)?;
     let abort = abort_argument(&mut cx, 5)?;
     let secrets = state.pool.secrets.clone();
     let operation = match Operation::begin(state) {

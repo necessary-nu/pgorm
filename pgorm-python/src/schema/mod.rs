@@ -20,7 +20,7 @@ mod entity;
 mod index;
 mod keys;
 mod migration_file;
-mod model;
+pub(crate) mod model;
 mod namespace;
 mod sequence;
 mod statement;

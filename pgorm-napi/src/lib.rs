@@ -18,6 +18,7 @@ mod migration_file;
 mod models;
 mod one_of;
 mod params;
+mod personal;
 #[cfg(debug_assertions)]
 mod probes;
 mod raw;
@@ -59,6 +60,7 @@ pub fn install(cx: &mut ModuleContext, registry: Registry) -> NeonResult<()> {
     statements::export(cx)?;
     models::export(cx)?;
     scopes::export(cx)?;
+    personal::export(cx)?;
     entities::install(cx, registry)?;
     disjoint::export(cx)?;
     migration_file::export(cx)?;

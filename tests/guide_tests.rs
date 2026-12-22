@@ -698,14 +698,14 @@ fn personal_data_chapter_states_its_boundary() -> Result<(), String> {
     stated(read())
 }
 
-// [spec:pgorm:req:personal.guide/test]    the personal-data chapter is listed, its domain's layer is the one it freezes, it names the declarations, `of` with `any` and `all`, a clock and `no_personal_data`, the inventory, its function security, its context, completeness and verify, the frozen layer and the drift test, and export and erasure plain and under a context, each of those calls run by an example in a scratch database of the bakery's customers; and the Python and JavaScript chapters of the same id say their binding lacks it
+// [spec:pgorm:req:personal.guide/test]    the personal-data chapter is listed, its domain's layer is the one it freezes, it names the declarations, `of` with `any` and `all`, a clock and `no_personal_data`, the inventory, its function security, its context, completeness and verify, the frozen layer and the drift test, and export and erasure plain and under a context, each of those calls run by an example in a scratch database of the bakery's customers; and the Python and JavaScript chapters of the same id teach their binding's inventory
 #[test]
 fn personal_data_chapter_teaches_the_inventory() -> Result<(), String> {
     struct Taught {
         listed: bool,
         chapter: String,
         runnable: Vec<String>,
-        dialects: Vec<String>,
+        dialects: Vec<(&'static str, String, &'static str)>,
         frozen: Result<(), String>,
     }
     fn read() -> Taught {
@@ -722,11 +722,20 @@ fn personal_data_chapter_teaches_the_inventory() -> Result<(), String> {
             .filter(|body| body.contains("Scratch::privacy"))
             .collect();
         let dialects = [
-            "pgorm-python/guide/29-personal-data.md",
-            "pgorm-napi/guide/29-personal-data.md",
+            (
+                "pgorm-python/guide/29-personal-data.md",
+                "pgorm.personal.Inventory",
+            ),
+            ("pgorm-napi/guide/29-personal-data.md", "personal.inventory"),
         ]
         .iter()
-        .map(|path| std::fs::read_to_string(root.join(path)).unwrap_or_default())
+        .map(|(path, marker)| {
+            (
+                *path,
+                std::fs::read_to_string(root.join(path)).unwrap_or_default(),
+                *marker,
+            )
+        })
         .collect();
         let frozen = pgorm_guide_support::privacy::inventory()
             .check_frozen(root.join("docs/guide/privacy"))
@@ -797,13 +806,14 @@ fn personal_data_chapter_teaches_the_inventory() -> Result<(), String> {
                 return Err(format!("no runnable example of the chapter calls {call}"));
             }
         }
-        match dialects
-            .iter()
-            .all(|text| text.contains("has none of it yet"))
-        {
-            true => Ok(()),
-            false => Err("a dialect's personal-data chapter does not say what it lacks".to_owned()),
+        for (path, text, marker) in &dialects {
+            if text.contains("has none of it yet") || !text.contains(marker) {
+                return Err(format!(
+                    "{path} does not teach its binding's personal-data inventory ({marker})"
+                ));
+            }
         }
+        Ok(())
     }
     teaches(read())
 }

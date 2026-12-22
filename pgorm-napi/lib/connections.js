@@ -71,9 +71,10 @@ export class Queryable extends CopyRunner {
    * @param {readonly unknown[]} _params
    * @param {boolean} _tagged
    * @param {unknown} _token
+   * @param {readonly [string, string][]} [_masks]
    * @returns {Promise<any>}
    */
-  [RUN](_terminal, _sql, _params, _tagged, _token) {
+  [RUN](_terminal, _sql, _params, _tagged, _token, _masks) {
     return Promise.reject(new TypeError("Queryable is implemented by Pool, Connection and Transaction"));
   }
 
@@ -434,9 +435,10 @@ export class Pool extends Queryable {
    * @param {readonly unknown[]} params
    * @param {boolean} tagged
    * @param {unknown} token
+   * @param {readonly [string, string][]} [masks]
    */
-  [RUN](terminal, sql, params, tagged, token) {
-    return native.poolRun(this.#native, terminal, sql, params, tagged, token);
+  [RUN](terminal, sql, params, tagged, token, masks) {
+    return native.poolRun(this.#native, terminal, sql, params, tagged, token, masks);
   }
 
   /**
@@ -617,9 +619,10 @@ export class Connection extends Queryable {
    * @param {readonly unknown[]} params
    * @param {boolean} tagged
    * @param {unknown} token
+   * @param {readonly [string, string][]} [masks]
    */
-  [RUN](terminal, sql, params, tagged, token) {
-    return native.connectionRun(this.#native, terminal, sql, params, tagged, token);
+  [RUN](terminal, sql, params, tagged, token, masks) {
+    return native.connectionRun(this.#native, terminal, sql, params, tagged, token, masks);
   }
 
   /**
@@ -748,9 +751,10 @@ export class Transaction extends Queryable {
    * @param {readonly unknown[]} params
    * @param {boolean} tagged
    * @param {unknown} token
+   * @param {readonly [string, string][]} [masks]
    */
-  [RUN](terminal, sql, params, tagged, token) {
-    return native.transactionRun(this.#native, terminal, sql, params, tagged, token);
+  [RUN](terminal, sql, params, tagged, token, masks) {
+    return native.transactionRun(this.#native, terminal, sql, params, tagged, token, masks);
   }
 
   /**

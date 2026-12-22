@@ -90,11 +90,30 @@ impl PyEntityModel {
             inner: self.inner.active(),
         }
     }
-    fn __repr__(&self) -> String {
-        format!(
-            "EntityModel({:?}, fields={})",
-            self.entity_name(),
-            self.__len__()
-        )
+    // [spec:pgorm:req:bindings.personal-masking]
+    // [spec:pgorm:req:python.personal-data]
+    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
+        let info = self.inner.info();
+        let mut owned: Vec<(String, String)> = Vec::with_capacity(info.columns.len());
+        for column in &info.columns {
+            let plain = if column.mask.is_some() {
+                String::new()
+            } else {
+                self.__getitem__(py, &column.name)?
+                    .bind(py)
+                    .repr()?
+                    .extract()?
+            };
+            owned.push((column.name.clone(), plain));
+        }
+        let pairs: Vec<(&str, &str)> = owned
+            .iter()
+            .map(|(name, plain)| (name.as_str(), plain.as_str()))
+            .collect();
+        Ok(pgorm_bindings::personal::format_entity_record_text(
+            info,
+            &pairs,
+            crate::config::DIALECT,
+        ))
     }
 }

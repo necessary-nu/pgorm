@@ -73,6 +73,37 @@ impl Registry {
         Ok(self)
     }
 
+    /// Register the gated personal-data entity `E`: every statement Python
+    /// builds on it starts from a `_for` form carrying its activity (and any
+    /// scopes). Register any scopes first.
+    // [spec:pgorm:req:bindings.personal-gates]
+    // [spec:pgorm:req:python.personal-data]
+    pub fn gated<E>(&mut self, name: &str) -> PyResult<&mut Self>
+    where
+        E: Entity + ScopedIn<Scoping> + Send + Sync + 'static,
+        E::Model: IntoActiveModel<E::ActiveModel> + Sync + 'static,
+        E::ActiveModel: ActiveModelBehavior + Send + Sync + 'static,
+    {
+        self.0.gated::<E>(name).py()?;
+        Ok(self)
+    }
+
+    /// Attach the Rust regime facts of `R` (e.g. `(Gdpr,)`) derived on an
+    /// already-registered entity `E`, so `E`'s `TableShape` carries those
+    /// regime facts into Python's `pgorm.personal.Inventory`.
+    // [spec:pgorm:req:bindings.personal-data]
+    // [spec:pgorm:req:bindings.personal-regimes]
+    // [spec:pgorm:req:python.personal-data]
+    pub fn under<E, R>(&mut self) -> PyResult<&mut Self>
+    where
+        E: Entity + 'static,
+        R: pgorm::personal::Regimes,
+        <E as pgorm::personal::EntityPersonal>::Categories: pgorm::personal::CategoriesUnder<R>,
+    {
+        self.0.under::<E, R>().py()?;
+        Ok(self)
+    }
+
     /// Register `entity`, an instance of an entity whose names are computed
     /// at run time, under `name`: every statement of the registration names
     /// the instance's table, as Rust's `_in` constructors do. A type may be

@@ -17,6 +17,7 @@ use crate::{
     entities::input,
     errors::{ConstructionError, Raise},
     expressions::PyExpr,
+    personal::PyActivityDef,
     statements::conflict_clause,
     values::PyValue,
 };
@@ -31,9 +32,16 @@ pub struct PyScopeContext {
 #[pymethods]
 impl PyScopeContext {
     /// The context `label` names, holding each of `held`: a scope's name,
-    /// and its value, or `None` with `every` for every value of it.
+    /// and its value, or `None` with `every` for every value of it, plus
+    /// optionally one processing activity (refusing two or more in Rust's
+    /// exact words).
     #[new]
-    fn new(label: String, held: Vec<(String, Py<PyAny>, bool)>) -> PyResult<Self> {
+    #[pyo3(signature = (label, held, activities=vec![]))]
+    fn new(
+        label: String,
+        held: Vec<(String, Py<PyAny>, bool)>,
+        activities: Vec<PyRef<'_, PyActivityDef>>,
+    ) -> PyResult<Self> {
         let held = held
             .into_iter()
             .map(|(name, value, every)| {
@@ -46,14 +54,21 @@ impl PyScopeContext {
                 )
             })
             .collect();
-        Ok(Self {
-            inner: Context::new(label, held).py()?,
-        })
+        let mut inner = Context::new(label, held).py()?;
+        for activity in activities {
+            inner = inner.try_with_activity((*activity.inner).clone()).py()?;
+        }
+        Ok(Self { inner })
     }
 
     #[getter]
     fn label(&self) -> &str {
         self.inner.label()
+    }
+
+    #[getter]
+    fn has_activity(&self) -> bool {
+        self.inner.activity().is_some()
     }
 }
 
@@ -109,7 +124,7 @@ fn registered(
         };
         held.push((name.to_owned(), holding));
     }
-    Context::new(cx.label(), held).py()
+    Context::with_activity(cx.label(), held, cx.activity().cloned()).py()
 }
 
 /// A declared model's scope columns: what a statement on its table under a

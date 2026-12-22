@@ -6,10 +6,10 @@
 // projection.
 // [spec:pgorm:req:bindings.model-reads+1]
 
-import { Clauses, countOf, keyedCursor, pagesOf, recipeOf, selectOf, sourcesOf } from "./model-clauses.js";
+import { checkRecipePurpose, Clauses, countOf, keyedCursor, pagesOf, recipeOf, selectOf, sourcesOf } from "./model-clauses.js";
 import { decodeAll, decodeCount, decodeOne, decodeOptional, decodeStream } from "./model-decode.js";
 import { partialSelector, projectionOf } from "./model-projections.js";
-import { heldOn, projected, qualified } from "./model-shape.js";
+import { checkColumnsPurpose, checkWholeModelPurpose, heldOn, projected, qualified } from "./model-shape.js";
 
 /** Marks a construction from within the module. */
 const MADE = Symbol("pgorm-napi model query");
@@ -35,6 +35,7 @@ export class ModelQuery extends Clauses {
     if (token !== MADE) throw new TypeError("a ModelQuery comes from a model's find() or select()");
     super(recipe, (changed, extend) => new ModelQuery(changed, MADE, extend(this.#statement)));
     this.#statement = statement ?? selectOf(recipe);
+    checkRecipePurpose(recipe, this.#statement);
   }
 
   /** The SELECT it runs. */
@@ -210,8 +211,11 @@ export function queryOf(recipe) {
  */
 export function query(shape, fields, held) {
   const scoped = heldOn(shape, held);
+  if (fields === shape.fields) checkWholeModelPurpose(shape, held);
+  else checkColumnsPurpose(shape, held, fields.map((field) => field.sql));
   return new ModelQuery({
     shape,
+    held,
     fields,
     joins: [],
     wheres: scoped === null ? [] : [scoped],

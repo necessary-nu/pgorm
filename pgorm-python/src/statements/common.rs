@@ -95,7 +95,7 @@ pub(super) fn unsigned(value: &Bound<'_, PyAny>) -> PyResult<u64> {
 
 pub(super) fn compiled((sql, values): (String, Values)) -> PyResult<Compiled> {
     pgorm_bindings::parameter_count(values.0.len()).py()?;
-    Ok(Compiled { sql, values })
+    Ok(Compiled::new(sql, values))
 }
 
 /// A RETURNING list, `*` when empty, with the written row's versions renamed

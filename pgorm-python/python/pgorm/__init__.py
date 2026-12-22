@@ -187,6 +187,28 @@ from .copy_rows import CopyRowSink
 from .listen import Listener
 from .raw import SelectorRaw, from_statement
 from .scopes import Every, Scope, ScopeContext
+from .personal_decl import (
+    Activity,
+    ClassifiedData,
+    Classification,
+    ColumnLink,
+    Erase,
+    Gate,
+    Hold,
+    PersonalData,
+    Recipient,
+    RecipientKind,
+    Retain,
+    Source,
+    Subject,
+    WhenRestricted,
+    all_of,
+    any_of,
+    replace,
+    retain_for,
+    via,
+)
+from . import app as app, ccpa as ccpa, gdpr as gdpr, personal as personal
 
 # [spec:pgorm:req:bindings.surface+2]
 # [spec:pgorm:req:python.naming+4]
@@ -238,6 +260,29 @@ __all__ = [
     "Scope",
     "Every",
     "ScopeContext",
+    "Subject",
+    "Classification",
+    "Recipient",
+    "Activity",
+    "Hold",
+    "PersonalData",
+    "ClassifiedData",
+    "RecipientKind",
+    "Gate",
+    "WhenRestricted",
+    "Source",
+    "Retain",
+    "Erase",
+    "ColumnLink",
+    "retain_for",
+    "replace",
+    "any_of",
+    "all_of",
+    "via",
+    "personal",
+    "gdpr",
+    "ccpa",
+    "app",
     "ModelRecord",
     "ModelActive",
     "ModelQuery",

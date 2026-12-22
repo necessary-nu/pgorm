@@ -70,7 +70,7 @@ impl PyExpr {
     /// Inspect this expression as the projection of a Rust-built SELECT.
     fn inspect(&self) -> Compiled {
         let (sql, values) = Query::select().expr(self.inner.clone()).build();
-        Compiled { sql, values }
+        Compiled::new(sql, values)
     }
     fn __repr__(&self) -> &'static str {
         "Expr(...)"

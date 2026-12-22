@@ -1,6 +1,6 @@
 schema_version 8
 
-last_sync_at 2026-12-20T17:17:55.989086Z
+last_sync_at 2026-12-22T02:52:45.824146Z
 
 rule_versions (
     {id pgorm:def:app.activity, version 0}
@@ -3998,6 +3998,20 @@ impl_evidence (
         {id pgorm:req:personal.mask-errors, version 0}
         {id pgorm:req:personal.mask-logs, version 0}
         {id pgorm:req:personal.mask-values, version 0}
+    )}
+    {id personal-data.napi, covered_rules (
+        pgorm:req:napi.personal-data
+    ), covered_claims (
+        {impl_name javascript, rule pgorm:req:napi.personal-data}
+    ), rule_versions_seen (
+        {id pgorm:req:napi.personal-data, version 0}
+    )}
+    {id personal-data.python, covered_rules (
+        pgorm:req:python.personal-data
+    ), covered_claims (
+        {impl_name python, rule pgorm:req:python.personal-data}
+    ), rule_versions_seen (
+        {id pgorm:req:python.personal-data, version 0}
     )}
     {id personal-data.regimes, covered_rules (
         pgorm:def:personal.regime

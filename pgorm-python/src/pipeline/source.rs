@@ -107,8 +107,15 @@ pub(super) fn pipeline_source(value: &Bound<'_, PyAny>) -> PyResult<PySource> {
     }
     if let Ok(entity) = value.extract::<PyRef<'_, PyEntity>>() {
         let info = entity.backend.info();
-        // [spec:pgorm:req:python.scopes]    a scoped entity is a source only through from_for
+        // [spec:pgorm:req:python.scopes]    a scoped or gated entity is a source only through from_for
+        // [spec:pgorm:req:bindings.personal-gates]
         pgorm_bindings::scope::check::<()>(&info.name, &info.scoped, None, DIALECT).py()?;
+        if info.gated {
+            return Err(pgorm_bindings::personal::gate_no_activity(
+                &info.name, None, DIALECT,
+            ))
+            .py();
+        }
         let table = match &info.schema {
             Some(schema) => (Name::runtime(schema), Name::runtime(&info.table)).into_named_table(),
             None => Name::runtime(&info.table).into_named_table(),
@@ -127,10 +134,15 @@ pub(super) fn pipeline_source(value: &Bound<'_, PyAny>) -> PyResult<PySource> {
         .and_then(|models| models.getattr("Model"))
         && value.is_instance(&model)?
     {
-        // [spec:pgorm:req:python.scopes]    a scoped model is a source only through from_for
+        // [spec:pgorm:req:python.scopes]    a scoped or gated model is a source only through from_for
+        // [spec:pgorm:req:bindings.personal-gates]
         let scopes = value.getattr("_scopes")?;
         if !scopes.is_none() {
             scopes.call_method1("check", (value.py().None(),))?;
+        }
+        let gate = value.call_method0("_gate")?;
+        if !gate.is_none() {
+            gate.call_method1("check_context", (value.py().None(),))?;
         }
         let table = value.getattr("table")?;
         let table = table.extract::<PyRef<'_, PyTable>>()?;

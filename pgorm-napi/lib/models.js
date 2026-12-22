@@ -170,9 +170,12 @@ export class Model {
    * @param {readonly import("./model-shape.js").UniqueKey[]} uniqueKeys
    * @param {string | null} comment
    * @param {Readonly<Record<string, Function>>} hooks
+   * @param {boolean} noPersonalData
+   * @param {boolean} gated
    * @param {symbol} token
+   * @param {{ key: string, described: object }[]} [belongsTo]
    */
-  constructor(name, schema, alias, fields, uniqueKeys, comment, hooks, token) {
+  constructor(name, schema, alias, fields, uniqueKeys, comment, hooks, noPersonalData, gated, token, belongsTo = []) {
     if (token !== MADE) throw new TypeError("a Model is made by model(name, { columns })");
     const table = new Table(name, { schema: schema ?? undefined, alias: alias ?? undefined });
     const qualifier = alias ?? name;
@@ -182,6 +185,12 @@ export class Model {
     /** @type {[string, string, string][]} */
     const scopes = fields.flatMap(({ field, sql, column }) => (column.scope === null ? [] : [[field, sql, column.scope.scopeName]]));
     if (scopes.length > 0) native.scopeDeclared(name, scopes);
+    /** @type {[string, "personal" | "classified"][]} */
+    const masks = [];
+    for (const { sql, column } of fields) {
+      if (column.classified !== null) masks.push([sql, "classified"]);
+      else if (column.personal !== null) masks.push([sql, "personal"]);
+    }
     /** @type {import("./model-shape.js").Shape} */
     const shape = {
       model: this,
@@ -197,6 +206,11 @@ export class Model {
       comment,
       hooks,
       scopes,
+      noPersonalData,
+      gated,
+      belongsTo,
+      masks: Object.freeze(masks),
+      gateCache: { cached: null, built: false },
     };
     native.modelTable(described(shape));
     register(this, shape);
@@ -249,7 +263,19 @@ export class Model {
    */
   as(alias) {
     const shape = shapeOf(this);
-    return new Model(shape.name, shape.schema, alias, shape.fields, shape.uniqueKeys, shape.comment, shape.hooks, MADE);
+    return new Model(
+      shape.name,
+      shape.schema,
+      alias,
+      shape.fields,
+      shape.uniqueKeys,
+      shape.comment,
+      shape.hooks,
+      shape.noPersonalData,
+      shape.gated,
+      MADE,
+      shape.belongsTo,
+    );
   }
 
   /**
@@ -554,15 +580,45 @@ export function model(name, declaration) {
   for (const key of Object.keys(declaration)) {
     if (!MODEL_OPTIONS.has(key)) throw new TypeError(`${JSON.stringify(key)} is no model option`);
   }
-  const { columns, schema = null, uniqueKeys = [], comment = null, renameAll = null, hooks } =
-    /** @type {{ columns?: unknown, schema?: unknown, uniqueKeys?: unknown, comment?: unknown, renameAll?: unknown, hooks?: unknown }} */ (
-      declaration
-    );
+  const {
+    columns,
+    schema = null,
+    uniqueKeys = [],
+    comment = null,
+    renameAll = null,
+    hooks,
+    noPersonalData = false,
+    gated = false,
+  } = /** @type {{ columns?: unknown, schema?: unknown, uniqueKeys?: unknown, comment?: unknown, renameAll?: unknown, hooks?: unknown, noPersonalData?: unknown, gated?: unknown }} */ (
+    declaration
+  );
   if (schema !== null && typeof schema !== "string") throw new TypeError("a model's schema is a string");
   if (comment !== null && typeof comment !== "string") throw new TypeError("a model's comment is a string");
   if (renameAll !== null && typeof renameAll !== "string") throw new TypeError("a model's renameAll is a case style's name");
+  if (typeof noPersonalData !== "boolean") throw new TypeError("a model's noPersonalData is a boolean");
+  if (typeof gated !== "boolean") throw new TypeError("a model's gated is a boolean");
   const fields = fieldsOf(columns, renameAll);
-  return new Model(name, schema, null, fields, uniqueKeysOf(uniqueKeys, fields), comment, hooksOf(hooks), MADE);
+  return new Model(
+    name,
+    schema,
+    null,
+    fields,
+    uniqueKeysOf(uniqueKeys, fields),
+    comment,
+    hooksOf(hooks),
+    noPersonalData,
+    gated,
+    MADE,
+  );
 }
 
-const MODEL_OPTIONS = new Set(["columns", "schema", "uniqueKeys", "comment", "renameAll", "hooks"]);
+const MODEL_OPTIONS = new Set([
+  "columns",
+  "schema",
+  "uniqueKeys",
+  "comment",
+  "renameAll",
+  "hooks",
+  "noPersonalData",
+  "gated",
+]);

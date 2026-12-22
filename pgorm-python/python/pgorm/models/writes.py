@@ -19,7 +19,7 @@ from ..scopes import Context, held
 from . import casts
 from .clauses import predicate_of
 from .queries import ModelRows, written
-from .record import Database, ModelRecord, Source, decode_all, decode_single
+from .record import Database, ModelRecord, Source, _executable, decode_all, decode_single
 
 if TYPE_CHECKING:
     from .columns import Column
@@ -40,6 +40,7 @@ class _Write[S: p.Insert | p.Update | p.Delete | None]:
 
     model: Model
     statement: S
+    cx: p._ScopeContext | None = None
     _statements: ClassVar[tuple[type, ...]]
     _made_by: ClassVar[str]
 
@@ -50,6 +51,28 @@ class _Write[S: p.Insert | p.Update | p.Delete | None]:
             self.statement, self._statements
         ):
             raise TypeError(f"a {type(self).__name__} comes from a model's {self._made_by}")
+        self._check_purpose(self.statement)
+
+    def _check_purpose(self, statement: p.Insert | p.Update | p.Delete | None) -> None:
+        if statement is None or self.cx is None or not self.cx.has_activity:
+            return
+        gate = self.model._gate()
+        if gate is None:
+            return
+        alias = (
+            self.model.qualifier
+            if self.model.qualifier != self.model.table.name
+            else None
+        )
+        # Skip checking unguarded UPDATE/DELETE before `.where()`/`.all_rows()` is added.
+        if isinstance(statement, (p.Update, p.Delete)):
+            try:
+                sql = statement.inspect().sql
+            except p.ConstructionError:
+                return
+        else:
+            sql = statement.inspect().sql
+        p._check_purpose_sql([(gate, alias, self.cx)], sql)
 
     def returning(self, *fields: str) -> ModelRows:
         """A RETURNING list of ``fields``, every field when it names none,
@@ -60,7 +83,9 @@ class _Write[S: p.Insert | p.Update | p.Delete | None]:
             return ModelRows(model, None, selected)
         table = self._qualifier()
         columns = (model._projected(name, p.col(model._sql(name), table=table)) for name in selected)
-        return ModelRows(model, self.statement.returning(*columns), selected)
+        returning_stmt = self.statement.returning(*columns)
+        self._check_purpose(returning_stmt)
+        return ModelRows(model, returning_stmt, selected)
 
     def _qualifier(self) -> str | None:
         """What the RETURNING list qualifies the model's columns by: nothing,
@@ -72,7 +97,7 @@ class _Write[S: p.Insert | p.Update | p.Delete | None]:
         """How many rows the write wrote."""
         if self.statement is None:
             return 0
-        return await db.execute(self.statement)
+        return await db.execute(_executable(self.statement, self.model._masked_columns))
 
     def __bool__(self) -> bool:
         raise p.ConstructionError("model writes cannot be tested as Python booleans")
@@ -108,7 +133,7 @@ class _Insert(_Write[p.Insert | None]):
     apart from the statement so that an insert of no rows, which has none,
     keeps it for the rows added after."""
 
-    fields: tuple[str, ...] | None
+    fields: tuple[str, ...] | None = None
     conflict: p.Conflict | p.ConflictUpdate | None = None
     _statements = (p.Insert, type(None))
 
@@ -161,9 +186,13 @@ class _Insert(_Write[p.Insert | None]):
         if not isinstance(rows, (list, tuple)):
             raise TypeError("add_many takes a list or tuple of rows")
         self.model._held(cx)
+        gate = self.model._gate()
         filled = [self.model._filled(cx, row) for row in rows]
+        if gate is not None and cx is not None and cx.has_activity:
+            for row in filled:
+                gate.check_columns(cx, [self.model._sql(name) for name in row])
         statement, fields = appended(self.model, self.statement, self.fields, filled, self.conflict)
-        return ModelInsertMany(self.model, statement, fields, self.conflict)
+        return ModelInsertMany(self.model, statement, cx=cx, fields=fields, conflict=self.conflict)
 
     def _inspect(self, terminal: str | None, upserts: str) -> p.Compiled:
         if terminal is None:
@@ -176,7 +205,9 @@ class _Insert(_Write[p.Insert | None]):
         items, sources = versions(self.model)
         if self.statement is None:
             return None, sources
-        return self.statement.returning(*items, old_as=OLD, new_as=NEW), sources
+        returning_stmt = self.statement.returning(*items, old_as=OLD, new_as=NEW)
+        self._check_purpose(returning_stmt)
+        return returning_stmt, sources
 
 
 # [spec:pgorm:req:bindings.model-writes+3]
@@ -301,7 +332,9 @@ class ModelUpdate(_Guarded[p.Update]):
 
     def _changes(self) -> tuple[p.Update, tuple[Source, Source]]:
         items, sources = versions(self.model)
-        return self.statement.returning(*items, old_as=OLD, new_as=NEW), sources
+        returning_stmt = self.statement.returning(*items, old_as=OLD, new_as=NEW)
+        self._check_purpose(returning_stmt)
+        return returning_stmt, sources
 
 
 # [spec:pgorm:req:bindings.model-writes+3]
@@ -327,6 +360,9 @@ def _source(source: object) -> p.Table | p.FromItem:
     if isinstance(source, Model):
         if source._scopes is not None:
             source._scopes.join()
+        gate = source._gate()
+        if gate is not None:
+            gate.join_condition(None, source.qualifier)
         return source.table
     if not isinstance(source, (p.Table, p.FromItem)):
         raise TypeError("a write reads another model, a Table or a FROM item")
@@ -395,7 +431,9 @@ def appended(
     return statement, fields
 
 
-def updated(model: Model, values: Mapping[str, Any]) -> ModelUpdate:
+def updated(
+    model: Model, values: Mapping[str, Any], *, cx: p._ScopeContext | None = None
+) -> ModelUpdate:
     """An UPDATE of the fields ``values`` sets, which needs a ``where`` or
     ``all_rows()`` before it runs."""
     set_ = assignments(model, values, insert=False)
@@ -404,7 +442,7 @@ def updated(model: Model, values: Mapping[str, Any]) -> ModelUpdate:
     statement = p.Update(model.table)
     for column, value in set_:
         statement = statement.set(column, value)
-    return ModelUpdate(model, statement)
+    return ModelUpdate(model, statement, cx=cx)
 
 
 # [spec:pgorm:req:bindings.model-writes+3]

@@ -16,6 +16,7 @@ import dataclasses
 from typing import Any
 
 from . import _native as p
+from .personal_decl import Activity
 
 
 # [spec:pgorm:req:python.scopes]
@@ -90,28 +91,45 @@ class ScopeContext:
     __slots__ = ()
 
 
-type Context = Scope[Any] | Every[Any] | ScopeContext
+type Context = Scope[Any] | Every[Any] | ScopeContext | Activity
 
 
-def _item(value: object, owner: str) -> tuple[str, object, bool]:
-    if isinstance(value, Scope):
-        return type(value).__name__, value.value, False
-    if isinstance(value, Every):
-        return value.scope.__name__, None, True
-    raise TypeError(f"{owner}'s field is a scope value or an Every, not {type(value).__name__}")
+def _collect_items(
+    values: list[object], owner: str
+) -> tuple[list[tuple[str, object, bool]], list[p._ActivityDef]]:
+    held_scopes: list[tuple[str, object, bool]] = []
+    activities: list[p._ActivityDef] = []
+    for value in values:
+        if isinstance(value, Scope):
+            held_scopes.append((type(value).__name__, value.value, False))
+        elif isinstance(value, Every):
+            held_scopes.append((value.scope.__name__, None, True))
+        elif isinstance(value, Activity):
+            activities.append(value._native)
+        else:
+            raise TypeError(
+                f"{owner}'s field is a scope value, an Every or an Activity, "
+                f"not {type(value).__name__}"
+            )
+    return held_scopes, activities
 
 
 def held(cx: object) -> p._ScopeContext:
     """``cx`` as the native context a statement is built under: what it holds
-    of each scope, and its class's name, which a refusal names it by."""
+    of each scope, its optional processing activity, and its class's name,
+    which a refusal names it by."""
+    if isinstance(cx, Activity):
+        return p._ScopeContext(cx.name, [], [cx._native])
     if isinstance(cx, (Scope, Every)):
         label = type(cx).__name__ if isinstance(cx, Scope) else repr(cx)
-        return p._ScopeContext(label, [_item(cx, label)])
+        scopes, activities = _collect_items([cx], label)
+        return p._ScopeContext(label, scopes, activities)
     if isinstance(cx, ScopeContext):
         label = type(cx).__name__
         if dataclasses.is_dataclass(cx):
             values = [getattr(cx, field.name) for field in dataclasses.fields(cx)]
         else:
             values = list(vars(cx).values())
-        return p._ScopeContext(label, [_item(value, label) for value in values])
-    raise TypeError("a context is a scope value, an Every or a ScopeContext")
+        scopes, activities = _collect_items(values, label)
+        return p._ScopeContext(label, scopes, activities)
+    raise TypeError("a context is a scope value, an Every, an Activity or a ScopeContext")

@@ -93,6 +93,36 @@ impl Registry {
         Ok(self)
     }
 
+    /// Register a gated entity `E` (unscoped or scoped) under `name`: every
+    /// statement JavaScript builds on it starts from a `For` form given a
+    /// context holding a processing activity (and each declared scope, if
+    /// any). Any scope `E` declares is registered first.
+    // [spec:pgorm:req:bindings.personal-gates]
+    pub fn gated<E>(&mut self, name: &str) -> Result<&mut Self, RegistrationError>
+    where
+        E: Entity + ScopedIn<Scoping> + Send + Sync + 'static,
+        E::Model: IntoActiveModel<E::ActiveModel> + Sync + 'static,
+        E::ActiveModel: ActiveModelBehavior + Send + Sync + 'static,
+    {
+        self.0.gated::<E>(name)?;
+        Ok(self)
+    }
+
+    /// Attach the Rust regime facts of `R` derived on an already-registered
+    /// entity `E`, so `E`'s `TableShape` carries them into a JavaScript
+    /// personal-data inventory.
+    // [spec:pgorm:req:bindings.personal-data]
+    // [spec:pgorm:req:bindings.personal-regimes]
+    pub fn under<E, R>(&mut self) -> Result<&mut Self, RegistrationError>
+    where
+        E: Entity + 'static,
+        R: pgorm::personal::Regimes,
+        <E as pgorm::personal::EntityPersonal>::Categories: pgorm::personal::CategoriesUnder<R>,
+    {
+        self.0.under::<E, R>()?;
+        Ok(self)
+    }
+
     /// Register `entity`, an instance of an entity whose names are computed
     /// at run time, under `name`: every statement of the registration names
     /// the instance's table, as Rust's `_in` constructors do. A type may be

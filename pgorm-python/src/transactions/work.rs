@@ -1,16 +1,23 @@
 //! Owned commands cross the task boundary; database borrows never do.
 
-use crate::{execution::Database, expressions::Compiled};
+use crate::{config::DIALECT, execution::Database, expressions::Compiled};
 use futures_util::future::BoxFuture;
 use pgorm::{Connection, Error, ValueHolder};
 use pgorm_bindings::entity::{
     Active, EntityBackend, GraphQuery, Insertion, Insertions, Model, Read as Terminal,
     Row as GraphRow, Select, Selected, VersionWrite, Versions, Write, Written,
 };
+use pgorm_bindings::personal::{ScrubbedSql, SubjectExport};
 use pgorm_bindings::scope::Scoping;
+use pgorm_bindings::{Failure, Redactions, classify};
 use pgorm_driver::{Row, types::ToSql};
 use pgorm_migration::Migrator;
 use std::sync::Arc;
+
+pub(crate) type PersonalWork = Box<
+    dyn for<'a> FnOnce(Database<'a>, &'a Redactions) -> BoxFuture<'a, Result<Output, Failure>>
+        + Send,
+>;
 
 pub(crate) enum Work {
     Execute(Compiled),
@@ -35,6 +42,8 @@ pub(crate) enum Work {
     /// pgorm-migration's `install`, or its reading of every migration's
     /// status, on what the caller holds.
     Ledger(Box<pgorm_bindings::migrations::Migrator>, Ledger),
+    /// A personal-data inventory call routed through `pgorm_bindings::personal`.
+    Personal(PersonalWork),
 }
 
 /// What [`Work::Ledger`] does with a migrator's ledger.
@@ -62,29 +71,59 @@ pub(crate) enum Output {
     /// Each migration's name, and whether the ledger records it applied,
     /// and the warnings the read gave.
     Migrations(pgorm_bindings::migrations::Statuses),
+    /// A JSON-serialized personal-data report or gap list.
+    Json(String),
+    /// A subject export, kept typed for `pgorm.gdpr.portable`.
+    Export(Box<SubjectExport>),
     Finished,
 }
 
 impl Work {
+    /// Run `self` on `db`, returning a classified [`Failure`] scrubbed against
+    /// `secrets`.
+    pub(crate) async fn run_classified(
+        self,
+        db: Database<'_>,
+        secrets: &Redactions,
+    ) -> Result<Output, Failure> {
+        match self {
+            Self::Personal(call) => call(db, secrets).await,
+            other => other
+                .run(db)
+                .await
+                .map_err(|error| classify(&error, secrets, DIALECT)),
+        }
+    }
+
     pub(crate) async fn run(self, db: Database<'_>) -> Result<Output, Error> {
         match self {
             Self::Execute(compiled) => {
                 let values: Vec<_> = compiled.values.0.into_iter().map(ValueHolder).collect();
-                #[cfg(feature = "turso")]
-                let sql = pgorm::ValueSql::new(&compiled.sql, &values);
-                #[cfg(not(feature = "turso"))]
-                let sql = compiled.sql;
                 let params: Vec<_> = values.iter().map(|v| v as &(dyn ToSql + Sync)).collect();
-                db.execute(&sql, &params).await.map(Output::Count)
+                if !compiled.masked.is_empty() {
+                    let scrubbed = ScrubbedSql::new(&compiled.sql, &values, &compiled.masked);
+                    db.execute(&scrubbed, &params).await.map(Output::Count)
+                } else {
+                    #[cfg(feature = "turso")]
+                    let sql = pgorm::ValueSql::new(&compiled.sql, &values);
+                    #[cfg(not(feature = "turso"))]
+                    let sql = compiled.sql;
+                    db.execute(&sql, &params).await.map(Output::Count)
+                }
             }
             Self::Fetch(compiled) => {
                 let values: Vec<_> = compiled.values.0.into_iter().map(ValueHolder).collect();
-                #[cfg(feature = "turso")]
-                let sql = pgorm::ValueSql::new(&compiled.sql, &values);
-                #[cfg(not(feature = "turso"))]
-                let sql = compiled.sql;
                 let params: Vec<_> = values.iter().map(|v| v as &(dyn ToSql + Sync)).collect();
-                db.query_all(&sql, &params).await.map(Output::Rows)
+                if !compiled.masked.is_empty() {
+                    let scrubbed = ScrubbedSql::new(&compiled.sql, &values, &compiled.masked);
+                    db.query_all(&scrubbed, &params).await.map(Output::Rows)
+                } else {
+                    #[cfg(feature = "turso")]
+                    let sql = pgorm::ValueSql::new(&compiled.sql, &values);
+                    #[cfg(not(feature = "turso"))]
+                    let sql = compiled.sql;
+                    db.query_all(&sql, &params).await.map(Output::Rows)
+                }
             }
             Self::Entity(query, terminal) => query.run(db, terminal).await.map(Output::Models),
             Self::EntityRaw(query, compiled, terminal) => query
@@ -118,6 +157,9 @@ impl Work {
                     .await
                     .map(Output::Migrations)
             }
+            Self::Personal(_) => Err(Error::Custom(
+                "personal-data work must execute through run_classified".to_owned(),
+            )),
         }
     }
 }

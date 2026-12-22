@@ -7,7 +7,7 @@
 
 import { ConstructionError } from "./errors.js";
 import { Expr } from "./expressions.js";
-import { Clauses, countOf, keyedCursor, pagesOf, recipeOf, selectOf, sourcesOf } from "./model-clauses.js";
+import { checkRecipePurpose, Clauses, countOf, keyedCursor, pagesOf, recipeOf, selectOf, sourcesOf } from "./model-clauses.js";
 import { Column, ModelColumn, selected } from "./model-columns.js";
 import { decodeAll, decodeCount, decodeOne, decodeOptional, decodeStream } from "./model-decode.js";
 import { sameTable, shapeOf } from "./model-shape.js";
@@ -99,6 +99,9 @@ export class ModelProjection extends Clauses {
   constructor(recipe, token) {
     if (token !== MADE) throw new TypeError("a ModelProjection comes from a model query's selectOnly()");
     super(recipe, (changed) => new ModelProjection(changed, MADE));
+    if (recipe.items !== null && recipe.items.length > 0) {
+      checkRecipePurpose(recipe, selectOf(recipe));
+    }
   }
 
   /** The SELECT it runs. */
@@ -230,6 +233,7 @@ export class ModelSelector {
    */
   constructor(recipe, read, token) {
     if (token !== MADE) throw new TypeError("a ModelSelector comes from a projection's intoTuple(), intoValues() or intoModel()");
+    checkRecipePurpose(recipe, selectOf(recipe));
     this.#recipe = recipe;
     this.#read = read;
     Object.freeze(this);
