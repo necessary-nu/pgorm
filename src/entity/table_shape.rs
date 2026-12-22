@@ -503,6 +503,26 @@ impl TableShape {
         Ok(self)
     }
 
+    /// The table, scoped by a runtime-named scope `scope` through `column`,
+    /// which is made immutable: used by language bindings when lowering a
+    /// declared model's scope columns into a [`TableShape`].
+    #[doc(hidden)]
+    pub fn with_named_scope(
+        mut self,
+        scope: impl Into<String>,
+        column: &str,
+    ) -> Result<Self, Error> {
+        let Some(index) = self.position(column) else {
+            return Err(Error::Type(format!(
+                "`{}` has no column `{column}` to scope its rows by",
+                self.label
+            )));
+        };
+        self.columns[index].def.immutable = true;
+        self.scopes.push(TableScope::named(scope, column));
+        Ok(self)
+    }
+
     /// The scopes the table's statements are held to, in the order they
     /// were declared: an entity's column scopes, then those it writes by
     /// hand.

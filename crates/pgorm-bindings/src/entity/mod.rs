@@ -260,6 +260,12 @@ pub trait PipelineColumn: Debug + Send + Sync {
 pub trait EntityBackend: Debug + Send + Sync {
     /// What the binding knows of the entity: its table, columns and key.
     fn info(&self) -> &Arc<EntityInfo>;
+    /// The entity's [`TableShape`](pgorm::TableShape), carrying its columns,
+    /// keys, relations, scopes, personal/classified declarations and any
+    /// attached Rust regime facts, so it reaches a personal-data inventory
+    /// through the same path as a declared model.
+    // [spec:pgorm:req:bindings.personal-data]
+    fn table_shape(&self) -> pgorm::TableShape;
     /// The entity's schema, or the error `Schema::create_table_from_entity`
     /// refuses its table with.
     fn schema(&self) -> Result<EntitySchema, Error>;

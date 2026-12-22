@@ -162,14 +162,16 @@ impl<T: ?Sized + private::Sealed, K> private::Sealed for Kinded<'_, T, K> {
 /// and any masked columns of the table(s) it touches, so errors are scrubbed
 /// right at the connection boundary (including for metrics collectors) with
 /// zero allocation on the happy path.
-pub(crate) struct ScrubbedSql<'a, T: ?Sized> {
+#[doc(hidden)]
+pub struct ScrubbedSql<'a, T: ?Sized> {
     sql: &'a T,
     values: &'a [crate::ValueHolder],
     columns: &'a [(String, pgorm_query::Mask)],
 }
 
 impl<'a, T: ?Sized> ScrubbedSql<'a, T> {
-    pub(crate) fn new(
+    /// Wrap `sql` so PostgreSQL errors scrub `values` and `columns`.
+    pub fn new(
         sql: &'a T,
         values: &'a [crate::ValueHolder],
         columns: &'a [(String, pgorm_query::Mask)],
@@ -179,6 +181,15 @@ impl<'a, T: ?Sized> ScrubbedSql<'a, T> {
             values,
             columns,
         }
+    }
+}
+
+impl<T: ?Sized> std::fmt::Debug for ScrubbedSql<'_, T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ScrubbedSql")
+            .field("values", &self.values.len())
+            .field("columns", &self.columns.len())
+            .finish_non_exhaustive()
     }
 }
 

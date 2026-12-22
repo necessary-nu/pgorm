@@ -3744,6 +3744,25 @@ impl_evidence (
         {id pgorm:req:app.checks, version 0}
         {id pgorm:req:app.policy, version 0}
     )}
+    {id personal-data.bindings, covered_rules (
+        pgorm:req:bindings.personal-data
+        pgorm:req:bindings.personal-gates
+        pgorm:req:bindings.personal-inventory
+        pgorm:req:bindings.personal-masking
+        pgorm:req:bindings.personal-regimes
+    ), covered_claims (
+        {impl_name main, rule pgorm:req:bindings.personal-data}
+        {impl_name main, rule pgorm:req:bindings.personal-gates}
+        {impl_name main, rule pgorm:req:bindings.personal-inventory}
+        {impl_name main, rule pgorm:req:bindings.personal-masking}
+        {impl_name main, rule pgorm:req:bindings.personal-regimes}
+    ), rule_versions_seen (
+        {id pgorm:req:bindings.personal-data, version 0}
+        {id pgorm:req:bindings.personal-gates, version 0}
+        {id pgorm:req:bindings.personal-inventory, version 0}
+        {id pgorm:req:bindings.personal-masking, version 0}
+        {id pgorm:req:bindings.personal-regimes, version 0}
+    )}
     {id personal-data.ccpa, covered_rules (
         pgorm:def:ccpa.activity
         pgorm:def:ccpa.category

@@ -47,7 +47,8 @@ const TAKEN_SCOPE_PARAMS: &[&str] = &[
 /// name in `snake_case`, prefixed `scope_` where that name is already taken.
 // [spec:pgorm:sem:personal.scoped-functions]
 // [spec:pgorm:req:personal.gated]
-pub(crate) fn scope_parameter(name: &str) -> String {
+#[doc(hidden)]
+pub fn scope_parameter(name: &str) -> String {
     let snake = pgorm_case_style::CaseStyle::SnakeCase.convert(name);
     match TAKEN_SCOPE_PARAMS.contains(&snake.as_str()) {
         true => format!("scope_{snake}"),
@@ -91,6 +92,25 @@ pub fn via_target_of<T: Entity>() -> Option<ViaTarget> {
         subject_column,
         subject,
         scopes,
+    })
+}
+
+/// Read the [`ViaTarget`] metadata of a [`TableShape`](crate::TableShape),
+/// `None` where the table does not hold exactly one subject column.
+fn via_target_of_shape(shape: &crate::TableShape) -> Option<ViaTarget> {
+    let mut subjects = shape.columns.iter().filter_map(|col| {
+        let subject = col.def.get_subject()?.clone();
+        Some((col.name.to_string(), subject))
+    });
+    let (subject_column, subject) = subjects.next()?;
+    if subjects.next().is_some() {
+        return None;
+    }
+    Some(ViaTarget {
+        table: shape.table.clone(),
+        subject_column,
+        subject,
+        scopes: shape.scopes.clone(),
     })
 }
 
@@ -194,6 +214,84 @@ impl EntityGate {
         })
     }
 
+    /// Collect gating and purpose metadata from a runtime [`TableShape`](crate::TableShape)
+    /// and any `via` target table shapes it references.
+    // [spec:pgorm:req:personal.gated]
+    // [spec:pgorm:req:personal.purpose]
+    pub(crate) fn of_shape(
+        shape: &crate::TableShape,
+        via_shapes: &[&crate::TableShape],
+    ) -> Option<Self> {
+        let mut personal_columns = Vec::new();
+        let mut subject_columns = Vec::new();
+        let mut gated = shape.declares_gated();
+
+        for col in &shape.columns {
+            let col_name = col.name.to_string();
+            let own_subject = col.def.get_subject().cloned();
+            if let Some(subject) = &own_subject {
+                subject_columns.push((col_name.clone(), subject.clone()));
+            }
+            if let Some((category, link)) = col.def.get_personal() {
+                if category
+                    .activities()
+                    .iter()
+                    .any(|activity| activity.gate().is_gated())
+                {
+                    gated = true;
+                }
+                let field = col
+                    .def
+                    .get_personal_field()
+                    .map_or_else(|| col_name.clone(), str::to_owned);
+                personal_columns.push(PersonalColumn {
+                    column: col_name,
+                    field,
+                    category: category.clone(),
+                    link: link.clone(),
+                    own_subject,
+                });
+            }
+        }
+
+        if !gated && personal_columns.is_empty() {
+            return None;
+        }
+
+        let relations = shape
+            .relations
+            .iter()
+            .filter_map(|rel| {
+                let target = rel.def.to_tbl.table_name().map(table_label_of)?;
+                let pairs = rel
+                    .def
+                    .columns
+                    .iter()
+                    .map(|(from, to)| (from.to_string(), to.to_string()))
+                    .collect();
+                Some(RelationPairs {
+                    target_label: target,
+                    pairs,
+                })
+            })
+            .collect();
+
+        let via_targets = via_shapes
+            .iter()
+            .filter_map(|target| via_target_of_shape(target))
+            .collect();
+
+        Some(Self {
+            schema: shape.table.schema().map(|s| s.to_string()),
+            table: shape.table.table().to_string(),
+            gated,
+            personal_columns,
+            subject_columns,
+            relations,
+            via_targets,
+        })
+    }
+
     /// Whether this table is gated (by `#[pgorm(gated)]` or by any personal
     /// category whose activities include one gated `opt_out` or `opt_in`).
     pub(crate) fn is_gated(&self) -> bool {
@@ -203,6 +301,29 @@ impl EntityGate {
     /// The bare table name.
     pub(crate) fn table(&self) -> &str {
         &self.table
+    }
+
+    /// Refuse if the table is gated and `activity` serves none of its personal
+    /// categories.
+    pub(super) fn check_serves(&self, activity: &ActivityDef) -> Result<(), ScopeError> {
+        if !self.gated {
+            return Ok(());
+        }
+        let serves = self.personal_columns.iter().any(|col| {
+            col.category
+                .activities()
+                .iter()
+                .any(|act| act.name() == activity.name())
+        });
+        match serves {
+            true => Ok(()),
+            false => Err(ScopeError::Purpose {
+                table: self.table.clone(),
+                field: None,
+                category: None,
+                activity: activity.name().to_owned(),
+            }),
+        }
     }
 
     /// Build a [`PurposeEntry`] for this table under `activity` (read under
@@ -602,21 +723,10 @@ fn via_condition(
         let Some(col) = scope.column_name() else {
             continue;
         };
-        match cx.dyn_held(scope.scope().type_id()) {
-            Some(Held::One(held)) => {
-                if let Some(val) = scope.value().and_then(|f| f(held)) {
-                    sub.and_where(
-                        Expr::col((Name::clone(&via_alias), Name::runtime(col))).eq(Expr::val(val)),
-                    );
-                }
-            }
-            Some(Held::Every) => {}
-            None => {
-                return Err(ScopeError::NotHeld {
-                    table: table_label_of(&target.table),
-                    scope: scope.scope().name(),
-                });
-            }
+        if let Some(val) = held_via_scope_value(scope, cx, &target.table)? {
+            sub.and_where(
+                Expr::col((Name::clone(&via_alias), Name::runtime(col))).eq(Expr::val(val)),
+            );
         }
     }
 
@@ -651,62 +761,7 @@ pub(crate) fn gate_piped<'brand, E: Entity>(
     let Some(gate) = EntityGate::of::<E>() else {
         return Ok(None);
     };
-    let Some(activity) = cx.dyn_activity() else {
-        return match gate.gated {
-            true => Err(ScopeError::NoActivity {
-                table: gate.table.clone(),
-            }),
-            false => Ok(None),
-        };
-    };
-    let planned = gate.plan(&activity)?;
-    if planned.is_empty() {
-        return Ok(None);
-    }
-    let scopes = cx.dyn_scope_values();
-    let mut pieces: Vec<Piece> = Vec::new();
-    for (idx, (link, checks)) in planned.iter().enumerate() {
-        if idx > 0 {
-            pieces.push(Piece::Text(" AND ".to_owned()));
-        }
-        match link {
-            ResolvedLink::Direct { column, subject } => {
-                // Keep the outer table qualifier verbatim so correlated
-                // subqueries (`_pgorm_gate."id" = "table"."id"`) are never
-                // shadowed by `_pgorm_gate`'s own `id` column when prqlc
-                // drops single-table qualifiers.
-                let qualified_col = format!("{}.{}", quote_ident(qualifier), quote_ident(column));
-                pieces.push(Piece::Text(format!("({qualified_col} IS NULL OR (")));
-                for (c_idx, check) in checks.iter().enumerate() {
-                    if c_idx > 0 {
-                        pieces.push(Piece::Text(" AND ".to_owned()));
-                    }
-                    push_piped_check(
-                        &mut pieces,
-                        subject,
-                        Piece::Text(qualified_col.clone()),
-                        &scopes,
-                        check,
-                        binder,
-                    );
-                }
-                pieces.push(Piece::Text("))".to_owned()));
-            }
-            ResolvedLink::Via { target, pairs } => {
-                push_piped_via(
-                    &mut pieces,
-                    target,
-                    pairs,
-                    qualifier,
-                    cx,
-                    &scopes,
-                    checks,
-                    binder,
-                )?;
-            }
-        }
-    }
-    Ok(Some(assembled_expr(pieces)))
+    gate_piped_of(&gate, cx, qualifier, binder)
 }
 
 fn quote_ident(name: &str) -> String {
@@ -816,23 +871,12 @@ fn push_piped_via<'brand>(
         let Some(col) = scope.column_name() else {
             continue;
         };
-        match cx.dyn_held(scope.scope().type_id()) {
-            Some(Held::One(held)) => {
-                if let Some(val) = scope.value().and_then(|f| f(held)) {
-                    pieces.push(Piece::Text(format!(
-                        " AND {via_alias}.{} = ",
-                        quote_ident(col)
-                    )));
-                    pieces.push(Piece::Node(binder.bind(val).node));
-                }
-            }
-            Some(Held::Every) => {}
-            None => {
-                return Err(ScopeError::NotHeld {
-                    table: table_label_of(&target.table),
-                    scope: scope.scope().name(),
-                });
-            }
+        if let Some(val) = held_via_scope_value(scope, cx, &target.table)? {
+            pieces.push(Piece::Text(format!(
+                " AND {via_alias}.{} = ",
+                quote_ident(col)
+            )));
+            pieces.push(Piece::Node(binder.bind(val).node));
         }
     }
     let subj_ref = format!("{via_alias}.{}", quote_ident(&target.subject_column));
@@ -854,4 +898,100 @@ fn push_piped_via<'brand>(
     }
     pieces.push(Piece::Text(")))".to_owned()));
     Ok(())
+}
+
+/// Resolve a `via` target's scope value from `cx`, supporting both typed Rust
+/// scopes and runtime-named binding scopes.
+fn held_via_scope_value(
+    scope: &TableScope,
+    cx: &dyn DynScopeContext,
+    target_table: &TableName,
+) -> Result<Option<Value>, ScopeError> {
+    if !scope.is_dynamic()
+        && let Some(held) = cx.dyn_held(scope.scope().type_id())
+    {
+        return Ok(match held {
+            Held::One(val) => scope.value().and_then(|f| f(val)),
+            Held::Every => None,
+        });
+    }
+    if let Some(held) = cx.dyn_held_named(scope.scope_name()) {
+        return Ok(match held {
+            Held::One(val) => Some(val.clone()),
+            Held::Every => None,
+        });
+    }
+    if scope.is_dynamic() {
+        Err(ScopeError::Refused(format!(
+            "`{}` is scoped by `{}`, which the context does not hold",
+            table_label_of(target_table),
+            scope.scope_name()
+        )))
+    } else {
+        Err(ScopeError::NotHeld {
+            table: table_label_of(target_table),
+            scope: scope.scope().name(),
+        })
+    }
+}
+
+/// Build the gate filter stage for `gate` read under `qualifier` and `cx`.
+pub(super) fn gate_piped_of<'brand>(
+    gate: &EntityGate,
+    cx: &dyn DynScopeContext,
+    qualifier: &str,
+    binder: &mut Binder<'brand>,
+) -> Result<Option<PipelineExpr<'brand>>, ScopeError> {
+    let Some(activity) = cx.dyn_activity() else {
+        return match gate.gated {
+            true => Err(ScopeError::NoActivity {
+                table: gate.table.clone(),
+            }),
+            false => Ok(None),
+        };
+    };
+    let planned = gate.plan(&activity)?;
+    if planned.is_empty() {
+        return Ok(None);
+    }
+    let scopes = cx.dyn_scope_values();
+    let mut pieces: Vec<Piece> = Vec::new();
+    for (idx, (link, checks)) in planned.iter().enumerate() {
+        if idx > 0 {
+            pieces.push(Piece::Text(" AND ".to_owned()));
+        }
+        match link {
+            ResolvedLink::Direct { column, subject } => {
+                let qualified_col = format!("{}.{}", quote_ident(qualifier), quote_ident(column));
+                pieces.push(Piece::Text(format!("({qualified_col} IS NULL OR (")));
+                for (c_idx, check) in checks.iter().enumerate() {
+                    if c_idx > 0 {
+                        pieces.push(Piece::Text(" AND ".to_owned()));
+                    }
+                    push_piped_check(
+                        &mut pieces,
+                        subject,
+                        Piece::Text(qualified_col.clone()),
+                        &scopes,
+                        check,
+                        binder,
+                    );
+                }
+                pieces.push(Piece::Text("))".to_owned()));
+            }
+            ResolvedLink::Via { target, pairs } => {
+                push_piped_via(
+                    &mut pieces,
+                    target,
+                    pairs,
+                    qualifier,
+                    cx,
+                    &scopes,
+                    checks,
+                    binder,
+                )?;
+            }
+        }
+    }
+    Ok(Some(assembled_expr(pieces)))
 }

@@ -333,16 +333,17 @@ pub fn boundary_columns<'a, T>(
 /// `decode`. A plain read has no tiebreak, so its whole key is its order
 /// columns. No column is [`KeyArity::Empty`].
 // [spec:pgorm:def:exec.cursor.erased]
-pub fn select_cursor<E, R, M>(
-    select: Select<E>,
+pub fn select_cursor<E, R, M, Act>(
+    select: Select<E, Act>,
     names: Vec<Name>,
     decode: impl Fn(E::Model) -> R + Send + Sync + 'static,
 ) -> Result<Arc<dyn ErasedCursor<R, M>>, KeyArity>
 where
     M: MetricsCollector,
-    E: Entity + Send + Sync + 'static,
+    Act: ?Sized + Send + Sync + 'static,
+    E: Entity + crate::personal::PurposeAllowed<Act> + Send + Sync + 'static,
     E::Model: FromQueryResult + Send + Sync,
-    Select<E>: Clone + Send + Sync + 'static,
+    Select<E, Act>: Clone + Send + Sync + 'static,
     R: Send + 'static,
 {
     if names.is_empty() {

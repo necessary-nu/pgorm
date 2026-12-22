@@ -18,10 +18,14 @@ turso = ["pgorm/turso", "pgorm-driver/turso"]
 # raises what comes back as its own errors.
 [dependencies]
 pgorm = { version = "0.2.0", path = "../.." }
+pgorm-gdpr = { version = "0.2.0", path = "../pgorm-gdpr" }
+pgorm-ccpa = { version = "0.2.0", path = "../pgorm-ccpa" }
+pgorm-app = { version = "0.2.0", path = "../pgorm-app" }
 pgorm-migration = { version = "0.2.0", path = "../pgorm-migration" }
 futures-util = "0.3.34"
 fallible-iterator = "0.3.0"
 pgorm-protocol = { path = "../pgorm-protocol", version = "0.2.0" }
+serde = { version = "1.0.230", default-features = false }
 serde_json = { version = "1.0.157", features = ["raw_value", "float_roundtrip"] }
 tokio = { version = "1.54", features = ["sync", "time", "rt", "macros"] }
 tokio-util = "0.7.20"
@@ -34,6 +38,8 @@ pgorm-driver-rustls = { path = "../pgorm-driver-rustls", version = "0.2.0" }
 
 [dev-dependencies]
 bytes = "1.12.2"
+pgorm-test-support = { path = "../pgorm-test-support" }
+tempfile = "3.27.0"
 tokio = { version = "1.54", features = ["macros", "rt"] }
 # The variants of pgorm-query's open enums, behind its hidden tests-cfg
 # feature, which the kind tests walk.

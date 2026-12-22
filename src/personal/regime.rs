@@ -206,6 +206,55 @@ pub trait Regimes: sealed::Regimes + 'static {}
 /// [`refusals`](Regime::refusals).
 pub(crate) type Reader = fn(Declaration<'_>, &str) -> Vec<String>;
 
+/// Boxed declaration-level fact validator for a dynamic regime.
+#[doc(hidden)]
+pub type DynamicRefusalsFn = Box<dyn Fn(Declaration<'_>, &str) -> Vec<String> + Send + Sync>;
+
+/// Boxed inventory-level validator for a dynamic regime.
+#[doc(hidden)]
+pub type DynamicCheckFn =
+    Box<dyn Fn(&Inventory<(), crate::NoContext>) -> Vec<String> + Send + Sync>;
+
+/// A regime applied dynamically at run time (for language bindings applying
+/// built-in or host-language regimes in any runtime combination).
+#[doc(hidden)]
+pub struct DynamicRegime {
+    /// The regime's name.
+    pub name: String,
+    /// Declaration-level fact validator returning refusals.
+    pub refusals: DynamicRefusalsFn,
+    /// Inventory-level validator returning refusals.
+    pub check: DynamicCheckFn,
+}
+
+impl fmt::Debug for DynamicRegime {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DynamicRegime")
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Fill `shape`'s declarations with the facts of `R` derived on `E`'s
+/// personal categories, activities, recipients and holds, merging into any
+/// facts `shape` already carries.
+#[doc(hidden)]
+pub fn fill_regime_facts<E, R>(shape: &mut TableShape)
+where
+    E: crate::Entity,
+    R: Regimes,
+    <E as super::EntityPersonal>::Categories: CategoriesUnder<R>,
+{
+    let reached = Reached::of::<R, <E as super::EntityPersonal>::Categories>();
+    shape.visit_facts(&mut |kind, name, facts| {
+        if let Some(found) = reached.found(kind, name) {
+            for (regime, json) in found.iter() {
+                *facts = facts.clone().with(regime, json);
+            }
+        }
+    });
+}
+
 mod sealed {
     use super::{Inventory, Reader, ScopeContext};
 

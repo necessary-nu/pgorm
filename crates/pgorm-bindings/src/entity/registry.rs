@@ -87,12 +87,14 @@ impl Registry {
     /// Register the scoped entity `E` under `name`, its `Default` names
     /// read: every statement of the registration starts from a `_for` form
     /// under the context the program gives it, and one given none is
-    /// refused, so the entity stays held to its scopes. Each scope it
-    /// declares is registered first; an unscoped entity is registered by
-    /// [`entity`](Self::entity). A name, or a type and table already
-    /// registered, is refused, and nothing is added.
+    /// refused, so the entity stays held to its scopes (and activity if
+    /// gated). Each scope it declares is registered first; an unscoped,
+    /// ungated entity is registered by [`entity`](Self::entity) and an
+    /// unscoped gated entity by [`gated`](Self::gated). A name, or a type and
+    /// table already registered, is refused, and nothing is added.
     // [spec:pgorm:req:bindings.entities+6]
     // [spec:pgorm:req:bindings.scopes-registered]
+    // [spec:pgorm:req:bindings.personal-gates]
     // [spec:pgorm:req:scope.compile+1]
     pub fn scoped<E>(&mut self, name: &str) -> Result<(), Failure>
     where
@@ -105,9 +107,55 @@ impl Registry {
                 "{name:?} declares no scope: register it with entity"
             )));
         };
+        self.check_scopes_registered(name, declared.names())?;
+        self.add::<E, Typed>(name, Typed)
+    }
+
+    /// Register a gated entity `E` (unscoped or scoped) under `name`, its
+    /// `Default` names read: every statement of the registration starts from
+    /// a `_for` form under a context holding an activity (and each declared
+    /// scope, if any). Any scope `E` declares must be registered first.
+    // [spec:pgorm:req:bindings.personal-gates]
+    pub fn gated<E>(&mut self, name: &str) -> Result<(), Failure>
+    where
+        E: Entity + ScopedIn<Scoping> + Send + Sync + 'static,
+        E::Model: IntoActiveModel<E::ActiveModel> + Sync + 'static,
+        E::ActiveModel: ActiveModelBehavior + Send + Sync + 'static,
+    {
+        let is_gated =
+            pgorm::personal::ShapeGate::of_entity::<E>().is_some_and(|gate| gate.is_gated());
+        if !is_gated {
+            return Err(Failure::Construction(format!(
+                "{name:?} is not gated: register it with entity or scoped"
+            )));
+        }
+        if let Some(declared) = E::scopes() {
+            self.check_scopes_registered(name, declared.names())?;
+        }
+        self.add::<E, Typed>(name, Typed)
+    }
+
+    /// Attach the Rust regime facts of `R` (e.g. `(Gdpr,)`, `(Gdpr, Ccpa)`)
+    /// derived on an already-registered entity `E`, so `E`'s `TableShape`
+    /// carries those regime facts into a binding's personal-data inventory.
+    // [spec:pgorm:req:bindings.personal-data]
+    // [spec:pgorm:req:bindings.personal-regimes]
+    pub fn under<E, R>(&mut self) -> Result<(), Failure>
+    where
+        E: Entity + 'static,
+        R: pgorm::personal::Regimes,
+        <E as pgorm::personal::EntityPersonal>::Categories: pgorm::personal::CategoriesUnder<R>,
+    {
+        let backend = self.backend::<E>("attaching regime facts")?;
+        backend
+            .info()
+            .add_regime_filler(pgorm::personal::fill_regime_facts::<E, R>);
+        Ok(())
+    }
+
+    fn check_scopes_registered(&self, name: &str, declared: &[&str]) -> Result<(), Failure> {
         let known = self.scopes.get();
         if let Some(missing) = declared
-            .names()
             .iter()
             .find(|scope| !known.iter().any(|known| known.name == **scope))
         {
@@ -115,11 +163,11 @@ impl Registry {
                 "register the scope `{missing}` before {name:?}, which it scopes"
             )));
         }
-        self.add::<E, Typed>(name, Typed)
+        Ok(())
     }
 
-    /// Register the unscoped entity `E` under `name`: every statement of the
-    /// registration names `E::default()`'s table.
+    /// Register the unscoped, ungated entity `E` under `name`: every
+    /// statement of the registration names `E::default()`'s table.
     // [spec:pgorm:req:bindings.entities+6]
     // [spec:pgorm:req:scope.compile+1]
     pub fn entity<E>(&mut self, name: &str) -> Result<(), Failure>
@@ -247,6 +295,11 @@ impl Registry {
             }),
         );
         Ok(())
+    }
+
+    /// Every registered scope known to this registry.
+    pub fn scope_list(&self) -> ScopeList {
+        self.scopes.clone()
     }
 
     /// Every registered entity, by the name it is registered under.

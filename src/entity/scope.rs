@@ -100,6 +100,14 @@ pub trait ScopeContext {
         vec![]
     }
 
+    /// How a dynamic binding context holds the named scope `name`, as a raw
+    /// [`Value`] or [`Held::Every`]. Rust typed contexts return `None` and
+    /// answer through [`held`](Self::held).
+    #[doc(hidden)]
+    fn held_named(&self, _name: &str) -> Option<Held<'_, Value>> {
+        None
+    }
+
     /// The scopes a context of this type holds, each once, in the order its
     /// fields hold them: what an inventory under the context reads, since it
     /// has no value of the context to ask. A scope value and an [`Every`]
@@ -120,6 +128,7 @@ pub trait ScopeContext {
 #[doc(hidden)]
 pub trait DynScopeContext {
     fn dyn_held(&self, scope: TypeId) -> Option<Held<'_, dyn Any>>;
+    fn dyn_held_named(&self, name: &str) -> Option<Held<'_, Value>>;
     fn dyn_activity(&self) -> Option<crate::personal::ActivityDef>;
     fn dyn_scope_values(&self) -> Vec<(String, Option<Value>)>;
 }
@@ -127,6 +136,10 @@ pub trait DynScopeContext {
 impl<T: ScopeContext + ?Sized> DynScopeContext for T {
     fn dyn_held(&self, scope: TypeId) -> Option<Held<'_, dyn Any>> {
         ScopeContext::held(self, scope)
+    }
+
+    fn dyn_held_named(&self, name: &str) -> Option<Held<'_, Value>> {
+        ScopeContext::held_named(self, name)
     }
 
     fn dyn_activity(&self) -> Option<crate::personal::ActivityDef> {
@@ -138,105 +151,8 @@ impl<T: ScopeContext + ?Sized> DynScopeContext for T {
     }
 }
 
-/// A scope as data: its name, the last segment of its type's path, and its
-/// type, by which a context holding it and a table scoped by it are matched.
-// [spec:pgorm:def:personal.inventory]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct ScopeId {
-    name: &'static str,
-    type_id: TypeId,
-}
-
-impl ScopeId {
-    /// The scope `S`.
-    pub fn of<S: Scope>() -> Self {
-        Self {
-            name: scope_name::<S>(),
-            type_id: TypeId::of::<S>(),
-        }
-    }
-
-    /// The name a refusal and the generated layer name it by.
-    pub fn name(&self) -> &'static str {
-        self.name
-    }
-
-    /// The scope's type, which identifies it where its name does not: two
-    /// scopes of one name in two modules are two scopes.
-    pub fn type_id(&self) -> TypeId {
-        self.type_id
-    }
-}
-
-/// How a table is scoped by one scope: a column holding the scope's value,
-/// or a condition written by hand, a [`ScopeOn`], which only pgorm-query
-/// can hold a statement to.
-// [spec:pgorm:def:personal.inventory]
-#[derive(Clone)]
-pub struct TableScope {
-    scope: ScopeId,
-    column: Option<String>,
-    value: Option<ScopeValue>,
-}
-
-/// How a column scope's value, as a context holds it, becomes the [`Value`]
-/// its column holds: `None` where the value is not of the scope.
-pub(crate) type ScopeValue = fn(&dyn Any) -> Option<Value>;
-
-impl fmt::Debug for TableScope {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("TableScope")
-            .field("scope", &self.scope)
-            .field("column", &self.column)
-            .finish()
-    }
-}
-
-impl PartialEq for TableScope {
-    fn eq(&self, other: &Self) -> bool {
-        self.scope == other.scope && self.column == other.column
-    }
-}
-
-impl Eq for TableScope {}
-
-impl TableScope {
-    /// The table scoped by `S` through `column`, which holds its value.
-    pub fn column<S: Scope + Into<Value>>(column: impl Into<String>) -> Self {
-        Self {
-            scope: ScopeId::of::<S>(),
-            column: Some(column.into()),
-            value: Some(|held| held.downcast_ref::<S>().map(|value| value.clone().into())),
-        }
-    }
-
-    /// The table scoped by `S` through a condition written by hand.
-    pub fn written<S: Scope>() -> Self {
-        Self {
-            scope: ScopeId::of::<S>(),
-            column: None,
-            value: None,
-        }
-    }
-
-    /// How a context's value of a column scope becomes the value its
-    /// column holds, which an inventory's call and a `via` gate bind.
-    // [spec:pgorm:req:personal.calls-for]
-    pub(crate) fn value(&self) -> Option<ScopeValue> {
-        self.value
-    }
-
-    /// The scope the table is held to.
-    pub fn scope(&self) -> ScopeId {
-        self.scope
-    }
-
-    /// The column holding the scope's value, `None` for a scope written by
-    /// hand.
-    pub fn column_name(&self) -> Option<&str> {
-        self.column.as_deref()
-    }
-}
+pub(crate) use super::scope_table::ScopeValue;
+pub use super::scope_table::{ScopeId, TableScope};
 
 /// A [`ScopeContext`] that holds the scope `S`: what the bounds of a scoped
 /// entity's statements ask of their context. `#[derive(ScopeContext)]`
@@ -639,6 +555,13 @@ impl Scopes {
     /// The scopes' names, as their types are written.
     pub fn names(&self) -> &'static [&'static str] {
         self.names
+    }
+
+    /// Whether the entity on this relation side is gated by personal-data
+    /// choices.
+    #[doc(hidden)]
+    pub fn is_gated(&self) -> bool {
+        self.gate.and_then(|f| f()).is_some_and(|g| g.is_gated())
     }
 
     /// The condition `cx`'s scopes put on a row read under `table`, `None`

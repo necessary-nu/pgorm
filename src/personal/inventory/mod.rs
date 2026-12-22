@@ -23,7 +23,7 @@ use std::fmt;
 use std::marker::PhantomData;
 use std::sync::OnceLock;
 
-use super::regime::Reached;
+use super::regime::{DynamicRegime, Reached};
 use super::{
     ActivityDef, CategoriesUnder, CategoryDef, ClassificationDef, DEFAULT_LAYER, EntityPersonal,
     HoldDef, IntoHoldDef, Period, PersonalError, RecipientDef, Regimes, SubjectDef,
@@ -144,7 +144,9 @@ pub struct Inventory<R = (), Cx = NoContext> {
     restrictable: bool,
     access_record: Option<String>,
     context: Vec<ScopeId>,
+    dynamic_context: Option<Vec<String>>,
     regimes: Vec<&'static str>,
+    dynamic_regimes: Vec<String>,
     /// The layer's digest, which every call of the layer compares with the
     /// catalog's: the layer's whole text is written to compute it, so it is
     /// computed once.
@@ -168,7 +170,9 @@ impl<R, Cx> fmt::Debug for Inventory<R, Cx> {
             .field("restrictable", &self.restrictable)
             .field("access_record", &self.access_record)
             .field("context", &self.context)
+            .field("dynamic_context", &self.dynamic_context)
             .field("regimes", &self.regimes)
+            .field("dynamic_regimes", &self.dynamic_regimes)
             .finish()
     }
 }
@@ -186,6 +190,8 @@ impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
             pgcrypto_schema: "public".to_owned(),
             restrictable: false,
             access_record: None,
+            dynamic_context: None,
+            dynamic_regimes: Vec::new(),
             marker: PhantomData,
         }
     }
@@ -282,6 +288,26 @@ impl<R, Cx> Inventory<R, Cx> {
     pub fn regimes(&self) -> &[&'static str] {
         &self.regimes
     }
+
+    /// Every regime name applied to this inventory (both statically typed and
+    /// dynamically attached by language bindings), in declaration order.
+    #[doc(hidden)]
+    pub fn applied_regimes(&self) -> Vec<&str> {
+        self.regimes
+            .iter()
+            .copied()
+            .chain(self.dynamic_regimes.iter().map(String::as_str))
+            .collect()
+    }
+
+    /// Whether the inventory holds any scope (statically typed or dynamic).
+    pub(super) fn has_scopes(&self) -> bool {
+        !self.context.is_empty()
+            || self
+                .dynamic_context
+                .as_ref()
+                .is_some_and(|scopes| !scopes.is_empty())
+    }
 }
 
 /// An inventory being listed: its tables and its choices, until
@@ -294,6 +320,8 @@ pub struct InventoryBuilder<R = (), Cx = NoContext> {
     pgcrypto_schema: String,
     restrictable: bool,
     access_record: Option<String>,
+    dynamic_context: Option<(String, Vec<String>)>,
+    dynamic_regimes: Vec<DynamicRegime>,
     marker: PhantomData<fn() -> (R, Cx)>,
 }
 
@@ -306,6 +334,8 @@ impl<R, Cx> fmt::Debug for InventoryBuilder<R, Cx> {
             .field("pgcrypto_schema", &self.pgcrypto_schema)
             .field("restrictable", &self.restrictable)
             .field("access_record", &self.access_record)
+            .field("dynamic_context", &self.dynamic_context)
+            .field("dynamic_regimes", &self.dynamic_regimes)
             .finish()
     }
 }
@@ -387,6 +417,24 @@ impl<R: Regimes, Cx: ScopeContext> InventoryBuilder<R, Cx> {
         self
     }
 
+    /// Attach a runtime-named scope context (for language bindings building
+    /// `Inventory<(), NoContext>` over declared models and registered entities).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_dynamic_context(mut self, label: impl Into<String>, scopes: Vec<String>) -> Self {
+        self.dynamic_context = Some((label.into(), scopes));
+        self
+    }
+
+    /// Attach a dynamically applied regime (for language bindings applying
+    /// built-in or host-language regimes at run time).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_dynamic_regime(mut self, regime: DynamicRegime) -> Self {
+        self.dynamic_regimes.push(regime);
+        self
+    }
+
     /// The inventory, or [`Error::Personal`] holding a
     /// [`PersonalError::Declaration`] naming every refusal, before anything
     /// is generated or sent: no function security or evidence retention
@@ -419,18 +467,35 @@ impl<R: Regimes, Cx: ScopeContext> InventoryBuilder<R, Cx> {
         let mut readers = Vec::new();
         R::each(&mut |name, reader| readers.push((name, reader)));
         let regimes: Vec<&'static str> = readers.iter().map(|(name, _)| *name).collect();
+        let dynamic_regime_names: Vec<String> = self
+            .dynamic_regimes
+            .iter()
+            .map(|r| r.name.clone())
+            .collect();
+        let all_regimes: Vec<&str> = regimes
+            .iter()
+            .copied()
+            .chain(dynamic_regime_names.iter().map(String::as_str))
+            .collect();
         for shape in &mut self.tables {
-            shape.visit_facts(&mut |_, _, facts| facts.retain(&regimes));
+            shape.visit_facts(&mut |_, _, facts| facts.retain(&all_regimes));
         }
         if let Some(evidence) = &mut self.evidence {
             evidence
                 .hold
-                .visit_facts(&mut |_, _, facts| facts.retain(&regimes));
+                .visit_facts(&mut |_, _, facts| facts.retain(&all_regimes));
         }
         let context = Cx::held_scopes();
-        let context_label = scope_name::<Cx>();
-        let mut found = refusals::Found::new(&self.tables, &context, context_label);
-        found.regime_names(&regimes);
+        let context_label = self
+            .dynamic_context
+            .as_ref()
+            .map_or_else(|| scope_name::<Cx>(), |(label, _)| label.as_str());
+        let dynamic_scopes = self
+            .dynamic_context
+            .as_ref()
+            .map(|(_, scopes)| scopes.as_slice());
+        let mut found = refusals::Found::new(&self.tables, &context, dynamic_scopes, context_label);
+        found.regime_names(&all_regimes);
         if self.security.is_none() {
             found.refuse(
                 "the inventory names no function security: `functions(FunctionSecurity::Definer)` \
@@ -459,12 +524,14 @@ impl<R: Regimes, Cx: ScopeContext> InventoryBuilder<R, Cx> {
         }
         found.check(self.restrictable);
         found.regime_facts(&readers);
+        found.dynamic_regime_facts(&self.dynamic_regimes);
         let (declared, refused) = found.finish();
         let (Some(security), Some(evidence), true) =
             (self.security, self.evidence, refused.is_empty())
         else {
             return Err(PersonalError::Declaration(refused).into());
         };
+        let dynamic_context = self.dynamic_context.map(|(_, scopes)| scopes);
         let inventory = Inventory {
             tables: self.tables,
             subjects: declared.subjects,
@@ -479,11 +546,41 @@ impl<R: Regimes, Cx: ScopeContext> InventoryBuilder<R, Cx> {
             restrictable: self.restrictable,
             access_record: self.access_record,
             context,
+            dynamic_context,
             regimes,
+            dynamic_regimes: dynamic_regime_names,
             digest: OnceLock::new(),
             marker: PhantomData,
         };
         let refused = R::check(&inventory);
+        match refused.is_empty() {
+            true => Ok(inventory),
+            false => Err(PersonalError::Declaration(refused).into()),
+        }
+    }
+}
+
+impl InventoryBuilder<(), NoContext> {
+    /// Build an inventory carrying dynamic regimes, running each dynamic
+    /// regime's whole-inventory `check` after all declarations pass.
+    #[doc(hidden)]
+    pub fn build_dynamic(mut self) -> Result<Inventory<(), NoContext>, Error> {
+        let checks: Vec<(String, super::regime::DynamicCheckFn)> = self
+            .dynamic_regimes
+            .iter_mut()
+            .map(|r| {
+                let placeholder: super::regime::DynamicCheckFn = Box::new(|_| Vec::new());
+                let check = std::mem::replace(&mut r.check, placeholder);
+                (r.name.clone(), check)
+            })
+            .collect();
+        let inventory = self.build()?;
+        let mut refused = Vec::new();
+        for (name, check) in checks {
+            for refusal in check(&inventory) {
+                refused.push(super::regime::named_by(&name, &refusal));
+            }
+        }
         match refused.is_empty() {
             true => Ok(inventory),
             false => Err(PersonalError::Declaration(refused).into()),

@@ -97,7 +97,7 @@ impl ProcessorRecords {
         customers: &[Customer],
     ) -> Self {
         let base = inventory.processor_report(customers);
-        let regimes = applied_gdpr_regimes(inventory.regimes())
+        let regimes = applied_gdpr_regimes(&inventory.applied_regimes())
             .into_iter()
             .map(|regime| {
                 let sections = base

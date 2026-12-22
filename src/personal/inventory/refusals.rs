@@ -4,7 +4,7 @@
 use pgorm_query::{ColumnType, ForeignKeyAction, StringLen, TableName};
 
 use super::super::check::{self, NameOf};
-use super::super::regime::{Reader, named_by};
+use super::super::regime::{DynamicRegime, Reader, named_by};
 use super::super::shape::base;
 use super::super::{
     ActivityDef, CategoryDef, ClassificationDef, Declaration, Erase, HoldDef, Link, PersonalError,
@@ -17,6 +17,8 @@ use crate::{ScopeId, TableShape};
 
 /// The length of a pseudonym: `pseudonym:` and 64 hexadecimal digits.
 const PSEUDONYM_LEN: u32 = 74;
+
+type NamedReader<'a> = (&'a str, &'a dyn Fn(Declaration<'_>, &str) -> Vec<String>);
 
 /// The declarations an inventory's tables reach, each once, by name.
 #[derive(Default)]
@@ -33,6 +35,7 @@ pub(super) struct Declared {
 pub(super) struct Found<'a> {
     tables: Tables<'a>,
     context: &'a [ScopeId],
+    dynamic_context: Option<&'a [String]>,
     context_label: &'a str,
     evidence_hold: Option<HoldDef>,
     declared: Declared,
@@ -43,16 +46,25 @@ impl<'a> Found<'a> {
     pub(super) fn new(
         shapes: &'a [TableShape],
         context: &'a [ScopeId],
+        dynamic_context: Option<&'a [String]>,
         context_label: &'a str,
     ) -> Self {
         Self {
             tables: Tables::new(shapes),
             context,
+            dynamic_context,
             context_label,
             evidence_hold: None,
             declared: Declared::default(),
             refusals: Vec::new(),
         }
+    }
+
+    fn has_scopes(&self) -> bool {
+        !self.context.is_empty()
+            || self
+                .dynamic_context
+                .is_some_and(|scopes| !scopes.is_empty())
     }
 
     pub(super) fn refuse(&mut self, refusal: String) {
@@ -94,7 +106,7 @@ impl<'a> Found<'a> {
     /// Each regime named as a regime is and no two by one name.
     // [spec:pgorm:def:personal.regime]
     // [spec:pgorm:sem:personal.regimes-several]
-    pub(super) fn regime_names(&mut self, regimes: &[&'static str]) {
+    pub(super) fn regime_names(&mut self, regimes: &[&str]) {
         for (index, regime) in regimes.iter().enumerate() {
             if let Some(refusal) = check::name(NameOf::Regime, regime).message() {
                 self.refuse(refusal);
@@ -116,6 +128,24 @@ impl<'a> Found<'a> {
     // [spec:pgorm:def:personal.regime-facts]
     // [spec:pgorm:sem:personal.regimes-several]
     pub(super) fn regime_facts(&mut self, readers: &[(&'static str, Reader)]) {
+        let boxed: Vec<NamedReader<'_>> = readers
+            .iter()
+            .map(|(name, read)| (*name, read as &_))
+            .collect();
+        self.check_regime_facts(&boxed);
+    }
+
+    /// Same check as [`regime_facts`](Self::regime_facts) for dynamically
+    /// attached regimes.
+    pub(super) fn dynamic_regime_facts(&mut self, regimes: &[DynamicRegime]) {
+        let pairs: Vec<NamedReader<'_>> = regimes
+            .iter()
+            .map(|r| (r.name.as_str(), r.refusals.as_ref() as &_))
+            .collect();
+        self.check_regime_facts(&pairs);
+    }
+
+    fn check_regime_facts(&mut self, readers: &[NamedReader<'_>]) {
         let Declared {
             recipients,
             activities,
@@ -356,48 +386,76 @@ impl<'a> Found<'a> {
     /// of its own, and each table's scopes column scopes the context holds.
     fn scopes(&mut self) {
         let mut refused = Vec::new();
-        for (index, scope) in self.context.iter().enumerate() {
-            let name = scope.name();
-            let param = super::layer::parameter(name);
-            for prior in &self.context[..index] {
-                if prior.type_id() == scope.type_id() {
-                    refused.push(format!(
-                        "the inventory's context `{}` lists `{name}` more than once: a context \
-                         holds each scope once",
-                        self.context_label
-                    ));
-                } else if prior.name() == name {
-                    refused.push(format!(
-                        "the inventory's context `{}` holds two scopes named `{name}`: the \
-                         layer's functions and catalog name each scope by its type's name",
-                        self.context_label
-                    ));
-                } else if super::layer::parameter(prior.name()) == param {
-                    refused.push(format!(
-                        "the inventory's context `{}` holds `{}` and `{name}`, which both become \
-                         the layer parameter `{param}`: each scope of a context takes a parameter \
-                         of its own",
-                        self.context_label,
-                        prior.name()
-                    ));
+        if let Some(dynamic) = self.dynamic_context {
+            for (index, name) in dynamic.iter().enumerate() {
+                let param = super::layer::parameter(name);
+                for prior in &dynamic[..index] {
+                    if prior == name {
+                        refused.push(format!(
+                            "the inventory's context `{}` lists `{name}` more than once: a context \
+                             holds each scope once",
+                            self.context_label
+                        ));
+                    } else if super::layer::parameter(prior) == param {
+                        refused.push(format!(
+                            "the inventory's context `{}` holds `{prior}` and `{name}`, which both \
+                             become the layer parameter `{param}`: each scope of a context takes a \
+                             parameter of its own",
+                            self.context_label,
+                        ));
+                    }
+                }
+            }
+        } else {
+            for (index, scope) in self.context.iter().enumerate() {
+                let name = scope.name();
+                let param = super::layer::parameter(name);
+                for prior in &self.context[..index] {
+                    if prior.type_id() == scope.type_id() {
+                        refused.push(format!(
+                            "the inventory's context `{}` lists `{name}` more than once: a context \
+                             holds each scope once",
+                            self.context_label
+                        ));
+                    } else if prior.name() == name {
+                        refused.push(format!(
+                            "the inventory's context `{}` holds two scopes named `{name}`: the \
+                             layer's functions and catalog name each scope by its type's name",
+                            self.context_label
+                        ));
+                    } else if super::layer::parameter(prior.name()) == param {
+                        refused.push(format!(
+                            "the inventory's context `{}` holds `{}` and `{name}`, which both \
+                             become the layer parameter `{param}`: each scope of a context takes a \
+                             parameter of its own",
+                            self.context_label,
+                            prior.name()
+                        ));
+                    }
                 }
             }
         }
         for (index, shape) in self.tables.shapes.iter().enumerate() {
             let label = &self.tables.labels[index];
             for scope in shape.scopes() {
-                let name = scope.scope().name();
+                let name = scope.scope_name();
                 if scope.column_name().is_none() {
                     refused.push(format!(
                         "`{label}` is scoped by `{name}`, a scope written by hand, whose \
                          condition is pgorm-query's and which no generated function can hold"
                     ));
-                } else if !self.context.contains(&scope.scope()) {
-                    refused.push(format!(
-                        "`{label}` is scoped by `{name}`, which the inventory's context `{}` \
-                         does not hold: the layer's functions are held to its context's scopes",
-                        self.context_label
-                    ));
+                } else {
+                    let held = match self.dynamic_context {
+                        Some(dynamic) => dynamic.iter().any(|s| s == name),
+                        None => !scope.is_dynamic() && self.context.contains(&scope.scope()),
+                    };
+                    if !held {
+                        refused.push(format!(
+                            "`{label}` is scoped by `{name}`, which the inventory's context `{}` \
+                             does not hold: the layer's functions are held to its context's scopes",
+                            self.context_label
+                        ));
+                    }
                 }
             }
         }
@@ -554,7 +612,7 @@ impl<'a> Found<'a> {
     /// deletes first.
     fn deletions(&mut self) {
         let shapes = self.tables.shapes;
-        let deleting = self.tables.deleting(!self.context.is_empty());
+        let deleting = self.tables.deleting(self.has_scopes());
         let deletes: Vec<bool> = (0..shapes.len()).map(|index| deleting.any(index)).collect();
         let Deleting {
             erased,

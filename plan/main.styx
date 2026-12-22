@@ -23916,6 +23916,14 @@ children (
                     personal-data.masking
                     personal-data.retention
                 )
+                log (
+                    {
+                        at 2026-12-21T21:23:23.118712Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
+                )
             }
 
             {

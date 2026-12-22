@@ -134,6 +134,7 @@ pub trait Entity:
     + EntityScopes
     + crate::personal::EntityPersonal
     + crate::personal::PurposeAllowed<crate::personal::NoActivity>
+    + crate::personal::PurposeAllowed<crate::personal::DynamicActivity>
 {
     #[allow(missing_docs)]
     type Model: Model<Entity = Self> + FromQueryResult;
