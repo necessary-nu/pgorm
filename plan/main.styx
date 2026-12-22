@@ -23944,6 +23944,14 @@ children (
                     javascript ([spec:pgorm:req:napi.personal-data])
                 }
                 deps (personal-data.bindings)
+                log (
+                    {
+                        at 2026-12-22T01:17:42.68344Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
+                )
             }
 
             {

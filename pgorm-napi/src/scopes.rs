@@ -18,6 +18,7 @@ use crate::{
     connect::DIALECT,
     entities::{ActiveHandle, EntityHandle, column_value},
     errors::throw,
+    personal::ActivityHandle,
     statements::{self, Node},
     values::read,
 };
@@ -70,14 +71,14 @@ fn scopes_at(cx: &mut FunctionContext, index: usize) -> NeonResult<DeclaredScope
     DeclaredScopes::new(table, columns).or_else(|failure| throw(cx, failure))
 }
 
-/// The context at argument `index`, `{ label, held: [[name, value, every]] }`,
-/// or `None` for `null`, a statement given none.
-fn context_at<'cx>(
-    cx: &mut FunctionContext<'cx>,
-    index: usize,
+/// Read a JavaScript context object `{ label, held: [[name, value, every]],
+/// activities?: [ActivityHandle, ...] }` into a [`Given`] context, or `None`
+/// for `null` / `undefined`.
+pub(crate) fn context_from<'cx>(
+    cx: &mut Cx<'cx>,
+    value: Handle<'cx, JsValue>,
 ) -> NeonResult<Option<Given<Handle<'cx, JsValue>>>> {
-    let value = cx.argument::<JsValue>(index)?;
-    if value.is_a::<JsNull, _>(cx) {
+    if value.is_a::<JsNull, _>(cx) || value.is_a::<JsUndefined, _>(cx) {
         return Ok(None);
     }
     let object = value.downcast_or_throw::<JsObject, _>(cx)?;
@@ -97,9 +98,60 @@ fn context_at<'cx>(
             },
         ));
     }
-    Given::new(label, held)
+    let mut given = match Given::new(label, held) {
+        Ok(g) => g,
+        Err(failure) => return throw(cx, failure),
+    };
+    if let Some(acts_val) = object.get_opt::<JsValue, _, _>(cx, "activities")?
+        && !acts_val.is_a::<JsNull, _>(cx)
+        && !acts_val.is_a::<JsUndefined, _>(cx)
+    {
+        for item in acts_val.downcast_or_throw::<JsArray, _>(cx)?.to_vec(cx)? {
+            let act = item.downcast_or_throw::<JsBox<ActivityHandle>, _>(cx)?;
+            given = match given.try_with_activity((*act.0).clone()) {
+                Ok(g) => g,
+                Err(failure) => return throw(cx, failure),
+            };
+        }
+    }
+    Ok(Some(given))
+}
+
+/// The context at argument `index`, `{ label, held: [[name, value, every]] }`,
+/// or `None` for `null`, a statement given none.
+fn context_at<'cx>(
+    cx: &mut FunctionContext<'cx>,
+    index: usize,
+) -> NeonResult<Option<Given<Handle<'cx, JsValue>>>> {
+    let value = cx.argument::<JsValue>(index)?;
+    context_from(cx, value)
+}
+
+/// Read a JavaScript context object, converting each held scope value to a
+/// [`Value`] via inference (for personal-data gates and inventory calls).
+pub(crate) fn context_values_from<'cx>(
+    cx: &mut Cx<'cx>,
+    value: Handle<'cx, JsValue>,
+) -> NeonResult<Option<Given<Value>>> {
+    let Some(context) = context_from(cx, value)? else {
+        return Ok(None);
+    };
+    let codec = Codec::get(cx)?;
+    context
+        .try_map(|_name, val| match read::infer(cx, codec, val)? {
+            Some(tagged) => Ok(tagged.datum),
+            None => read::refuse(cx, "a scope value cannot be null"),
+        })
         .map(Some)
-        .or_else(|failure| throw(cx, failure))
+}
+
+/// Read a JavaScript context at argument `index` with inferred [`Value`]s.
+pub(crate) fn context_values_at(
+    cx: &mut FunctionContext,
+    index: usize,
+) -> NeonResult<Option<Given<Value>>> {
+    let value = cx.argument::<JsValue>(index)?;
+    context_values_from(cx, value)
 }
 
 /// `scopeDeclared(table, columns)`: refuse a model holding one scope in two
@@ -277,7 +329,7 @@ fn registered_context(
         };
         held.push((name.to_owned(), holding));
     }
-    Given::new(context.label(), held)
+    Given::with_activity(context.label(), held, context.activity().cloned())
         .map(Some)
         .or_else(|failure| throw(cx, failure))
 }

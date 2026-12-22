@@ -20,15 +20,16 @@ import { RowStream } from "./streams.js";
  * @param {"execute" | "all" | "one" | "optional"} terminal
  * @param {unknown} statement A builder's, or SQL text a raw read holds.
  * @param {unknown} options
+ * @param {readonly [string, "personal" | "classified" | "redacted"][]} [masks]
  * @returns {Promise<any>}
  */
-export async function runStatement(db, terminal, statement, options) {
+export async function runStatement(db, terminal, statement, options, masks) {
   if (!(db instanceof Queryable)) {
     throw new TypeError("a model's statement runs on a Pool, a Connection or a Transaction");
   }
   const [handle, values, rest] = statementArgs(statement, options, undefined);
   const { signal } = queryOptions(rest);
-  return await abortable(signal, (token) => db[RUN](terminal, handle, values, false, token), () => db[LATE]());
+  return await abortable(signal, (token) => db[RUN](terminal, handle, values, false, token, masks), () => db[LATE]());
 }
 
 /**

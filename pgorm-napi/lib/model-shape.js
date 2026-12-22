@@ -7,6 +7,7 @@
 // [spec:pgorm:req:bindings.models+7]
 // [spec:pgorm:req:bindings.model-unique-keys+2]
 
+import { arg, TRUSTED } from "./builder.js";
 import { Condition } from "./conditions.js";
 import { ConstructionError } from "./errors.js";
 import { Expr } from "./expressions.js";
@@ -50,13 +51,18 @@ import { native } from "./operations.js";
  * @property {string | null} comment The table's comment, which its schema writes.
  * @property {Readonly<Record<string, Function>>} hooks The hooks its record writes run, by name.
  * @property {readonly [string, string, string][]} scopes Each scope column's field, SQL name and scope.
+ * @property {boolean} noPersonalData Whether the model declares `noPersonalData: true`.
+ * @property {boolean} gated Whether the model declares `gated: true`.
+ * @property {{ key: string, described: object }[]} belongsTo Registered belongsTo foreign keys for inventory & via gating.
+ * @property {readonly [string, "personal" | "classified"][]} masks Masked SQL columns for error scrubbing.
+ * @property {{ cached: unknown, built: boolean }} gateCache Lazily built native `ModelGateHandle`.
  */
 
 /**
  * A context as the native functions read it, or `null` for a statement
  * given none.
  *
- * @typedef {{ label: string, held: [string, unknown, boolean][] } | null} Held
+ * @typedef {{ label: string, held: [string, unknown, boolean][], activities: unknown[] } | null} Held
  */
 
 /** @type {WeakMap<object, Shape>} */
@@ -177,17 +183,48 @@ export function sameTable(left, right) {
 
 // [spec:pgorm:req:bindings.model-unique-keys+2]
 // [spec:pgorm:req:bindings.schema-from-model]
+// [spec:pgorm:req:napi.personal-data]
 /**
  * A model's table as the native table shape is described from: its columns,
- * its key and how the key is generated, its unique keys and its comment.
+ * its key and how the key is generated, its unique keys, its comment, its
+ * scopes, and its personal/classified declarations.
  *
  * @param {Shape} shape
+ * @param {Set<object>} [viaModels]
  */
-export function described(shape) {
+export function described(shape, viaModels = new Set()) {
+  const fieldToSql = new Map(shape.fields.map(({ field, sql }) => [field, sql]));
+  // Resolve a camelCase `retainFor({ from: "createdAt" })` matching a JS field
+  // whose SQL column is renamed (e.g. `created_at`) when no column already
+  // declares `retainFrom: true`.
+  const hasExplicitClock = shape.fields.some(({ column }) => column.retainFrom);
+  /** @type {string | null} */
+  let inferredClockField = null;
+  if (!hasExplicitClock) {
+    /** @type {Set<string>} */
+    const froms = new Set();
+    for (const { column } of shape.fields) {
+      const cat = column.personal ?? column.classified;
+      if (cat && typeof cat.retain === "object" && cat.retain !== null && typeof cat.retain.from === "string") {
+        froms.add(cat.retain.from);
+      }
+    }
+    if (froms.size === 1) {
+      const [only] = froms;
+      const matched = shape.byField.get(only);
+      if (matched !== undefined && matched.sql !== only && !shape.fields.some((f) => f.sql === only)) {
+        inferredClockField = only;
+      }
+    }
+  }
   return {
     schema: shape.schema,
     table: shape.name,
-    columns: shape.fields.map(({ sql, column }) => describedColumn(sql, column)),
+    columns: shape.fields.map(({ field, sql, column }) => {
+      const desc = describedColumn(sql, column, field, fieldToSql, viaModels);
+      if (field === inferredClockField) desc.retainFrom = true;
+      return desc;
+    }),
     key: shape.primaryKey.map((field) => field.sql),
     autoIncrement: shape.primaryKey.some((field) => field.column.autoIncrement),
     withoutOverlaps: shape.primaryKey.some((field) => field.column.withoutOverlaps),
@@ -197,15 +234,61 @@ export function described(shape) {
       nullsNotDistinct: key.nullsNotDistinct,
     })),
     comment: shape.comment,
+    noPersonalData: shape.noPersonalData,
+    gated: shape.gated,
+    scopes: shape.scopes,
   };
 }
 
-// [spec:pgorm:req:napi.scopes]
 /**
- * The condition `held`'s scopes put on a row of `shape` read under
- * `qualifier`, its own by default: `null` where it holds every value of
- * each, or the model is unscoped. Refused, as Rust's compile error stops the
- * statement, where `held` is `null` or does not hold a scope.
+ * Return the lazily constructed native `ModelGateHandle` for `shape` (or `null`
+ * if `shape` is neither gated nor holds any personal column).
+ *
+ * @param {Shape} shape
+ */
+export function gateOf(shape) {
+  if (!shape.gateCache.built) {
+    const hasPersonal = shape.gated || shape.fields.some(({ column }) => column.personal !== null);
+    if (!hasPersonal) {
+      shape.gateCache.cached = null;
+      shape.gateCache.built = true;
+    } else {
+      /** @type {Set<object>} */
+      const viaModels = new Set();
+      const desc = described(shape, viaModels);
+      const viaTargets = [...viaModels].map((target) => {
+        const ts = shapeOf(target);
+        return [described(ts), ts.belongsTo.map((b) => b.described)];
+      });
+      shape.gateCache.cached = native.personalModelGate(
+        desc,
+        shape.belongsTo.map((b) => b.described),
+        viaTargets,
+      );
+      shape.gateCache.built = true;
+    }
+  }
+  return shape.gateCache.cached;
+}
+
+/**
+ * Invalidate `shape`'s cached `ModelGate` (called when a `belongsTo` relation
+ * is attached to `shape`).
+ *
+ * @param {Shape} shape
+ */
+export function invalidateGate(shape) {
+  shape.gateCache.built = false;
+  shape.gateCache.cached = null;
+}
+
+// [spec:pgorm:req:napi.scopes]
+// [spec:pgorm:req:bindings.personal-gates]
+/**
+ * The condition `held`'s scopes and personal-data gate put on a row of `shape`
+ * read under `qualifier`, its own by default: `null` where it holds every value
+ * of each and no gate applies. Refused where `held` is `null` or misses a
+ * scope or processing activity.
  *
  * @param {Shape} shape
  * @param {Held} held
@@ -213,23 +296,134 @@ export function described(shape) {
  * @returns {Condition | null}
  */
 export function heldOn(shape, held, qualifier = shape.qualifier) {
-  if (shape.scopes.length === 0) return null;
-  const pairs = /** @type {[string, unknown][]} */ (native.scopeCondition(shape.name, shape.scopes, held));
-  if (pairs.length === 0) return null;
-  return Condition.all(...pairs.map(([field, value]) => qualified(fieldOf(shape, field), qualifier).eq(value)));
+  /** @type {(Expr | Condition)[]} */
+  const parts = [];
+  if (shape.scopes.length > 0) {
+    const pairs = /** @type {[string, unknown][]} */ (native.scopeCondition(shape.name, shape.scopes, held));
+    for (const [field, value] of pairs) {
+      parts.push(qualified(fieldOf(shape, field), qualifier).eq(value));
+    }
+  }
+  const gate = gateOf(shape);
+  if (gate !== null) {
+    const cond = native.personalGateCondition(gate, held, qualifier);
+    if (cond !== null) parts.push(new Condition(cond, TRUSTED));
+  }
+  return parts.length === 0 ? null : Condition.all(...parts);
+}
+
+/**
+ * Like {@link heldOn} for joining `shape` under `qualifier`: uses
+ * `personalGateJoinCondition` so plain joins into gated tables refuse with
+ * `ungated_join`.
+ *
+ * @param {Shape} shape
+ * @param {Held} held
+ * @param {string} qualifier
+ * @returns {Condition | null}
+ */
+export function heldOnJoin(shape, held, qualifier) {
+  /** @type {(Expr | Condition)[]} */
+  const parts = [];
+  if (shape.scopes.length > 0) {
+    if (held === null) native.scopeJoin(shape.name, shape.scopes);
+    const pairs = /** @type {[string, unknown][]} */ (native.scopeCondition(shape.name, shape.scopes, held));
+    for (const [field, value] of pairs) {
+      parts.push(qualified(fieldOf(shape, field), qualifier).eq(value));
+    }
+  }
+  const gate = gateOf(shape);
+  if (gate !== null) {
+    const cond = native.personalGateJoinCondition(gate, held, qualifier);
+    if (cond !== null) parts.push(new Condition(cond, TRUSTED));
+  }
+  return parts.length === 0 ? null : Condition.all(...parts);
+}
+
+/**
+ * Refuse a whole-model read or write on `shape` under `held` when `held` holds
+ * an activity and any personal column of `shape` does not serve it.
+ *
+ * @param {Shape} shape
+ * @param {Held} held
+ */
+export function checkWholeModelPurpose(shape, held) {
+  if (held === null || held.activities.length === 0) return;
+  const gate = gateOf(shape);
+  if (gate !== null) native.personalGateCheckWholeModel(gate, held);
+}
+
+/**
+ * Refuse a statement on `shape` under `held` touching `fields` when any named
+ * field is personal and does not serve `held`'s activity.
+ *
+ * @param {Shape} shape
+ * @param {Held} held
+ * @param {readonly string[]} columns
+ */
+export function checkColumnsPurpose(shape, held, columns) {
+  if (held === null || held.activities.length === 0) return;
+  const gate = gateOf(shape);
+  if (gate !== null) native.personalGateCheckColumns(gate, held, columns);
+}
+
+/**
+ * Check a built statement node against purpose limitation for every `(shape, held, alias)`
+ * participating in the statement.
+ *
+ * @param {readonly { shape: Shape, held: Held, alias: string | null }[]} tables
+ * @param {unknown} statement
+ */
+export function checkStatementPurpose(tables, statement) {
+  /** @type {[unknown, Held, string | null][]} */
+  const entries = [];
+  for (const { shape, held, alias } of tables) {
+    if (held === null || held.activities.length === 0) continue;
+    const gate = gateOf(shape);
+    if (gate !== null) entries.push([gate, held, alias]);
+  }
+  if (entries.length > 0) native.personalGateCheckSql(entries, arg(statement));
+}
+
+/**
+ * Collect masked `[sqlColumn, "personal" | "classified"]` pairs across `shapes`
+ * for PostgreSQL error scrubbing.
+ *
+ * @param {readonly Shape[]} shapes
+ * @returns {[string, "personal" | "classified"][]}
+ */
+export function masksOf(shapes) {
+  /** @type {[string, "personal" | "classified"][]} */
+  const out = [];
+  for (const shape of shapes) {
+    for (const pair of shape.masks) out.push(pair);
+  }
+  return out;
 }
 
 // [spec:pgorm:req:napi.scopes]
+// [spec:pgorm:req:bindings.personal-gates]
 /**
  * `values`, a row an insert under `held` writes, with each scope column it
  * leaves out set to the value `held` holds, refused where it sets one to
- * another value or leaves one out under every value.
+ * another value or leaves one out under every value, and checked against
+ * personal-data gates/purpose limitation.
  *
  * @param {Shape} shape
  * @param {Held} held
  * @param {unknown} values
  */
 export function filled(shape, held, values) {
+  const gate = gateOf(shape);
+  if (gate !== null) {
+    native.personalGateCheckContext(gate, held);
+  }
+  if (typeof values === "object" && values !== null && !Array.isArray(values)) {
+    if (held !== null && held.activities.length > 0 && gate !== null) {
+      const cols = Object.keys(values).map((k) => shape.byField.get(k)?.sql ?? k);
+      native.personalGateCheckColumns(gate, held, cols);
+    }
+  }
   if (shape.scopes.length === 0) return values;
   if (typeof values !== "object" || values === null || Array.isArray(values)) {
     throw new TypeError("an insert takes an object of the fields it sets");
@@ -243,10 +437,12 @@ export function filled(shape, held, values) {
 
 /**
  * Refuse a join into `shape`'s table by a form taking no context, where it
- * is scoped.
+ * is scoped or gated.
  *
  * @param {Shape} shape
  */
 export function unscopedJoin(shape) {
   if (shape.scopes.length > 0) native.scopeJoin(shape.name, shape.scopes);
+  const gate = gateOf(shape);
+  if (gate !== null) native.personalGateJoinCondition(gate, null, shape.qualifier);
 }

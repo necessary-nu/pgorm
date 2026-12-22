@@ -9,8 +9,12 @@ use crate::{
     codec::Codec,
     entities::{EntitySchema, schema_parts},
     errors::{Failure, throw},
+    personal::{CategoryHandle, SubjectHandle},
     statements::{FOREIGN_KEY_ACTIONS, Node, data_type, expression, operand, pick},
     values::{Tag, read},
+};
+use pgorm_bindings::personal::{
+    ColumnLink, ColumnPersonalOptions, apply_column_personal, apply_table_personal,
 };
 
 pub(super) fn export(cx: &mut ModuleContext) -> NeonResult<()> {
@@ -138,6 +142,122 @@ fn filled<'cx>(
     )
 }
 
+/// Read a described column's `of` link (`string`, `{ kind: "via", schema, table }`,
+/// `{ kind: "any", links }`, or `{ kind: "all", columns }`).
+fn column_link<'cx>(
+    cx: &mut Cx<'cx>,
+    value: Handle<'cx, JsValue>,
+    via_targets: &mut Vec<TableName>,
+) -> NeonResult<Option<ColumnLink>> {
+    if missing(cx, value) {
+        return Ok(None);
+    }
+    if let Ok(col) = value.downcast::<JsString, _>(cx) {
+        return Ok(Some(ColumnLink::Column(col.value(cx))));
+    }
+    let obj = value.downcast_or_throw::<JsObject, _>(cx)?;
+    let kind = property(cx, obj, "kind")?;
+    let kind = text(cx, kind, "link kind")?;
+    match kind.as_str() {
+        "via" => {
+            let target = table_name(cx, obj)?;
+            via_targets.push(target.clone());
+            Ok(Some(ColumnLink::Via(target)))
+        }
+        "any" => {
+            let arr = property(cx, obj, "links")?.downcast_or_throw::<JsArray, _>(cx)?;
+            let mut links = Vec::with_capacity(arr.len(cx) as usize);
+            for item in arr.to_vec(cx)? {
+                if let Some(link) = column_link(cx, item, via_targets)? {
+                    links.push(link);
+                }
+            }
+            Ok(Some(ColumnLink::Any(links)))
+        }
+        "all" => {
+            let cols = property(cx, obj, "columns")?;
+            let cols = names(cx, cols, "allOf columns")?;
+            Ok(Some(ColumnLink::All(cols)))
+        }
+        _ => cx.throw_type_error("unknown subject link kind"),
+    }
+}
+
+/// Apply optional personal/classified column options from a described column.
+fn apply_personal<'cx>(
+    cx: &mut Cx<'cx>,
+    column: Handle<'cx, JsObject>,
+    name: &str,
+    def: ColumnDef,
+    via_targets: &mut Vec<TableName>,
+) -> NeonResult<ColumnDef> {
+    let field_val = property(cx, column, "field")?;
+    let field = optional_text(cx, field_val, "field")?.unwrap_or_else(|| name.to_owned());
+    let subject_val = property(cx, column, "subject")?;
+    let subject = if missing(cx, subject_val) {
+        None
+    } else {
+        Some(
+            subject_val
+                .downcast_or_throw::<JsBox<SubjectHandle>, _>(cx)?
+                .0
+                .clone(),
+        )
+    };
+    let personal_val = property(cx, column, "personal")?;
+    let personal = if missing(cx, personal_val) {
+        None
+    } else {
+        Some(
+            personal_val
+                .downcast_or_throw::<JsBox<CategoryHandle>, _>(cx)?
+                .0
+                .clone(),
+        )
+    };
+    let classified_val = property(cx, column, "classified")?;
+    let classified = if missing(cx, classified_val) {
+        None
+    } else {
+        Some(
+            classified_val
+                .downcast_or_throw::<JsBox<CategoryHandle>, _>(cx)?
+                .0
+                .clone(),
+        )
+    };
+    let of_val = property(cx, column, "of")?;
+    let of = column_link(cx, of_val, via_targets)?;
+    let retain_from_val = property(cx, column, "retainFrom")?;
+    let retain_from = if missing(cx, retain_from_val) {
+        false
+    } else {
+        flag(cx, retain_from_val)?
+    };
+    let label_val = property(cx, column, "personalLabel")?;
+    let personal_label = optional_text(cx, label_val, "personalLabel")?;
+
+    if subject.is_none()
+        && personal.is_none()
+        && classified.is_none()
+        && of.is_none()
+        && !retain_from
+        && personal_label.is_none()
+    {
+        return Ok(def);
+    }
+    let opts = ColumnPersonalOptions {
+        field,
+        subject,
+        personal,
+        classified,
+        of,
+        retain_from,
+        personal_label,
+    };
+    apply_column_personal(def, name, opts).or_else(|failure| throw(cx, failure))
+}
+
 /// One model column, as JavaScript describes it: its name, its definition,
 /// and whether the database fills it by a default the declaration does not
 /// state.
@@ -145,6 +265,15 @@ fn filled<'cx>(
 pub(crate) fn column_of<'cx>(
     cx: &mut Cx<'cx>,
     column: Handle<'cx, JsValue>,
+) -> NeonResult<(String, ColumnDef, bool)> {
+    let mut ignored_via = Vec::new();
+    column_of_inner(cx, column, &mut ignored_via)
+}
+
+fn column_of_inner<'cx>(
+    cx: &mut Cx<'cx>,
+    column: Handle<'cx, JsValue>,
+    via_targets: &mut Vec<TableName>,
 ) -> NeonResult<(String, ColumnDef, bool)> {
     let Ok(column) = column.downcast::<JsObject, _>(cx) else {
         return cx.throw_type_error("a described column is an object");
@@ -192,6 +321,7 @@ pub(crate) fn column_of<'cx>(
         def = def.comment(&comment);
     }
     let def = filled(cx, column, def)?;
+    let def = apply_personal(cx, column, &name, def, via_targets)?;
     let default = property(cx, column, "default")?;
     let unstated = flag(cx, default)?;
     Ok((name, def, unstated))
@@ -264,25 +394,35 @@ fn refused<'cx, T>(cx: &mut Cx<'cx>, result: Result<T, pgorm::Error>) -> NeonRes
 
 /// One model's table, as JavaScript describes it: its schema, its name, its
 /// columns in field order, its key's columns and how the key is generated,
-/// its unique keys and its comment.
+/// its unique keys, its comment, its scopes, and its personal/classified data.
 // [spec:pgorm:req:bindings.schema-from-model]
 // [spec:pgorm:req:bindings.model-unique-keys+2]
-fn shape_of<'cx>(cx: &mut Cx<'cx>, table: Handle<'cx, JsValue>) -> NeonResult<TableShape> {
+// [spec:pgorm:req:napi.personal-data]
+pub(crate) fn shape_of_with_personal<'cx>(
+    cx: &mut Cx<'cx>,
+    table: Handle<'cx, JsValue>,
+    relations: Option<Handle<'cx, JsArray>>,
+    allow_placeholder_via: bool,
+) -> NeonResult<TableShape> {
     let Ok(table) = table.downcast::<JsObject, _>(cx) else {
         return cx.throw_type_error("a described table is an object");
     };
-    let columns = columns(cx, table)?
-        .into_iter()
-        .map(|(name, def, unstated)| {
-            let column = TableColumn::new(name, def);
-            match unstated {
-                true => column.with_unstated_default(),
-                false => column,
-            }
-        })
-        .collect();
+    let cols_val = property(cx, table, "columns")?;
+    let Ok(cols_arr) = cols_val.downcast::<JsArray, _>(cx) else {
+        return cx.throw_type_error("a described table's columns are an array");
+    };
+    let mut via_targets = Vec::new();
+    let mut built_cols = Vec::with_capacity(cols_arr.len(cx) as usize);
+    for col in cols_arr.to_vec(cx)? {
+        let (name, def, unstated) = column_of_inner(cx, col, &mut via_targets)?;
+        let column = TableColumn::new(name, def);
+        built_cols.push(match unstated {
+            true => column.with_unstated_default(),
+            false => column,
+        });
+    }
     let name = table_name(cx, table)?;
-    let mut shape = refused(cx, TableShape::new(name, columns))?;
+    let mut shape = refused(cx, TableShape::new(name, built_cols))?;
     let key = property(cx, table, "key")?;
     let key = names(cx, key, "key")?;
     if !key.is_empty() {
@@ -306,7 +446,69 @@ fn shape_of<'cx>(cx: &mut Cx<'cx>, table: Handle<'cx, JsValue>) -> NeonResult<Ta
     if let Some(comment) = optional_text(cx, comment, "comment")? {
         shape = shape.with_comment(comment);
     }
-    Ok(shape)
+    let mut declared_targets: Vec<TableName> = Vec::new();
+    if let Some(rels) = relations {
+        for relation in rels.to_vec(cx)? {
+            if let Ok(rel_obj) = relation.downcast::<JsObject, _>(cx) {
+                declared_targets.push(table_name(cx, rel_obj)?);
+            }
+            shape = with_relation(cx, shape, relation)?;
+        }
+    }
+    // During initial `model(...)` declaration, `belongsTo()` has not been
+    // called on the model yet, so attach placeholder relations solely for
+    // `via(target)` checks; real `inventory` / `ModelGate` builds pass
+    // `allow_placeholder_via = false` and require actual `belongsTo` relations.
+    if allow_placeholder_via && !via_targets.is_empty() {
+        let first_col = shape
+            .columns()
+            .first()
+            .map(|c| c.name().to_string())
+            .unwrap_or_default();
+        for target in via_targets {
+            if !declared_targets.contains(&target) && !first_col.is_empty() {
+                let placeholder = pgorm_bindings::BelongsTo {
+                    from: vec![first_col.clone()],
+                    to: vec![first_col.clone()],
+                    target,
+                    on_delete: None,
+                    on_update: None,
+                    fk_name: None,
+                };
+                shape = pgorm_bindings::with_relation(shape, placeholder)
+                    .or_else(|failure| throw(cx, failure))?;
+            }
+        }
+    }
+    let no_personal_val = property(cx, table, "noPersonalData")?;
+    let no_personal_data = if missing(cx, no_personal_val) {
+        false
+    } else {
+        flag(cx, no_personal_val)?
+    };
+    let gated_val = property(cx, table, "gated")?;
+    let gated = if missing(cx, gated_val) {
+        false
+    } else {
+        flag(cx, gated_val)?
+    };
+    let scopes_val = property(cx, table, "scopes")?;
+    let mut scopes: Vec<(String, String)> = Vec::new();
+    if !missing(cx, scopes_val) {
+        let arr = scopes_val.downcast_or_throw::<JsArray, _>(cx)?;
+        for entry in arr.to_vec(cx)? {
+            let tuple = entry.downcast_or_throw::<JsArray, _>(cx)?;
+            let sql_col = tuple.get::<JsString, _, _>(cx, 1)?.value(cx);
+            let scope_name = tuple.get::<JsString, _, _>(cx, 2)?.value(cx);
+            scopes.push((scope_name, sql_col));
+        }
+    }
+    apply_table_personal(shape, no_personal_data, gated, &scopes)
+        .or_else(|failure| throw(cx, failure))
+}
+
+fn shape_of<'cx>(cx: &mut Cx<'cx>, table: Handle<'cx, JsValue>) -> NeonResult<TableShape> {
+    shape_of_with_personal(cx, table, None, true)
 }
 
 /// `shape` with the foreign key of one `belongsTo` relation, as JavaScript
