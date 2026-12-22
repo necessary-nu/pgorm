@@ -14,7 +14,7 @@ from .columns import ModelColumn
 from .record import Database, Decode, Row, decode_all
 
 if TYPE_CHECKING:
-    from .model import Model
+    from .model import Model, ModelLike
 
 # PostgreSQL reads LIMIT and OFFSET as bigint.
 ROWS_MAX = 2**63 - 1
@@ -95,7 +95,7 @@ class Cursor:
         return replace(self, position=replace(self.position, before=self._boundary(values, True)))
 
     # [spec:pgorm:req:bindings.cursor-secondary-order+1]
-    def add_secondary_order_by(self, model: Model, field: str) -> Cursor:
+    def add_secondary_order_by(self, model: ModelLike[Any], field: str) -> Cursor:
         """The cursor ordered by ``field`` of ``model`` after its key and the
         entries before it: a column of the queried model, a table it joined
         or a graph's source, ``model`` named as the query names it, its alias
@@ -103,11 +103,13 @@ class Cursor:
         ``after`` and ``before`` still take the key alone, so they skip every
         row sharing the boundary's key; ``after_with`` and ``before_with``
         take the whole ordering and resume from exactly one row."""
-        from .model import Model
+        from .model import unwrap_model
         from .relations import same_table
 
-        if not isinstance(model, Model):
+        resolved = unwrap_model(model)
+        if resolved is None:
             raise TypeError("a secondary ordering names a Model and one of its fields")
+        model = resolved
         name = model.col(field).field_name
         read = any(
             same_table(table, model) and qualifier == model.qualifier

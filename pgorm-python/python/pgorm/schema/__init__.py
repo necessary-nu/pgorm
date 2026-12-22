@@ -55,7 +55,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from .._registered.disjoints import WritableDisjointView
-    from ..models.model import Model
+    from ..models.model import Model, ModelLike
     from ..models.relations import Relation
     from ..models.disjoint import Disjoint, DisjointEntity
     from ..models.one_of import OneOf, OneOfEntity
@@ -168,18 +168,20 @@ def remove_disjoint_kind_table(
 
 
 # [spec:pgorm:req:bindings.schema-from-model]
-def from_model(model: "Model", *, relations: "Sequence[Relation]" = ()) -> EntitySchema:
+def from_model(model: "ModelLike[Any]", *, relations: "Sequence[Relation]" = ()) -> EntitySchema:
     """The schema of a declared model's table, written by pgorm's ``Schema``
     from the ``TableShape`` the model describes, as ``from_entity`` writes a
     registered entity's: its ``CREATE TABLE`` with its primary key, unique
     keys and a foreign key for each ``belongs_to`` relation in ``relations``,
     the ``CREATE TYPE`` of each enum its columns use, an index for each
     ``indexed`` column, and its comments."""
-    from ..models.model import Model as Declared
+    from ..models.model import unwrap_model
     from ..models.relations import Relation as Related, same_table
 
-    if not isinstance(model, Declared):
+    resolved = unwrap_model(model)
+    if resolved is None:
         raise TypeError("from_model takes a declared Model; a registered entity's is from_entity")
+    model = resolved
     if model.table.alias is not None:
         raise ConstructionError(
             "a model's table is created under its name: pass the model, not an alias of it"

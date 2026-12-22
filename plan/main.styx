@@ -23646,6 +23646,7 @@ children (
         id python-class-models
         title "A Python model is declared as a class of annotated fields on pgorm.Model with class keywords (table, schema, unique), each field's column type read from its annotation (str text, Decimal numeric, X | None nullable, a Scope subclass a scope column) with options in Annotated[...] or = pgorm.column(...), typed for mypy strict through dataclass_transform, beside the object form for models known only at run time"
         kind @feat
+        sealed true
         log (
             {
                 at 2026-11-28T03:21:20.61908Z
@@ -23659,6 +23660,20 @@ children (
                 author "brendan@necessary.nu"
                 kind @decision
                 text "2026-12-19, operator, asked to endorse the Python class form proposed above: \"endorsed\". It is built on its own schedule, independently of personal data. personal-data.python-classes depends on it, not the other way round, and no hold is on it."
+            }
+
+            {
+                at 2026-12-22T14:59:15.07002Z
+                author "brendan@necessary.nu"
+                kind @status
+                text "Todo → Doing (nplan worktree)"
+            }
+
+            {
+                at 2026-12-22T15:25:17.432517Z
+                author "brendan@necessary.nu"
+                kind @status
+                text "Doing → Done (nplan complete)"
             }
         )
     }
@@ -23985,6 +24000,14 @@ children (
                     python ([spec:pgorm:req:python.personal-data-classes])
                 }
                 deps (personal-data.python python-class-models)
+                log (
+                    {
+                        at 2026-12-22T15:25:26.036555Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {

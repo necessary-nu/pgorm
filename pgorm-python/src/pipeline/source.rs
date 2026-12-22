@@ -128,23 +128,24 @@ pub(super) fn pipeline_source(value: &Bound<'_, PyAny>) -> PyResult<PySource> {
     // A module that embeds the binding without its Python package, as an
     // application's Rust tests do, has no declared models to be given.
     // [spec:pgorm:req:bindings.pipeline-models+1]
-    if let Ok(model) = value
+    if let Ok(unwrap) = value
         .py()
-        .import("pgorm.models")
-        .and_then(|models| models.getattr("Model"))
-        && value.is_instance(&model)?
+        .import("pgorm.models.model")
+        .and_then(|models| models.getattr("unwrap_model"))
+        && let Ok(resolved) = unwrap.call1((value,))
+        && !resolved.is_none()
     {
         // [spec:pgorm:req:python.scopes]    a scoped or gated model is a source only through from_for
         // [spec:pgorm:req:bindings.personal-gates]
-        let scopes = value.getattr("_scopes")?;
+        let scopes = resolved.getattr("_scopes")?;
         if !scopes.is_none() {
             scopes.call_method1("check", (value.py().None(),))?;
         }
-        let gate = value.call_method0("_gate")?;
+        let gate = resolved.call_method0("_gate")?;
         if !gate.is_none() {
             gate.call_method1("check_context", (value.py().None(),))?;
         }
-        let table = value.getattr("table")?;
+        let table = resolved.getattr("table")?;
         let table = table.extract::<PyRef<'_, PyTable>>()?;
         return Ok(table_source(&table));
     }

@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from . import app as _app
     from . import ccpa as _ccpa
     from . import gdpr as _gdpr
-    from .models.model import Model
+    from .models.model import Model, ModelLike
 
 _SUBJECT_TYPE_KINDS: dict[type[Any], str] = {
     int: "i64",
@@ -339,16 +339,17 @@ class ColumnLink:
 
 
 # [spec:pgorm:req:python.personal-data]
-def via(model: Model[Any]) -> ColumnLink:
+def via(model: ModelLike[Any]) -> ColumnLink:
     """Link a personal column to the subject of ``model``, reached by a
     ``belongs_to`` relation."""
-    from .models.model import Model as Declared
+    from .models.model import unwrap_model
 
-    if not isinstance(model, Declared):
+    resolved = unwrap_model(model)
+    if resolved is None:
         raise TypeError("via() takes a declared Model")
     return ColumnLink(
-        _native=p._ColumnLink.via(model.table.name, model.table.schema),
-        _via_models=(model,),
+        _native=p._ColumnLink.via(resolved.table.name, resolved.table.schema),
+        _via_models=(resolved,),
     )
 
 
@@ -394,6 +395,41 @@ def _column_link_of(of: object) -> ColumnLink | None:
     raise TypeError(
         "of must be a column name (str), via(model), any_of(...), or all_of(...)"
     )
+
+
+# [spec:pgorm:req:python.personal-data-classes]
+@dataclass(frozen=True, slots=True)
+class _OfOption:
+    """An ``Annotated`` metadata option linking a personal field on a class
+    model to its subject(s), created by ``pgorm.of(...)``."""
+
+    link: ColumnLink
+
+
+# [spec:pgorm:req:python.personal-data-classes]
+def of(link: str | ColumnLink) -> _OfOption:
+    """Link a personal field in a class model's ``Annotated[...]`` to its
+    subject(s): ``pgorm.of("sender_id")``, ``pgorm.of(pgorm.via(Model))``,
+    ``pgorm.of(pgorm.any_of(...))`` or ``pgorm.of(pgorm.all_of(...))``."""
+    resolved = _column_link_of(link)
+    if resolved is None:
+        raise TypeError(
+            "of() takes a column name (str), via(model), any_of(...), or all_of(...)"
+        )
+    return _OfOption(resolved)
+
+
+# [spec:pgorm:req:python.personal-data-classes]
+@dataclass(frozen=True, slots=True)
+class _RetainFrom:
+    """An ``Annotated`` metadata marker marking a class model field as the
+    table's retention clock, used as ``Annotated[datetime, pgorm.retain_from]``."""
+
+    def __repr__(self) -> str:
+        return "pgorm.retain_from"
+
+
+retain_from: _RetainFrom = _RetainFrom()
 
 
 # ---------------------------------------------------------------------------

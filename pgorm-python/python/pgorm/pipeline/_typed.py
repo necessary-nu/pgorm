@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar
 
 from .. import _native as p
 from ..models import Model, ModelRecord, casts
+from ..models.model import unwrap_model
 from ..models.record import Source, decoder
 
 if TYPE_CHECKING:
@@ -140,10 +141,11 @@ def into_model(pipeline: p.Pipeline, target: object) -> PipelineSelector[Any]:
     pipeline ending in a projection of its columns where one is read through
     a cast, as Rust's projects an entity model's, or a function called with
     the row's columns as keyword arguments."""
-    if isinstance(target, Model):
-        read = _read(target)
+    resolved = unwrap_model(target)
+    if resolved is not None:
+        read = _read(resolved)
         return PipelineSelector(
-            pipeline, lambda staged: staged._read_columns(read), _rows(_model_record(target))
+            pipeline, lambda staged: staged._read_columns(read), _rows(_model_record(resolved))
         )
     if not callable(target):
         raise TypeError("into_model takes a Model or a function of a row's columns")
@@ -168,11 +170,12 @@ def select_models(
 ) -> PipelineSelector[tuple[ModelRecord | None, ...]]:
     """Rust's ``select_sources`` over declared models: each row a tuple of one
     record per model, None where a join left that model's side absent."""
-    if not all(isinstance(model, Model) for model in models):
+    unwrapped = [unwrap_model(model) for model in models]
+    if any(model is None for model in unwrapped):
         raise TypeError(
             "select_sources takes a registered SourceSelection, or one or more Models"
         )
-    listed: tuple[Model, ...] = tuple(model for model in models if isinstance(model, Model))
+    listed: tuple[Model, ...] = tuple(model for model in unwrapped if model is not None)
     sources = tuple(
         Source(
             model,

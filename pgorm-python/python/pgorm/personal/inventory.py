@@ -51,7 +51,7 @@ from .views import (
 if TYPE_CHECKING:
     from .._entities import Entity
     from .._registered.entities import EntityView
-    from ..models.model import Model
+    from ..models.model import Model, ModelLike
     from ..models.record import Database
     from ..models.relations import Relation
 
@@ -109,7 +109,7 @@ class Inventory:
 
     def __init__(
         self,
-        tables: Sequence[Model[Any] | Entity | EntityView[Any, Any]],
+        tables: Sequence[ModelLike[Any] | Entity | EntityView[Any, Any]],
         *,
         regimes: Sequence[BuiltInRegime | Regime] = (),
         context: type[Scope[Any] | ScopeContext] | None = None,
@@ -121,7 +121,7 @@ class Inventory:
         relations: Sequence[Relation] = (),
     ) -> None:
         from .._registered.entities import EntityView
-        from ..models.model import Model as Declared
+        from ..models.model import unwrap_model
         from ..models.relations import Relation as Rel
         from ..models.relations import same_table
 
@@ -156,17 +156,17 @@ class Inventory:
                 prepared_tables.append(entry)
             elif isinstance(entry, EntityView):
                 prepared_tables.append(entry._entity)  # type: ignore[attr-defined]
-            elif isinstance(entry, Declared):
-                if entry.table.alias is not None:
+            elif (resolved := unwrap_model(entry)) is not None:
+                if resolved.table.alias is not None:
                     raise p.ConstructionError(
                         "pass declared Models unaliased to Inventory"
                     )
-                model_rels = list(entry._belongs_to)
+                model_rels = list(resolved._belongs_to)
                 for rel in extra_rels:
-                    if same_table(rel.from_, entry) and rel not in model_rels:
+                    if same_table(rel.from_, resolved) and rel not in model_rels:
                         model_rels.append(rel)
                 prepared_tables.append(
-                    (entry._described(), [r._described() for r in model_rels])
+                    (resolved._described(), [r._described() for r in model_rels])
                 )
             else:
                 raise TypeError(
