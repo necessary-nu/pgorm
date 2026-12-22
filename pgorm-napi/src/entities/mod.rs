@@ -203,6 +203,12 @@ pub(crate) fn entity_source<'cx>(
     ) {
         return throw(cx, failure);
     }
+    if entity.info().gated {
+        return throw(
+            cx,
+            pgorm_bindings::personal::gate_no_activity(&entity.info().name, None, DIALECT),
+        );
+    }
     Ok(Some(EntitySource(entity)))
 }
 

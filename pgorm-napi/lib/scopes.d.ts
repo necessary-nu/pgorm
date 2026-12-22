@@ -7,6 +7,9 @@
  */
 
 // [spec:pgorm:req:napi.scopes]
+// [spec:pgorm:req:napi.personal-data]
+
+import type { Activity } from "./personal.d.ts";
 
 /**
  * A scope, made by {@link scope}: the program's own, named `N` as Rust names
@@ -48,13 +51,13 @@ export declare function scope<const N extends string, V = unknown>(name: N): Sco
  */
 export declare function every<N extends string>(scope: ScopeOf<N, any>): Every<N>;
 
-/** What a context holds of one scope: one value, or every value. */
-export type ScopeHolding = ScopeValue<any, any> | Every<any>;
+/** What a context holds of one scope or processing activity. */
+export type ScopeHolding = ScopeValue<any, any> | Every<any> | Activity<any>;
 
-/** A context: one scope's value, an `every(..)`, or an object of them. */
+/** A context: one scope's value, an `every(..)`, an `Activity`, or an object of them. */
 export type ScopeContext = ScopeHolding | { readonly [field: string]: ScopeHolding };
 
-/** The scope a context's field holds, by name. */
+/** The scope a context's field holds, by name (`never` for an `Activity`). */
 type HeldName<H> = H extends ScopeValue<infer N, any> ? N : H extends Every<infer N> ? N : never;
 
 /** The scopes a context holds, by name. */

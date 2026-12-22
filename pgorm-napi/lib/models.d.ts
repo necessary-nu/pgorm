@@ -34,13 +34,20 @@ import type {
 import type { Cursor, Graph, KeyInputs, Paginator } from "./graphs.d.ts";
 import type { ColumnType as DdlType, ReferentialAction } from "./schema.d.ts";
 import type { Holding, ScopeContext, ScopeOf } from "./scopes.d.ts";
+import type {
+  ClassifiedCategory,
+  PersonalCategory,
+  SubjectLink,
+  SubjectLinkInput,
+  SubjectOf,
+} from "./personal.d.ts";
 
 /**
  * The kinds a model column declares: every kind a result decodes as. `u64`
  * and `char` are not among them, because no column decodes as either: an
  * `int8` reads as `i64` and a `bpchar` as `text`.
  */
-export type ColumnKind = Exclude<ScalarKind, "u64" | "char"> | TypeName | CreatedRange | CreatedMultirange;
+export type ColumnKind = Exclude<ScalarKind, "u64" | "char"> | "timestamptz" | TypeName | CreatedRange | CreatedMultirange;
 
 /** What a value of each scalar kind reads as. */
 export interface KindValues {
@@ -61,6 +68,7 @@ export interface KindValues {
   time: Temporal.PlainTime;
   datetime: Temporal.PlainDateTime;
   datetime_utc: Temporal.Instant;
+  timestamptz: Temporal.Instant;
   interval: Interval;
   ipnetwork: string;
   mac_address: Uint8Array;
@@ -169,6 +177,18 @@ export interface ColumnOptions {
    * fills it from one. Never nullable, an array or generated.
    */
   readonly scope?: ScopeOf<string, any>;
+  /** The data subject this column identifies (`subject("educator", { key: "uuid" })`). */
+  readonly subject?: SubjectOf<string, any>;
+  /** Personal category declared via `personalData(..)`; mutually exclusive with `classified`. */
+  readonly personal?: PersonalCategory;
+  /** Classified category declared via `classifiedData(..)`; relates to no data subject. */
+  readonly classified?: ClassifiedCategory;
+  /** How a personal column links to its subject(s): a field name, `anyOf(..)`, `allOf(..)` or `via(..)`. */
+  readonly of?: SubjectLinkInput;
+  /** Whether this column is the row's retention clock (`retainFrom: true`). */
+  readonly retainFrom?: boolean;
+  /** Custom label for this personal or classified field in exports and reports. */
+  readonly personalLabel?: string;
 }
 
 declare const declared: unique symbol;
@@ -205,6 +225,12 @@ export declare class Column<K extends ColumnKind = ColumnKind, O extends ColumnO
   readonly decode: ((value: any) => unknown) | null;
   readonly encode: ((value: any) => unknown) | null;
   readonly scope: ScopeOf<string, any> | null;
+  readonly subject: SubjectOf<string, any> | null;
+  readonly personal: PersonalCategory | null;
+  readonly classified: ClassifiedCategory | null;
+  readonly of: SubjectLinkInput | null;
+  readonly retainFrom: boolean;
+  readonly personalLabel: string | null;
   /** The options the column was declared with, as the types know them. */
   readonly [declared]?: O;
 }
@@ -569,7 +595,31 @@ export interface ModelDeclaration<C extends Columns> {
   readonly renameAll?: CaseStyle;
   /** The functions the model's record writes run around themselves, Rust's `ActiveModelBehavior`. */
   readonly hooks?: ModelHooks<C>;
+  /** Declare that this table links a subject but holds no personal data beyond the link. */
+  readonly noPersonalData?: boolean;
+  /** Declare that statements on this model are gated by subject processing choices. */
+  readonly gated?: boolean;
 }
+
+type LinkFieldNames<L> =
+  L extends string ? L
+  : L extends SubjectLink<any, infer F> ? F
+  : never;
+
+type ColumnOfLinks<C extends Columns> = {
+  [F in keyof C]: C[F] extends Column<any, infer O>
+    ? O extends { readonly of: infer L } ? LinkFieldNames<L> : never
+    : never;
+}[keyof C];
+
+/**
+ * `unknown` when every `of` field name (including links inside `anyOf` and
+ * `allOf`) names a field of `C`; otherwise an error object naming the missing
+ * field(s).
+ */
+export type ValidOfLinks<C extends Columns> = string extends keyof C ? unknown
+  : [Exclude<ColumnOfLinks<C>, keyof C & string>] extends [never] ? unknown
+  : { readonly "of names no field of this model": Exclude<ColumnOfLinks<C>, keyof C & string> };
 
 /**
  * Declare a model of the table `name`, schema-qualified when `schema` is
@@ -578,7 +628,10 @@ export interface ModelDeclaration<C extends Columns> {
  * style `renameAll` names, or else the field; two fields of one column are a
  * {@link ConstructionError}.
  */
-export declare function model<const C extends Columns>(name: string, declaration: ModelDeclaration<C>): Model<C>;
+export declare function model<const C extends Columns>(
+  name: string,
+  declaration: ModelDeclaration<C> & ValidOfLinks<C>,
+): Model<C>;
 
 /** The fields a record write sets: any of the model's, as an update names them. */
 export type ActiveValues<C extends Columns> = { readonly [F in keyof C]?: FieldInput<C[F]> };

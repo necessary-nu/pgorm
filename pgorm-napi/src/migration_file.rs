@@ -10,6 +10,12 @@ use crate::errors::{Failure, throw};
 /// A frozen migration file, as `lib/migration-file.js` holds it.
 pub(crate) struct FileHandle(MigrationFile);
 
+impl FileHandle {
+    pub(crate) fn new(file: MigrationFile) -> Self {
+        Self(file)
+    }
+}
+
 impl Finalize for FileHandle {}
 
 /// A disjoint kind change as pgorm wrote it, which the change object

@@ -9,7 +9,7 @@
 
 import { arg, args, Builder, Handle, trusted, TRUSTED } from "./builder.js";
 import { Queryable } from "./connections.js";
-import { isModel, shapeOf } from "./model-shape.js";
+import { gateOf, isModel, shapeOf } from "./model-shape.js";
 import { native } from "./operations.js";
 import { col, PipelineExpr } from "./pipeline-expressions.js";
 import { heldOf } from "./scopes.js";
@@ -58,6 +58,9 @@ function relation(source) {
   const shape = shapeOf(source);
   // [spec:pgorm:req:napi.scopes]    a scoped model is a source only through fromFor
   if (shape.scopes.length > 0) native.scopeCondition(shape.name, shape.scopes, null);
+  // [spec:pgorm:req:bindings.personal-gates]    a gated model is a source only through fromFor
+  const gate = gateOf(shape);
+  if (gate !== null) native.personalGateCheckContext(gate, null);
   return arg(shape.table);
 }
 
@@ -118,28 +121,61 @@ function scoped(fn, single, apply) {
   return apply(args(result), scope);
 }
 
-/** @type {(handle: unknown) => Pipeline} */
+/** @type {WeakMap<object, [unknown, import("./model-shape.js").Held, string | null][]>} */
+const pipelinePurpose = new WeakMap();
+
+/**
+ * Attach `entries` (purpose-limitation check metadata) to `target` if non-empty.
+ *
+ * @template {object} T
+ * @param {T} target
+ * @param {readonly [unknown, import("./model-shape.js").Held, string | null][]} entries
+ * @returns {T}
+ */
+function carryPurpose(target, entries) {
+  if (entries.length > 0) pipelinePurpose.set(target, [...entries]);
+  return target;
+}
+
+/**
+ * Check `target` pipeline against its accumulated purpose limitations.
+ *
+ * @param {Pipeline} target
+ */
+function checkPipelinePurpose(target) {
+  const entries = pipelinePurpose.get(target);
+  if (entries && entries.length > 0) native.personalGateCheckSql(entries, arg(target));
+}
+
+/** @type {(handle: unknown, entries?: readonly [unknown, import("./model-shape.js").Held, string | null][]) => Pipeline} */
 let pipelineOf;
 
 /** A pipeline grouped and not yet aggregated, which is no relation. */
 export class Grouped extends Handle {
+  /** @type {unknown} */
+  #purpose;
+
   /**
    * @param {unknown} handle
    * @param {symbol} [token]
+   * @param {readonly [unknown, import("./model-shape.js").Held, string | null][]} [purpose]
    */
-  constructor(handle, token) {
+  constructor(handle, token, purpose = []) {
     trusted(token, "Grouped", "pipeline.group(..)");
     super(handle);
+    this.#purpose = purpose;
   }
 
   /** @param {...unknown} aggregates */
   aggregate(...aggregates) {
-    return pipelineOf(native.pipelineAggregate(arg(this), args(aggregates)));
+    return pipelineOf(native.pipelineAggregate(arg(this), args(aggregates)), /** @type {any} */ (this.#purpose));
   }
 
   /** @param {BinderFunction} fn */
   aggregateWith(fn) {
-    return scoped(fn, false, (list, scope) => pipelineOf(native.pipelineAggregate(arg(this), list, scope)));
+    return scoped(fn, false, (list, scope) =>
+      pipelineOf(native.pipelineAggregate(arg(this), list, scope), /** @type {any} */ (this.#purpose))
+    );
   }
 }
 
@@ -205,7 +241,9 @@ export class Over extends Handle {
  * @param {unknown} [scope]
  */
 function listed(pipeline, stage, list, scope) {
-  return pipelineOf(native.pipelineList(arg(pipeline), stage, list, scope));
+  const next = pipelineOf(native.pipelineList(arg(pipeline), stage, list, scope), pipelinePurpose.get(pipeline));
+  checkPipelinePurpose(next);
+  return next;
 }
 
 /**
@@ -233,17 +271,23 @@ export class Pipeline extends Builder {
   }
 
   static {
-    pipelineOf = (handle) => new Pipeline(handle, TRUSTED);
+    pipelineOf = (handle, entries = []) => carryPurpose(new Pipeline(handle, TRUSTED), entries);
   }
 
   /** @param {unknown} predicate */
   filter(predicate) {
-    return pipelineOf(native.pipelineFilter(arg(this), arg(predicate)));
+    const next = pipelineOf(native.pipelineFilter(arg(this), arg(predicate)), pipelinePurpose.get(this));
+    checkPipelinePurpose(next);
+    return next;
   }
 
   /** @param {BinderFunction} fn */
   filterWith(fn) {
-    return scoped(fn, true, (predicate, scope) => pipelineOf(native.pipelineFilter(arg(this), predicate, scope)));
+    return scoped(fn, true, (predicate, scope) => {
+      const next = pipelineOf(native.pipelineFilter(arg(this), predicate, scope), pipelinePurpose.get(this));
+      checkPipelinePurpose(next);
+      return next;
+    });
   }
 
   /** @param {...unknown} columns */
@@ -278,12 +322,14 @@ export class Pipeline extends Builder {
 
   /** @param {...unknown} keys */
   group(...keys) {
-    return new Grouped(native.pipelineGroup(arg(this), args(keys)), TRUSTED);
+    return new Grouped(native.pipelineGroup(arg(this), args(keys)), TRUSTED, pipelinePurpose.get(this));
   }
 
   /** @param {BinderFunction} fn */
   groupWith(fn) {
-    return scoped(fn, false, (list, scope) => new Grouped(native.pipelineGroup(arg(this), list, scope), TRUSTED));
+    return scoped(fn, false, (list, scope) =>
+      new Grouped(native.pipelineGroup(arg(this), list, scope), TRUSTED, pipelinePurpose.get(this))
+    );
   }
 
   /**
@@ -291,7 +337,7 @@ export class Pipeline extends Builder {
    * @param {...unknown} columns
    */
   window(over, ...columns) {
-    return pipelineOf(native.pipelineWindow(arg(this), arg(over), args(columns)));
+    return pipelineOf(native.pipelineWindow(arg(this), arg(over), args(columns)), pipelinePurpose.get(this));
   }
 
   /**
@@ -299,12 +345,14 @@ export class Pipeline extends Builder {
    * @param {BinderFunction} fn
    */
   windowWith(over, fn) {
-    return scoped(fn, false, (list, scope) => pipelineOf(native.pipelineWindow(arg(this), arg(over), list, scope)));
+    return scoped(fn, false, (list, scope) =>
+      pipelineOf(native.pipelineWindow(arg(this), arg(over), list, scope), pipelinePurpose.get(this))
+    );
   }
 
   /** @param {number | bigint} count */
   take(count) {
-    return pipelineOf(native.pipelineTake(arg(this), count));
+    return pipelineOf(native.pipelineTake(arg(this), count), pipelinePurpose.get(this));
   }
 
   /**
@@ -314,7 +362,7 @@ export class Pipeline extends Builder {
    * @param {number | bigint} end
    */
   takeRange(start, end) {
-    return pipelineOf(native.pipelineTake(arg(this), start, end));
+    return pipelineOf(native.pipelineTake(arg(this), start, end), pipelinePurpose.get(this));
   }
 
   /**
@@ -323,7 +371,13 @@ export class Pipeline extends Builder {
    * @param {{ kind?: "inner" | "left" | "right" | "full" }} [options]
    */
   join(source, on, { kind = "inner" } = {}) {
-    return pipelineOf(native.pipelineJoin(arg(this), kind, relation(source), arg(on)));
+    const merged = [
+      ...(pipelinePurpose.get(this) ?? []),
+      ...(source instanceof Pipeline ? (pipelinePurpose.get(source) ?? []) : []),
+    ];
+    const next = pipelineOf(native.pipelineJoin(arg(this), kind, relation(source), arg(on)), merged);
+    checkPipelinePurpose(next);
+    return next;
   }
 
   /**
@@ -332,22 +386,42 @@ export class Pipeline extends Builder {
    * @param {{ kind?: "inner" | "left" | "right" | "full" }} [options]
    */
   joinWith(source, fn, { kind = "inner" } = {}) {
-    return scoped(fn, true, (on, scope) => pipelineOf(native.pipelineJoin(arg(this), kind, relation(source), on, scope)));
+    const merged = [
+      ...(pipelinePurpose.get(this) ?? []),
+      ...(source instanceof Pipeline ? (pipelinePurpose.get(source) ?? []) : []),
+    ];
+    return scoped(fn, true, (on, scope) => {
+      const next = pipelineOf(native.pipelineJoin(arg(this), kind, relation(source), on, scope), merged);
+      checkPipelinePurpose(next);
+      return next;
+    });
   }
 
   /** @param {SourceInput} source */
   append(source) {
-    return pipelineOf(native.pipelineSet(arg(this), "append", relation(source)));
+    const merged = [
+      ...(pipelinePurpose.get(this) ?? []),
+      ...(source instanceof Pipeline ? (pipelinePurpose.get(source) ?? []) : []),
+    ];
+    return pipelineOf(native.pipelineSet(arg(this), "append", relation(source)), merged);
   }
 
   /** @param {SourceInput} source */
   intersect(source) {
-    return pipelineOf(native.pipelineSet(arg(this), "intersect", relation(source)));
+    const merged = [
+      ...(pipelinePurpose.get(this) ?? []),
+      ...(source instanceof Pipeline ? (pipelinePurpose.get(source) ?? []) : []),
+    ];
+    return pipelineOf(native.pipelineSet(arg(this), "intersect", relation(source)), merged);
   }
 
   /** @param {SourceInput} source */
   remove(source) {
-    return pipelineOf(native.pipelineSet(arg(this), "remove", relation(source)));
+    const merged = [
+      ...(pipelinePurpose.get(this) ?? []),
+      ...(source instanceof Pipeline ? (pipelinePurpose.get(source) ?? []) : []),
+    ];
+    return pipelineOf(native.pipelineSet(arg(this), "remove", relation(source)), merged);
   }
 
   /**
@@ -365,7 +439,12 @@ export class Pipeline extends Builder {
       if (sources.length > 2) throw new TypeError("selectSources takes one source tuple and its options");
       return selectSourcesOf(this, first, /** @type {any} */ (options));
     }
-    return selectModels(this, sources, (handle) => pipelineOf(handle));
+    const entries = pipelinePurpose.get(this);
+    return selectModels(this, sources, (handle) => {
+      const wrapped = pipelineOf(handle, entries);
+      checkPipelinePurpose(wrapped);
+      return wrapped;
+    });
   }
 
   /**
@@ -376,7 +455,20 @@ export class Pipeline extends Builder {
    * @param {unknown} target
    */
   intoModel(target) {
-    return modelRead(this, target, (handle) => pipelineOf(handle));
+    const entries = pipelinePurpose.get(this);
+    if (isModel(target) && entries && entries.length > 0) {
+      const targetShape = shapeOf(target);
+      for (const [gate, held] of entries) {
+        if (held !== null && held.activities.length > 0) {
+          native.personalGateCheckColumns(gate, held, targetShape.fields.map((f) => f.sql));
+        }
+      }
+    }
+    return modelRead(this, target, (handle) => {
+      const wrapped = pipelineOf(handle, entries);
+      checkPipelinePurpose(wrapped);
+      return wrapped;
+    });
   }
 
   /**
@@ -385,11 +477,12 @@ export class Pipeline extends Builder {
    * read rather than refused.
    */
   intoTuple() {
+    checkPipelinePurpose(this);
     return tupleRead(this);
   }
 
   distinct() {
-    return pipelineOf(native.pipelineDistinct(arg(this)));
+    return pipelineOf(native.pipelineDistinct(arg(this)), pipelinePurpose.get(this));
   }
 
   // [spec:pgorm:req:bindings.pipeline-terminals+1]
@@ -402,6 +495,7 @@ export class Pipeline extends Builder {
    * @returns {import("./index.d.ts").Compiled}
    */
   inspect(terminal = "all") {
+    checkPipelinePurpose(this);
     if (terminal === "all") return super.inspect();
     if (terminal !== "one" && terminal !== "optional") {
       throw new TypeError('a pipeline inspects its terminal "all", "one" or "optional"');
@@ -416,6 +510,7 @@ export class Pipeline extends Builder {
    * @param {unknown} [options]
    */
   async all(db, options) {
+    checkPipelinePurpose(this);
     return await runner(db).query(this, options);
   }
 
@@ -427,6 +522,7 @@ export class Pipeline extends Builder {
    * @param {unknown} [options]
    */
   async one(db, options) {
+    checkPipelinePurpose(this);
     return await runner(db).one(this.take(1), options);
   }
 
@@ -437,6 +533,7 @@ export class Pipeline extends Builder {
    * @param {unknown} [options]
    */
   async optional(db, options) {
+    checkPipelinePurpose(this);
     return await runner(db).optional(this.take(1), options);
   }
 }
@@ -463,12 +560,20 @@ export function fromFor(cx, source) {
     return pipelineOf(native.entityPipelineFor(entity, native.entityScoping(entity, held)));
   }
   const shape = shapeOf(source);
-  const pipeline = pipelineOf(native.pipelineFrom(arg(shape.table)));
-  if (shape.scopes.length === 0) return pipeline;
-  const pairs = /** @type {[string, unknown][]} */ (native.scopeCondition(shape.name, shape.scopes, held));
-  if (pairs.length === 0) return pipeline;
-  const compared = pairs.map(([field, value]) => col(/** @type {object} */ (source), field).eq(value));
-  return pipeline.filter(compared.reduce((all, next) => all.and(next)));
+  let pipeline = pipelineOf(native.pipelineFrom(arg(shape.table)));
+  if (shape.scopes.length > 0) {
+    const pairs = /** @type {[string, unknown][]} */ (native.scopeCondition(shape.name, shape.scopes, held));
+    if (pairs.length > 0) {
+      const compared = pairs.map(([field, value]) => col(/** @type {object} */ (source), field).eq(value));
+      pipeline = pipeline.filter(compared.reduce((all, next) => all.and(next)));
+    }
+  }
+  const gate = gateOf(shape);
+  if (gate !== null) {
+    const entries = held.activities.length > 0 ? [[gate, held, shape.alias]] : [];
+    pipeline = pipelineOf(native.personalGatePipeline(gate, arg(pipeline), held, shape.qualifier), /** @type {any} */ (entries));
+  }
+  return pipeline;
 }
 
 /** @param {SourceInput} relationInput the relation, which `named` reads under a name of its own */

@@ -127,10 +127,10 @@ fn connection_begin(mut cx: FunctionContext) -> JsResult<JsValue> {
     .map(|promise| promise.upcast())
 }
 
-/// `transactionRun(transaction, terminal, sql, params, tagged, abort)`.
+/// `transactionRun(transaction, terminal, sql, params, tagged, abort, masks?)`.
 fn transaction_run(mut cx: FunctionContext) -> JsResult<JsPromise> {
     let state = state(&mut cx)?;
-    let statement = Statement::read(&mut cx, 1)?;
+    let statement = Statement::read_with_masks(&mut cx, 1, 6)?;
     let abort = abort_argument(&mut cx, 5)?;
     let lock = match state.lock() {
         Ok(lock) => lock,

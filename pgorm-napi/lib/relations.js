@@ -10,7 +10,7 @@ import { Condition } from "./conditions.js";
 import { ConstructionError, DecodeError } from "./errors.js";
 import { recipeOf } from "./model-clauses.js";
 import { ModelQuery, query, queryOf } from "./model-queries.js";
-import { fieldOf, qualified, sameTable, shapeOf } from "./model-shape.js";
+import { fieldOf, invalidateGate, qualified, sameTable, shapeOf } from "./model-shape.js";
 import { partsOf, registerRelation } from "./relation-parts.js";
 import { back, free, keyed, keyValues, load, scoped, startKey } from "./relation-reads.js";
 import { heldOf } from "./scopes.js";
@@ -497,7 +497,7 @@ export function relation(kind, from, to, keys) {
   const fromFields = keyFields(origin, options.from, "from");
   const toFields = keyFields(target, options.to, "to");
   if (fromFields.length !== toFields.length) throw new ConstructionError("a relation pairs as many fields at each end");
-  return new Relation(kind, {
+  const rel = new Relation(kind, {
     from: origin,
     to: target,
     fromFields,
@@ -509,6 +509,15 @@ export function relation(kind, from, to, keys) {
     onUpdate: options.onUpdate,
     fkName: options.fkName,
   }, MADE);
+  if (kind === "belongsTo") {
+    const fk = foreignKeyOf(rel);
+    const key = JSON.stringify(fk);
+    if (!origin.belongsTo.some((b) => b.key === key)) {
+      origin.belongsTo.push({ key, described: fk });
+      invalidateGate(origin);
+    }
+  }
+  return rel;
 }
 
 /**

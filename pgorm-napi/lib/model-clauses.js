@@ -12,7 +12,14 @@ import { Condition } from "./conditions.js";
 import { ConstructionError } from "./errors.js";
 import { Expr, OrderBy } from "./expressions.js";
 import { cursorOver, paginatorOver } from "./cursors.js";
-import { fieldOf, heldOn, projected, qualified, sameTable, unscopedJoin } from "./model-shape.js";
+import {
+  checkStatementPurpose,
+  fieldOf,
+  heldOnJoin,
+  projected,
+  qualified,
+  sameTable,
+} from "./model-shape.js";
 import { native } from "./operations.js";
 import { relationOn, shapesOf, startOf } from "./relation-parts.js";
 import { heldOf } from "./scopes.js";
@@ -41,8 +48,9 @@ const WAITS = ["nowait", "skipLocked"];
  *
  * @typedef {object} Recipe
  * @property {import("./model-shape.js").Shape} shape
+ * @property {import("./model-shape.js").Held} held
  * @property {readonly import("./model-shape.js").Field[]} fields
- * @property {readonly { table: import("./select.js").Table, on: Expr | Condition, kind: "inner" | "left" | "right" | "full", shape: import("./model-shape.js").Shape, qualifier: string }[]} joins
+ * @property {readonly { table: import("./select.js").Table, on: Expr | Condition, kind: "inner" | "left" | "right" | "full", shape: import("./model-shape.js").Shape, qualifier: string, held?: import("./model-shape.js").Held }[]} joins
  * @property {readonly (Expr | Condition)[]} wheres
  * @property {readonly OrderBy[]} orders
  * @property {number | bigint | null} limit
@@ -177,6 +185,33 @@ const fieldSources = new WeakMap();
 /** @param {readonly import("./model-shape.js").Field[]} fields */
 function sourcesFor(fields) {
   return Object.freeze([Object.freeze({ fields, names: Object.freeze(fields.map((field) => field.sql)), optional: false })]);
+}
+
+/**
+ * Every `(shape, held, alias)` participating in `recipe`, for runtime
+ * purpose-limitation SQL checking.
+ *
+ * @param {Recipe} recipe
+ */
+export function purposeTablesOf(recipe) {
+  return [
+    { shape: recipe.shape, held: recipe.held, alias: recipe.shape.alias },
+    ...recipe.joins.map((join) => ({
+      shape: join.shape,
+      held: join.held ?? recipe.held,
+      alias: join.qualifier === join.shape.name ? null : join.qualifier,
+    })),
+  ];
+}
+
+/**
+ * Check `statement` against `recipe`'s purpose limitations.
+ *
+ * @param {Recipe} recipe
+ * @param {Select} statement
+ */
+export function checkRecipePurpose(recipe, statement) {
+  checkStatementPurpose(purposeTablesOf(recipe), statement);
 }
 
 /**
@@ -392,11 +427,10 @@ export class Clauses {
     const qualifier = alias ?? end.qualifier;
     const table = alias === undefined ? end.table : end.table.as(alias);
     let on = reverse ? relationOn(relation, qualifier, start) : relationOn(relation, start, qualifier);
-    if (held === null) unscopedJoin(end);
-    const scoped = heldOn(end, held, qualifier);
+    const scoped = heldOnJoin(end, held, qualifier);
     if (scoped !== null) on = Condition.all(on, scoped);
     return this.#with(
-      { joins: [...this.#recipe.joins, { table, on, kind, shape: end, qualifier }] },
+      { joins: [...this.#recipe.joins, { table, on, kind, shape: end, qualifier, held }] },
       (statement) => statement.join(table, on, { kind: /** @type {any} */ (kind) }),
     );
   }

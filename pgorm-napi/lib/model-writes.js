@@ -12,7 +12,18 @@ import { runStatement } from "./runs.js";
 import { ConstructionError, DecodeError } from "./errors.js";
 import { columnValue, omissible, saved } from "./model-columns.js";
 import { decodeAll, decodeOne, decodeOptional } from "./model-decode.js";
-import { fieldOf, filled, heldOn, isModel, shapeOf, unscopedJoin } from "./model-shape.js";
+import {
+  checkColumnsPurpose,
+  checkStatementPurpose,
+  checkWholeModelPurpose,
+  fieldOf,
+  filled,
+  heldOn,
+  isModel,
+  masksOf,
+  shapeOf,
+  unscopedJoin,
+} from "./model-shape.js";
 import { native } from "./operations.js";
 import { heldOf } from "./scopes.js";
 import { predicateOf } from "./model-clauses.js";
@@ -63,6 +74,7 @@ function assignments(shape, values, write) {
 /**
  * @typedef {{
  *   shape: import("./model-shape.js").Shape,
+ *   held: import("./model-shape.js").Held,
  *   statement: import("./writes.js").Insert | null,
  *   columns: readonly string[] | null,
  *   conflict: Conflict | ConflictUpdate | null,
@@ -89,10 +101,11 @@ class Inserting {
    * @param {readonly string[] | null} columns
    * @param {Conflict | ConflictUpdate | null} conflict
    * @param {symbol} token
+   * @param {import("./model-shape.js").Held} [held]
    */
-  constructor(shape, statement, columns, conflict, token) {
+  constructor(shape, statement, columns, conflict, token, held = null) {
     if (token !== MADE) throw new TypeError(`a ${new.target.name} comes from a model's insert() or insertMany()`);
-    this.#state = { shape, statement, columns, conflict };
+    this.#state = { shape, held, statement, columns, conflict };
   }
 
   static {
@@ -115,10 +128,14 @@ class Inserting {
     if (!(action instanceof Conflict) && !(action instanceof ConflictUpdate)) {
       throw new TypeError("a conflict's action is Conflict.doNothing(), or a target's doNothing() or update(..)");
     }
-    const { shape, statement, columns } = this.#state;
+    const { shape, held, statement, columns } = this.#state;
     if (shape.scopes.length > 0) native.scopeUpsert(shape.name, shape.scopes, arg(action));
+    const nextStmt = statement && statement.onConflict(action);
+    if (nextStmt !== null && held !== null && held.activities.length > 0) {
+      checkStatementPurpose([{ shape, held, alias: null }], nextStmt);
+    }
     const Kind = /** @type {new (...args: unknown[]) => this} */ (this.constructor);
-    return new Kind(shape, statement && statement.onConflict(action), columns, action, MADE);
+    return new Kind(shape, nextStmt, columns, action, MADE, held);
   }
 
   /**
@@ -172,13 +189,15 @@ class Inserting {
     const { shape, statement, columns, conflict } = this.#state;
     heldOn(shape, held);
     const rowsFilled = rows.map((row) => filled(shape, held, row));
-    return new ModelInsertMany(shape, ...appended(shape, statement, columns, rowsFilled, conflict), conflict, MADE);
+    return new ModelInsertMany(shape, ...appended(shape, statement, columns, rowsFilled, conflict), conflict, MADE, held);
   }
 
   /** @param {...string} fields */
   returning(...fields) {
-    const { shape, statement } = this.#state;
+    const { shape, held, statement } = this.#state;
     const picks = picked(shape, fields);
+    if (fields.length === 0) checkWholeModelPurpose(shape, held);
+    else checkColumnsPurpose(shape, held, picks.map((f) => f.sql));
     return rowsOf(statement && statement.returning(returned(picks)), picks);
   }
 
@@ -189,9 +208,9 @@ class Inserting {
    * @param {{ signal?: AbortSignal }} [options]
    */
   async execute(db, options) {
-    const { statement } = this.#state;
+    const { shape, statement } = this.#state;
     if (statement === null) return 0;
-    return await runStatement(db, "execute", statement, options);
+    return await runStatement(db, "execute", statement, options, masksOf([shape]));
   }
 }
 
@@ -350,6 +369,8 @@ function sourceOf(source) {
 export class ModelUpdate {
   /** @type {import("./model-shape.js").Shape} */
   #shape;
+  /** @type {import("./model-shape.js").Held} */
+  #held;
   /** @type {import("./writes.js").Update} */
   #statement;
   /** @type {boolean} Whether it reads another table through FROM. */
@@ -360,10 +381,12 @@ export class ModelUpdate {
    * @param {import("./writes.js").Update} statement
    * @param {symbol} token
    * @param {boolean} [sourced]
+   * @param {import("./model-shape.js").Held} [held]
    */
-  constructor(shape, statement, token, sourced = false) {
+  constructor(shape, statement, token, sourced = false, held = null) {
     if (token !== MADE) throw new TypeError("a ModelUpdate comes from a model's update()");
     this.#shape = shape;
+    this.#held = held;
     this.#statement = statement;
     this.#sourced = sourced;
   }
@@ -385,11 +408,13 @@ export class ModelUpdate {
 
   /** @param {unknown} predicate */
   where(predicate) {
-    return new ModelUpdate(this.#shape, this.#statement.where(predicateOf(predicate)), MADE, this.#sourced);
+    const next = this.#statement.where(predicateOf(predicate));
+    checkStatementPurpose([{ shape: this.#shape, held: this.#held, alias: this.#shape.alias }], next);
+    return new ModelUpdate(this.#shape, next, MADE, this.#sourced, this.#held);
   }
 
   allRows() {
-    return new ModelUpdate(this.#shape, this.#statement.allRows(), MADE, this.#sourced);
+    return new ModelUpdate(this.#shape, this.#statement.allRows(), MADE, this.#sourced, this.#held);
   }
 
   // [spec:pgorm:req:bindings.model-write-sources]
@@ -402,12 +427,14 @@ export class ModelUpdate {
    * @param {unknown} source
    */
   from(source) {
-    return new ModelUpdate(this.#shape, this.#statement.from(/** @type {any} */ (sourceOf(source))), MADE, true);
+    return new ModelUpdate(this.#shape, this.#statement.from(/** @type {any} */ (sourceOf(source))), MADE, true, this.#held);
   }
 
   /** @param {...string} fields */
   returning(...fields) {
     const picks = picked(this.#shape, fields);
+    if (fields.length === 0) checkWholeModelPurpose(this.#shape, this.#held);
+    else checkColumnsPurpose(this.#shape, this.#held, picks.map((f) => f.sql));
     const table = this.#sourced ? this.#shape.qualifier : undefined;
     return rowsOf(this.#statement.returning(returned(picks, table)), picks);
   }
@@ -417,10 +444,11 @@ export class ModelUpdate {
    * @param {{ signal?: AbortSignal }} [options]
    */
   async execute(db, options) {
-    return await runStatement(db, "execute", this.#statement, options);
+    return await runStatement(db, "execute", this.#statement, options, masksOf([this.#shape]));
   }
 
   #versions() {
+    checkWholeModelPurpose(this.#shape, this.#held);
     const { items, sources } = versions(this.#shape);
     return { statement: this.#statement.returning(items, { oldAs: OLD, newAs: NEW }), sources };
   }
@@ -453,6 +481,8 @@ export class ModelUpdate {
 export class ModelDelete {
   /** @type {import("./model-shape.js").Shape} */
   #shape;
+  /** @type {import("./model-shape.js").Held} */
+  #held;
   /** @type {import("./writes.js").Delete} */
   #statement;
   /** @type {boolean} Whether it reads another table through USING. */
@@ -463,10 +493,12 @@ export class ModelDelete {
    * @param {import("./writes.js").Delete} statement
    * @param {symbol} token
    * @param {boolean} [sourced]
+   * @param {import("./model-shape.js").Held} [held]
    */
-  constructor(shape, statement, token, sourced = false) {
+  constructor(shape, statement, token, sourced = false, held = null) {
     if (token !== MADE) throw new TypeError("a ModelDelete comes from a model's delete()");
     this.#shape = shape;
+    this.#held = held;
     this.#statement = statement;
     this.#sourced = sourced;
   }
@@ -481,11 +513,13 @@ export class ModelDelete {
 
   /** @param {unknown} predicate */
   where(predicate) {
-    return new ModelDelete(this.#shape, this.#statement.where(predicateOf(predicate)), MADE, this.#sourced);
+    const next = this.#statement.where(predicateOf(predicate));
+    checkStatementPurpose([{ shape: this.#shape, held: this.#held, alias: this.#shape.alias }], next);
+    return new ModelDelete(this.#shape, next, MADE, this.#sourced, this.#held);
   }
 
   allRows() {
-    return new ModelDelete(this.#shape, this.#statement.allRows(), MADE, this.#sourced);
+    return new ModelDelete(this.#shape, this.#statement.allRows(), MADE, this.#sourced, this.#held);
   }
 
   // [spec:pgorm:req:bindings.model-write-sources]
@@ -498,12 +532,14 @@ export class ModelDelete {
    * @param {unknown} source
    */
   using(source) {
-    return new ModelDelete(this.#shape, this.#statement.using(/** @type {any} */ (sourceOf(source))), MADE, true);
+    return new ModelDelete(this.#shape, this.#statement.using(/** @type {any} */ (sourceOf(source))), MADE, true, this.#held);
   }
 
   /** @param {...string} fields */
   returning(...fields) {
     const picks = picked(this.#shape, fields);
+    if (fields.length === 0) checkWholeModelPurpose(this.#shape, this.#held);
+    else checkColumnsPurpose(this.#shape, this.#held, picks.map((f) => f.sql));
     const table = this.#sourced ? this.#shape.qualifier : undefined;
     return rowsOf(this.#statement.returning(returned(picks, table)), picks);
   }
@@ -513,7 +549,7 @@ export class ModelDelete {
    * @param {{ signal?: AbortSignal }} [options]
    */
   async execute(db, options) {
-    return await runStatement(db, "execute", this.#statement, options);
+    return await runStatement(db, "execute", this.#statement, options, masksOf([this.#shape]));
   }
 }
 
@@ -578,7 +614,7 @@ function appended(shape, statement, columns, rows, conflict = null) {
  * @param {unknown} values
  */
 export function insertOne(shape, held, values) {
-  return new ModelInsert(shape, ...appended(shape, null, null, [filled(shape, held, values)]), null, MADE);
+  return new ModelInsert(shape, ...appended(shape, null, null, [filled(shape, held, values)]), null, MADE, held);
 }
 
 /**
@@ -593,7 +629,7 @@ export function insertMany(shape, held, rows) {
   if (!Array.isArray(rows)) throw new TypeError("insertMany takes an array of rows");
   heldOn(shape, held);
   const rowsFilled = rows.map((row) => filled(shape, held, row));
-  return new ModelInsertMany(shape, ...appended(shape, null, null, rowsFilled), null, MADE);
+  return new ModelInsertMany(shape, ...appended(shape, null, null, rowsFilled), null, MADE, held);
 }
 
 /**
@@ -609,8 +645,9 @@ export function updateSet(shape, held, values) {
   const scoped = heldOn(shape, held);
   const set = assignments(shape, values, "update");
   if (set.length === 0) throw new ConstructionError("an update sets at least one field");
+  checkColumnsPurpose(shape, held, set.map(([field]) => field.sql));
   const statement = withAssignments(update(shape.table), set.map(([field]) => field.sql), set.map(([, value]) => value));
-  return new ModelUpdate(shape, scoped === null ? statement : statement.where(scoped), MADE);
+  return new ModelUpdate(shape, scoped === null ? statement : statement.where(scoped), MADE, false, held);
 }
 
 /**
@@ -623,5 +660,5 @@ export function updateSet(shape, held, values) {
 export function deleteRows(shape, held) {
   const scoped = heldOn(shape, held);
   const statement = deleteFrom(shape.table);
-  return new ModelDelete(shape, scoped === null ? statement : statement.where(scoped), MADE);
+  return new ModelDelete(shape, scoped === null ? statement : statement.where(scoped), MADE, false, held);
 }

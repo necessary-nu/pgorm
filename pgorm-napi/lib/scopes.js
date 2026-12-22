@@ -14,6 +14,13 @@
 const MADE = Symbol("pgorm-napi scope");
 
 /**
+ * Non-enumerable symbol carried by `Activity` instances (from
+ * `personal-declarations.js`), holding their native `ActivityHandle`, so
+ * `heldOf` reads activities without a circular module import.
+ */
+export const ACTIVITY_HANDLE = Symbol("pgorm-napi activity handle");
+
+/**
  * Each scope's name. A scope is a function, so that calling it makes a
  * value, given `Scope.prototype` rather than built by `new Scope`, which a
  * private field would need.
@@ -111,17 +118,40 @@ function item(value) {
 }
 
 /**
+ * Whether `value` is an `Activity` carrying a native `ActivityHandle`.
+ *
+ * @param {unknown} value
+ * @returns {value is { name: string, [ACTIVITY_HANDLE]: unknown }}
+ */
+function isActivity(value) {
+  return typeof value === "object" && value !== null && ACTIVITY_HANDLE in value;
+}
+
+/**
  * `cx` as the native functions read a context: what it holds of each
- * scope, and the name a refusal names it by, an object's being its fields.
+ * scope, any processing activities it carries, and the name a refusal names
+ * it by, an object's being its fields.
  *
  * @param {unknown} cx
- * @returns {{ label: string, held: [string, unknown, boolean][] }}
+ * @returns {{ label: string, held: [string, unknown, boolean][], activities: unknown[] }}
  */
 export function heldOf(cx) {
-  if (cx instanceof ScopeValue) return { label: cx.scope.scopeName, held: [item(cx)] };
-  if (cx instanceof Every) return { label: `every(${cx.scope.scopeName})`, held: [item(cx)] };
+  if (cx instanceof ScopeValue) return { label: cx.scope.scopeName, held: [item(cx)], activities: [] };
+  if (cx instanceof Every) return { label: `every(${cx.scope.scopeName})`, held: [item(cx)], activities: [] };
+  if (isActivity(cx)) return { label: cx.name, held: [], activities: [cx[ACTIVITY_HANDLE]] };
   if (typeof cx === "object" && cx !== null && Object.getPrototypeOf(cx) === Object.prototype) {
-    return { label: `{ ${Object.keys(cx).join(", ")} }`, held: Object.values(cx).map(item) };
+    /** @type {[string, unknown, boolean][]} */
+    const held = [];
+    /** @type {unknown[]} */
+    const activities = [];
+    for (const value of Object.values(cx)) {
+      if (isActivity(value)) {
+        activities.push(value[ACTIVITY_HANDLE]);
+      } else {
+        held.push(item(value));
+      }
+    }
+    return { label: `{ ${Object.keys(cx).join(", ")} }`, held, activities };
   }
-  throw new TypeError("a context is a scope's value, an every(..) or an object of them");
+  throw new TypeError("a context is a scope's value, an every(..), an Activity or an object of them");
 }

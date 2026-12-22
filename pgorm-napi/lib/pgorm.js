@@ -67,6 +67,32 @@ export { prql, sql } from "./raw-sql.js";
 export { fromStatement, SelectorRaw } from "./raw.js";
 export { Builder } from "./builder.js";
 export { Every, every, Scope, scope, ScopeValue } from "./scopes.js";
+export {
+  Activity,
+  activity,
+  Classification,
+  classification,
+  ClassificationLevel,
+  ClassifiedCategory,
+  classifiedData,
+  Hold,
+  hold,
+  PersonalCategory,
+  personalData,
+  Recipient,
+  recipient,
+  replace,
+  ReplaceValue,
+  retainFor,
+  RetainFor,
+  Subject,
+  subject,
+  SubjectValue,
+} from "./personal-declarations.js";
+export { allOf, anyOf, Disclosure, disclosure, SubjectLink, via } from "./personal-links.js";
+export { Customer, customer, PseudonymKey, pseudonymKey } from "./personal-masking.js";
+export * as personal from "./personal.js";
+export { app, ccpa, gdpr, ukGdpr } from "./personal-regimes.js";
 export { LikeExpr, likeExpr } from "./predicates.js";
 export { FromItem, Select, select, Table, With } from "./select.js";
 export { GroupingElement } from "./grouping.js";

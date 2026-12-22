@@ -23,7 +23,8 @@ use crate::{
 };
 
 pub(crate) use shape::{
-    CastsHandle, columns, flag, names, property, table_name, text, unique_keys,
+    CastsHandle, columns, flag, names, property, shape_of_with_personal, table_name, text,
+    unique_keys,
 };
 
 pub(crate) fn export(cx: &mut ModuleContext) -> NeonResult<()> {

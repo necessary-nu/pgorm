@@ -14,7 +14,15 @@ import { Condition } from "./conditions.js";
 import { ConstructionError } from "./errors.js";
 import { decodeAll, decodeCount, decodeOne, decodeOptional, decodeStream } from "./model-decode.js";
 import { countOf, orderingsOf, predicateOf } from "./model-clauses.js";
-import { fieldOf, heldOn, projected, qualified, sameTable } from "./model-shape.js";
+import {
+  checkStatementPurpose,
+  checkWholeModelPurpose,
+  fieldOf,
+  heldOn,
+  projected,
+  qualified,
+  sameTable,
+} from "./model-shape.js";
 import { native } from "./operations.js";
 import { keyText } from "./relation-reads.js";
 import { answering, conditionOf, Related, relationOn, shapesOf, startOf } from "./relations.js";
@@ -137,7 +145,15 @@ export class Graph {
   constructor(state, token) {
     if (token !== MADE) throw new TypeError("a Graph comes from a model's graph()");
     this.#state = Object.freeze(state);
-    selectOf(this.#state);
+    const built = selectOf(this.#state);
+    checkStatementPurpose(
+      this.#state.tables.map((t) => ({
+        shape: t.shape,
+        held: this.#state.held,
+        alias: t.qualifier === t.shape.name ? null : t.qualifier,
+      })),
+      built,
+    );
   }
 
   /** @param {Partial<State>} change */
@@ -193,6 +209,7 @@ export class Graph {
     }
     // [spec:pgorm:req:napi.scopes]    each slot and hop is held to the graph's context in its ON
     const scoped = heldOn(end, this.#state.held, qualifier);
+    if (role !== "hop") checkWholeModelPurpose(end, this.#state.held);
     if (scoped !== null) on = Condition.all(on, scoped);
     return this.#with({
       tables: [...tables, { shape: end, qualifier, role, optional }],
@@ -505,6 +522,7 @@ export class Graph {
  */
 export function graphOf(shape, held) {
   const scoped = heldOn(shape, held);
+  checkWholeModelPurpose(shape, held);
   return new Graph({
     tables: [{ shape, qualifier: shape.qualifier, role: "root", optional: false }],
     joins: [],
