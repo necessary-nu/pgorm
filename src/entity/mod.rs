@@ -56,6 +56,7 @@ pub mod prelude;
 mod primary_key;
 mod relation;
 mod scope;
+mod scope_table;
 mod table_shape;
 
 pub use active_enum::*;
@@ -77,6 +78,7 @@ pub use partial_model::*;
 pub use primary_key::*;
 pub use relation::*;
 pub use scope::*;
+pub use scope_table::{ScopeId, TableScope};
 pub use table_shape::*;
 
 /// The derives of the `SqlName` and `StaticName` traits `base_entity`'s glob

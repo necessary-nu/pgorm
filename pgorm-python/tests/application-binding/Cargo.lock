@@ -1302,18 +1302,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "pgorm-app"
+version = "0.2.0"
+dependencies = [
+ "pgorm",
+ "pgorm-app-derive",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pgorm-app-derive"
+version = "0.2.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "pgorm-bindings"
 version = "0.2.0"
 dependencies = [
  "fallible-iterator 0.3.0",
  "futures-util",
  "pgorm",
+ "pgorm-app",
+ "pgorm-ccpa",
  "pgorm-driver",
  "pgorm-driver-rustls",
+ "pgorm-gdpr",
  "pgorm-migration",
  "pgorm-protocol",
  "rustls",
  "rustls-native-certs",
+ "serde",
  "serde_json",
  "tokio",
  "tokio-util",
@@ -1324,6 +1347,25 @@ name = "pgorm-case-style"
 version = "0.2.0"
 dependencies = [
  "heck",
+]
+
+[[package]]
+name = "pgorm-ccpa"
+version = "0.2.0"
+dependencies = [
+ "pgorm",
+ "pgorm-ccpa-derive",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pgorm-ccpa-derive"
+version = "0.2.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -1372,6 +1414,25 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "x509-cert",
+]
+
+[[package]]
+name = "pgorm-gdpr"
+version = "0.2.0"
+dependencies = [
+ "pgorm",
+ "pgorm-gdpr-derive",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pgorm-gdpr-derive"
+version = "0.2.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]

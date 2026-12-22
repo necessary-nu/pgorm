@@ -63,9 +63,10 @@ pub struct Keyset {
 
 /// The `Select`'s pages, each item its entity's model, through pgorm's erased
 /// paginator.
-pub(super) fn pages<E>(select: &SelectAdapter<E>) -> Arc<Pages>
+pub(super) fn pages<E, Act>(select: &SelectAdapter<E, Act>) -> Arc<Pages>
 where
-    E: Entity + Send + Sync + 'static,
+    Act: ?Sized + Send + Sync + 'static,
+    E: Entity + pgorm::personal::PurposeAllowed<Act> + Send + Sync + 'static,
     E::Model: IntoActiveModel<E::ActiveModel> + Sync + 'static,
     E::ActiveModel: Send + Sync + 'static,
 {
@@ -81,12 +82,13 @@ where
 /// `Select::cursor_by` over `columns`, pgorm's `select_cursor`: a plain read
 /// has no tiebreak, so its whole key is its order columns.
 // [spec:pgorm:req:bindings.entity-reads+5]
-pub(super) fn cursor<E>(
-    select: &SelectAdapter<E>,
+pub(super) fn cursor<E, Act>(
+    select: &SelectAdapter<E, Act>,
     columns: &[String],
 ) -> Result<Arc<Keyset>, Failure>
 where
-    E: Entity + Send + Sync + 'static,
+    Act: ?Sized + Send + Sync + 'static,
+    E: Entity + pgorm::personal::PurposeAllowed<Act> + Send + Sync + 'static,
     E::Model: IntoActiveModel<E::ActiveModel> + Sync + 'static,
     E::ActiveModel: Send + Sync + 'static,
 {

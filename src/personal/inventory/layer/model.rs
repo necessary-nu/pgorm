@@ -40,8 +40,8 @@ pub(super) struct Table<'a> {
 /// column holding it in the first table, by name, it scopes, and as `text`
 /// where it scopes none.
 pub(super) struct Scope {
-    pub(super) id: ScopeId,
-    pub(super) name: &'static str,
+    pub(super) id: Option<ScopeId>,
+    pub(super) name: String,
     pub(super) parameter: String,
     sql_type: Option<String>,
     /// How a context's value of it becomes the value its first table's
@@ -107,18 +107,30 @@ impl<'a> Model<'a> {
     pub(super) fn of<R, Cx>(inventory: &'a Inventory<R, Cx>) -> Self {
         let mut tables: Vec<Table<'a>> = inventory.tables.iter().map(Table::of).collect();
         tables.sort_by_key(Table::label);
-        let mut scopes: Vec<Scope> = inventory
-            .context
-            .iter()
-            .map(|scope| Scope {
-                id: *scope,
-                name: scope.name(),
-                parameter: scope_parameter(scope.name()),
-                sql_type: None,
-                value: None,
-            })
-            .collect();
-        scopes.sort_by(|a, b| a.name.cmp(b.name));
+        let mut scopes: Vec<Scope> = match &inventory.dynamic_context {
+            Some(dynamic) => dynamic
+                .iter()
+                .map(|name| Scope {
+                    id: None,
+                    name: name.clone(),
+                    parameter: scope_parameter(name),
+                    sql_type: None,
+                    value: None,
+                })
+                .collect(),
+            None => inventory
+                .context
+                .iter()
+                .map(|scope| Scope {
+                    id: Some(*scope),
+                    name: scope.name().to_owned(),
+                    parameter: scope_parameter(scope.name()),
+                    sql_type: None,
+                    value: None,
+                })
+                .collect(),
+        };
+        scopes.sort_by(|a, b| a.name.cmp(&b.name));
         for table in &mut tables {
             table.scope_by(&mut scopes);
         }
@@ -498,7 +510,10 @@ impl<'a> Table<'a> {
             let Some(column) = scope.column_name() else {
                 continue;
             };
-            let Some(index) = scopes.iter().position(|s| s.id == scope.scope()) else {
+            let Some(index) = scopes.iter().position(|s| match s.id {
+                Some(id) => !scope.is_dynamic() && id == scope.scope(),
+                None => s.name == scope.scope_name(),
+            }) else {
                 continue;
             };
             if let Some(def) = self

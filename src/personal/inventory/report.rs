@@ -337,7 +337,11 @@ impl<R, Cx> Inventory<R, Cx> {
             hold_label: self.evidence.hold().label().to_owned(),
         };
         let scopes = self.build_scopes(&sorted_tables);
-        let regimes = self.regimes.iter().map(|r| (*r).to_owned()).collect();
+        let regimes = self
+            .applied_regimes()
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
 
         InventoryReport {
             classification,
@@ -515,16 +519,19 @@ impl<R, Cx> Inventory<R, Cx> {
         &self,
         sorted_tables: &[(usize, &TableShape, ReportTable)],
     ) -> Vec<ReportScope> {
-        let mut scope_ids = self.context.clone();
-        scope_ids.sort_by_key(|scope| scope.name());
-        scope_ids
-            .iter()
-            .map(|scope_id| {
-                let param = super::layer::scope_parameter(scope_id.name());
+        let mut scope_names: Vec<String> = match &self.dynamic_context {
+            Some(dynamic) => dynamic.clone(),
+            None => self.context.iter().map(|s| s.name().to_owned()).collect(),
+        };
+        scope_names.sort();
+        scope_names
+            .into_iter()
+            .map(|scope_name| {
+                let param = super::layer::scope_parameter(&scope_name);
                 let mut tables = Vec::new();
                 for (_, shape, rt) in sorted_tables {
                     for scope in shape.scopes() {
-                        if scope.scope().name() == scope_id.name()
+                        if scope.scope_name() == scope_name
                             && let Some(col) = scope.column_name()
                         {
                             tables.push(ReportScopeColumn {
@@ -536,7 +543,7 @@ impl<R, Cx> Inventory<R, Cx> {
                     }
                 }
                 ReportScope {
-                    name: scope_id.name().to_owned(),
+                    name: scope_name,
                     parameter: param,
                     tables,
                 }

@@ -211,6 +211,23 @@ impl From<&[u8]> for ActiveValue<Redacted<Vec<u8>>> {
     }
 }
 
+#[doc(hidden)]
+pub use crate::database::ScrubbedSql;
+
+/// Scrub redacted parameters and masked-column `DETAIL` echoes out of a
+/// PostgreSQL error for a caller holding raw [`Value`]s (such as a language
+/// binding's declared-model queries).
+// [spec:pgorm:req:personal.mask-errors]
+#[doc(hidden)]
+pub fn scrub_error_values(
+    error: Error,
+    values: &[Value],
+    masked_columns: &[(String, Mask)],
+) -> Error {
+    let holders: Vec<ValueHolder> = values.iter().cloned().map(ValueHolder).collect();
+    scrub_error(error, &holders, masked_columns)
+}
+
 /// Every masked column of `E`, paired with its [`Mask`].
 pub(crate) fn masked_columns<E: Entity>() -> Vec<(String, Mask)> {
     E::Column::iter()

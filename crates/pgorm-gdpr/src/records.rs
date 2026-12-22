@@ -220,11 +220,14 @@ pub struct TransferRecord {
     pub safeguard: String,
 }
 
-pub(crate) fn applied_gdpr_regimes(regimes: &[&'static str]) -> Vec<&'static str> {
+pub(crate) fn applied_gdpr_regimes(regimes: &[&str]) -> Vec<&'static str> {
     regimes
         .iter()
-        .copied()
-        .filter(|name| *name == Gdpr::NAME || *name == UkGdpr::NAME)
+        .filter_map(|name| match *name {
+            x if x == Gdpr::NAME => Some(Gdpr::NAME),
+            x if x == UkGdpr::NAME => Some(UkGdpr::NAME),
+            _ => None,
+        })
         .collect()
 }
 
@@ -302,7 +305,7 @@ impl Records {
     // [spec:pgorm:req:gdpr.records]
     pub fn of<R: Regimes, Cx: ScopeContext>(inventory: &Inventory<R, Cx>) -> Self {
         let report = inventory.report();
-        let regimes = applied_gdpr_regimes(inventory.regimes())
+        let regimes = applied_gdpr_regimes(&inventory.applied_regimes())
             .into_iter()
             .map(|regime| build_regime_records(inventory, &report, regime))
             .collect();

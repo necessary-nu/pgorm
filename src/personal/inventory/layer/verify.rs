@@ -219,7 +219,7 @@ impl<R: Regimes, Cx: ScopeContext> Inventory<R, Cx> {
     /// undeclared or declared with another action.
     fn key_gaps(&self, keys: &[ForeignKey]) -> Vec<Gap> {
         let tables = Tables::new(&self.tables);
-        let deleting = tables.deleting(!self.context.is_empty());
+        let deleting = tables.deleting(self.has_scopes());
         let mut gaps = Vec::new();
         for key in keys {
             let Some(referenced) = self.position(&key.references.0, &key.references.1) else {

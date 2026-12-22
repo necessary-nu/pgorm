@@ -126,9 +126,10 @@ async fn rows_of<E: Entity, C: ConnectionMut>(
         .collect())
 }
 
-impl<A> UpdateOne<A>
+impl<A, Act: ?Sized> UpdateOne<A, Act>
 where
     A: ActiveModel,
+    A::Entity: crate::personal::PurposeAllowed<Act>,
 {
     /// Execute the update and return the row before and after it.
     ///
@@ -156,6 +157,7 @@ where
         }
         self.query.returning(both_versions::<A::Entity>());
         let (sql, values) = self.query.build();
+        self.purpose.check_sql(&sql)?;
         match rows_of::<A::Entity, _>(&sql, values, db).await?.pop() {
             Some(row) => change_of(row),
             None => Err(Error::RecordNotFound),
@@ -163,9 +165,9 @@ where
     }
 }
 
-impl<E> UpdateMany<E>
+impl<E, Act: ?Sized> UpdateMany<E, Act>
 where
-    E: Entity,
+    E: Entity + crate::personal::PurposeAllowed<Act>,
 {
     /// Execute the update and return every row it changed, before and after,
     /// in the order the server returned them.
@@ -185,6 +187,7 @@ where
         }
         self.query.returning(both_versions::<E>());
         let (sql, values) = self.query.build();
+        self.purpose.check_sql(&sql)?;
         rows_of::<E, _>(&sql, values, db)
             .await?
             .into_iter()
@@ -198,6 +201,7 @@ where
 // [spec:pgorm:sem:exec.crud.versions]
 async fn exec_upserts<A, C>(
     mut statement: pgorm_query::InsertStatement,
+    purpose: &crate::personal::PurposeCheck,
     db: &C,
 ) -> Result<Vec<Upserted<<A::Entity as Entity>::Model>>, Error>
 where
@@ -206,6 +210,7 @@ where
 {
     statement.returning(both_versions::<A::Entity>());
     let (sql, values) = statement.build();
+    purpose.check_sql(&sql)?;
     rows_of::<A::Entity, _>(&sql, values, db)
         .await?
         .into_iter()
@@ -218,9 +223,10 @@ where
         .collect()
 }
 
-impl<A> Insert<A, OneRow>
+impl<A, Act: ?Sized> Insert<A, OneRow, Act>
 where
     A: ActiveModel,
+    A::Entity: crate::personal::PurposeAllowed<Act>,
 {
     /// Execute the insert and say what it did with the row: inserted it, or,
     /// under `ON CONFLICT DO UPDATE`, updated the row it conflicted with,
@@ -239,13 +245,16 @@ where
         C: ConnectionMut,
     {
         self.refusal()?;
-        Ok(exec_upserts::<A, C>(self.query, db).await?.pop())
+        Ok(exec_upserts::<A, C>(self.query, &self.purpose, db)
+            .await?
+            .pop())
     }
 }
 
-impl<A> Insert<A, ManyRows>
+impl<A, Act: ?Sized> Insert<A, ManyRows, Act>
 where
     A: ActiveModel,
+    A::Entity: crate::personal::PurposeAllowed<Act>,
 {
     /// Execute the insert and say, for every row it wrote, whether it inserted
     /// it or updated the row it conflicted with, in the order the database
@@ -269,6 +278,6 @@ where
         if self.has_no_models() {
             return Ok(Vec::new());
         }
-        exec_upserts::<A, C>(self.query, db).await
+        exec_upserts::<A, C>(self.query, &self.purpose, db).await
     }
 }

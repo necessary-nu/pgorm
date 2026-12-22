@@ -118,10 +118,10 @@ fn tried<T, M, U>(
 /// `insert` as the `TryInsert` the binding's calls made of it: by
 /// `on_conflict_do_nothing`, or by `on_empty_do_nothing` and then the clause
 /// `on_conflict` gave it, the last clause given standing as it does in Rust.
-fn attempt<A: ActiveModel, R>(
-    insert: Insert<A, R>,
+fn attempt<A: ActiveModel, R, Act: ?Sized>(
+    insert: Insert<A, R, Act>,
     conflict: Option<InsertConflict>,
-) -> TryInsert<A, R> {
+) -> TryInsert<A, R, Act> {
     match conflict {
         Some(InsertConflict::PrimaryKey) => insert.on_conflict_do_nothing(),
         Some(InsertConflict::Clause(clause)) => insert.on_empty_do_nothing().on_conflict(*clause),
@@ -130,10 +130,10 @@ fn attempt<A: ActiveModel, R>(
 }
 
 /// `insert`, with `conflict` as its clause if given.
-fn clause<A: ActiveModel, R>(
-    mut insert: Insert<A, R>,
+fn clause<A: ActiveModel, R, Act: ?Sized>(
+    mut insert: Insert<A, R, Act>,
     conflict: Option<Box<OnConflict>>,
-) -> Insert<A, R> {
+) -> Insert<A, R, Act> {
     if let Some(conflict) = conflict {
         insert = insert.on_conflict(*conflict);
     }
@@ -150,16 +150,16 @@ fn clause<A: ActiveModel, R>(
 /// `exec_returning_model` and left out of the batch terminals' answers.
 // [spec:pgorm:req:bindings.entity-inserts]
 // [spec:pgorm:req:bindings.entity-try-inserts]
-pub async fn insert<E, C, M, U>(
-    start_one: impl FnOnce(E::ActiveModel) -> Insert<E::ActiveModel, OneRow>,
-    start_many: impl FnOnce(Vec<E::ActiveModel>) -> Insert<E::ActiveModel, ManyRows>,
+pub async fn insert<E, C, M, U, Act: ?Sized>(
+    start_one: impl FnOnce(E::ActiveModel) -> Insert<E::ActiveModel, OneRow, Act>,
+    start_many: impl FnOnce(Vec<E::ActiveModel>) -> Insert<E::ActiveModel, ManyRows, Act>,
     db: &C,
     insertion: Insertion<E::ActiveModel>,
     model: impl Fn(E::Model) -> M,
     upsert: impl Fn(Upserted<E::Model>) -> U,
 ) -> Result<TryInsertResult<Inserted<M, U>>, Error>
 where
-    E: Entity,
+    E: Entity + pgorm::personal::PurposeAllowed<Act>,
     E::Model: IntoActiveModel<E::ActiveModel>,
     C: ConnectionMut,
 {

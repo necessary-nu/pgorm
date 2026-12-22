@@ -364,10 +364,12 @@ pub fn classify(error: &Error, secrets: &Redactions, dialect: Dialect) -> Failur
         // ActiveModelBehavior hook returns: the bindings make no
         // `Error::Custom` of their own.
         // [spec:pgorm:req:bindings.entity-writes+2]
+        // [spec:pgorm:req:bindings.personal-inventory]
         Error::NothingToSet
         | Error::PrimaryKeyNotSet
         | Error::ImmutableColumn { .. }
         | Error::Scope(_)
+        | Error::Personal(_)
         | Error::AttrNotSet(_)
         | Error::QueryBuilder(_)
         | Error::Query(_)
