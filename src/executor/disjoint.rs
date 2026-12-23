@@ -373,13 +373,14 @@ impl<D: Disjoint> SelectDisjoint<D> {
     /// Convert into the [`Selector`] every terminal runs through, once the
     /// declaration has passed [`check_disjoint`].
     // [spec:pgorm:sem:disjoint.read+2]
-    fn into_selector(self) -> Result<Selector<DisjointRow<D>>, Error> {
+    fn into_selector(mut self) -> Result<Selector<DisjointRow<D>>, Error> {
         check_disjoint::<D>()?;
+        self.shape.carry_key_bounds(&mut self.query);
         Ok(Selector {
             query: self.query,
             selector: DisjointRow(PhantomData),
             refused: self.refused,
-            masked_columns: disjoint_masked_columns(&crate::DisjointShape::of::<D>()),
+            masked_columns: disjoint_masked_columns(&self.shape),
             purpose: crate::personal::gate::PurposeCheck::none(),
         })
     }
@@ -475,6 +476,7 @@ impl<D: Disjoint> SelectDisjoint<D> {
             order_columns,
         )
         .with_casts_by(|column| shape.boundary_cast(column))
+        .with_disjoint_shape(shape)
         .holding(selector.refused))
     }
 }

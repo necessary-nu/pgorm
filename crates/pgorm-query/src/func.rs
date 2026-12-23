@@ -104,6 +104,20 @@ impl FunctionCall {
         }
     }
 
+    /// When this is a plain `ANY(arg)` or `SOME(arg)` call (one unmodified
+    /// argument and no aggregate clauses), return that argument.
+    pub fn any_arg(&self) -> Option<&SimpleExpr> {
+        if matches!(self.func, Function::Any | Function::Some)
+            && self.args.len() == 1
+            && self.mods.first().is_none_or(|m| !m.distinct)
+            && self.aggregate.is_none()
+        {
+            self.args.first()
+        } else {
+            None
+        }
+    }
+
     /// Whether the call is its function and arguments alone: no argument
     /// modifier (`DISTINCT`) and no aggregate clause (`WITHIN GROUP`,
     /// `FILTER`), so a reader holding the two has read the whole call.

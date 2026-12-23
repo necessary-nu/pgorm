@@ -21,6 +21,7 @@ mod on_conflict;
 mod ordered;
 mod returning;
 mod select;
+mod select_bounds;
 mod select_expr;
 mod table_function;
 mod table_sample;

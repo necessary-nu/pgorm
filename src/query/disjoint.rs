@@ -118,6 +118,7 @@ impl<D: Disjoint> SelectDisjoint<D> {
         let mut query = select.query;
         query.clear_selects();
         shape.project(&mut query, &|_| KindRows::Table);
+        shape.carry_key_bounds(&mut query);
         Self {
             query,
             shape,
@@ -611,7 +612,8 @@ impl DisjointShape {
         }
         Ok(
             Cursor::new(query, Name::clone(self.base.qualifier()), Key::from(names))
-                .with_casts_by(|column| self.boundary_cast(column)),
+                .with_casts_by(|column| self.boundary_cast(column))
+                .with_disjoint_shape(self.clone()),
         )
     }
 }
@@ -622,6 +624,17 @@ impl<D: Disjoint> QueryFilter for SelectDisjoint<D> {
 
     fn query(&mut self) -> &mut SelectStatement {
         &mut self.query
+    }
+
+    fn filter<F>(mut self, filter: F) -> Self
+    where
+        F: IntoCondition,
+    {
+        let condition = filter.into_condition();
+        self.shape
+            .carry_condition_key_bounds(&mut self.query, &condition);
+        self.query.cond_where(condition);
+        self
     }
 }
 
