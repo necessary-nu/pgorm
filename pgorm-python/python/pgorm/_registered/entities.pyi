@@ -4,6 +4,7 @@ from .. import _native as native_types
 from ..runtime import Connection, Pool
 from ..transactions import Transaction
 from .queries import QueryView as QueryView
+from .raw import RawQueryView as RawQueryView
 from .versions import InsertManyView, InsertView, UpdateManyView, UpdateView
 from ..scopes import Context
 

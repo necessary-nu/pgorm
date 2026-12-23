@@ -4,15 +4,13 @@
 // whole generated module.
 
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { CodegenError, validate } from "../codegen/config.js";
 import { bracket, docComment, importOf, literal, objectType, union } from "../codegen/layout.js";
-import { manifest, scaffold } from "../codegen/scaffold.js";
+import { manifest, registrationSource } from "../codegen/scaffold.js";
 import { columnType, propertyKey } from "../codegen/types.js";
 
 const fixture = join(dirname(fileURLToPath(import.meta.url)), "codegen-entities");
@@ -237,28 +235,20 @@ test("scoped entities register deduplicated scopes and use scoped::<E>() in scaf
     },
     fixture,
   );
-  const scratch = mkdtempSync(join(tmpdir(), "pgorm-napi-scaffold-"));
-  try {
-    const out = join(scratch, "project");
-    const checkout = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-    scaffold(described, out, { source: checkout });
-    const lib = readFileSync(join(out, "src", "lib.rs"), "utf8");
-    const matches = lib.match(/registry\.scope::<entities::scoped::CompanyId>\(\)\?;/g) ?? [];
-    assert.equal(matches.length, 1);
-    assert.ok(lib.includes("registry.scope::<entities::scoped::OrgId>()?;"));
-    assert.ok(lib.includes("registry.scope::<entities::scoped::UserId>()?;"));
-    assert.ok(
-      lib.indexOf("registry.scope::<entities::scoped::CompanyId>()?;") <
-        lib.indexOf('registry.scoped::<entities::scoped::company::Entity>("app.ScopedCompany")?;'),
-    );
-    assert.ok(lib.includes('registry.entity::<entities::account::Entity>("app.Account")?;'));
-    assert.ok(lib.includes('registry.scoped::<entities::scoped::company::Entity>("app.ScopedCompany")?;'));
-    assert.ok(lib.includes('registry.scoped::<entities::scoped::note::Entity>("app.ScopedNote")?;'));
-    assert.ok(lib.includes('registry.graph("app.AccountOnly", entities::account_only)?;'));
-    assert.ok(lib.includes('registry.graph_for("app.ScopedCompanyNotes", entities::scoped_company_notes)?;'));
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
-  }
+  const lib = registrationSource(described, "pgorm_napi_codegen_entities");
+  const matches = lib.match(/registry\.scope::<entities::scoped::CompanyId>\(\)\?;/g) ?? [];
+  assert.equal(matches.length, 1);
+  assert.ok(lib.includes("registry.scope::<entities::scoped::OrgId>()?;"));
+  assert.ok(lib.includes("registry.scope::<entities::scoped::UserId>()?;"));
+  assert.ok(
+    lib.indexOf("registry.scope::<entities::scoped::CompanyId>()?;") <
+      lib.indexOf('registry.scoped::<entities::scoped::company::Entity>("app.ScopedCompany")?;'),
+  );
+  assert.ok(lib.includes('registry.entity::<entities::account::Entity>("app.Account")?;'));
+  assert.ok(lib.includes('registry.scoped::<entities::scoped::company::Entity>("app.ScopedCompany")?;'));
+  assert.ok(lib.includes('registry.scoped::<entities::scoped::note::Entity>("app.ScopedNote")?;'));
+  assert.ok(lib.includes('registry.graph("app.AccountOnly", entities::account_only)?;'));
+  assert.ok(lib.includes('registry.graph_for("app.ScopedCompanyNotes", entities::scoped_company_notes)?;'));
   const invalid = (change: object) => () => validate({ ...base, ...change }, fixture);
   assert.throws(invalid({ scopes: "scoped::CompanyId" }), refused(/list of Rust scope paths/));
   assert.throws(invalid({ scopes: ["crate::CompanyId"] }), refused(/names no keyword/));

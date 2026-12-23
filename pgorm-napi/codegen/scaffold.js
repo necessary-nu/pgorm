@@ -55,39 +55,13 @@ function required(values, key, path) {
 }
 
 /**
- * The project's Rust crate: its manifest and the registration module.
+ * The generated Rust registration source (`src/lib.rs`) for a validated
+ * description and its entity crate's library name.
  *
  * @param {import("./config.js").Description} description
- * @param {string} source
+ * @param {string} library
  */
-function crate(description, source) {
-  const napi = manifest(join(source, "pgorm-napi", "Cargo.toml"));
-  const entities = manifest(join(description.entity_crate, "Cargo.toml"));
-  const version = required(napi, "package.version", "pgorm-napi's Cargo.toml");
-  const neon = required(napi, "dependencies.neon.version", "pgorm-napi's Cargo.toml");
-  const name = required(entities, "package.name", "the entity crate's Cargo.toml");
-  const library = (entities.get("lib.name") ?? name).replaceAll("-", "_");
-  const toml = [
-    "[package]",
-    `name = ${JSON.stringify(`${description.module}-napi`)}`,
-    `version = ${JSON.stringify(version)}`,
-    'edition = "2024"',
-    "publish = false",
-    'license = "MIT OR Apache-2.0"',
-    "",
-    "[workspace]",
-    "",
-    "[lib]",
-    `name = ${JSON.stringify(`${description.module}_napi`)}`,
-    'crate-type = ["cdylib"]',
-    "",
-    "[dependencies]",
-    `pgorm-napi = { path = ${JSON.stringify(join(source, "pgorm-napi"))}, default-features = false }`,
-    `pgorm = { path = ${JSON.stringify(source)} }`,
-    `neon = { version = ${JSON.stringify(neon)}, default-features = false, features = ["napi-6"] }`,
-    `${name} = { path = ${JSON.stringify(description.entity_crate)} }`,
-    "",
-  ].join("\n");
+export function registrationSource(description, library) {
   const at = (/** @type {string} */ path) => `entities::${path}`;
   /** @type {string[]} */
   const scopePaths = [];
@@ -139,7 +113,44 @@ function crate(description, source) {
     "}",
     "",
   ];
-  return { toml, lib: lines.join("\n"), version };
+  return lines.join("\n");
+}
+
+/**
+ * The project's Rust crate: its manifest and the registration module.
+ *
+ * @param {import("./config.js").Description} description
+ * @param {string} source
+ */
+function crate(description, source) {
+  const napi = manifest(join(source, "pgorm-napi", "Cargo.toml"));
+  const entities = manifest(join(description.entity_crate, "Cargo.toml"));
+  const version = required(napi, "package.version", "pgorm-napi's Cargo.toml");
+  const neon = required(napi, "dependencies.neon.version", "pgorm-napi's Cargo.toml");
+  const name = required(entities, "package.name", "the entity crate's Cargo.toml");
+  const library = (entities.get("lib.name") ?? name).replaceAll("-", "_");
+  const toml = [
+    "[package]",
+    `name = ${JSON.stringify(`${description.module}-napi`)}`,
+    `version = ${JSON.stringify(version)}`,
+    'edition = "2024"',
+    "publish = false",
+    'license = "MIT OR Apache-2.0"',
+    "",
+    "[workspace]",
+    "",
+    "[lib]",
+    `name = ${JSON.stringify(`${description.module}_napi`)}`,
+    'crate-type = ["cdylib"]',
+    "",
+    "[dependencies]",
+    `pgorm-napi = { path = ${JSON.stringify(join(source, "pgorm-napi"))}, default-features = false }`,
+    `pgorm = { path = ${JSON.stringify(source)} }`,
+    `neon = { version = ${JSON.stringify(neon)}, default-features = false, features = ["napi-6"] }`,
+    `${name} = { path = ${JSON.stringify(description.entity_crate)} }`,
+    "",
+  ].join("\n");
+  return { toml, lib: registrationSource(description, library), version };
 }
 
 /**

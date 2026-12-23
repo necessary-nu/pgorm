@@ -5,6 +5,7 @@ from typing import Any, Generic, TypeVar
 
 from .. import _native as native_types
 from .queries import QueryView as QueryView
+from .raw import RawQueryView as RawQueryView
 from .versions import (
     InsertManyView,
     InsertView,
