@@ -23601,12 +23601,20 @@ children (
             {
                 id sql-templates.python
                 title "Python's pgorm.sql and pgorm.prql take a 3.14 t-string, each {..} a bound parameter, the text checked once per distinct template"
+                sealed true
                 log (
                     {
                         at 2026-12-23T15:25:33.423164Z
                         author "brendan@necessary.nu"
                         kind @status
                         text "Todo → Doing (nplan worktree)"
+                    }
+
+                    {
+                        at 2026-12-23T15:45:27.725347Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
                     }
                 )
             }
