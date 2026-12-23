@@ -10,13 +10,20 @@
 //! column. A column of JSON crosses as the text of one array, which a single
 //! `JSON.parse` reads.
 
-use jiff::Timestamp;
-use neon::{prelude::*, types::JsBigInt};
-use pgorm::pgorm_query::{ArrayType, base_type};
+use fallible_iterator::FallibleIterator;
+use jiff::{
+    Timestamp,
+    civil::{Date, DateTime, Time},
+};
+use neon::{
+    prelude::*,
+    types::{JsBigInt, JsBigInt64Array, JsInt32Array, JsUint8Array},
+};
+use pgorm::pgorm_query::{ArrayType, Interval, base_type};
 use pgorm_bindings::{ExactDecimalText, ExactJsonText};
 use pgorm_driver::{
     Row,
-    types::{FromSql, Type},
+    types::{FromSql, Kind, Type},
 };
 use uuid::Uuid;
 
@@ -61,14 +68,47 @@ enum Column {
         text: String,
         ends: Vec<Option<usize>>,
     },
+    /// Raw bytes end to end, and each value's byte length (`-1` for NULL).
+    Bytes {
+        data: Vec<u8>,
+        lengths: Vec<i32>,
+    },
+    /// Packed `DATE` values: `(year << 9) | (month << 5) | day`, `0` for NULL
+    /// because valid months are `1..=12`.
+    Dates(Vec<i32>),
+    /// Packed `TIME` pairs `[hms, usec]`, `hms = -1` for NULL.
+    Times(Vec<i32>),
+    /// Packed `TIMESTAMP` triples `[packed_date, hms, usec]`, `packed_date = 0`
+    /// for NULL.
+    DateTimes(Vec<i32>),
     /// Each instant's nanoseconds since the epoch.
     Instants(Vec<Option<i128>>),
+    /// `INTERVAL` columns: `[present, months, days]` triples plus `microseconds`.
+    Intervals {
+        parts: Vec<i32>,
+        microseconds: Vec<i64>,
+    },
     /// The documents as the text of one JSON array per segment, NULL as
     /// `null`, and whether any holds an integer past 2^53 - 1.
     Json {
         segments: Vec<String>,
         wide: bool,
     },
+    /// A 1D PostgreSQL array column: per-row lengths (`-1` for SQL NULL) over
+    /// all non-NULL arrays' elements flattened into one inner column.
+    Array {
+        lengths: Vec<i32>,
+        elements: Box<Column>,
+    },
+}
+
+fn pack_date(date: Date) -> i32 {
+    (i32::from(date.year()) << 9) | (i32::from(date.month()) << 5) | i32::from(date.day())
+}
+
+fn pack_time(hour: i8, minute: i8, second: i8, subsec_nanosecond: i32) -> (i32, i32) {
+    let hms = (i32::from(hour) << 12) | (i32::from(minute) << 6) | i32::from(second);
+    (hms, subsec_nanosecond / 1_000)
 }
 
 /// What JavaScript makes of a text column's values.
@@ -105,14 +145,44 @@ impl Column {
                 | ArrayType::Double),
             ) => Self::Numbers(kind.clone(), Vec::with_capacity(rows)),
             Tag::Scalar(ArrayType::BigInt) => Self::BigInts(Vec::with_capacity(rows)),
+            Tag::Scalar(ArrayType::Bytes) => Self::Bytes {
+                data: Vec::new(),
+                lengths: Vec::with_capacity(rows),
+            },
+            Tag::Scalar(ArrayType::Date) => Self::Dates(Vec::with_capacity(rows)),
+            Tag::Scalar(ArrayType::Time) => Self::Times(Vec::with_capacity(rows.saturating_mul(2))),
+            Tag::Scalar(ArrayType::DateTime) => {
+                Self::DateTimes(Vec::with_capacity(rows.saturating_mul(3)))
+            }
             Tag::Scalar(ArrayType::DateTimeWithTimeZone) => {
                 Self::Instants(Vec::with_capacity(rows))
             }
+            Tag::Scalar(ArrayType::Interval) => Self::Intervals {
+                parts: Vec::with_capacity(rows.saturating_mul(3)),
+                microseconds: Vec::with_capacity(rows),
+            },
             Tag::Scalar(ArrayType::Json) => Self::Json {
                 segments: vec![String::from("[")],
                 wide: false,
             },
+            Tag::Array(element) => Self::Array {
+                lengths: Vec::with_capacity(rows),
+                elements: Box::new(Self::of(element, false, 0)),
+            },
             _ => Self::Values(Vec::with_capacity(rows)),
+        }
+    }
+
+    /// Close open JSON array segments after all rows have been read.
+    fn close(&mut self) {
+        match self {
+            Self::Json { segments, .. } => {
+                if let Some(last) = segments.last_mut() {
+                    last.push(']');
+                }
+            }
+            Self::Array { elements, .. } => elements.close(),
+            _ => {}
         }
     }
 
@@ -132,12 +202,62 @@ impl Column {
             Self::BigInts(values) => {
                 values.push(raw.map(|raw| i64::from_sql(base, raw)).transpose()?)
             }
+            Self::Bytes { data, lengths } => match raw {
+                Some(raw) => {
+                    let bytes = <&[u8]>::from_sql(base, raw)?;
+                    let len =
+                        i32::try_from(bytes.len()).map_err(|_| "bytea value exceeds 2 GiB")?;
+                    data.extend_from_slice(bytes);
+                    lengths.push(len);
+                }
+                None => lengths.push(-1),
+            },
+            Self::Dates(values) => match raw {
+                Some(raw) => values.push(pack_date(Date::from_sql(base, raw)?)),
+                None => values.push(0),
+            },
+            Self::Times(values) => match raw {
+                Some(raw) => {
+                    let time = Time::from_sql(base, raw)?;
+                    let (hms, usec) = pack_time(
+                        time.hour(),
+                        time.minute(),
+                        time.second(),
+                        time.subsec_nanosecond(),
+                    );
+                    values.extend_from_slice(&[hms, usec]);
+                }
+                None => values.extend_from_slice(&[-1, 0]),
+            },
+            Self::DateTimes(values) => match raw {
+                Some(raw) => {
+                    let dt = DateTime::from_sql(base, raw)?;
+                    let (hms, usec) =
+                        pack_time(dt.hour(), dt.minute(), dt.second(), dt.subsec_nanosecond());
+                    values.extend_from_slice(&[pack_date(dt.date()), hms, usec]);
+                }
+                None => values.extend_from_slice(&[0, 0, 0]),
+            },
             Self::Instants(values) => values.push(
                 raw.map(|raw| {
                     Timestamp::from_sql(base, raw).map(|instant| instant.as_nanosecond())
                 })
                 .transpose()?,
             ),
+            Self::Intervals {
+                parts,
+                microseconds,
+            } => match raw {
+                Some(raw) => {
+                    let interval = Interval::from_sql(base, raw)?;
+                    parts.extend_from_slice(&[1, interval.months, interval.days]);
+                    microseconds.push(interval.microseconds);
+                }
+                None => {
+                    parts.extend_from_slice(&[0, 0, 0]);
+                    microseconds.push(0);
+                }
+            },
             Self::Texts { built, text, ends } => {
                 let Some(raw) = raw else {
                     ends.push(None);
@@ -182,6 +302,26 @@ impl Column {
                     None => segment.push_str("null"),
                 }
             }
+            Self::Array { lengths, elements } => {
+                let Kind::Array(member) = base.kind() else {
+                    return Err("expected an array".into());
+                };
+                let member = base_type(member);
+                let Some(raw) = raw else {
+                    lengths.push(-1);
+                    return Ok(());
+                };
+                let array = pgorm_bindings::one_dimensional(raw)?;
+                let mut count: i32 = 0;
+                let mut items = array.values();
+                while let Some(item) = items.next()? {
+                    elements.read(member, item)?;
+                    count = count
+                        .checked_add(1)
+                        .ok_or("array has more elements than fit in i32")?;
+                }
+                lengths.push(count);
+            }
         }
         Ok(())
     }
@@ -225,11 +365,7 @@ pub(crate) fn decode(rows: &[Row], tagged: bool) -> Result<Decoded, Failure> {
         }
     }
     for column in &mut columns {
-        if let Column::Json { segments, .. } = column
-            && let Some(last) = segments.last_mut()
-        {
-            last.push(']');
-        }
+        column.close();
     }
     Ok(Decoded {
         names,
@@ -393,12 +529,40 @@ fn column<'cx>(
             })?,
             "",
         ),
+        Column::Bytes { data, lengths } => {
+            let pair = JsArray::new(cx, 2);
+            let bytes = JsUint8Array::from_slice(cx, &data)?;
+            let lengths = JsInt32Array::from_slice(cx, &lengths)?;
+            pair.set(cx, 0, bytes)?;
+            pair.set(cx, 1, lengths)?;
+            return Ok((pair.upcast(), "bytes"));
+        }
+        Column::Dates(packed) => {
+            return Ok((JsInt32Array::from_slice(cx, &packed)?.upcast(), "date"));
+        }
+        Column::Times(packed) => {
+            return Ok((JsInt32Array::from_slice(cx, &packed)?.upcast(), "time"));
+        }
+        Column::DateTimes(packed) => {
+            return Ok((JsInt32Array::from_slice(cx, &packed)?.upcast(), "datetime"));
+        }
         Column::Instants(values) => (
             each(cx, gather, values, |cx, nanoseconds| {
                 JsBigInt::from_i128(cx, nanoseconds).upcast()
             })?,
             "instant",
         ),
+        Column::Intervals {
+            parts,
+            microseconds,
+        } => {
+            let pair = JsArray::new(cx, 2);
+            let parts = JsInt32Array::from_slice(cx, &parts)?;
+            let micros = JsBigInt64Array::from_slice(cx, &microseconds)?;
+            pair.set(cx, 0, parts)?;
+            pair.set(cx, 1, micros)?;
+            return Ok((pair.upcast(), "interval"));
+        }
         Column::Texts { built, text, ends } => {
             let mut array = Gathered::new(cx, gather, ends.len());
             let null = cx.null().upcast();
@@ -428,6 +592,16 @@ fn column<'cx>(
                 array.set(cx, index(at), segment)?;
             }
             return Ok((array.upcast(), if wide { "json-wide" } else { "json" }));
+        }
+        Column::Array { lengths, elements } => {
+            let (inner, inner_built) = self::column(cx, codec, gather, *elements, false)?;
+            let triple = JsArray::new(cx, 3);
+            let lengths = JsInt32Array::from_slice(cx, &lengths)?;
+            let inner_built = cx.string(inner_built);
+            triple.set(cx, 0, lengths)?;
+            triple.set(cx, 1, inner)?;
+            triple.set(cx, 2, inner_built)?;
+            return Ok((triple.upcast(), "array"));
         }
     };
     Ok((array.finish(cx)?, built))
@@ -520,6 +694,133 @@ mod tests {
         let mut tagged = Column::of(&Tag::Scalar(ArrayType::Uuid), true, 1);
         read(&mut tagged, &Type::UUID, &[Some(uuid.as_bytes())])?;
         assert!(matches!(tagged, Column::Values(values) if values.len() == 1));
+        Ok(())
+    }
+
+    #[test]
+    fn temporal_and_interval_columns_pack_without_values_fallback() -> Result<(), CodecError> {
+        use bytes::BytesMut;
+        use pgorm_protocol::types as wire;
+
+        let mut date_col = Column::of(&Tag::Scalar(ArrayType::Date), false, 3);
+        let mut d1 = BytesMut::new();
+        wire::date_to_sql(0, &mut d1); // 2000-01-01
+        let mut d2 = BytesMut::new();
+        // 0101-01-01 BC -> year -100, month 1, day 1
+        let bc_days = (Date::constant(-100, 1, 1) - Date::constant(2000, 1, 1)).get_days();
+        wire::date_to_sql(bc_days, &mut d2);
+        read(&mut date_col, &Type::DATE, &[Some(&d1), None, Some(&d2)])?;
+        let Column::Dates(dates) = date_col else {
+            return Err("not a Dates column".into());
+        };
+        assert_eq!(dates.len(), 3);
+        assert_eq!(dates[0] >> 9, 2000);
+        assert_eq!((dates[0] >> 5) & 15, 1);
+        assert_eq!(dates[0] & 31, 1);
+        assert_eq!(dates[1], 0);
+        assert_eq!(dates[2] >> 9, -100);
+        assert_eq!((dates[2] >> 5) & 15, 1);
+        assert_eq!(dates[2] & 31, 1);
+
+        let mut time_col = Column::of(&Tag::Scalar(ArrayType::Time), false, 3);
+        let mut t1 = BytesMut::new();
+        wire::time_to_sql(0, &mut t1); // 00:00:00.000000
+        let mut t2 = BytesMut::new();
+        wire::time_to_sql(86_399_999_999, &mut t2); // 23:59:59.999999
+        read(&mut time_col, &Type::TIME, &[Some(&t1), None, Some(&t2)])?;
+        let Column::Times(times) = time_col else {
+            return Err("not a Times column".into());
+        };
+        assert_eq!(times[0], 0);
+        assert_eq!(times[1], 0);
+        assert_eq!(times[2], -1);
+        assert_eq!(times[4] >> 12, 23);
+        assert_eq!((times[4] >> 6) & 63, 59);
+        assert_eq!(times[4] & 63, 59);
+        assert_eq!(times[5], 999_999);
+
+        let mut ts_col = Column::of(&Tag::Scalar(ArrayType::DateTime), false, 2);
+        let mut ts1 = BytesMut::new();
+        wire::timestamp_to_sql(1_000_001, &mut ts1); // 2000-01-01 00:00:01.000001
+        read(&mut ts_col, &Type::TIMESTAMP, &[Some(&ts1), None])?;
+        let Column::DateTimes(dts) = ts_col else {
+            return Err("not a DateTimes column".into());
+        };
+        assert_eq!(dts[0] >> 9, 2000);
+        assert_eq!(dts[1] & 63, 1);
+        assert_eq!(dts[2], 1);
+        assert_eq!(dts[3], 0);
+
+        let mut iv_col = Column::of(&Tag::Scalar(ArrayType::Interval), false, 2);
+        let mut iv1 = BytesMut::new();
+        iv1.extend_from_slice(&(-5_i64).to_be_bytes());
+        iv1.extend_from_slice(&(-2_i32).to_be_bytes());
+        iv1.extend_from_slice(&1_i32.to_be_bytes());
+        read(&mut iv_col, &Type::INTERVAL, &[Some(&iv1), None])?;
+        let Column::Intervals {
+            parts,
+            microseconds,
+        } = iv_col
+        else {
+            return Err("not an Intervals column".into());
+        };
+        assert_eq!(parts, [1, 1, -2, 0, 0, 0]);
+        assert_eq!(microseconds, [-5, 0]);
+        Ok(())
+    }
+
+    #[test]
+    fn array_column_flattens_elements_and_closes_json() -> Result<(), CodecError> {
+        use bytes::BytesMut;
+        use pgorm_protocol::{
+            IsNull,
+            types::{ArrayDimension, array_to_sql},
+        };
+
+        let encode_jsonb_array = |items: &[Option<&[u8]>]| -> Result<BytesMut, CodecError> {
+            let mut buf = BytesMut::new();
+            let dims = if items.is_empty() {
+                vec![]
+            } else {
+                vec![ArrayDimension {
+                    len: i32::try_from(items.len()).unwrap_or(0),
+                    lower_bound: 1,
+                }]
+            };
+            array_to_sql(
+                dims,
+                Type::JSONB.oid(),
+                items.iter().copied(),
+                |item, out| match item {
+                    Some(raw) => {
+                        out.extend_from_slice(raw);
+                        Ok(IsNull::No)
+                    }
+                    None => Ok(IsNull::Yes),
+                },
+                &mut buf,
+            )?;
+            Ok(buf)
+        };
+
+        let a1 = encode_jsonb_array(&[Some(b"\x01{\"a\":1}"), None])?;
+        let a2 = encode_jsonb_array(&[])?;
+        let mut col = Column::of(
+            &Tag::Array(Box::new(Tag::Scalar(ArrayType::Json))),
+            false,
+            3,
+        );
+        read(&mut col, &Type::JSONB_ARRAY, &[Some(&a1), None, Some(&a2)])?;
+        col.close();
+        let Column::Array { lengths, elements } = col else {
+            return Err("not an Array column".into());
+        };
+        assert_eq!(lengths, [2, -1, 0]);
+        let Column::Json { segments, wide } = *elements else {
+            return Err("inner column is not Json".into());
+        };
+        assert_eq!(segments, ["[{\"a\":1},null]"]);
+        assert!(!wide);
         Ok(())
     }
 }

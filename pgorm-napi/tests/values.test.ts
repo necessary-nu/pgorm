@@ -660,6 +660,147 @@ test("timetz is refused with a DecodeError naming why", async () => {
   await undecodable("SELECT '12:00+05'::timetz AS v", /no Temporal type/);
 });
 
+test("multi-row temporal, interval, bytea and array columns decode column-at-a-time with NULLs and edge cases", async () => {
+  const temporalRows = await db().query(`
+    SELECT * FROM (VALUES
+      (1, '0101-01-01 BC'::date, '00:00:00'::time, '0101-01-01 00:00:00.000001 BC'::timestamp, '1970-01-01T00:00:00Z'::timestamptz, '0'::interval, '\\x'::bytea),
+      (2, NULL::date, NULL::time, NULL::timestamp, NULL::timestamptz, NULL::interval, NULL::bytea),
+      (3, '9999-12-31'::date, '23:59:59.999999'::time, '9999-12-31 23:59:59.999999'::timestamp, '2026-10-09T12:34:56.654321Z'::timestamptz, '1 mon -2 days -03:04:05.000006'::interval, '\\x00ff7f'::bytea),
+      (4, '0001-01-01'::date, '12:34:56.000001'::time, '2026-10-09 00:00:00'::timestamp, '1969-12-31T23:59:59.999999Z'::timestamptz, '-2 years 5 days 00:00:00.5'::interval, '\\xdeadbeef'::bytea)
+    ) AS t(id, d, tm, ts, tz, iv, b)
+    ORDER BY id
+  `);
+  same(temporalRows, [
+    {
+      id: 1,
+      d: Temporal.PlainDate.from("-000100-01-01"),
+      tm: Temporal.PlainTime.from("00:00:00"),
+      ts: Temporal.PlainDateTime.from("-000100-01-01T00:00:00.000001"),
+      tz: Temporal.Instant.from("1970-01-01T00:00:00Z"),
+      iv: new Interval({ months: 0, days: 0, microseconds: 0n }),
+      b: new Uint8Array([]),
+    },
+    { id: 2, d: null, tm: null, ts: null, tz: null, iv: null, b: null },
+    {
+      id: 3,
+      d: Temporal.PlainDate.from("9999-12-31"),
+      tm: Temporal.PlainTime.from("23:59:59.999999"),
+      ts: Temporal.PlainDateTime.from("9999-12-31T23:59:59.999999"),
+      tz: Temporal.Instant.from("2026-10-09T12:34:56.654321Z"),
+      iv: new Interval({ months: 1, days: -2, microseconds: -11_045_000_006n }),
+      b: new Uint8Array([0, 255, 127]),
+    },
+    {
+      id: 4,
+      d: Temporal.PlainDate.from("0001-01-01"),
+      tm: Temporal.PlainTime.from("12:34:56.000001"),
+      ts: Temporal.PlainDateTime.from("2026-10-09T00:00:00"),
+      tz: Temporal.Instant.from("1969-12-31T23:59:59.999999Z"),
+      iv: new Interval({ months: -24, days: 5, microseconds: 500_000n }),
+      b: new Uint8Array([0xde, 0xad, 0xbe, 0xef]),
+    },
+  ]);
+  // Independent bytea buffers: mutating one row must not affect another.
+  (temporalRows[2]!.b as Uint8Array)[0] = 42;
+  assert.deepEqual(temporalRows[3]!.b, new Uint8Array([0xde, 0xad, 0xbe, 0xef]));
+
+  const arrayRows = await db().query(`
+    SELECT * FROM (VALUES
+      (
+        1,
+        ARRAY[1::int2, NULL, (-32768)::int2],
+        ARRAY[10, NULL, 30],
+        ARRAY[9007199254740993::int8, NULL, -1::int8],
+        ARRAY[1.5::float4, NULL],
+        ARRAY[2.25::float8, NULL, -0.0::float8],
+        ARRAY[true, NULL, false],
+        ARRAY['alpha', NULL, ''],
+        ARRAY['a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'::uuid, NULL],
+        ARRAY[1.50::numeric, NULL, -0.001::numeric],
+        ARRAY['2026-10-09'::date, NULL, '0101-01-01 BC'::date],
+        ARRAY['00:00:00'::time, NULL, '23:59:59.999999'::time],
+        ARRAY['2026-10-09 12:34:56.123456'::timestamp, NULL],
+        ARRAY['2026-10-09T12:34:56.000001Z'::timestamptz, NULL],
+        ARRAY['1 mon -2 days 00:00:00.000005'::interval, NULL],
+        ARRAY['\\x00ff'::bytea, NULL, '\\x'::bytea],
+        ARRAY['{"k":1}'::json, NULL],
+        ARRAY['{"big":18446744073709551615}'::jsonb, NULL, 'null'::jsonb],
+        ARRAY['calm'::app.mood, NULL],
+        ARRAY['a@b'::app.email, NULL]
+      ),
+      (
+        2,
+        '{}'::int2[], '{}'::int4[], '{}'::int8[], '{}'::float4[], '{}'::float8[],
+        '{}'::bool[], '{}'::text[], '{}'::uuid[], '{}'::numeric[], '{}'::date[],
+        '{}'::time[], '{}'::timestamp[], '{}'::timestamptz[], '{}'::interval[],
+        '{}'::bytea[], '{}'::json[], '{}'::jsonb[], '{}'::app.mood[], '{}'::app.email[]
+      ),
+      (
+        3,
+        NULL::int2[], NULL::int4[], NULL::int8[], NULL::float4[], NULL::float8[],
+        NULL::bool[], NULL::text[], NULL::uuid[], NULL::numeric[], NULL::date[],
+        NULL::time[], NULL::timestamp[], NULL::timestamptz[], NULL::interval[],
+        NULL::bytea[], NULL::json[], NULL::jsonb[], NULL::app.mood[], NULL::app.email[]
+      )
+    ) AS t(id, a2, a4, a8, af4, af8, ab, at, au, an, ad, atm, ats, atz, aiv, aby, aj, ajb, am, ae)
+    ORDER BY id
+  `);
+  same(arrayRows[0], {
+    id: 1,
+    a2: [1, null, -32768],
+    a4: [10, null, 30],
+    a8: [9007199254740993n, null, -1n],
+    af4: [1.5, null],
+    af8: [2.25, null, -0],
+    ab: [true, null, false],
+    at: ["alpha", null, ""],
+    au: [new Uuid("a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"), null],
+    an: [new Decimal("1.50"), null, new Decimal("-0.001")],
+    ad: [Temporal.PlainDate.from("2026-10-09"), null, Temporal.PlainDate.from("-000100-01-01")],
+    atm: [Temporal.PlainTime.from("00:00:00"), null, Temporal.PlainTime.from("23:59:59.999999")],
+    ats: [Temporal.PlainDateTime.from("2026-10-09T12:34:56.123456"), null],
+    atz: [Temporal.Instant.from("2026-10-09T12:34:56.000001Z"), null],
+    aiv: [new Interval({ months: 1, days: -2, microseconds: 5n }), null],
+    aby: [new Uint8Array([0, 255]), null, new Uint8Array([])],
+    aj: [{ k: 1 }, null],
+    ajb: [{ big: 18446744073709551615n }, null, null],
+    am: ["calm", null],
+    ae: ["a@b", null],
+  });
+  for (const [key, val] of Object.entries(arrayRows[1]!)) {
+    if (key === "id") assert.equal(val, 2);
+    else assert.deepEqual(val, [], `${key} empty array`);
+  }
+  for (const [key, val] of Object.entries(arrayRows[2]!)) {
+    if (key === "id") assert.equal(val, 3);
+    else assert.equal(val, null, `${key} null array`);
+  }
+
+  const batch = await db().query(`
+    SELECT
+      g AS id,
+      CASE WHEN g % 5 = 0 THEN NULL ELSE DATE '2026-01-01' + g END AS d,
+      CASE WHEN g % 7 = 0 THEN NULL ELSE TIME '00:00:00' + (g * INTERVAL '1 second 1 microsecond') END AS tm,
+      CASE WHEN g % 6 = 0 THEN NULL ELSE TIMESTAMP '2026-01-01 00:00:00' + (g * INTERVAL '1 hour 1 microsecond') END AS ts,
+      CASE WHEN g % 4 = 0 THEN NULL ELSE (g - 100) * INTERVAL '1 month -1 day 1 microsecond' END AS iv,
+      CASE WHEN g % 3 = 0 THEN NULL WHEN g % 3 = 1 THEN '{}'::int4[] ELSE ARRAY[g, NULL, -g] END AS nums
+    FROM generate_series(1, 200) AS g
+    ORDER BY g
+  `);
+  assert.equal(batch.length, 200);
+  assert.equal(batch[0]!.d instanceof Temporal.PlainDate, true);
+  assert.equal(batch[4]!.d, null);
+  assert.equal(batch[0]!.tm instanceof Temporal.PlainTime, true);
+  assert.equal(batch[6]!.tm, null);
+  assert.equal(batch[0]!.ts instanceof Temporal.PlainDateTime, true);
+  assert.equal(batch[5]!.ts, null);
+  assert.equal(batch[0]!.iv instanceof Interval, true);
+  assert.equal(batch[3]!.iv, null);
+  assert.deepEqual(batch[0]!.nums, []);
+  assert.deepEqual(batch[1]!.nums, [2, null, -2]);
+  assert.equal(batch[2]!.nums, null);
+});
+
 // [spec:pgorm:req:bindings.rows/test]
 // [spec:pgorm:req:napi.records/test]
 test("rows are objects keyed by column name, in column order", async () => {
