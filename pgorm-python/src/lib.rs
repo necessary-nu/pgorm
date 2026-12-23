@@ -28,6 +28,7 @@ mod panics;
 pub mod personal;
 pub mod pipeline;
 mod raw;
+mod raw_templates;
 pub mod results;
 mod runtime;
 pub mod schema;
