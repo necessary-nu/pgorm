@@ -20,6 +20,7 @@ import { rowDecoder } from "./model-decode.js";
 import { described, fieldOf, shapeOf } from "./model-shape.js";
 import { Model } from "./models.js";
 import { native } from "./operations.js";
+import { heldConvertedOf, heldOf } from "./scopes.js";
 import { TypeName } from "./values.js";
 
 /**
@@ -29,13 +30,6 @@ import { TypeName } from "./values.js";
 export function modelOf(model, what) {
   if (!(model instanceof Model)) throw new TypeError(`${what} is a Model`);
   const shape = shapeOf(model);
-  // [spec:pgorm:req:napi.scopes]    a declaration whose reads take no context is over unscoped models
-  if (shape.scopes.length > 0) {
-    throw new ConstructionError(
-      `${what}, ${shape.name}, is scoped by ${shape.scopes.map(([, , name]) => name).join(", ")}, and a declared ` +
-        "disjoint model or one-of reference reads it under no context: declare it over unscoped models",
-    );
-  }
   if (shape.alias !== null) {
     throw new ConstructionError(`${what} reads its table by its name: a disjoint read names each table bare`);
   }
@@ -123,6 +117,23 @@ export class Disjoint extends Disjoined {
       }
       return decode;
     };
+    /** @type {Map<string, (value: unknown) => unknown>} */
+    const scopeConverters = new Map();
+    for (const shape of [base, ...kinds.values()]) {
+      if (shape === null) continue;
+      for (const [field, , scopeName] of shape.scopes) {
+        if (!scopeConverters.has(scopeName)) {
+          const col = fieldOf(shape, field);
+          scopeConverters.set(scopeName, (value) => {
+            const converted = columnValue(col.column, col.field, value);
+            if (converted instanceof Expr) {
+              throw new ConstructionError("a context's scope value is no expression");
+            }
+            return converted;
+          });
+        }
+      }
+    }
     super(handle, {
       key: (key) => modelKey(base, key),
       rows: ([names, found, columnKinds, judged]) =>
@@ -138,6 +149,7 @@ export class Disjoint extends Disjoined {
           const field = fieldOf(base, /** @type {string} */ (fields[index]));
           return columnValue(field.column, field.field, value);
         }),
+      context: (cx) => heldConvertedOf(cx, scopeConverters),
     });
     this.#base = base;
     this.#kinds = kinds;
@@ -179,7 +191,24 @@ export class Disjoint extends Disjoined {
    */
   insert(base, kind, values) {
     const row = this.#row(kind, values);
-    return new DisjointWrite(this, native.disjointInsert(handleOf(this), pairs(this.#base, base), kind, row), MADE);
+    return new DisjointWrite(this, native.disjointInsert(handleOf(this), pairs(this.#base, base), kind, row, null), MADE);
+  }
+
+  /**
+   * Insert a value of the kind `kind` held to `cx`'s scopes.
+   *
+   * @param {unknown} cx
+   * @param {unknown} base
+   * @param {unknown} kind
+   * @param {unknown} [values]
+   */
+  insertFor(cx, base, kind, values) {
+    const row = this.#row(kind, values);
+    return new DisjointWrite(
+      this,
+      native.disjointInsert(handleOf(this), pairs(this.#base, base), kind, row, viewOf(this).context(cx)),
+      MADE,
+    );
   }
 
   /**
@@ -193,7 +222,24 @@ export class Disjoint extends Disjoined {
    */
   update(base, kind, values) {
     const row = this.#row(kind, values);
-    return new DisjointWrite(this, native.disjointUpdate(handleOf(this), pairs(this.#base, base), kind, row), MADE);
+    return new DisjointWrite(this, native.disjointUpdate(handleOf(this), pairs(this.#base, base), kind, row, null), MADE);
+  }
+
+  /**
+   * Update a value of the kind `kind` held to `cx`'s scopes.
+   *
+   * @param {unknown} cx
+   * @param {unknown} base
+   * @param {unknown} kind
+   * @param {unknown} [values]
+   */
+  updateFor(cx, base, kind, values) {
+    const row = this.#row(kind, values);
+    return new DisjointWrite(
+      this,
+      native.disjointUpdate(handleOf(this), pairs(this.#base, base), kind, row, viewOf(this).context(cx)),
+      MADE,
+    );
   }
 
   /**
@@ -206,7 +252,24 @@ export class Disjoint extends Disjoined {
    */
   changeKind(key, kind, values) {
     const row = this.#row(kind, values);
-    return new DisjointWrite(this, native.disjointChangeKind(handleOf(this), modelKey(this.#base, key), kind, row), MADE);
+    return new DisjointWrite(this, native.disjointChangeKind(handleOf(this), modelKey(this.#base, key), kind, row, null), MADE);
+  }
+
+  /**
+   * Change the kind of the row of `key` to `kind`, held to `cx`'s scopes.
+   *
+   * @param {unknown} cx
+   * @param {unknown} key
+   * @param {unknown} kind
+   * @param {unknown} [values]
+   */
+  changeKindFor(cx, key, kind, values) {
+    const row = this.#row(kind, values);
+    return new DisjointWrite(
+      this,
+      native.disjointChangeKind(handleOf(this), modelKey(this.#base, key), kind, row, viewOf(this).context(cx)),
+      MADE,
+    );
   }
 }
 
@@ -269,7 +332,8 @@ export function disjoint(name, base, kinds, options = {}) {
     }
     kinded = [field.sql, kind, new TypeName(enumName, { schema: schemaName ?? undefined })];
   }
-  const handle = native.disjointModel(name, [baseShape.name, described(baseShape)], kinded, listed);
+  const scopes = [baseShape.scopes, [...held.values()].map((shape) => shape === null ? null : shape.scopes)];
+  const handle = native.disjointModel(name, [baseShape.name, described(baseShape)], kinded, listed, scopes);
   return new Disjoint(handle, baseShape, held, MADE);
 }
 
@@ -313,6 +377,7 @@ export class DisjointEntity extends Disjoined {
         }),
       columns: (fields) => fields,
       boundary: (_fields, values) => values,
+      context: (cx) => heldOf(cx),
     });
     Object.freeze(this);
   }
@@ -327,7 +392,24 @@ export class DisjointEntity extends Disjoined {
    */
   insert(base, kind, active) {
     if (typeof kind !== "string") throw new TypeError("a kind is its value, a string");
-    return new DisjointWrite(this, native.disjointInsert(handleOf(this), activeHandleOf(base), kind, optionalActive(active)), MADE);
+    return new DisjointWrite(this, native.disjointInsert(handleOf(this), activeHandleOf(base), kind, optionalActive(active), null), MADE);
+  }
+
+  /**
+   * Insert a value of the kind `kind` held to `cx`'s scopes.
+   *
+   * @param {unknown} cx
+   * @param {unknown} base
+   * @param {unknown} kind
+   * @param {unknown} [active]
+   */
+  insertFor(cx, base, kind, active) {
+    if (typeof kind !== "string") throw new TypeError("a kind is its value, a string");
+    return new DisjointWrite(
+      this,
+      native.disjointInsert(handleOf(this), activeHandleOf(base), kind, optionalActive(active), viewOf(this).context(cx)),
+      MADE,
+    );
   }
 
   /**
@@ -339,7 +421,24 @@ export class DisjointEntity extends Disjoined {
    */
   update(base, kind, active) {
     if (typeof kind !== "string") throw new TypeError("a kind is its value, a string");
-    return new DisjointWrite(this, native.disjointUpdate(handleOf(this), activeHandleOf(base), kind, optionalActive(active)), MADE);
+    return new DisjointWrite(this, native.disjointUpdate(handleOf(this), activeHandleOf(base), kind, optionalActive(active), null), MADE);
+  }
+
+  /**
+   * Update a value of the kind `kind` held to `cx`'s scopes.
+   *
+   * @param {unknown} cx
+   * @param {unknown} base
+   * @param {unknown} kind
+   * @param {unknown} [active]
+   */
+  updateFor(cx, base, kind, active) {
+    if (typeof kind !== "string") throw new TypeError("a kind is its value, a string");
+    return new DisjointWrite(
+      this,
+      native.disjointUpdate(handleOf(this), activeHandleOf(base), kind, optionalActive(active), viewOf(this).context(cx)),
+      MADE,
+    );
   }
 
   /**
@@ -351,7 +450,27 @@ export class DisjointEntity extends Disjoined {
    */
   changeKind(key, kind, active) {
     if (typeof kind !== "string") throw new TypeError("a kind is its value, a string");
-    const select = native.disjointChangeKind(handleOf(this), viewOf(this).key(key), kind, optionalActive(active));
+    const select = native.disjointChangeKind(handleOf(this), viewOf(this).key(key), kind, optionalActive(active), null);
+    return new DisjointWrite(this, select, MADE);
+  }
+
+  /**
+   * Change the kind of the row of `key` to `kind`, held to `cx`'s scopes.
+   *
+   * @param {unknown} cx
+   * @param {unknown} key
+   * @param {unknown} kind
+   * @param {unknown} [active]
+   */
+  changeKindFor(cx, key, kind, active) {
+    if (typeof kind !== "string") throw new TypeError("a kind is its value, a string");
+    const select = native.disjointChangeKind(
+      handleOf(this),
+      viewOf(this).key(key),
+      kind,
+      optionalActive(active),
+      viewOf(this).context(cx),
+    );
     return new DisjointWrite(this, select, MADE);
   }
 }

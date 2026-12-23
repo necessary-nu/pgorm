@@ -455,9 +455,13 @@ export interface GraphDescription {
 export declare class EntityGraph<Row = EntityRecord | (EntityRecord | null)[]> {
   private constructor();
   readonly name: string;
+  /** The deduplicated scope names declared by any entity in this graph. */
+  readonly scopes: readonly string[];
   describe(): GraphDescription;
   /** The graph built by its factory, each slot under the alias given for it, `g1`, `g2`, .. by default. */
   find(options?: { readonly aliases?: readonly string[] }): EntityGraphQuery<Row>;
+  /** The graph built by its factory held to `cx`'s scopes, each slot under the alias given for it. */
+  findFor(cx: ScopeContext, options?: { readonly aliases?: readonly string[] }): EntityGraphQuery<Row>;
 }
 
 /** A query over a registered graph. Every method returns a new query. */

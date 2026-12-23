@@ -11,13 +11,19 @@
 
 import type { ActiveModel, EntityRecord } from "./entities.d.ts";
 import type { Queryable } from "./index.d.ts";
-import type { ColumnsOf, FieldOf, Model, RowOf, UpdateOf } from "./models.d.ts";
+import type { ColumnsOf, FieldOf, Model, RowOf, ScopesOf, UpdateOf } from "./models.d.ts";
 import type { AlterTable } from "./schema.d.ts";
+import type { Holding, ScopeContext } from "./scopes.d.ts";
 
 /** Each target's value, in order, to the field holding its key and the target's model. */
 export type OneOfTargets<M extends Model<any>> = {
   readonly [value: string]: readonly [FieldOf<ColumnsOf<M>>, Model<any>];
 };
+
+/** Every scope declared by any target model in `T`. */
+export type OneOfScopes<T> = {
+  [V in keyof T]: T[V] extends readonly [string, Model<infer C>] ? ScopesOf<C> : never;
+}[keyof T];
 
 /** A record's target record, tagged by its target's value. */
 export type OneOfLoaded<T> = {
@@ -39,6 +45,7 @@ export interface OneOfDescription {
 export declare class OneOf<M extends Model<any> = Model<any>, T extends OneOfTargets<M> = OneOfTargets<M>> {
   private constructor();
   readonly name: string;
+  readonly scopes: readonly OneOfScopes<T>[];
   describe(): OneOfDescription;
   /**
    * The record's reference as `[value, key]`, or `null` for a row
@@ -53,7 +60,18 @@ export declare class OneOf<M extends Model<any> = Model<any>, T extends OneOfTar
    */
   set(value: (keyof T & string) | null, key?: unknown): UpdateOf<M>;
   /** Each record's target record, tagged, in order, or `null` for a record referencing none. */
-  load(db: Queryable, records: readonly RowOf<M>[]): Promise<(OneOfLoaded<T> | null)[]>;
+  load(
+    this: [OneOfScopes<T>] extends [never] ? OneOf<M, T>
+      : { readonly "scoped by": OneOfScopes<T>; readonly "a load starts from": "loadFor(cx, db, records)" },
+    db: Queryable,
+    records: readonly RowOf<M>[],
+  ): Promise<(OneOfLoaded<T> | null)[]>;
+  /** `load` held to `cx`'s scopes across every target. */
+  loadFor<const Cx extends ScopeContext>(
+    cx: Cx & Holding<OneOfScopes<T>, Cx>,
+    db: Queryable,
+    records: readonly RowOf<M>[],
+  ): Promise<(OneOfLoaded<T> | null)[]>;
 }
 
 /**
@@ -64,6 +82,7 @@ export declare class OneOf<M extends Model<any> = Model<any>, T extends OneOfTar
 export declare class OneOfEntity {
   private constructor();
   readonly name: string;
+  readonly scopes: readonly string[];
   describe(): OneOfDescription;
   /** The record's reference as `[value, key]`, or `null` for none where the reference is optional. */
   key(record: EntityRecord): [string, unknown] | null;
@@ -71,6 +90,8 @@ export declare class OneOfEntity {
   set(active: ActiveModel, value: string | null, key?: unknown): ActiveModel;
   /** Each record's target record, tagged, in order, or `null` for a record referencing none. */
   load(db: Queryable, records: readonly EntityRecord[]): Promise<([string, EntityRecord] | null)[]>;
+  /** `load` held to `cx`'s scopes across every target. */
+  loadFor(cx: ScopeContext, db: Queryable, records: readonly EntityRecord[]): Promise<([string, EntityRecord] | null)[]>;
 }
 
 /**

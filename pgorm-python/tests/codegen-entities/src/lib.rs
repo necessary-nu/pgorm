@@ -13,11 +13,12 @@ pub mod note;
 pub mod pgorm_active_enums;
 #[path = "../../../../crates/pgorm-codegen/tests/sql/domain/pgorm_range_types.rs"]
 pub mod pgorm_range_types;
+pub mod scoped;
 #[path = "../../../../crates/pgorm-codegen/tests/sql/domain/stock_line.rs"]
 pub mod stock_line;
 
 use pgorm::pgorm_query::Name;
-use pgorm::{Entity, Opt, RelationDef, Req, SelectGraph};
+use pgorm::{Entity, Opt, Relation, RelationDef, Req, ScopeContext, ScopedIn, SelectGraph};
 
 impl pgorm::Related<account::Entity> for note::Entity {
     fn to() -> RelationDef {
@@ -41,6 +42,21 @@ pub fn optional(aliases: &[String]) -> SelectGraph<account::Entity, (Opt<note::E
 pub fn required(aliases: &[String]) -> SelectGraph<account::Entity, (Req<note::Entity>,)> {
     account::Entity::graph().join_one_as::<note::Entity>(
         account::Entity::has_many(note::Entity).into(),
+        Name::runtime(&aliases[0]),
+    )
+}
+
+pub fn scoped_company_notes<Cx>(
+    cx: &Cx,
+    aliases: &[String],
+) -> SelectGraph<scoped::company::Entity, (Opt<scoped::note::Entity>,), pgorm::query::Unsliced, Cx>
+where
+    scoped::company::Entity: ScopedIn<Cx>,
+    scoped::note::Entity: ScopedIn<Cx>,
+    Cx: ScopeContext + Clone,
+{
+    scoped::company::Entity::graph_for(cx).join_maybe_as::<scoped::note::Entity>(
+        scoped::company::Relation::Note.def(),
         Name::runtime(&aliases[0]),
     )
 }

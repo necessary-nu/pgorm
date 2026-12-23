@@ -21,6 +21,7 @@ import { columnValue } from "./model-columns.js";
 import { fieldOf } from "./model-shape.js";
 import { native } from "./operations.js";
 import { AlterTable } from "./schema-alter.js";
+import { heldOf } from "./scopes.js";
 
 /** Marks a construction from `oneOf()` or `oneOfEntity()`. */
 const MADE = Symbol("pgorm-napi one-of");
@@ -28,13 +29,15 @@ const MADE = Symbol("pgorm-napi one-of");
 /**
  * How a reference reads its records and its targets: the key of a record as
  * `Value`s, a field of one as a `Value`, the query a target's rows are read
- * by, and a target's key field.
+ * by (under an optional context), a target's key field, and the deduplicated
+ * scope names declared by any target.
  *
  * @typedef {object} Reader
  * @property {(record: any) => unknown[]} rowKey
  * @property {(record: any, field: string) => unknown} tagged
- * @property {(target: number) => any} query
+ * @property {(target: number, cx: unknown) => any} query
  * @property {(target: number) => string} key
+ * @property {readonly string[]} scopes
  */
 
 /**
@@ -121,6 +124,11 @@ class OneOfReference {
     return /** @type {string} */ (this.describe().name);
   }
 
+  /** The deduplicated scope names declared by any target. */
+  get scopes() {
+    return stateOf(this).reader.scopes;
+  }
+
   /** The reference as data: its name, model, targets and whether it is optional. */
   describe() {
     return JSON.parse(native.oneOfDescribe(stateOf(this).handle));
@@ -144,18 +152,16 @@ class OneOfReference {
   }
 
   /**
-   * Each record's target record, as `[value, record]`, in order, or `null`
-   * for a record referencing none: each target's table read once, for the
-   * keys the records hold for it. A key its table does not hold is a
-   * `DecodeError`.
-   *
+   * @param {unknown} cx
    * @param {any} db
    * @param {unknown} records
    * @returns {Promise<([string, any] | null)[]>}
    */
-  async load(db, records) {
+  async #load(cx, db, records) {
     if (!Array.isArray(records)) throw new TypeError("load takes an array of records");
+    if (cx !== null) heldOf(cx);
     const state = stateOf(this);
+    const queries = state.fields.map((_, target) => state.reader.query(target, cx));
     const references = records.map((record) => referenced(state, record));
     /** @type {([string, any] | null)[]} */
     const loaded = records.map(() => null);
@@ -164,7 +170,7 @@ class OneOfReference {
       if (rows.length === 0) continue;
       const keys = rows.map((row) => state.reader.tagged(records[row], field));
       const condition = new Expr(native.oneOfLoadCondition(state.handle, target, keys), TRUSTED);
-      const found = /** @type {any[]} */ (await state.reader.query(target).where(condition).all(db));
+      const found = /** @type {any[]} */ (await queries[target].where(condition).all(db));
       const key = state.reader.key(target);
       for (const [place, row] of rows.entries()) {
         const held = records[row][field];
@@ -176,6 +182,34 @@ class OneOfReference {
       }
     }
     return loaded;
+  }
+
+  /**
+   * Each record's target record, as `[value, record]`, in order, or `null`
+   * for a record referencing none: each target's table read once, for the
+   * keys the records hold for it. A key its table does not hold is a
+   * `DecodeError`.
+   *
+   * @param {any} db
+   * @param {unknown} records
+   * @returns {Promise<([string, any] | null)[]>}
+   */
+  async load(db, records) {
+    return await this.#load(null, db, records);
+  }
+
+  /**
+   * `load` held to `cx`'s scopes across every target: a target whose scopes
+   * `cx` does not hold is refused before anything is sent, and a reference to
+   * a row outside `cx`'s scopes is a `DecodeError`.
+   *
+   * @param {unknown} cx
+   * @param {any} db
+   * @param {unknown} records
+   * @returns {Promise<([string, any] | null)[]>}
+   */
+  async loadFor(cx, db, records) {
+    return await this.#load(cx, db, records);
   }
 }
 
@@ -191,17 +225,22 @@ export class OneOf extends OneOfReference {
    * @param {symbol} token
    */
   constructor(handle, model, targets, token) {
+    const targetScopes = Object.freeze([...new Set(targets.flatMap((shape) => shape.scopes.map(([, , name]) => name)))]);
     super(handle, {
       rowKey: (record) => model.primaryKey.map((field) => columnValue(field.column, field.field, record[field.field])),
       tagged: (record, field) => {
         const declared = fieldOf(model, field);
         return columnValue(declared.column, declared.field, record[field]);
       },
-      query: (target) => /** @type {any} */ (/** @type {import("./model-shape.js").Shape} */ (targets[target]).model).find(),
+      query: (target, cx) => {
+        const targetModel = /** @type {any} */ (/** @type {import("./model-shape.js").Shape} */ (targets[target]).model);
+        return cx === null ? targetModel.find() : targetModel.findFor(cx);
+      },
       key: (target) => {
         const key = /** @type {import("./model-shape.js").Shape} */ (targets[target]).primaryKey[0];
         return /** @type {import("./model-shape.js").Field} */ (key).field;
       },
+      scopes: targetScopes,
     }, token);
     Object.freeze(this);
   }
@@ -234,11 +273,16 @@ export class OneOfEntity extends OneOfReference {
     const description = JSON.parse(native.oneOfDescribe(handle));
     const registered = entity(description.model);
     const targets = /** @type {{ target: string }[]} */ (description.targets).map((target) => entity(target.target));
+    const targetScopes = Object.freeze([...new Set(targets.flatMap((target) => target.scopes))]);
     super(handle, {
       rowKey: (record) => /** @type {string[]} */ (registered.describe().primaryKey).map((column) => registered.tagged(record, column)),
       tagged: (record, field) => registered.tagged(record, field),
-      query: (target) => /** @type {import("./entities.js").Entity} */ (targets[target]).find(),
+      query: (target, cx) => {
+        const targetEntity = /** @type {import("./entities.js").Entity} */ (targets[target]);
+        return cx === null ? targetEntity.find() : targetEntity.findFor(cx);
+      },
       key: (target) => /** @type {string} */ (/** @type {import("./entities.js").Entity} */ (targets[target]).describe().primaryKey[0]),
+      scopes: targetScopes,
     }, token);
     Object.freeze(this);
   }

@@ -477,6 +477,7 @@ export class ActiveModel {
    */
   async #write(write, db, options, held = null) {
     const scoping = native.entityScoping(this.#native, held);
+    if (write === "update") native.entityCheckUpdateActive(this.#native);
     return await runJob(db, native.entityActiveJob(this.#native, write, scoping), options);
   }
 

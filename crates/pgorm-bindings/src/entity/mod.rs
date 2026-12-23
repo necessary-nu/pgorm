@@ -10,6 +10,7 @@
 mod active;
 mod adapter;
 mod disjoint;
+mod disjoint_write;
 mod graph;
 mod info;
 mod one_of;
@@ -343,6 +344,11 @@ pub trait EntityBackend: Debug + Send + Sync {
     /// `FromQueryResult` reads it: one source of a read that decodes several,
     /// a disjoint one's.
     fn decode(&self, row: &pgorm::QueryResult, prefix: &str) -> Result<Model, Error>;
+    /// The scope (and personal-gate) condition `cx` puts on rows of this
+    /// entity, or `None` when unscoped or every scope is lifted.
+    fn scope_condition(&self, cx: &Scoping) -> Option<Condition>;
+    /// Fill `active`'s scope columns (or run `ScopeOn::insert`) from `cx`.
+    fn fill_scopes(&self, cx: &Scoping, active: &Active) -> Result<Active, Failure>;
 }
 
 /// A registered entity's query.

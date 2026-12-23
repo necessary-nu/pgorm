@@ -10,14 +10,26 @@
 // [spec:pgorm:req:bindings.disjoint-unkinded]
 
 import type { Compiled, OrderBy, Predicate } from "./expressions.d.ts";
-import type { KeyOf, Model, RowOf, UpdateOf } from "./models.d.ts";
+import type { InsertForOf, KeyOf, Model, RowOf, ScopesOf, UpdateOf } from "./models.d.ts";
 import type { ActiveModel, EntityRecord } from "./entities.d.ts";
+import type { Holding, ScopeContext } from "./scopes.d.ts";
 import type { AlterTable, CreateTable, CreateType, DDL } from "./schema.d.ts";
 import type { Table } from "./select.d.ts";
 import type { OperationOptions, Queryable, RowStream } from "./index.d.ts";
 
 /** Each kind's value, in order, to the model of its table or `null` for a kind with none. */
 export type Kinds = { readonly [kind: string]: Model<any> | null };
+
+/** Fields accepted by a disjoint insert or changeKind (including optional scope fields). */
+type DisjointInsertOf<M> = Partial<InsertForOf<M>>;
+
+/** Every scope declared by `B` or any kind model in `K`. */
+export type DisjointScopes<B extends Model<any>, K extends Kinds> =
+  | (B extends Model<infer C> ? ScopesOf<C> : never)
+  | { [V in keyof K]: K[V] extends Model<infer C> ? ScopesOf<C> : never }[keyof K];
+
+type UnscopedDisjoint<B extends Model<any>, K extends Kinds, Self> = [DisjointScopes<B, K>] extends [never] ? Self
+  : { readonly "scoped by": DisjointScopes<B, K>; readonly "a statement starts from": "findFor(cx), insertFor(cx, ..), updateFor(cx, ..)" };
 
 /**
  * A row of a disjoint read over `B` and `K`: the base's record, the kind's
@@ -66,31 +78,68 @@ export declare class Disjoint<B extends Model<any> = Model<any>, K extends Kinds
   private constructor();
   readonly name: string;
   readonly base: B;
+  readonly scopes: readonly DisjointScopes<B, K>[];
   describe(): DisjointDescription;
   /** Every base row with its kind's row, in one statement. */
-  find(): DisjointQuery<DisjointRow<B, K>, keyof K & string>;
+  find(this: UnscopedDisjoint<B, K, Disjoint<B, K>>): DisjointQuery<DisjointRow<B, K>, keyof K & string>;
+  /** Every base row with its kind's row held to `cx`'s scopes. */
+  findFor<const Cx extends ScopeContext>(
+    cx: Cx & Holding<DisjointScopes<B, K>, Cx>,
+  ): DisjointQuery<DisjointRow<B, K>, keyof K & string>;
   /** The base row of `key`, which gives every key field and no other. */
-  findByKey(key: KeyOf<B>): DisjointQuery<DisjointRow<B, K>, keyof K & string>;
+  findByKey(
+    this: UnscopedDisjoint<B, K, Disjoint<B, K>>,
+    key: KeyOf<B>,
+  ): DisjointQuery<DisjointRow<B, K>, keyof K & string>;
+  /** The base row of `key` held to `cx`'s scopes. */
+  findByKeyFor<const Cx extends ScopeContext>(
+    cx: Cx & Holding<DisjointScopes<B, K>, Cx>,
+    key: KeyOf<B>,
+  ): DisjointQuery<DisjointRow<B, K>, keyof K & string>;
   /**
    * Insert a value of the kind `kind`: the base row from `base`, its kind
    * field holding `kind`, and for a kind with a table its row from `values`.
    */
   insert<V extends keyof K & string>(
+    this: UnscopedDisjoint<B, K, Disjoint<B, K>>,
     base: UpdateOf<B>,
     kind: V,
     values?: K[V] extends Model<any> ? UpdateOf<K[V]> : null,
   ): DisjointWrite<DisjointRow<B, K>>;
+  /** Insert a value of the kind `kind` held to `cx`'s scopes. */
+  insertFor<const Cx extends ScopeContext, V extends keyof K & string>(
+    cx: Cx & Holding<DisjointScopes<B, K>, Cx>,
+    base: DisjointInsertOf<B>,
+    kind: V,
+    values?: K[V] extends Model<any> ? DisjointInsertOf<K[V]> : null,
+  ): DisjointWrite<DisjointRow<B, K>>;
   /** Update a value of the kind `kind`, found by the key `base` holds. */
   update<V extends keyof K & string>(
+    this: UnscopedDisjoint<B, K, Disjoint<B, K>>,
+    base: UpdateOf<B>,
+    kind: V,
+    values?: K[V] extends Model<any> ? UpdateOf<K[V]> : null,
+  ): DisjointWrite<DisjointRow<B, K>>;
+  /** Update a value of the kind `kind` held to `cx`'s scopes. */
+  updateFor<const Cx extends ScopeContext, V extends keyof K & string>(
+    cx: Cx & Holding<DisjointScopes<B, K>, Cx>,
     base: UpdateOf<B>,
     kind: V,
     values?: K[V] extends Model<any> ? UpdateOf<K[V]> : null,
   ): DisjointWrite<DisjointRow<B, K>>;
   /** Change the kind of the row of `key` to `kind`, its new row from `values`. */
   changeKind<V extends keyof K & string>(
+    this: UnscopedDisjoint<B, K, Disjoint<B, K>>,
     key: KeyOf<B>,
     kind: V,
     values?: K[V] extends Model<any> ? UpdateOf<K[V]> : null,
+  ): DisjointWrite<DisjointRow<B, K>>;
+  /** Change the kind of the row of `key` to `kind` held to `cx`'s scopes. */
+  changeKindFor<const Cx extends ScopeContext, V extends keyof K & string>(
+    cx: Cx & Holding<DisjointScopes<B, K>, Cx>,
+    key: KeyOf<B>,
+    kind: V,
+    values?: K[V] extends Model<any> ? DisjointInsertOf<K[V]> : null,
   ): DisjointWrite<DisjointRow<B, K>>;
 }
 
@@ -103,11 +152,24 @@ export declare class Disjoint<B extends Model<any> = Model<any>, K extends Kinds
 export interface UnkindedDisjoint<B extends Model<any> = Model<any>, K extends Kinds = Kinds> {
   readonly name: string;
   readonly base: B;
+  readonly scopes: readonly DisjointScopes<B, K>[];
   describe(): DisjointDescription;
   /** Every base row with its kind's row, in one statement. */
-  find(): DisjointQuery<DisjointRow<B, K>, keyof K & string>;
+  find(this: UnscopedDisjoint<B, K, UnkindedDisjoint<B, K>>): DisjointQuery<DisjointRow<B, K>, keyof K & string>;
+  /** Every base row with its kind's row held to `cx`'s scopes. */
+  findFor<const Cx extends ScopeContext>(
+    cx: Cx & Holding<DisjointScopes<B, K>, Cx>,
+  ): DisjointQuery<DisjointRow<B, K>, keyof K & string>;
   /** The base row of `key`, which gives every key field and no other. */
-  findByKey(key: KeyOf<B>): DisjointQuery<DisjointRow<B, K>, keyof K & string>;
+  findByKey(
+    this: UnscopedDisjoint<B, K, UnkindedDisjoint<B, K>>,
+    key: KeyOf<B>,
+  ): DisjointQuery<DisjointRow<B, K>, keyof K & string>;
+  /** The base row of `key` held to `cx`'s scopes. */
+  findByKeyFor<const Cx extends ScopeContext>(
+    cx: Cx & Holding<DisjointScopes<B, K>, Cx>,
+    key: KeyOf<B>,
+  ): DisjointQuery<DisjointRow<B, K>, keyof K & string>;
 }
 
 /**
@@ -143,13 +205,19 @@ export declare class DisjointEntity<
 > {
   private constructor();
   readonly name: string;
+  readonly scopes: readonly string[];
   describe(): DisjointDescription;
   find(): DisjointQuery<R, V>;
+  findFor(cx: ScopeContext): DisjointQuery<R, V>;
   /** The base row of `key`, which names every base key column by its SQL name, and nothing else. */
   findByKey(key: { readonly [column: string]: unknown }): DisjointQuery<R, V>;
+  findByKeyFor(cx: ScopeContext, key: { readonly [column: string]: unknown }): DisjointQuery<R, V>;
   insert(base: B, kind: V, active?: A | null): DisjointWrite<R>;
+  insertFor(cx: ScopeContext, base: B, kind: V, active?: A | null): DisjointWrite<R>;
   update(base: B, kind: V, active?: A | null): DisjointWrite<R>;
+  updateFor(cx: ScopeContext, base: B, kind: V, active?: A | null): DisjointWrite<R>;
   changeKind(key: { readonly [column: string]: unknown }, kind: V, active?: A | null): DisjointWrite<R>;
+  changeKindFor(cx: ScopeContext, key: { readonly [column: string]: unknown }, kind: V, active?: A | null): DisjointWrite<R>;
 }
 
 /**
@@ -158,10 +226,13 @@ export declare class DisjointEntity<
  */
 export interface UnkindedDisjointEntity<R = DisjointEntityRow, V extends string = string> {
   readonly name: string;
+  readonly scopes: readonly string[];
   describe(): DisjointDescription;
   find(): DisjointQuery<R, V>;
+  findFor(cx: ScopeContext): DisjointQuery<R, V>;
   /** The base row of `key`, which names every base key column by its SQL name, and nothing else. */
   findByKey(key: { readonly [column: string]: unknown }): DisjointQuery<R, V>;
+  findByKeyFor(cx: ScopeContext, key: { readonly [column: string]: unknown }): DisjointQuery<R, V>;
 }
 
 /**

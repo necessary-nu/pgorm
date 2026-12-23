@@ -23,16 +23,17 @@ mod rows;
 use std::{fmt, num::NonZeroU64, sync::Arc};
 
 use crate::panics::future_into_py;
+use pgorm::Error;
 use pgorm::pgorm_query::{IntoCondition, SelectStatement, Value};
-use pgorm::{DisjointTable, DisjointValues, Error};
 use pyo3::{
     exceptions::PyTypeError,
     prelude::*,
     types::{PyList, PyTuple},
 };
 
-use pgorm_bindings::entity::{
-    DisjointCore, Entity, KindRow, RowCodec, active_values, foreign_active,
+use pgorm_bindings::{
+    entity::{DisjointCore, Entity, RowCodec, foreign_active},
+    scope::{Context, Holding},
 };
 
 use crate::{
@@ -40,6 +41,7 @@ use crate::{
     errors::{ConstructionError, DecodeError, InternalError, Raise},
     execution::Executor,
     expressions::Compiled,
+    scopes::{PyScopeContext, registered},
     statements::{PySelect, condition},
     transactions::work::{Output, Work},
     values::PyValue,
@@ -91,68 +93,84 @@ impl NativeDisjoint {
         })
     }
 
-    /// What a write gives `table`'s columns: a model's `(column, Value)`
-    /// pairs, each `Set`, or a registration's `ActiveModel` of `entity`.
-    fn values(
+    /// Convert `cx` into a `Context<Value>` according to whether this disjoint
+    /// is over registered entities or declared models.
+    fn context(
         &self,
-        table: &DisjointTable,
-        entity: Option<&Entity>,
-        given: &Bound<'_, PyAny>,
-    ) -> PyResult<DisjointValues> {
-        match entity {
-            None => {
-                let pairs: Vec<(String, PyValue)> = given.extract().map_err(|_| {
-                    PyTypeError::new_err("a model's values are (column, Value) pairs")
-                })?;
-                table
-                    .values(
-                        pairs
-                            .into_iter()
-                            .map(|(column, value)| (column, pgorm::ActiveValue::Set(value.inner))),
-                    )
-                    .map_err(|error| ConstructionError::new_err(error.to_string()))
+        py: Python<'_>,
+        cx: Option<&PyScopeContext>,
+    ) -> PyResult<Option<Context<Value>>> {
+        let Some(cx) = cx else {
+            return Ok(None);
+        };
+        match &self.core.codec {
+            RowCodec::Entities { base, .. } => {
+                Ok(Some(registered(py, &cx.inner, &base.info().scopes.get())?))
             }
-            Some(entity) => {
-                let active = given.extract::<PyRef<'_, PyActiveModel>>().map_err(|_| {
-                    PyTypeError::new_err("a registered disjoint entity writes an ActiveModel")
-                })?;
-                if let Some(refusal) = foreign_active(entity.info(), active.inner.info()) {
-                    return Err(PyTypeError::new_err(refusal));
+            RowCodec::Models => {
+                let mut held = Vec::new();
+                for (name, holding) in cx.inner.held() {
+                    let holding = match holding {
+                        Holding::Every => Holding::Every,
+                        Holding::One(obj) => {
+                            let val =
+                                obj.bind(py).extract::<PyRef<'_, PyValue>>().map_err(|_| {
+                                    ConstructionError::new_err(
+                                        "a context's scope value is no expression",
+                                    )
+                                })?;
+                            Holding::One(val.inner.clone())
+                        }
+                    };
+                    held.push((name.to_owned(), holding));
                 }
-                active_values(table, entity, &active.inner).py()
+                Ok(Some(
+                    Context::with_activity(cx.inner.label(), held, cx.inner.activity().cloned())
+                        .py()?,
+                ))
             }
         }
     }
 
-    /// The base's values and the kind row's, the kind row's `None` for a
-    /// kind without a table given none, and empty for one with a table given
-    /// none.
-    fn written(
-        &self,
-        base: &Bound<'_, PyAny>,
-        kind: &str,
-        row: Option<&Bound<'_, PyAny>>,
-    ) -> PyResult<(DisjointValues, Option<DisjointValues>)> {
-        let index = self.core.kind_index(kind).py()?;
-        let base = self.values(self.core.shape.base(), self.core.entities(index).0, base)?;
-        Ok((base, self.kind_row(kind, row)?))
+    fn model_pairs(given: &Bound<'_, PyAny>) -> PyResult<Vec<(String, Value)>> {
+        let pairs: Vec<(String, PyValue)> = given
+            .extract()
+            .map_err(|_| PyTypeError::new_err("a model's values are (column, Value) pairs"))?;
+        Ok(pairs
+            .into_iter()
+            .map(|(column, value)| (column, value.inner))
+            .collect())
     }
 
-    /// The kind row's values, `None` for a kind without a table given none,
-    /// and empty for one with a table given none.
-    fn kind_row(
-        &self,
+    fn checked_active<'py>(
+        entity: &Entity,
+        given: &Bound<'py, PyAny>,
+    ) -> PyResult<PyRef<'py, PyActiveModel>> {
+        let active = given.extract::<PyRef<'_, PyActiveModel>>().map_err(|_| {
+            PyTypeError::new_err("a registered disjoint entity writes an ActiveModel")
+        })?;
+        if let Some(refusal) = foreign_active(entity.info(), active.inner.info()) {
+            return Err(PyTypeError::new_err(refusal));
+        }
+        Ok(active)
+    }
+
+    fn checked_kind_active<'py>(
         kind: &str,
-        row: Option<&Bound<'_, PyAny>>,
-    ) -> PyResult<Option<DisjointValues>> {
-        let row = row.filter(|row| !row.is_none());
-        match (self.core.kind_row(kind, row.is_some()).py()?, row) {
-            (KindRow::Absent, _) => Ok(None),
-            (KindRow::Empty(values), _) => Ok(Some(values)),
-            (KindRow::Given { table, entity }, Some(row)) => {
-                self.values(table, entity, row).map(Some)
+        kind_entity: Option<&Entity>,
+        row: Option<&Bound<'py, PyAny>>,
+    ) -> PyResult<Option<PyRef<'py, PyActiveModel>>> {
+        match (kind_entity, row) {
+            (Some(entity), Some(row)) => Self::checked_active(entity, row).map(Some),
+            (None, Some(row)) => {
+                let _ = row.extract::<PyRef<'_, PyActiveModel>>().map_err(|_| {
+                    PyTypeError::new_err("a registered disjoint entity writes an ActiveModel")
+                })?;
+                Err(ConstructionError::new_err(format!(
+                    "the kind `{kind}` has no table, so a write of it gives no row's values"
+                )))
             }
-            (KindRow::Given { .. }, None) => Ok(None),
+            _ => Ok(None),
         }
     }
 
@@ -270,12 +288,20 @@ impl NativeDisjoint {
             .ok_or_else(|| ConstructionError::new_err("no such decoded source"))
     }
 
-    /// Every base row with its kind's row: the shape's read.
+    /// The deduplicated scope names declared by the base or any kind.
+    fn scopes(&self) -> Vec<String> {
+        self.core.scopes()
+    }
+
+    /// Every base row with its kind's row: the shape's read, held to scopes
+    /// under `cx` (`None` for plain `find`).
     // [spec:pgorm:req:bindings.disjoint+2]
-    fn find(&self) -> PySelect {
-        PySelect {
-            inner: self.core.shape.find(),
-        }
+    #[pyo3(signature = (cx=None))]
+    fn find(&self, py: Python<'_>, cx: Option<PyRef<'_, PyScopeContext>>) -> PyResult<PySelect> {
+        let cx = self.context(py, cx.as_deref())?;
+        Ok(PySelect {
+            inner: self.core.find_under(cx.as_ref()).py()?,
+        })
     }
 
     /// `select` narrowed to the base row of the key `key` gives in key
@@ -402,55 +428,123 @@ impl NativeDisjoint {
 
     /// The statement inserting a value of the kind `kind`.
     // [spec:pgorm:req:bindings.disjoint+2]
-    #[pyo3(signature = (base, kind, row=None))]
+    #[pyo3(signature = (base, kind, row=None, cx=None))]
     fn insert(
         &self,
+        py: Python<'_>,
         base: &Bound<'_, PyAny>,
         kind: &str,
         row: Option<&Bound<'_, PyAny>>,
+        cx: Option<PyRef<'_, PyScopeContext>>,
     ) -> PyResult<PySelect> {
-        let (base, row) = self.written(base, kind, row)?;
-        let inner = self
-            .core
-            .shape
-            .insert(&base, kind, row.as_ref())
-            .map_err(|error| ConstructionError::new_err(error.to_string()))?;
+        let cx = self.context(py, cx.as_deref())?;
+        let row = row.filter(|r| !r.is_none());
+        let inner = match &self.core.codec {
+            RowCodec::Models => {
+                let base_pairs = Self::model_pairs(base)?;
+                let kind_pairs = row.map(Self::model_pairs).transpose()?;
+                self.core
+                    .insert_models(cx.as_ref(), base_pairs, kind, kind_pairs)
+                    .py()?
+            }
+            RowCodec::Entities { .. } => {
+                let index = self.core.kind_index(kind).py()?;
+                let (base_entity, kind_entity) = self.core.entities(index);
+                let base_entity = base_entity.ok_or_else(|| {
+                    InternalError::new_err("registered disjoint entity has no base entity")
+                })?;
+                let base_active = Self::checked_active(base_entity, base)?;
+                let kind_active = Self::checked_kind_active(kind, kind_entity, row)?;
+                self.core
+                    .insert_entities(
+                        cx.as_ref(),
+                        &base_active.inner,
+                        kind,
+                        kind_active.as_deref().map(|a| &a.inner),
+                    )
+                    .py()?
+            }
+        };
         Ok(PySelect { inner })
     }
 
     /// The statement updating a value of the kind `kind`.
     // [spec:pgorm:req:bindings.disjoint+2]
-    #[pyo3(signature = (base, kind, row=None))]
+    #[pyo3(signature = (base, kind, row=None, cx=None))]
     fn update(
         &self,
+        py: Python<'_>,
         base: &Bound<'_, PyAny>,
         kind: &str,
         row: Option<&Bound<'_, PyAny>>,
+        cx: Option<PyRef<'_, PyScopeContext>>,
     ) -> PyResult<PySelect> {
-        let (base, row) = self.written(base, kind, row)?;
-        let inner = self
-            .core
-            .shape
-            .update(&base, kind, row.as_ref())
-            .map_err(|error| ConstructionError::new_err(error.to_string()))?;
+        let cx = self.context(py, cx.as_deref())?;
+        let row = row.filter(|r| !r.is_none());
+        let inner = match &self.core.codec {
+            RowCodec::Models => {
+                let base_pairs = Self::model_pairs(base)?;
+                let kind_pairs = row.map(Self::model_pairs).transpose()?;
+                self.core
+                    .update_models(cx.as_ref(), base_pairs, kind, kind_pairs)
+                    .py()?
+            }
+            RowCodec::Entities { .. } => {
+                let index = self.core.kind_index(kind).py()?;
+                let (base_entity, kind_entity) = self.core.entities(index);
+                let base_entity = base_entity.ok_or_else(|| {
+                    InternalError::new_err("registered disjoint entity has no base entity")
+                })?;
+                let base_active = Self::checked_active(base_entity, base)?;
+                let kind_active = Self::checked_kind_active(kind, kind_entity, row)?;
+                self.core
+                    .update_entities(
+                        cx.as_ref(),
+                        &base_active.inner,
+                        kind,
+                        kind_active.as_deref().map(|a| &a.inner),
+                    )
+                    .py()?
+            }
+        };
         Ok(PySelect { inner })
     }
 
     /// The statement changing the kind of the row whose key `key` gives.
     // [spec:pgorm:req:bindings.disjoint+2]
-    #[pyo3(signature = (key, kind, row=None))]
+    #[pyo3(signature = (key, kind, row=None, cx=None))]
     fn change_kind(
         &self,
+        py: Python<'_>,
         key: &Bound<'_, PyAny>,
         kind: &str,
         row: Option<&Bound<'_, PyAny>>,
+        cx: Option<PyRef<'_, PyScopeContext>>,
     ) -> PyResult<PySelect> {
-        let shape = &self.core.shape;
+        let cx = self.context(py, cx.as_deref())?;
         let key = self.base_values(&self.core.key_names(), key)?;
-        let row = self.kind_row(kind, row)?;
-        let inner = shape
-            .change_kind(key, kind, row.as_ref())
-            .map_err(|error| ConstructionError::new_err(error.to_string()))?;
+        let row = row.filter(|r| !r.is_none());
+        let inner = match &self.core.codec {
+            RowCodec::Models => {
+                let kind_pairs = row.map(Self::model_pairs).transpose()?;
+                self.core
+                    .change_kind_models(cx.as_ref(), key, kind, kind_pairs)
+                    .py()?
+            }
+            RowCodec::Entities { .. } => {
+                let index = self.core.kind_index(kind).py()?;
+                let (_, kind_entity) = self.core.entities(index);
+                let kind_active = Self::checked_kind_active(kind, kind_entity, row)?;
+                self.core
+                    .change_kind_entities(
+                        cx.as_ref(),
+                        key,
+                        kind,
+                        kind_active.as_deref().map(|a| &a.inner),
+                    )
+                    .py()?
+            }
+        };
         Ok(PySelect { inner })
     }
 

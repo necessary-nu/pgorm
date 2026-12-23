@@ -5,7 +5,7 @@
 // [spec:pgorm:req:napi.codegen-types/test]
 
 import type { Decimal, Pool, Uuid } from "../lib/index.js";
-import { pipeline as pl } from "../lib/index.js";
+import { pipeline as pl, scope } from "../lib/index.js";
 import {
   Account,
   type AccountNotesRow,
@@ -23,6 +23,12 @@ import {
   type ParcelRecord,
   Sample,
   type SampleRecord,
+  ScopedCompany,
+  type ScopedCompanyNotesRow,
+  ScopedCompanyNotes,
+  type ScopedCompanyRecord,
+  ScopedNote,
+  type ScopedNoteRecord,
 } from "../lib/app.js";
 
 /** Never called: its body is what `deno check` holds the declarations to. */
@@ -91,6 +97,13 @@ export async function typed(pool: Pool): Promise<unknown[]> {
   const listed: OffersRow[] = await Offers.find().all(pool);
   // @ts-expect-error: an unkinded enum is read-only
   Offers.insert(Delivery.active(), "draft");
+  const CompanyId = scope("CompanyId");
+  const UserId = scope("UserId");
+  const cx = { company: CompanyId(1n), user: UserId(10n) };
+  const scopedCompanies: ScopedCompanyRecord[] = await ScopedCompany.findFor(cx).all(pool);
+  const scopedNotes: ScopedNoteRecord[] = await ScopedNote.findFor(cx).all(pool);
+  const scopedGraph: ScopedCompanyNotesRow[] = await ScopedCompanyNotes.findFor(cx, { aliases: ["n"] }).all(pool);
   return [id, name, note, mood, big, price, token, day, at, tags, written, root, body, required, keptBody, maybeBody,
-    selectedName, selectedBody, noteRecord, insertedAccount, insertedAccounts, insertedKeys, label, listed];
+    selectedName, selectedBody, noteRecord, insertedAccount, insertedAccounts, insertedKeys, label, listed,
+    scopedCompanies, scopedNotes, scopedGraph];
 }

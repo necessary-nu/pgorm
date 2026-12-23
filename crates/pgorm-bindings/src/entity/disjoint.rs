@@ -10,15 +10,22 @@
 
 use std::{any::TypeId, fmt, sync::Arc};
 
-use pgorm::pgorm_query::{ColumnType, SqlName};
+use pgorm::pgorm_query::{
+    BinOper, ColumnType, Condition, Expr, Expression, Name, SelectStatement, SqlName, Value,
+};
 use pgorm::{
     ActiveValue, Disjoint, DisjointShape, DisjointTable, DisjointValues, Iterable, KindModel,
     KindVisitor, QueryResult,
 };
 use serde_json::Value as Json;
 
-use super::{Active, EntityBackend, EntityInfo, Model, Registry, object, registration_name};
-use crate::{Dialect, Failure, Tag, TypeName};
+use super::{
+    Active, EntityBackend, EntityInfo, Model, Registry, disjoint_write, object, registration_name,
+};
+use crate::{
+    Dialect, Failure, Tag, TypeName,
+    scope::{Context, DeclaredScopes, ScopeList, Scoping},
+};
 
 /// A registered entity, as a disjoint registration's base or kind.
 pub type Entity = Arc<dyn EntityBackend>;
@@ -38,14 +45,30 @@ pub enum RowCodec {
     },
 }
 
+/// Scope declarations carried by a declared disjoint model: the base model's
+/// scopes and each kind model's scopes (in kind declaration order).
+#[derive(Clone, Debug)]
+pub struct DisjointModelScopes {
+    /// The base model's declared scopes.
+    pub base: DeclaredScopes,
+    /// Each kind model's declared scopes, `None` for a unit kind.
+    pub kinds: Vec<Option<DeclaredScopes>>,
+}
+
 /// One disjoint model or registration: its shape, its codec, and its
 /// description.
 pub struct DisjointCore {
+    /// The disjoint model's or registration's name.
+    name: String,
+    /// The binding dialect for error spelling.
+    dialect: Dialect,
     /// pgorm's description of the base table and each kind's table, which
     /// its DDL and statements are written from.
     pub shape: DisjointShape,
     /// How a joined row of the base and its kind's table is decoded.
     pub codec: RowCodec,
+    /// Scope columns for a declared disjoint model (`RowCodec::Models`).
+    model_scopes: Option<DisjointModelScopes>,
     /// What `describe()` reports, spelled by the binding's rule.
     pub description: Json,
     /// The registered enum's type, which no second registration may name.
@@ -158,8 +181,11 @@ impl DisjointCore {
             ),
         };
         Ok(Self {
+            name: name.to_owned(),
+            dialect,
             shape: shape.map_err(|error| Failure::Construction(error.to_string()))?,
             codec: RowCodec::Models,
+            model_scopes: None,
             description: object(
                 dialect,
                 [
@@ -172,6 +198,560 @@ impl DisjointCore {
             ),
             rust: None,
         })
+    }
+
+    /// Attach the declared models' scope columns to a declared disjoint model.
+    #[must_use]
+    pub fn with_model_scopes(
+        mut self,
+        base: DeclaredScopes,
+        kinds: Vec<Option<DeclaredScopes>>,
+    ) -> Self {
+        self.model_scopes = Some(DisjointModelScopes { base, kinds });
+        self
+    }
+
+    /// The deduplicated scope names declared by the base or any kind of this
+    /// disjoint model or registration, in declaration order.
+    pub fn scopes(&self) -> Vec<String> {
+        match &self.codec {
+            RowCodec::Entities { base, kinds } => {
+                let mut entities: Vec<&EntityInfo> = vec![base.info().as_ref()];
+                for kind in kinds.iter().flatten() {
+                    entities.push(kind.info().as_ref());
+                }
+                crate::scope::combined_scope_names(&entities)
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect()
+            }
+            RowCodec::Models => {
+                let Some(scopes) = &self.model_scopes else {
+                    return Vec::new();
+                };
+                let mut list: Vec<&DeclaredScopes> = vec![&scopes.base];
+                for kind in scopes.kinds.iter().flatten() {
+                    list.push(kind);
+                }
+                crate::scope::combined_declared_names(&list)
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect()
+            }
+        }
+    }
+
+    /// The registry's scope list for a registered disjoint enum, `None` for a
+    /// declared disjoint model.
+    pub fn scope_list(&self) -> Option<ScopeList> {
+        match &self.codec {
+            RowCodec::Entities { base, .. } => Some(base.info().scopes.clone()),
+            RowCodec::Models => None,
+        }
+    }
+
+    /// Check `cx` against every scope declared by this disjoint model or
+    /// registration, returning the Rust [`Scoping`] for a registered enum.
+    pub fn check_context(
+        &self,
+        cx: Option<&Context<Value>>,
+    ) -> Result<Option<Arc<Scoping>>, Failure> {
+        match &self.codec {
+            RowCodec::Entities { base, kinds } => {
+                let mut entities: Vec<&EntityInfo> = vec![base.info().as_ref()];
+                for kind in kinds.iter().flatten() {
+                    entities.push(kind.info().as_ref());
+                }
+                crate::scope::scoping_for_entities(&self.name, &entities, cx, self.dialect)
+                    .map(Some)
+            }
+            RowCodec::Models => {
+                if let Some(scopes) = &self.model_scopes {
+                    let mut list: Vec<&DeclaredScopes> = vec![&scopes.base];
+                    for kind in scopes.kinds.iter().flatten() {
+                        list.push(kind);
+                    }
+                    crate::scope::check_many(&self.name, &list, cx, self.dialect)?;
+                }
+                Ok(None)
+            }
+        }
+    }
+
+    fn declared_condition(
+        table: &DisjointTable,
+        scopes: &DeclaredScopes,
+        cx: Option<&Context<Value>>,
+        dialect: Dialect,
+    ) -> Result<Option<Condition>, Failure> {
+        let mut cond = Condition::all();
+        let mut any = false;
+        for (column, holding) in scopes.held(cx, dialect)? {
+            if let crate::scope::Holding::One(value) = holding {
+                let col = Expr::col((
+                    Name::clone(table.qualifier()),
+                    Name::runtime(&column.column),
+                ));
+                cond = cond.add(col.eq(value.clone()));
+                any = true;
+            }
+        }
+        Ok(any.then_some(cond))
+    }
+
+    fn kind_guard(&self, kind_index: usize, kind_cond: Condition) -> Result<Condition, Failure> {
+        let entry = &self.shape.kinds()[kind_index];
+        if self.shape.kind_column().is_some() {
+            let kind_eq = self
+                .shape
+                .kind_is(entry.value())
+                .map_err(|error| Failure::Construction(error.to_string()))?;
+            let not_kind = match kind_eq {
+                pgorm::pgorm_query::SimpleExpr::Binary(left, BinOper::Equal, right) => {
+                    pgorm::pgorm_query::SimpleExpr::Binary(left, BinOper::NotEqual, right)
+                }
+                other => other.not(),
+            };
+            Ok(Condition::any().add(not_kind).add(kind_cond))
+        } else if let Some(table) = entry.table()
+            && let Some(first_key) = table.key().next()
+        {
+            let absent = Expr::col((
+                Name::clone(table.qualifier()),
+                Name::clone(first_key.name()),
+            ))
+            .is_null();
+            Ok(Condition::any().add(absent).add(kind_cond))
+        } else {
+            Ok(kind_cond)
+        }
+    }
+
+    /// The read statement held to every scope of this disjoint model or
+    /// registration under `cx` (`None` for plain `find()`).
+    pub fn find_under(&self, cx: Option<&Context<Value>>) -> Result<SelectStatement, Failure> {
+        let scoping = self.check_context(cx)?;
+        let mut select = self.shape.find();
+        match &self.codec {
+            RowCodec::Entities { base, kinds } => {
+                let scoping = scoping.as_deref().ok_or_else(|| {
+                    Failure::Internal("find_under requires a scoping context".to_owned())
+                })?;
+                if let Some(cond) = base.scope_condition(scoping) {
+                    select.cond_where(cond);
+                }
+                for (index, kind_entity) in kinds.iter().enumerate() {
+                    if let Some(entity) = kind_entity
+                        && let Some(kcond) = entity.scope_condition(scoping)
+                    {
+                        select.cond_where(self.kind_guard(index, kcond)?);
+                    }
+                }
+            }
+            RowCodec::Models => {
+                if let Some(scopes) = &self.model_scopes {
+                    if let Some(cond) =
+                        Self::declared_condition(self.shape.base(), &scopes.base, cx, self.dialect)?
+                    {
+                        select.cond_where(cond);
+                    }
+                    for (index, (entry, kind_scopes)) in
+                        self.shape.kinds().iter().zip(&scopes.kinds).enumerate()
+                    {
+                        if let (Some(table), Some(kscopes)) = (entry.table(), kind_scopes)
+                            && let Some(kcond) =
+                                Self::declared_condition(table, kscopes, cx, self.dialect)?
+                        {
+                            select.cond_where(self.kind_guard(index, kcond)?);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(select)
+    }
+
+    /// Fill a declared model's scope columns into `pairs` (SQL column name to
+    /// `Value`), refusing conflicts and unset columns under `Every`.
+    fn fill_declared(
+        scopes: &DeclaredScopes,
+        cx: Option<&Context<Value>>,
+        pairs: &mut Vec<(String, Value)>,
+        dialect: Dialect,
+    ) -> Result<(), Failure> {
+        let fills = match scopes.fill(
+            cx,
+            |field| {
+                let sql = scopes
+                    .columns()
+                    .iter()
+                    .find(|c| c.field == field)
+                    .map(|c| c.column.as_str())?;
+                pairs
+                    .iter()
+                    .find(|(col, _)| col == sql)
+                    .map(|(_, val)| val.clone())
+            },
+            |_, val| Ok::<Value, std::convert::Infallible>(val.clone()),
+            dialect,
+        ) {
+            Ok(res) => res?,
+            Err(never) => match never {},
+        };
+        for (field, val) in fills {
+            if let Some(col) = scopes.columns().iter().find(|c| c.field == field) {
+                pairs.push((col.column.clone(), val));
+            }
+        }
+        Ok(())
+    }
+
+    /// Insert a value of a declared disjoint model under `cx`, filling scope
+    /// columns on both the base and the kind row.
+    pub fn insert_models(
+        &self,
+        cx: Option<&Context<Value>>,
+        mut base_pairs: Vec<(String, Value)>,
+        kind: &str,
+        mut kind_pairs: Option<Vec<(String, Value)>>,
+    ) -> Result<SelectStatement, Failure> {
+        self.check_context(cx)?;
+        let index = self.kind_index(kind)?;
+        if let Some(scopes) = &self.model_scopes {
+            Self::fill_declared(&scopes.base, cx, &mut base_pairs, self.dialect)?;
+            if let Some(Some(kscopes)) = scopes.kinds.get(index) {
+                let target = kind_pairs.get_or_insert_with(Vec::new);
+                Self::fill_declared(kscopes, cx, target, self.dialect)?;
+            }
+        }
+        let base_vals = self
+            .shape
+            .base()
+            .values(
+                base_pairs
+                    .into_iter()
+                    .map(|(col, val)| (col, ActiveValue::Set(val))),
+            )
+            .map_err(|error| Failure::Construction(error.to_string()))?;
+        let kind_vals = match self.kind_row(kind, kind_pairs.is_some())? {
+            KindRow::Absent => None,
+            KindRow::Empty(values) => Some(values),
+            KindRow::Given { table, .. } => match kind_pairs {
+                Some(pairs) => Some(
+                    table
+                        .values(
+                            pairs
+                                .into_iter()
+                                .map(|(col, val)| (col, ActiveValue::Set(val))),
+                        )
+                        .map_err(|error| Failure::Construction(error.to_string()))?,
+                ),
+                None => None,
+            },
+        };
+        self.shape
+            .insert(&base_vals, kind, kind_vals.as_ref())
+            .map_err(|error| Failure::Construction(error.to_string()))
+    }
+
+    /// Update a value of a declared disjoint model under `cx`, refusing
+    /// immutable/scope columns and scoping the base CTE's `WHERE`.
+    pub fn update_models(
+        &self,
+        cx: Option<&Context<Value>>,
+        base_pairs: Vec<(String, Value)>,
+        kind: &str,
+        kind_pairs: Option<Vec<(String, Value)>>,
+    ) -> Result<SelectStatement, Failure> {
+        self.check_context(cx)?;
+        let index = self.kind_index(kind)?;
+        let mut base_scope = None;
+        let mut kind_scope = None;
+        if let Some(scopes) = &self.model_scopes {
+            let base_key_names = self.key_names();
+            for (col, _) in &base_pairs {
+                if !base_key_names.contains(col)
+                    && scopes.base.columns().iter().any(|c| c.column == *col)
+                {
+                    return Err(crate::scope::immutable(scopes.base.table(), col));
+                }
+            }
+            base_scope =
+                Self::declared_condition(self.shape.base(), &scopes.base, cx, self.dialect)?;
+            if let Some(Some(kscopes)) = scopes.kinds.get(index) {
+                if let Some(kpairs) = &kind_pairs {
+                    for (col, _) in kpairs {
+                        if kscopes.columns().iter().any(|c| c.column == *col) {
+                            return Err(crate::scope::immutable(kscopes.table(), col));
+                        }
+                    }
+                }
+                if let Some(table) = self.shape.kinds()[index].table() {
+                    kind_scope = Self::declared_condition(table, kscopes, cx, self.dialect)?;
+                }
+            }
+        }
+        let base_active: Vec<(String, ActiveValue<Value>)> = base_pairs
+            .into_iter()
+            .map(|(col, val)| (col, ActiveValue::Set(val)))
+            .collect();
+        let base_vals = self
+            .shape
+            .base()
+            .values(base_active.clone())
+            .map_err(|error| Failure::Construction(error.to_string()))?;
+        let kind_active: Option<Vec<(String, ActiveValue<Value>)>> = kind_pairs.map(|pairs| {
+            pairs
+                .into_iter()
+                .map(|(col, val)| (col, ActiveValue::Set(val)))
+                .collect()
+        });
+        let kind_vals = match self.kind_row(kind, kind_active.is_some())? {
+            KindRow::Absent => None,
+            KindRow::Empty(values) => Some(values),
+            KindRow::Given { table, .. } => match &kind_active {
+                Some(pairs) => Some(
+                    table
+                        .values(pairs.clone())
+                        .map_err(|error| Failure::Construction(error.to_string()))?,
+                ),
+                None => None,
+            },
+        };
+        disjoint_write::update_under(
+            &self.shape,
+            &base_vals,
+            &base_active,
+            kind,
+            kind_vals.as_ref(),
+            kind_active.as_deref(),
+            disjoint_write::WriteScopes {
+                base: base_scope,
+                kind: kind_scope,
+            },
+        )
+    }
+
+    /// Change the kind of a row of a declared disjoint model under `cx`,
+    /// scoping the base CTE's `WHERE` and filling the new kind's scope columns.
+    pub fn change_kind_models(
+        &self,
+        cx: Option<&Context<Value>>,
+        key: Vec<Value>,
+        kind: &str,
+        mut kind_pairs: Option<Vec<(String, Value)>>,
+    ) -> Result<SelectStatement, Failure> {
+        self.check_context(cx)?;
+        let index = self.kind_index(kind)?;
+        let mut base_scope = None;
+        if let Some(scopes) = &self.model_scopes {
+            base_scope =
+                Self::declared_condition(self.shape.base(), &scopes.base, cx, self.dialect)?;
+            if let Some(Some(kscopes)) = scopes.kinds.get(index) {
+                let target = kind_pairs.get_or_insert_with(Vec::new);
+                Self::fill_declared(kscopes, cx, target, self.dialect)?;
+            }
+        }
+        let kind_active: Option<Vec<(String, ActiveValue<Value>)>> = kind_pairs.map(|pairs| {
+            pairs
+                .into_iter()
+                .map(|(col, val)| (col, ActiveValue::Set(val)))
+                .collect()
+        });
+        let kind_vals = match self.kind_row(kind, kind_active.is_some())? {
+            KindRow::Absent => None,
+            KindRow::Empty(values) => Some(values),
+            KindRow::Given { table, .. } => match &kind_active {
+                Some(pairs) => Some(
+                    table
+                        .values(pairs.clone())
+                        .map_err(|error| Failure::Construction(error.to_string()))?,
+                ),
+                None => None,
+            },
+        };
+        disjoint_write::change_kind_under(
+            &self.shape,
+            key,
+            kind,
+            kind_vals.as_ref(),
+            kind_active.as_deref(),
+            base_scope,
+        )
+    }
+
+    fn active_pairs(
+        entity: &Entity,
+        active: &Active,
+    ) -> Result<Vec<(String, ActiveValue<Value>)>, Failure> {
+        entity
+            .info()
+            .columns
+            .iter()
+            .map(|col| Ok((col.name.clone(), active.get(&col.name)?)))
+            .collect()
+    }
+
+    /// Insert a value of a registered disjoint enum under `cx`, running
+    /// `EntityScopes::fill_scopes` on both the base and kind entities.
+    pub fn insert_entities(
+        &self,
+        cx: Option<&Context<Value>>,
+        base: &Active,
+        kind: &str,
+        row: Option<&Active>,
+    ) -> Result<SelectStatement, Failure> {
+        let scoping = self.check_context(cx)?;
+        let scoping = scoping.as_deref().ok_or_else(|| {
+            Failure::Internal("insert_entities requires a registered disjoint enum".to_owned())
+        })?;
+        let index = self.kind_index(kind)?;
+        let (Some(base_entity), kind_entity) = self.entities(index) else {
+            return Err(Failure::Internal(
+                "insert_entities requires a registered disjoint enum".to_owned(),
+            ));
+        };
+        let filled_base = base_entity.fill_scopes(scoping, base)?;
+        let base_vals = active_values(self.shape.base(), base_entity, &filled_base)?;
+        let kind_vals = match (self.shape.kinds()[index].table(), kind_entity, row) {
+            (None, _, Some(_)) => {
+                return Err(Failure::Construction(format!(
+                    "the kind `{kind}` has no table, so a write of it gives no row's values"
+                )));
+            }
+            (None, _, None) => None,
+            (Some(table), Some(entity), Some(active)) => {
+                let filled = entity.fill_scopes(scoping, active)?;
+                Some(active_values(table, entity, &filled)?)
+            }
+            (Some(table), Some(entity), None) => {
+                let filled = entity.fill_scopes(scoping, &entity.active())?;
+                Some(active_values(table, entity, &filled)?)
+            }
+            (Some(_), None, _) => None,
+        };
+        self.shape
+            .insert(&base_vals, kind, kind_vals.as_ref())
+            .map_err(|error| Failure::Construction(error.to_string()))
+    }
+
+    /// Update a value of a registered disjoint enum under `cx`, scoping the
+    /// base CTE's `WHERE` (and kind CTE's `WHERE` if scoped) and refusing
+    /// immutable/scope columns.
+    pub fn update_entities(
+        &self,
+        cx: Option<&Context<Value>>,
+        base: &Active,
+        kind: &str,
+        row: Option<&Active>,
+    ) -> Result<SelectStatement, Failure> {
+        let scoping = self.check_context(cx)?;
+        let scoping = scoping.as_deref().ok_or_else(|| {
+            Failure::Internal("update_entities requires a registered disjoint enum".to_owned())
+        })?;
+        let index = self.kind_index(kind)?;
+        let (Some(base_entity), kind_entity) = self.entities(index) else {
+            return Err(Failure::Internal(
+                "update_entities requires a registered disjoint enum".to_owned(),
+            ));
+        };
+        base_entity.info().check_update_active(base)?;
+        let base_pairs = Self::active_pairs(base_entity, base)?;
+        let base_vals = self
+            .shape
+            .base()
+            .values(base_pairs.clone())
+            .map_err(|error| Failure::Construction(error.to_string()))?;
+        let (kind_vals, kind_pairs, kind_scope) =
+            match (self.shape.kinds()[index].table(), kind_entity, row) {
+                (None, _, Some(_)) => {
+                    return Err(Failure::Construction(format!(
+                        "the kind `{kind}` has no table, so a write of it gives no row's values"
+                    )));
+                }
+                (None, _, None) => (None, None, None),
+                (Some(table), Some(entity), Some(active)) => {
+                    entity.info().check_update_active(active)?;
+                    let pairs = Self::active_pairs(entity, active)?;
+                    let vals = table
+                        .values(pairs.clone())
+                        .map_err(|error| Failure::Construction(error.to_string()))?;
+                    (Some(vals), Some(pairs), entity.scope_condition(scoping))
+                }
+                (Some(table), Some(_), None) => {
+                    let vals = table
+                        .values(Vec::<(String, ActiveValue<Value>)>::new())
+                        .map_err(|error| Failure::Construction(error.to_string()))?;
+                    (Some(vals), None, None)
+                }
+                (Some(_), None, _) => (None, None, None),
+            };
+        disjoint_write::update_under(
+            &self.shape,
+            &base_vals,
+            &base_pairs,
+            kind,
+            kind_vals.as_ref(),
+            kind_pairs.as_deref(),
+            disjoint_write::WriteScopes {
+                base: base_entity.scope_condition(scoping),
+                kind: kind_scope,
+            },
+        )
+    }
+
+    /// Change the kind of a row of a registered disjoint enum under `cx`,
+    /// scoping the base CTE's `WHERE` and filling the new kind's scopes.
+    pub fn change_kind_entities(
+        &self,
+        cx: Option<&Context<Value>>,
+        key: Vec<Value>,
+        kind: &str,
+        row: Option<&Active>,
+    ) -> Result<SelectStatement, Failure> {
+        let scoping = self.check_context(cx)?;
+        let scoping = scoping.as_deref().ok_or_else(|| {
+            Failure::Internal("change_kind_entities requires a registered disjoint enum".to_owned())
+        })?;
+        let index = self.kind_index(kind)?;
+        let (Some(base_entity), kind_entity) = self.entities(index) else {
+            return Err(Failure::Internal(
+                "change_kind_entities requires a registered disjoint enum".to_owned(),
+            ));
+        };
+        let (kind_vals, kind_pairs) = match (self.shape.kinds()[index].table(), kind_entity, row) {
+            (None, _, Some(_)) => {
+                return Err(Failure::Construction(format!(
+                    "the kind `{kind}` has no table, so a write of it gives no row's values"
+                )));
+            }
+            (None, _, None) => (None, None),
+            (Some(table), Some(entity), Some(active)) => {
+                let filled = entity.fill_scopes(scoping, active)?;
+                let pairs = Self::active_pairs(entity, &filled)?;
+                let vals = table
+                    .values(pairs.clone())
+                    .map_err(|error| Failure::Construction(error.to_string()))?;
+                (Some(vals), Some(pairs))
+            }
+            (Some(table), Some(entity), None) => {
+                let filled = entity.fill_scopes(scoping, &entity.active())?;
+                let pairs = Self::active_pairs(entity, &filled)?;
+                let vals = table
+                    .values(pairs.clone())
+                    .map_err(|error| Failure::Construction(error.to_string()))?;
+                (Some(vals), Some(pairs))
+            }
+            (Some(_), None, _) => (None, None),
+        };
+        disjoint_write::change_kind_under(
+            &self.shape,
+            key,
+            kind,
+            kind_vals.as_ref(),
+            kind_pairs.as_deref(),
+            base_entity.scope_condition(scoping),
+        )
     }
 
     /// The kind `kind`'s index.
@@ -480,8 +1060,11 @@ impl Registry {
         self.disjoints.insert(
             name.to_owned(),
             Arc::new(DisjointCore {
+                name: name.to_owned(),
+                dialect,
                 shape,
                 codec: RowCodec::Entities { base, kinds },
+                model_scopes: None,
                 description,
                 rust: Some(rust),
             }),

@@ -224,8 +224,10 @@ impl<C: Clone> Rows<C> {
         action: &Bound<'_, PyAny>,
         clause: fn(Box<OnConflict>) -> C,
     ) -> PyResult<Self> {
+        let conflict = conflict_clause(action)?;
+        self.entity.info().check_upsert(&conflict).py()?;
         let mut next = self.clone();
-        next.conflict = Some(clause(Box::new(conflict_clause(action)?)));
+        next.conflict = Some(clause(Box::new(conflict)));
         Ok(next)
     }
 
@@ -389,7 +391,7 @@ impl PyEntityInsert {
 #[pymethods]
 impl PyEntityInsert {
     /// The `ON CONFLICT` action: a `Conflict` or a `ConflictUpdate`.
-    fn on_conflict(&self, action: &Bound<'_, PyAny>) -> PyResult<Self> {
+    pub(super) fn on_conflict(&self, action: &Bound<'_, PyAny>) -> PyResult<Self> {
         Ok(Self {
             inner: self.inner.on_conflict(action, |clause| clause)?,
         })

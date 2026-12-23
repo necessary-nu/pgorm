@@ -12,12 +12,15 @@
     {"name": "app.Offer", "rust": "courier::offer::Entity", "typescript": "Offer"},
     {"name": "app.Auction", "rust": "courier::auction::Entity", "typescript": "Auction"},
     {"name": "app.Sale", "rust": "courier::sale::Entity", "typescript": "Sale"},
-    {"name": "app.Label", "rust": "courier::label::Entity", "typescript": "Label"}
+    {"name": "app.Label", "rust": "courier::label::Entity", "typescript": "Label"},
+    {"name": "app.ScopedCompany", "rust": "scoped::company::Entity", "typescript": "ScopedCompany", "scopes": ["scoped::CompanyId"]},
+    {"name": "app.ScopedNote", "rust": "scoped::note::Entity", "typescript": "ScopedNote", "scopes": ["scoped::CompanyId", "scoped::UserId"]}
   ],
   "graphs": [
     {"name": "app.AccountOnly", "rust": "account_only", "typescript": "AccountOnly"},
     {"name": "app.AccountNotes", "rust": "optional", "typescript": "AccountNotes"},
-    {"name": "app.MixedNotes", "rust": "mixed", "typescript": "MixedNotes"}
+    {"name": "app.MixedNotes", "rust": "mixed", "typescript": "MixedNotes"},
+    {"name": "app.ScopedCompanyNotes", "rust": "scoped_company_notes", "typescript": "ScopedCompanyNotes", "scoped": true}
   ],
   "sources": [
     {"name": "app.AccountWithNote", "rust": ["account::Entity", "note::Entity"], "typescript": "AccountWithNote"}

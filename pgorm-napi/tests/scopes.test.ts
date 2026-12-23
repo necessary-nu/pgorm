@@ -12,7 +12,9 @@ import {
   column,
   Conflict,
   ConstructionError,
+  createDisjoint,
   DecodeError,
+  disjoint,
   every,
   literal,
   model,
@@ -20,6 +22,7 @@ import {
   pipeline as pl,
   Pool,
   scope,
+  TypeName,
 } from "../lib/index.js";
 import { scratchDatabase } from "./support.ts";
 
@@ -44,8 +47,29 @@ const Tag = model("tag", {
   columns: { id: column("i64", { primaryKey: true }), noteId: column("i64", { name: "note_id" }), label: column("text") },
 });
 const Pin = model("pin", {
+  schema: "napi_scopes",
   columns: { id: column("i64", { primaryKey: true }), noteId: column("i64", { name: "note_id", nullable: true }) },
 });
+const Pinned = oneOf("pinned", Pin, { note: ["noteId", Note] }, { optional: true });
+const EntryKind = new TypeName("entry_kind", { schema: "napi_scopes" });
+const Item = model("item", {
+  schema: "napi_scopes",
+  columns: {
+    id: column("i64", { primaryKey: true }),
+    companyId: column("i64", { name: "company_id", scope: CompanyId }),
+    kind: column(EntryKind, { values: ["doc", "link", "blank"] }),
+    title: column("text"),
+  },
+});
+const Doc = model("doc", {
+  schema: "napi_scopes",
+  columns: { id: column("i64", { primaryKey: true }), body: column("text") },
+});
+const Link = model("link", {
+  schema: "napi_scopes",
+  columns: { id: column("i64", { primaryKey: true }), url: column("text") },
+});
+const Entry = disjoint("entry", Item, { doc: Doc, link: Link, blank: null }, { schemaName: "napi_scopes" });
 const companyNotes = Company.hasMany(Note, { from: "id", to: "companyId" });
 const noteTags = Note.hasMany(Tag, { from: "id", to: "noteId" });
 const tagNote = Tag.belongsTo(Note, { from: "noteId", to: "id" });
@@ -144,7 +168,22 @@ test("scope columns are declared as Rust declares them", () => {
     () => model("pair", { columns: { author: column("i64", { scope: UserId }), editor: column("i64", { scope: UserId }) } }),
     "both hold `UserId`",
   );
-  refused(() => oneOf("pinned", Pin, { note: ["noteId", Note] }), "is scoped by CompanyId, UserId");
+  assert.deepEqual(Pinned.scopes, ["CompanyId", "UserId"]);
+  assert.deepEqual(Entry.scopes, ["CompanyId"]);
+  // @ts-expect-error: a scoped disjoint's find() takes a context
+  refused(() => Entry.find(), "CompanyId");
+  // @ts-expect-error: a scoped disjoint's findByKey() takes a context
+  refused(() => Entry.findByKey({ id: 1n }), "CompanyId");
+  // @ts-expect-error: a scoped disjoint's insert() takes a context
+  refused(() => Entry.insert({ id: 1n, title: "x" }, "blank"), "CompanyId");
+  // @ts-expect-error: a scoped disjoint's update() takes a context
+  refused(() => Entry.update({ id: 1n, title: "x" }, "blank"), "CompanyId");
+  // @ts-expect-error: a scoped disjoint's changeKind() takes a context
+  refused(() => Entry.changeKind({ id: 1n }, "blank"), "CompanyId");
+  // @ts-expect-error: context missing CompanyId
+  refused(() => Entry.findFor(UserId(1n)), "CompanyId");
+  // @ts-expect-error: a scope column is never updated
+  refused(() => Entry.updateFor(CompanyId(1n), { id: 1n, companyId: 2n }, "blank"), "never changed");
 });
 
 // [spec:pgorm:req:bindings.scopes/test]    joins, graph slots and hops, and a relation's finds AND the joined table's scopes into its ON
@@ -231,6 +270,8 @@ before(async () => {
       "company_id int8 NOT NULL REFERENCES napi_scopes.company, author_id int8 NOT NULL, body text NOT NULL)",
   );
   await created.execute("CREATE TABLE napi_scopes.tag (id int8 PRIMARY KEY, note_id int8 NOT NULL, label text NOT NULL)");
+  await created.execute("CREATE TABLE napi_scopes.pin (id int8 PRIMARY KEY, note_id int8 REFERENCES napi_scopes.note)");
+  for (const ddl of createDisjoint(Entry)) await created.execute(ddl);
   database = {
     pool: created,
     async drop() {
@@ -241,7 +282,7 @@ before(async () => {
 });
 
 beforeEach(async () => {
-  await pool().execute("TRUNCATE napi_scopes.tag, napi_scopes.note, napi_scopes.company RESTART IDENTITY");
+  await pool().execute("TRUNCATE napi_scopes.doc, napi_scopes.link, napi_scopes.item, napi_scopes.pin, napi_scopes.tag, napi_scopes.note, napi_scopes.company RESTART IDENTITY");
   for (const [id, name] of [[1n, "Acme"], [2n, "Globex"]] as const) {
     await Company.insertFor(CompanyId(id), { name }).execute(pool());
   }
@@ -292,4 +333,54 @@ test("writes reach only the context's rows", async () => {
   // @ts-expect-error: a scoped model's active insert takes a context
   await assert.rejects(Note.active({ body: "x" }).insert(pool()), ConstructionError);
   assert.deepEqual(bodies(await Note.findFor(admin).all(pool())), ["Ada's plan", "Ada's second", "again"]);
+});
+
+test("compound disjoint and one-of models hold their scopes", async () => {
+  // @ts-expect-error: a scoped one-of's load() takes a context
+  await assert.rejects(Pinned.load(pool(), []), ConstructionError);
+  // @ts-expect-error: context missing UserId
+  await assert.rejects(Pinned.loadFor(CompanyId(1n), pool(), []), ConstructionError);
+  await Pin.insertMany([
+    { id: 1n, noteId: 1n },
+    { id: 2n, noteId: 2n },
+    { id: 3n, noteId: null },
+  ]).execute(pool());
+  const pins = await Pin.find().orderBy(Pin.col("id").asc()).all(pool());
+  const loadedAda = await Pinned.loadFor(ada, pool(), [pins[0]!, pins[2]!]);
+  assert.equal(loadedAda[0]?.[0], "note");
+  assert.equal(loadedAda[0]?.[1].body, "Ada's plan");
+  assert.equal(loadedAda[1], null);
+  await assert.rejects(Pinned.loadFor(ada, pool(), [pins[1]!]), DecodeError);
+  const loadedAdmin = await Pinned.loadFor(admin, pool(), pins);
+  assert.deepEqual(
+    loadedAdmin.map((item) => item === null ? null : item[1].body),
+    ["Ada's plan", "Bo's draft", null],
+  );
+
+  const written1 = await Entry.insertFor(CompanyId(1n), { id: 10n, title: "Acme Doc" }, "doc", { body: "hello" }).returningModel(pool());
+  assert.equal(written1[0].companyId, 1n);
+  assert.equal(written1[1], "doc");
+  if (written1[1] === "doc") assert.equal(written1[2].body, "hello");
+  refused(() => Entry.insertFor(CompanyId(1n), { id: 11n, companyId: 2n, title: "Wrong" }, "blank"), "outside the context's `CompanyId`");
+  refused(() => Entry.insertFor(every(CompanyId), { id: 12n, title: "Unset" }, "blank"), "the context holds every `CompanyId`");
+  await Entry.insertFor(every(CompanyId), { id: 20n, companyId: 2n, title: "Globex Blank" }, "blank").returningModel(pool());
+
+  const c1Rows = await Entry.findFor(CompanyId(1n)).all(pool());
+  assert.deepEqual(c1Rows.map((row) => row[0].id), [10n]);
+  await assert.rejects(Entry.findByKeyFor(CompanyId(2n), { id: 10n }).one(pool()), DecodeError);
+  const allRows = await Entry.findFor(every(CompanyId)).all(pool());
+  assert.deepEqual(allRows.map((row) => row[0].id).sort(), [10n, 20n]);
+
+  await assert.rejects(Entry.updateFor(CompanyId(2n), { id: 10n, title: "Hacked" }, "doc").returningModel(pool()), DecodeError);
+  const updated = await Entry.updateFor(CompanyId(1n), { id: 10n, title: "Acme Doc v2" }, "doc", { body: "updated" }).returningModel(pool());
+  assert.equal(updated[0].title, "Acme Doc v2");
+  if (updated[1] === "doc") assert.equal(updated[2].body, "updated");
+
+  await assert.rejects(
+    Entry.changeKindFor(CompanyId(2n), { id: 10n }, "link", { url: "https://x" }).returningModel(pool()),
+    DecodeError,
+  );
+  const changed = await Entry.changeKindFor(CompanyId(1n), { id: 10n }, "link", { url: "https://acme.example" }).returningModel(pool());
+  assert.equal(changed[1], "link");
+  if (changed[1] === "link") assert.equal(changed[2].url, "https://acme.example");
 });

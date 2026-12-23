@@ -1,4 +1,4 @@
-use crate::{account, membership, note, room, stay};
+use crate::{account, membership, note, room, scoped, stay};
 
 use pgorm::pgorm_query::Name;
 use pgorm::{Entity, Opt, Relation, RelationDef, Req, SelectGraph};
@@ -80,5 +80,14 @@ pub fn register(registry: &mut pgorm_python::entities::Registry) -> PyResult<()>
             .join_maybe_as::<note::Entity>(relation(), Name::runtime(&aliases[4]))
             .join_maybe_as::<note::Entity>(relation(), Name::runtime(&aliases[5]))
     })?;
+    registry.graph_for::<scoped::company::Entity, (Opt<scoped::note::Entity>,), _>(
+        "app.ScopedCompanyNotes",
+        |cx, aliases| {
+            scoped::company::Entity::graph_for(cx).join_maybe_as::<scoped::note::Entity>(
+                scoped::company::Relation::Note.def(),
+                Name::runtime(&aliases[0]),
+            )
+        },
+    )?;
     Ok(())
 }

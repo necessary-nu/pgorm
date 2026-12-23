@@ -12,6 +12,7 @@ this module reads a context into the items it decides it from."""
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
 import dataclasses
 from typing import Any
 
@@ -114,16 +115,15 @@ def _collect_items(
     return held_scopes, activities
 
 
-def held(cx: object) -> p._ScopeContext:
-    """``cx`` as the native context a statement is built under: what it holds
-    of each scope, its optional processing activity, and its class's name,
-    which a refusal names it by."""
+def _extract_context(
+    cx: object,
+) -> tuple[str, list[tuple[str, object, bool]], list[p._ActivityDef]]:
     if isinstance(cx, Activity):
-        return p._ScopeContext(cx.name, [], [cx._native])
+        return cx.name, [], [cx._native]
     if isinstance(cx, (Scope, Every)):
         label = type(cx).__name__ if isinstance(cx, Scope) else repr(cx)
         scopes, activities = _collect_items([cx], label)
-        return p._ScopeContext(label, scopes, activities)
+        return label, scopes, activities
     if isinstance(cx, ScopeContext):
         label = type(cx).__name__
         if dataclasses.is_dataclass(cx):
@@ -131,5 +131,32 @@ def held(cx: object) -> p._ScopeContext:
         else:
             values = list(vars(cx).values())
         scopes, activities = _collect_items(values, label)
-        return p._ScopeContext(label, scopes, activities)
+        return label, scopes, activities
     raise TypeError("a context is a scope value, an Every, an Activity or a ScopeContext")
+
+
+def held(cx: object) -> p._ScopeContext:
+    """``cx`` as the native context a statement is built under: what it holds
+    of each scope, its optional processing activity, and its class's name,
+    which a refusal names it by."""
+    label, scopes, activities = _extract_context(cx)
+    return p._ScopeContext(label, scopes, activities)
+
+
+def held_converted(
+    cx: object,
+    converters: Mapping[str, Callable[[Any], p.Value]],
+) -> p._ScopeContext:
+    """``cx`` validated as a context, with each scope value named in
+    ``converters`` converted to a ``p.Value`` (omitting extra scopes not
+    declared by the target)."""
+    label, scopes, activities = _extract_context(cx)
+    # Validate duplicates and activities on the full context first.
+    p._ScopeContext(label, scopes, activities)
+    converted: list[tuple[str, object, bool]] = []
+    for name, value, every in scopes:
+        if every:
+            converted.append((name, None, True))
+        elif name in converters:
+            converted.append((name, converters[name](value), False))
+    return p._ScopeContext(label, converted, activities)

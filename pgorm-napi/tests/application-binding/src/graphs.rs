@@ -5,7 +5,7 @@ use pgorm::pgorm_query::Name;
 use pgorm::{Entity, Opt, Relation, Req, SelectGraph};
 use pgorm_napi::{RegistrationError, Registry};
 
-use crate::{account, membership, note};
+use crate::{account, membership, note, scoped};
 
 fn notes(aliases: &[String], at: usize) -> Name {
     Name::runtime(aliases.get(at).map_or("note", String::as_str))
@@ -34,5 +34,14 @@ pub fn register(registry: &mut Registry) -> Result<(), RegistrationError> {
         required(aliases)
             .join_maybe_as::<note::Entity>(account::Relation::Note.def(), notes(aliases, 1))
     })?;
+    registry.graph_for::<scoped::company::Entity, (Opt<scoped::note::Entity>,), _>(
+        "app.ScopedCompanyNotes",
+        |cx, aliases| {
+            scoped::company::Entity::graph_for(cx).join_maybe_as::<scoped::note::Entity>(
+                scoped::company::Relation::Note.def(),
+                Name::runtime(&aliases[0]),
+            )
+        },
+    )?;
     Ok(())
 }

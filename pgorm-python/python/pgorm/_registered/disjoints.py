@@ -54,14 +54,24 @@ class DisjointView(Generic[R]):
     def name(self) -> str:
         return self._entity.name
 
+    @property
+    def scopes(self) -> tuple[str, ...]:
+        return self._entity.scopes
+
     def describe(self):
         return self._entity.describe()
 
     def find(self):
         return self._entity.find()
 
+    def find_for(self, cx):
+        return self._entity.find_for(cx)
+
     def find_by_key(self, key):
         return self._entity.find_by_key(key)
+
+    def find_by_key_for(self, cx, key):
+        return self._entity.find_by_key_for(cx, key)
 
 
 class WritableDisjointView(DisjointView[R]):
@@ -74,8 +84,17 @@ class WritableDisjointView(DisjointView[R]):
     def insert(self, base, kind, active=None):
         return self._entity.insert(base, kind, active)
 
+    def insert_for(self, cx, base, kind, active=None):
+        return self._entity.insert_for(cx, base, kind, active)
+
     def update(self, base, kind, active=None):
         return self._entity.update(base, kind, active)
 
+    def update_for(self, cx, base, kind, active=None):
+        return self._entity.update_for(cx, base, kind, active)
+
     def change_kind(self, key, kind, active=None):
         return self._entity.change_kind(key, kind, active)
+
+    def change_kind_for(self, cx, key, kind, active=None):
+        return self._entity.change_kind_for(cx, key, kind, active)

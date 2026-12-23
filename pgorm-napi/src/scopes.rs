@@ -10,7 +10,7 @@ use neon::{prelude::*, types::Finalize};
 use pgorm::pgorm_query::Value;
 use pgorm_bindings::{
     entity::EntityInfo,
-    scope::{self, Context as Given, DeclaredScopes, Holding, ScopeColumn, Scoping},
+    scope::{self, Context as Given, DeclaredScopes, Holding, ScopeColumn, ScopeList, Scoping},
 };
 
 use crate::{
@@ -306,18 +306,20 @@ fn column(mut cx: FunctionContext) -> JsResult<JsValue> {
     }
 }
 
-/// The context at argument `index` as the scopes `info`'s registry knows
-/// convert its values, `None` for a statement given none: a scope it does
-/// not know is no Rust scope a registered statement reads, and is left out.
-fn registered_context(
+/// The context at argument `index` as the scopes `scope_list` knows convert
+/// its values, `None` for a statement given none (or missing argument).
+pub(crate) fn registered_context_for(
     cx: &mut FunctionContext,
-    info: &EntityInfo,
+    scope_list: &ScopeList,
     index: usize,
 ) -> NeonResult<Option<Given<Value>>> {
-    let Some(context) = context_at(cx, index)? else {
+    let Some(value) = cx.argument_opt(index) else {
         return Ok(None);
     };
-    let scopes = info.scopes.get();
+    let Some(context) = context_from(cx, value)? else {
+        return Ok(None);
+    };
+    let scopes = scope_list.get();
     let mut held = Vec::new();
     for (name, holding) in context.held() {
         let Some(known) = scopes.iter().find(|known| known.name == name) else {
@@ -332,6 +334,17 @@ fn registered_context(
     Given::with_activity(context.label(), held, context.activity().cloned())
         .map(Some)
         .or_else(|failure| throw(cx, failure))
+}
+
+/// The context at argument `index` as the scopes `info`'s registry knows
+/// convert its values, `None` for a statement given none: a scope it does
+/// not know is no Rust scope a registered statement reads, and is left out.
+fn registered_context(
+    cx: &mut FunctionContext,
+    info: &EntityInfo,
+    index: usize,
+) -> NeonResult<Option<Given<Value>>> {
+    registered_context_for(cx, &info.scopes, index)
 }
 
 /// `entityScoping(registered, context)`: the Rust scope values a

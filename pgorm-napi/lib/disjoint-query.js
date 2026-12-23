@@ -6,6 +6,7 @@
 // [spec:pgorm:req:bindings.disjoint+2]
 
 import { arg, TRUSTED } from "./builder.js";
+import { DisjointCursor, rows } from "./disjoint-cursor.js";
 import { decodedStream, runJob } from "./runs.js";
 import { predicateOf } from "./entities.js";
 import { ConstructionError } from "./errors.js";
@@ -14,21 +15,10 @@ import { native } from "./operations.js";
 import { Select } from "./select.js";
 import { decodedWith } from "./streams.js";
 
+export { DisjointCursor };
+
 /** Marks a construction from within the disjoint modules. */
 export const MADE = Symbol("pgorm-napi disjoint");
-
-/** PostgreSQL reads LIMIT and OFFSET as bigint; a number holds this many exactly. */
-const ROWS_MAX = Number.MAX_SAFE_INTEGER;
-
-/**
- * @param {unknown} value
- * @param {string} what
- */
-function rows(value, what) {
-  if (typeof value !== "number" || !Number.isInteger(value)) throw new TypeError(`${what} is an integer`);
-  if (value < 0 || value > ROWS_MAX) throw new ConstructionError(`${what} is a non-negative safe integer`);
-  return value;
-}
 
 /**
  * @param {unknown} options
@@ -52,6 +42,7 @@ function terminalOptions(options) {
  * @property {(outcome: any) => any[]} rows Each row of a native read: `[base record, kind, kind record or null]`.
  * @property {(fields: string[]) => string[]} columns The base's columns a cursor ordered by `fields` orders by.
  * @property {(fields: readonly string[], values: unknown[]) => unknown[]} boundary A cursor boundary's values for `fields`, as the native cursor binds them.
+ * @property {(cx: unknown) => unknown} context Validate and convert `cx` for this disjoint model or registration.
  */
 
 /**
@@ -96,6 +87,11 @@ export class Disjoined {
     return /** @type {string} */ (this.describe().name);
   }
 
+  /** The deduplicated scope names declared by the base or any kind. */
+  get scopes() {
+    return Object.freeze(/** @type {string[]} */ (native.disjointScopes(this.#native)));
+  }
+
   /**
    * The declaration as data: its `name`, its `base` model's name, its
    * `kindField`, its `kindType`'s `schema` and `name`, and its `kinds`, each
@@ -107,7 +103,16 @@ export class Disjoined {
 
   /** Every base row with its kind's row, in one statement. */
   find() {
-    return new DisjointQuery(this, new Select(native.disjointFind(this.#native), TRUSTED), MADE);
+    return new DisjointQuery(this, new Select(native.disjointFind(this.#native, null), TRUSTED), MADE);
+  }
+
+  /**
+   * Every base row with its kind's row held to `cx`'s scopes.
+   *
+   * @param {unknown} cx
+   */
+  findFor(cx) {
+    return new DisjointQuery(this, new Select(native.disjointFind(this.#native, this.#view.context(cx)), TRUSTED), MADE);
   }
 
   /**
@@ -116,7 +121,19 @@ export class Disjoined {
    * @param {unknown} key
    */
   findByKey(key) {
-    const select = native.disjointNarrowKey(this.#native, native.disjointFind(this.#native), this.#view.key(key));
+    const select = native.disjointNarrowKey(this.#native, native.disjointFind(this.#native, null), this.#view.key(key));
+    return new DisjointQuery(this, new Select(select, TRUSTED), MADE);
+  }
+
+  /**
+   * The base row of the key `key` gives, held to `cx`'s scopes.
+   *
+   * @param {unknown} cx
+   * @param {unknown} key
+   */
+  findByKeyFor(cx, key) {
+    const found = native.disjointFind(this.#native, this.#view.context(cx));
+    const select = native.disjointNarrowKey(this.#native, found, this.#view.key(key));
     return new DisjointQuery(this, new Select(select, TRUSTED), MADE);
   }
 }
@@ -289,9 +306,20 @@ export class DisjointQuery {
     if (!fields.every((field) => typeof field === "string")) throw new TypeError("a cursor's field is a string");
     const owner = this.#owner;
     const columns = viewOf(owner).columns(/** @type {string[]} */ (fields));
-    return new DisjointCursor(owner, this.#select, Object.freeze({
-      fields: Object.freeze(/** @type {string[]} */ (fields)), columns, after: null, before: null, window: null, descending: false,
-    }), MADE);
+    return new DisjointCursor(
+      owner,
+      this.#select,
+      Object.freeze({
+        fields: Object.freeze(/** @type {string[]} */ (fields)),
+        columns,
+        after: null,
+        before: null,
+        window: null,
+        descending: false,
+      }),
+      { token: MADE, handleOf, viewOf, inspectOf, runOn },
+      MADE,
+    );
   }
 }
 
@@ -455,112 +483,5 @@ export class DisjointPaginator {
       if (found.length === 0) return;
       yield found;
     }
-  }
-}
-
-/**
- * @typedef {object} Position
- * @property {readonly string[]} fields
- * @property {string[]} columns
- * @property {unknown[] | null} after
- * @property {unknown[] | null} before
- * @property {[boolean, number] | null} window
- * @property {boolean} descending
- */
-
-/**
- * A keyset cursor over a disjoint read, as pgorm's `Cursor` pages one:
- * ordered by base fields, each base row one row of the read, so the order
- * fields are the whole keyset. Every method returns a new cursor.
- */
-export class DisjointCursor {
-  /** @type {Disjoined} */
-  #owner;
-  /** @type {Select} */
-  #select;
-  /** @type {Position} */
-  #position;
-
-  /**
-   * @param {Disjoined} owner
-   * @param {Select} select
-   * @param {Position} position
-   * @param {symbol} token
-   */
-  constructor(owner, select, position, token) {
-    if (token !== MADE) throw new TypeError("a DisjointCursor comes from a disjoint read's cursor()");
-    this.#owner = owner;
-    this.#select = select;
-    this.#position = position;
-    Object.freeze(this);
-  }
-
-  /** @param {Partial<Position>} change */
-  #with(change) {
-    return new DisjointCursor(this.#owner, this.#select, Object.freeze({ ...this.#position, ...change }), MADE);
-  }
-
-  /** @param {unknown[]} values */
-  #boundary(values) {
-    const { fields } = this.#position;
-    if (values.length !== fields.length) {
-      throw new ConstructionError(`a cursor boundary of ${values.length} values does not match ${fields.length} order field(s)`);
-    }
-    return viewOf(this.#owner).boundary(/** @type {readonly string[]} */ (fields), values);
-  }
-
-  /** @param {...unknown} values */
-  after(...values) {
-    return this.#with({ after: this.#boundary(values) });
-  }
-
-  /** @param {...unknown} values */
-  before(...values) {
-    return this.#with({ before: this.#boundary(values) });
-  }
-
-  /** @param {unknown} count */
-  first(count) {
-    return this.#with({ window: [false, rows(count, "a window's rows")] });
-  }
-
-  /** @param {unknown} count */
-  last(count) {
-    return this.#with({ window: [true, rows(count, "a window's rows")] });
-  }
-
-  asc() {
-    return this.#with({ descending: false });
-  }
-
-  desc() {
-    return this.#with({ descending: true });
-  }
-
-  /** @returns {[Select, boolean]} */
-  #statement() {
-    const { columns, after, before, window, descending } = this.#position;
-    const [select, reversed] = native.disjointCursor(
-      handleOf(this.#owner), arg(this.#select), columns, after, before, window, descending,
-    );
-    return [new Select(select, TRUSTED), reversed];
-  }
-
-  /** @returns {import("./index.d.ts").Compiled} */
-  inspect() {
-    return inspectOf(this.#owner, this.#statement()[0], "all");
-  }
-
-  /**
-   * The window's rows in the cursor's order: a `last` window is read
-   * backwards and returned forwards.
-   *
-   * @param {unknown} db
-   * @param {{ signal?: AbortSignal }} [options]
-   */
-  async all(db, options) {
-    const [select, reversed] = this.#statement();
-    const found = await runOn(this.#owner, db, select, "all", options);
-    return reversed ? found.reverse() : found;
   }
 }

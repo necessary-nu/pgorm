@@ -14,6 +14,7 @@ import { predicateOf, rowsOf } from "./entities.js";
 import { boundWhole, EntityCursor, EntityPaginator, READS } from "./entity-reads.js";
 import { Expr, OrderBy } from "./expressions.js";
 import { native } from "./operations.js";
+import { heldOf } from "./scopes.js";
 import { decodedWith } from "./streams.js";
 
 /** Marks a construction from within the module. */
@@ -60,6 +61,11 @@ export class EntityGraph {
     return this.#name;
   }
 
+  /** The deduplicated scope names declared by any entity in this graph. */
+  get scopes() {
+    return Object.freeze(/** @type {string[]} */ (native.graphScopes(this.#native)));
+  }
+
   /** The shape as data: its Rust type, and each source's entity and slot kind. */
   describe() {
     return JSON.parse(native.graphDescribe(this.#native));
@@ -73,7 +79,19 @@ export class EntityGraph {
    */
   find({ aliases } = {}) {
     if (aliases !== undefined && !Array.isArray(aliases)) throw new TypeError("aliases is an array of names");
-    return new EntityGraphQuery(native.graphFind(this.#native, aliases ?? null), this.#entities, MADE);
+    return new EntityGraphQuery(native.graphFind(this.#native, aliases ?? null, null), this.#entities, MADE);
+  }
+
+  /**
+   * The graph built by its application factory held to `cx`'s scopes, each
+   * joined slot under the alias given for it — `g1`, `g2`, .. when none are.
+   *
+   * @param {unknown} cx
+   * @param {{ aliases?: readonly string[] }} [options]
+   */
+  findFor(cx, { aliases } = {}) {
+    if (aliases !== undefined && !Array.isArray(aliases)) throw new TypeError("aliases is an array of names");
+    return new EntityGraphQuery(native.graphFind(this.#native, aliases ?? null, heldOf(cx)), this.#entities, MADE);
   }
 }
 
