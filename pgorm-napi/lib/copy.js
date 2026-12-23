@@ -110,6 +110,11 @@ class CopyStatement extends Builder {
     return this.#next(native.copyHeaderMatch(arg(this)));
   }
 
+  /** @param {number | bigint} lines */
+  headerLines(lines) {
+    return this.#next(native.copyHeaderLines(arg(this), lines));
+  }
+
   /** @param {string} encoding */
   encoding(encoding) {
     return this.#next(native.copyEncoding(arg(this), encoding));

@@ -183,6 +183,10 @@ pub(crate) fn capabilities() -> Map<String, Value> {
             "pgorm_query::CopyFromStatement::header_match",
         ),
         (
+            "copy_from.header_lines",
+            "pgorm_query::CopyFromStatement::header_lines",
+        ),
+        (
             "copy_from.encoding",
             "pgorm_query::CopyFromStatement::encoding",
         ),

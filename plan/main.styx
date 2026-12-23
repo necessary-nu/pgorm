@@ -13238,6 +13238,13 @@ children (
                         kind @note
                         text "Filed by pg19-test-server's run on PostgreSQL 19.0 (2026-11-19); release notes E.1.3.3.2 (\"Allow multiple headers lines to be skipped by COPY FROM\"). sql.ast.copy types HEADER (header) and HEADER MATCH (header_match) on the delimited formats, so a line count is the next state of the same option. Checked live on 19.0 against 18.6: COPY .. FROM STDIN (FORMAT csv | text, HEADER 2) discards two lines and loads the rest (h1, h2, 1,x: COPY 1); HEADER 0 is no header and HEADER 1 one line, on both releases, as the booleans they were. Refusals on 19.0: a negative count is 22023 (\"a negative integer value cannot be specified for header\"); HEADER 2 beside HEADER match is 42601 (\"conflicting or redundant options\"); COPY TO .. (HEADER 2) is 0A000 (\"cannot use multi-line header in COPY TO\"). On 18.6 HEADER 2 is 42601 ('header requires a Boolean value or \"match\"'), raised by the option check: 18's grammar parses HEADER 2 as a generic option with a numeric argument, so this needs no pg-query-19. Builder: CopyHeader is pub(crate), so a line count is an internal state plus a pg-19-only method on CopyFromStatement<F: CopyDelimitedFormat>, for example header_lines(NonZeroU32) rendering HEADER n (1 renders as header() does, or the type starts at 2; the node decides), marked doc(cfg(feature = \"pg-19\")), with header, header_match and the count one slot whose last call wins. COPY TO's header() stays a boolean. sql.ast.copy's option list and the rustdoc gain it; the Python and JavaScript COPY builders follow behind their own pg-19. Live tests are #[cfg(feature = \"pg-19\")] against pgorm-test-19."
                     }
+
+                    {
+                        at 2026-12-23T21:31:45.941688Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
                 )
             }
 

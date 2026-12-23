@@ -110,13 +110,14 @@ impl CopyColumns {
 }
 
 /// Whether a header line is written or read, and on COPY FROM whether it is
-/// checked against the column names.
+/// checked against the column names or several leading lines are skipped.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum CopyHeader {
     #[default]
     Absent,
     Present,
     Match,
+    Lines(NonZeroU32),
 }
 
 /// The options a statement has been given. Which fields a statement can set is
@@ -278,16 +279,25 @@ impl<F: CopyDelimitedFormat> CopyFromStatement<F> {
         self
     }
 
-    /// `HEADER true`: the first line is a header, and is skipped.
+    /// `HEADER true`: the first line is a header, and is skipped. Replaces an
+    /// earlier `header_match` or `header_lines`.
     pub fn header(&mut self) -> &mut Self {
         self.options.header = CopyHeader::Present;
         self
     }
 
     /// `HEADER match`: the first line is a header, and its field names must
-    /// equal the columns' names in order, or the COPY fails.
+    /// equal the columns' names in order, or the COPY fails. Replaces an
+    /// earlier `header` or `header_lines`.
     pub fn header_match(&mut self) -> &mut Self {
         self.options.header = CopyHeader::Match;
+        self
+    }
+
+    /// `HEADER n`: the first `lines` lines are headers, and are skipped.
+    /// Replaces an earlier `header` or `header_match`.
+    pub fn header_lines(&mut self, lines: NonZeroU32) -> &mut Self {
+        self.options.header = CopyHeader::Lines(lines);
         self
     }
 
@@ -622,6 +632,15 @@ impl TryFrom<MergeStatement> for CopySource {
 /// use pgorm_query::{tests_cfg::*, *};
 ///
 /// CopyToStatement::new(Glyph::Table, CopyCsv).force_null_all();
+/// ```
+///
+/// A multi-line header is COPY FROM's alone:
+///
+/// ```compile_fail,E0599
+/// use std::num::NonZeroU32;
+/// use pgorm_query::{tests_cfg::*, *};
+///
+/// CopyToStatement::new(Glyph::Table, CopyCsv).header_lines(NonZeroU32::new(2).unwrap());
 /// ```
 // [spec:pgorm:def:sql.ast.copy+3]
 #[derive(Debug, Clone)]

@@ -75,6 +75,8 @@ export declare class CopyFrom<F extends CopyFormat = CopyFormat> extends Builder
   header(this: CopyFrom<CopyDelimitedFormat>): CopyFrom<F>;
   /** `HEADER match`: the first line is a header naming the columns in order, or the COPY fails. */
   headerMatch(this: CopyFrom<CopyDelimitedFormat>): CopyFrom<F>;
+  /** `HEADER n`: the first `lines` lines are headers, and are skipped. */
+  headerLines(this: CopyFrom<CopyDelimitedFormat>, lines: number | bigint): CopyFrom<F>;
   /** `ENCODING`: the data's encoding, by the server's name for it, when it is not the client's. */
   encoding(this: CopyFrom<CopyDelimitedFormat>, encoding: string): CopyFrom<F>;
   /** `ON_ERROR ignore`: skip a row whose field does not convert rather than fail the COPY. */

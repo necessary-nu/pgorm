@@ -190,6 +190,17 @@ impl PyCopyTo {
     }
 
     #[pyo3(signature = (*_args, **_kwargs))]
+    fn header_lines(
+        &self,
+        _args: &Bound<'_, PyTuple>,
+        _kwargs: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<()> {
+        Err(ConstructionError::new_err(
+            "HEADER with a line count is accepted only by COPY FROM",
+        ))
+    }
+
+    #[pyo3(signature = (*_args, **_kwargs))]
     fn on_error_ignore(
         &self,
         _args: &Bound<'_, PyTuple>,

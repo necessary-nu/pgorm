@@ -38,6 +38,7 @@ class CopyStatements(unittest.TestCase):
             (lambda: p.CopyFrom(t, "text").quote("'"), "csv"),
             (lambda: p.CopyFrom(t, "text").force_null_all(), "csv"),
             (lambda: p.CopyFrom(t, "binary").header(), "binary"),
+            (lambda: p.CopyFrom(t, "binary").header_lines(2), "binary"),
             (lambda: p.CopyFrom(t, "binary").delimiter(","), "binary"),
             (lambda: p.CopyFrom(t, "binary").on_error_ignore(), "binary"),
             (lambda: p.CopyTo(t, "binary").null_string(""), "binary"),
@@ -45,12 +46,15 @@ class CopyStatements(unittest.TestCase):
             (lambda: p.CopyFrom(t, "csv").force_quote_all(), "COPY TO"),
             (lambda: p.CopyTo(t, "csv").freeze(), "COPY FROM"),
             (lambda: p.CopyTo(t, "csv").header_match(), "COPY FROM"),
+            (lambda: p.CopyTo(t, "csv").header_lines(2), "COPY FROM"),
             (lambda: p.CopyTo(t, "csv").force_null("id"), "COPY FROM"),
             (lambda: p.CopyTo(t, "csv").columns("id"), "Select"),
             (lambda: p.CopyTo(t, "csv").where(p.col("id") > 1), "Select"),
             (lambda: p.CopyFrom(t, "csv").delimiter("ab"), "one-character"),
             (lambda: p.CopyFrom(t, "csv").quote(""), "one-character"),
             (lambda: p.CopyFrom(t, "csv").null_string("a\0b"), "NUL"),
+            (lambda: p.CopyFrom(t, "csv").header_lines(0), "header_lines"),
+            (lambda: p.CopyFrom(t, "csv").header_lines(-1), "header_lines"),
             (lambda: p.CopyFrom(t, "csv").on_error_ignore(reject_limit=0), "reject_limit"),
             (lambda: p.CopyFrom(t, "csv").columns("id", "id"), "duplicate"),
             (lambda: p.CopyFrom(t.as_("x"), "csv"), "alias"),
@@ -64,6 +68,8 @@ class CopyStatements(unittest.TestCase):
             (lambda: p.CopyFrom(t, "yaml"), "format"),
             (lambda: p.CopyFrom(t, "csv").encoding(8), "string"),
             (lambda: p.CopyFrom(t, "csv").delimiter(1), "string"),
+            (lambda: p.CopyFrom(t, "csv").header_lines(True), "header_lines"),
+            (lambda: p.CopyFrom(t, "csv").header_lines("2"), "header_lines"),
             (lambda: p.CopyFrom(t, "csv").on_error_ignore(reject_limit=True), "reject_limit"),
             (lambda: p.CopyFrom(t, "csv").on_error_ignore(log_verbosity="loud"), "log_verbosity"),
             (lambda: p.CopyTo(p.RawSQL("SELECT 1"), "csv"), "Select"),
@@ -127,6 +133,18 @@ class CopyStatements(unittest.TestCase):
         )
         self.assertEqual(out.params, [])
         self.assertEqual(p.CopyTo(t, "binary").inspect().sql, 'COPY "art"."glyph" TO STDOUT WITH (FORMAT binary)')
+        self.assertEqual(
+            p.CopyFrom(t, "csv").header_lines(2).inspect().sql,
+            'COPY "art"."glyph" FROM STDIN WITH (FORMAT csv, HEADER 2)',
+        )
+        self.assertEqual(
+            p.CopyFrom(t, "text").header_lines(2).header_match().inspect().sql,
+            'COPY "art"."glyph" FROM STDIN WITH (FORMAT text, HEADER match)',
+        )
+        self.assertEqual(
+            p.CopyFrom(t, "csv").header().header_lines(3).inspect().sql,
+            'COPY "art"."glyph" FROM STDIN WITH (FORMAT csv, HEADER 3)',
+        )
 
 
 class CopyExecution(unittest.IsolatedAsyncioTestCase):
@@ -168,6 +186,22 @@ class CopyExecution(unittest.IsolatedAsyncioTestCase):
         query = p.select(p.col("id"), p.col("name")).from_(self.items).order_by(p.col("id").asc())
         out = await collect(await self.pool.copy_out(p.CopyTo(query, "csv").header().force_quote("name")))
         self.assertEqual(out, b'id,name\n1,"alpha"\n2,"beta"\n3,"gamma, quoted"\n4,"delta"\n')
+
+    async def test_header_lines_skips_multiple_lines(self):
+        csv = p.CopyFrom(self.items, "csv").columns("id", "name").header_lines(2)
+        self.assertEqual(
+            await self.pool.copy_in(csv, b"report header\nid,name\n1,alpha\n"),
+            1,
+        )
+        text = p.CopyFrom(self.items, "text").columns("id", "name").header_lines(2)
+        self.assertEqual(
+            await self.pool.copy_in(text, b"banner\nid\tname\n2\tbeta\n"),
+            1,
+        )
+        self.assertEqual(await self.stored(), [
+            (1, "alpha", "none", 7),
+            (2, "beta", "none", 7),
+        ])
 
     # [spec:pgorm:req:python.truth-testing+5/test]    a stream's truth would not say whether data remains
     async def test_copy_out_stream_refuses_truth_testing(self):

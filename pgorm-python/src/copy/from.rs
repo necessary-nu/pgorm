@@ -112,6 +112,23 @@ impl PyCopyFrom {
         Ok(next)
     }
 
+    fn header_lines(&self, lines: &Bound<'_, PyAny>) -> PyResult<Self> {
+        if !lines.is_exact_instance_of::<PyInt>() {
+            return Err(PyTypeError::new_err("header_lines requires an int"));
+        }
+        let lines = lines
+            .extract::<u32>()
+            .ok()
+            .and_then(NonZeroU32::new)
+            .ok_or_else(|| {
+                ConstructionError::new_err("header_lines requires a positive integer that fits u32")
+            })?;
+        let mut next = self.clone();
+        delimited!(CopyFrom, &mut next.inner, "HEADER", |s| s
+            .header_lines(lines))?;
+        Ok(next)
+    }
+
     fn encoding(&self, encoding: &Bound<'_, PyAny>) -> PyResult<Self> {
         let encoding = text(encoding, "ENCODING")?;
         let mut next = self.clone();

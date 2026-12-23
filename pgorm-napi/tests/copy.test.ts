@@ -134,6 +134,14 @@ test("an option a COPY's format or direction does not take is a ConstructionErro
   );
   // @ts-expect-error HEADER is the delimited formats'
   assert.throws(() => binary.header(), /HEADER belongs to the text and csv formats/);
+  // @ts-expect-error HEADER lines is the delimited formats'
+  assert.throws(() => binary.headerLines(2), /HEADER lines belongs to the text and csv formats/);
+  // @ts-expect-error HEADER lines is COPY FROM's
+  assert.throws(() => csvOut.headerLines(2), /HEADER lines belongs to COPY FROM/);
+  assert.throws(() => copyFrom("items", "csv").headerLines(0), ConstructionError);
+  assert.throws(() => copyFrom("items", "csv").headerLines(-1), ConstructionError);
+  // @ts-expect-error headerLines takes an integer
+  assert.throws(() => copyFrom("items", "csv").headerLines("2"), TypeError);
   // @ts-expect-error NULL is the delimited formats'
   assert.throws(() => binary.nullString(""), ConstructionError);
   // @ts-expect-error FREEZE is COPY FROM's
@@ -198,6 +206,25 @@ test("text and csv data written by copyIn reads back through copyOut", async () 
   ]);
   const out = await pool().copyOut(copyTo(select(col("id"), col("note")).from(new Table("items")), "csv").header().forceQuote(["note"]));
   assert.equal(decoder.decode(await drained(out)), 'id,note\n3,"with, comma"\n4,\n5,"say ""hi"""\n');
+});
+
+test("copyFrom.headerLines skips several header lines in csv and text formats", async () => {
+  await reset("items");
+  const csv = copyFrom("items", "csv").columns(["id", "note"]).headerLines(2);
+  assert.equal(csv.inspect().sql, `COPY "items" ("id", "note") FROM STDIN WITH (FORMAT csv, HEADER 2)`);
+  assert.equal(await pool().copyIn(csv, bytes("banner\nid,note\n1,alpha\n")), 1);
+  const text = copyFrom("items", "text").columns(["id", "note"]).headerLines(2);
+  assert.equal(await pool().copyIn(text, bytes("title\nid\tnote\n2\tbeta\n")), 1);
+  same(await pool().query("SELECT id, note FROM items ORDER BY id"), [
+    { id: 1, note: "alpha" },
+    { id: 2, note: "beta" },
+  ]);
+  // Last header call wins.
+  assert.equal(csv.header().inspect().sql, `COPY "items" ("id", "note") FROM STDIN WITH (FORMAT csv, HEADER true)`);
+  assert.equal(
+    copyFrom("items", "text").headerMatch().headerLines(3n).inspect().sql,
+    `COPY "items" FROM STDIN WITH (FORMAT text, HEADER 3)`,
+  );
 });
 
 // [spec:pgorm:req:bindings.copy+1/test]    binary copied out of one table copies into another exactly

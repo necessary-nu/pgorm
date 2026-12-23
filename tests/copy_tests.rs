@@ -1056,3 +1056,47 @@ async fn instrumented_copy_reports_at_open() -> Result<(), Error> {
     ctx.delete().await;
     Ok(())
 }
+
+#[pgorm_macros::test]
+async fn copy_from_header_lines_skips_multiple_lines() -> Result<(), Error> {
+    let ctx = TestContext::new("copy_header_lines").await;
+    let mut db = ctx.db.get().await?;
+    db.execute(ITEMS, &[]).await?;
+
+    let csv = CopyFromStatement::new(n("item"), CopyCsv)
+        .header_lines(NonZeroU32::new(2).unwrap())
+        .to_owned();
+    assert_eq!(
+        copy_in_all(&mut db, &csv, &["title row\nid,name,qty\n1,apple,3\n"]).await?,
+        1
+    );
+
+    let text = CopyFromStatement::new(n("item"), CopyText)
+        .header_lines(NonZeroU32::new(2).unwrap())
+        .to_owned();
+    assert_eq!(
+        copy_in_all(&mut db, &text, &["banner\nid\tname\tqty\n2\tpear\t4\n"]).await?,
+        1
+    );
+
+    let one = CopyFromStatement::new(n("item"), CopyCsv)
+        .header_lines(NonZeroU32::new(1).unwrap())
+        .to_owned();
+    assert_eq!(
+        copy_in_all(&mut db, &one, &["id,name,qty\n3,fig,5\n"]).await?,
+        1
+    );
+
+    assert_eq!(
+        items(&db, "item").await?,
+        [
+            (1, Some("apple".to_owned()), 3),
+            (2, Some("pear".to_owned()), 4),
+            (3, Some("fig".to_owned()), 5),
+        ]
+    );
+
+    drop(db);
+    ctx.delete().await;
+    Ok(())
+}

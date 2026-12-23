@@ -65,6 +65,7 @@ impl QueryBuilder {
             CopyHeader::Absent => {}
             CopyHeader::Present => write!(sql, ", HEADER true").unwrap(),
             CopyHeader::Match => write!(sql, ", HEADER match").unwrap(),
+            CopyHeader::Lines(lines) => write!(sql, ", HEADER {lines}").unwrap(),
         }
         if let Some(quote) = options.quote {
             write!(sql, ", QUOTE ").unwrap();

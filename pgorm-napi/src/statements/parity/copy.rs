@@ -115,6 +115,14 @@ pub(super) fn cases() -> Vec<(&'static str, (String, Values))> {
             ),
         ),
         (
+            "from-header-lines",
+            copy(
+                CopyFromStatement::new(TableName::Table(n("ticket")), CopyCsv)
+                    .columns([n("id"), n("note")])
+                    .header_lines(NonZeroU32::new(2).unwrap()),
+            ),
+        ),
+        (
             "to-table-text",
             copy(
                 CopyToStatement::new(account(), CopyText)

@@ -35,6 +35,7 @@ pub(super) const EXPORTS: &[(&str, super::Build)] = &[
     ("copyDefaultString", copy_default_string),
     ("copyHeader", copy_header),
     ("copyHeaderMatch", copy_header_match),
+    ("copyHeaderLines", copy_header_lines),
     ("copyEncoding", copy_encoding),
     ("copyOnErrorIgnore", copy_on_error_ignore),
     ("copyQuote", copy_quote),
@@ -417,6 +418,23 @@ fn copy_header_match(cx: &mut FunctionContext) -> NeonResult<Node> {
         DELIMITED_FROM,
         [CopyFrom::Text, CopyFrom::Csv],
         |s| { s.header_match() }
+    )
+}
+
+fn copy_header_lines(cx: &mut FunctionContext) -> NeonResult<Node> {
+    let copy = receiver(cx)?;
+    let value = arg(cx, 1);
+    let count = integer(cx, value, "headerLines")?;
+    let Some(lines) = u32::try_from(count).ok().and_then(NonZeroU32::new) else {
+        return refuse(cx, "headerLines is a whole number from 1 to 4294967295");
+    };
+    apply!(
+        cx,
+        copy,
+        "HEADER lines",
+        DELIMITED_FROM,
+        [CopyFrom::Text, CopyFrom::Csv],
+        |s| { s.header_lines(lines) }
     )
 }
 

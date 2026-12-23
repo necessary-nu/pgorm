@@ -576,3 +576,58 @@ fn copy_parts_read_back() {
         Some(&select.into_sub_query_statement())
     );
 }
+
+#[test]
+fn copy_from_header_lines_renders_and_replaces_slot() {
+    let two = NonZeroU32::new(2).unwrap();
+    let one = NonZeroU32::new(1).unwrap();
+
+    let csv = CopyFromStatement::new(Glyph::Table, CopyCsv)
+        .header_lines(two)
+        .to_string();
+    assert_eq!(
+        csv,
+        r#"COPY "glyph" FROM STDIN WITH (FORMAT csv, HEADER 2)"#
+    );
+    assert_eq!(
+        options(&statement(&csv)),
+        [
+            option("format", string("csv")),
+            option("header", json!({ "Integer": { "ival": 2 } })),
+        ]
+    );
+
+    let text = CopyFromStatement::new(Glyph::Table, CopyText)
+        .header_match()
+        .header_lines(one)
+        .to_string();
+    assert_eq!(
+        text,
+        r#"COPY "glyph" FROM STDIN WITH (FORMAT text, HEADER 1)"#
+    );
+    assert_eq!(
+        options(&statement(&text)),
+        [
+            option("format", string("text")),
+            option("header", json!({ "Integer": { "ival": 1 } })),
+        ]
+    );
+
+    // header(), header_match(), and header_lines() share one slot whose last call wins.
+    let replaced_by_bool = CopyFromStatement::new(Glyph::Table, CopyCsv)
+        .header_lines(two)
+        .header()
+        .to_string();
+    assert_eq!(
+        replaced_by_bool,
+        r#"COPY "glyph" FROM STDIN WITH (FORMAT csv, HEADER true)"#
+    );
+    let replaced_by_match = CopyFromStatement::new(Glyph::Table, CopyText)
+        .header_lines(two)
+        .header_match()
+        .to_string();
+    assert_eq!(
+        replaced_by_match,
+        r#"COPY "glyph" FROM STDIN WITH (FORMAT text, HEADER match)"#
+    );
+}
