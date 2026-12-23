@@ -22450,12 +22450,20 @@ children (
                 title "Five isolated live regressions expose scoped upsert, set-operation, outer-join, disjoint-kind and FROM/USING isolation failures until their fixes land"
                 kind @test
                 deps (scopes.rust)
+                sealed true
                 log (
                     {
                         at 2026-11-24T09:41:46.543776Z
                         author "brendan@necessary.nu"
                         kind @status
                         text "Todo → Doing (nplan start)"
+                    }
+
+                    {
+                        at 2026-12-23T19:26:01.697202Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
                     }
                 )
             }

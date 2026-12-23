@@ -2022,7 +2022,7 @@ assertions (
     {id scope-sequences, kind @complete, author "brendan@necessary.nu", at 2026-10-01T23:10:34.664342Z}
     {id scope-simple-case, kind @complete, author "brendan@necessary.nu", at 2026-09-25T01:02:12.227018Z}
     {id scopes.one-of-live, kind @complete, author "brendan@necessary.nu", at 2026-11-26T09:20:42.441316Z}
-    {id scopes.security-regressions, kind @doing, author "brendan@necessary.nu", at 2026-11-24T09:41:46.543776Z}
+    {id scopes.security-regressions, kind @complete, author "brendan@necessary.nu", at 2026-12-23T19:26:01.697202Z}
     {id sea-config-residue, kind @complete, author "brendan@necessary.nu", at 2026-09-06T00:40:06.389769Z}
     {id sea-orm-active-enums-name, kind @complete, author "brendan@necessary.nu", at 2026-09-06T00:46:15.78141Z}
     {id sea-rc-name, kind @complete, author "brendan@necessary.nu", at 2026-09-06T10:49:46.138719Z}
