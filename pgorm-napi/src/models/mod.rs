@@ -18,6 +18,7 @@ use pgorm::pgorm_query::{Asterisk, Expr, Func, Name, Query, SelectStatement, Val
 
 use crate::{
     codec::Codec,
+    errors::throw,
     statements::{self, Node},
     values::{Tag, Tagged, read, write},
 };
@@ -33,6 +34,8 @@ pub(crate) fn export(cx: &mut ModuleContext) -> NeonResult<()> {
     cx.export_function("modelReadText", read_text)?;
     cx.export_function("modelResultName", result_name)?;
     cx.export_function("modelCount", count)?;
+    cx.export_function("modelImmutableUpdate", immutable_update)?;
+    cx.export_function("modelImmutableUpsert", immutable_upsert)?;
     shape::export(cx)
 }
 
@@ -93,6 +96,48 @@ fn result_name(mut cx: FunctionContext) -> JsResult<JsString> {
     let prefix = cx.argument::<JsString>(0)?.value(&mut cx);
     let column = cx.argument::<JsString>(1)?.value(&mut cx);
     Ok(cx.string(pgorm::result_column_name(&prefix, &column)))
+}
+
+fn immutable_pairs(cx: &mut FunctionContext, index: usize) -> NeonResult<Vec<(String, String)>> {
+    let mut pairs = Vec::new();
+    for entry in cx.argument::<JsArray>(index)?.to_vec(cx)? {
+        let parts = entry.downcast_or_throw::<JsArray, _>(cx)?.to_vec(cx)?;
+        let [field, column] = parts.as_slice() else {
+            return cx.throw_type_error("an immutable column entry is [field, column]");
+        };
+        pairs.push((text(cx, *field, "field")?, text(cx, *column, "column")?));
+    }
+    Ok(pairs)
+}
+
+/// `modelImmutableUpdate(table, immutables, fields)`: refuse an update setting
+/// an immutable column, matching Rust's `Error::ImmutableColumn`.
+fn immutable_update(mut cx: FunctionContext) -> JsResult<JsUndefined> {
+    let table = cx.argument::<JsString>(0)?.value(&mut cx);
+    let immutables = immutable_pairs(&mut cx, 1)?;
+    for field in cx.argument::<JsArray>(2)?.to_vec(&mut cx)? {
+        let field = text(&mut cx, field, "field")?;
+        if let Some((_, column)) = immutables.iter().find(|(f, _)| f == &field) {
+            return throw(&mut cx, pgorm_bindings::scope::immutable(&table, column));
+        }
+    }
+    Ok(cx.undefined())
+}
+
+/// `modelImmutableUpsert(table, immutables, action)`: refuse an
+/// `ON CONFLICT .. DO UPDATE SET` assigning an immutable column.
+fn immutable_upsert(mut cx: FunctionContext) -> JsResult<JsUndefined> {
+    let table = cx.argument::<JsString>(0)?.value(&mut cx);
+    let immutables = immutable_pairs(&mut cx, 1)?;
+    let action = cx.argument::<JsValue>(2)?;
+    let clause = statements::conflict_clause(&mut cx, action)?;
+    for name in clause.updated_columns() {
+        let name = name.to_string();
+        if immutables.iter().any(|(_, column)| column == &name) {
+            return throw(&mut cx, pgorm_bindings::scope::immutable(&table, &name));
+        }
+    }
+    Ok(cx.undefined())
 }
 
 /// The statement counting the rows `query` reads, as pgorm's paginator

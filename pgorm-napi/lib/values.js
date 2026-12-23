@@ -11,12 +11,15 @@
 // [spec:pgorm:req:napi.temporal+1]
 
 import { ConstructionError, InternalError } from "./errors.js";
+import { Redacted, registerDecimal } from "./redacted.js";
+export { Redacted };
 
 /** @type {any} */
 let native;
 
 /** How Node.js's and Deno's consoles ask an object to show itself. */
 const INSPECT = Symbol.for("nodejs.util.inspect.custom");
+const DENO_INSPECT = Symbol.for("Deno.customInspect");
 
 /** Marks a construction from data the addon has already checked. */
 export const TRUSTED = Symbol("pgorm-napi checked value");
@@ -62,11 +65,6 @@ function namePart(part, what) {
   return part;
 }
 
-/** @param {string} part */
-function quoted(part) {
-  return `"${part.replaceAll('"', '""')}"`;
-}
-
 /** A PostgreSQL type named by identifier, optionally schema-qualified: an enum's type. */
 export class TypeName {
   /**
@@ -82,7 +80,8 @@ export class TypeName {
   }
 
   toString() {
-    return this.schema === null ? quoted(this.name) : `${quoted(this.schema)}.${quoted(this.name)}`;
+    const name = `"${this.name.replaceAll('"', '""')}"`;
+    return this.schema === null ? name : `"${this.schema.replaceAll('"', '""')}".${name}`;
   }
 }
 
@@ -250,6 +249,8 @@ export class Uuid {
     return `Uuid(${this.#text})`;
   }
 }
+
+registerDecimal(Decimal);
 
 const MICROSECONDS_PER_HOUR = 3_600_000_000n;
 const MICROSECONDS_PER_MINUTE = 60_000_000n;
@@ -602,6 +603,15 @@ export class Value {
     const value = this.value;
     return `Value(${this.kind}, ${typeof inspect === "function" ? inspect(value, options) : String(value)})`;
   }
+
+  /**
+   * @param {(value: unknown, options: object) => string} inspect
+   * @param {object} options
+   */
+  [DENO_INSPECT](inspect, options) {
+    const value = this.value;
+    return `Value(${this.kind}, ${typeof inspect === "function" ? inspect(value, options) : String(value)})`;
+  }
 }
 
 /**
@@ -611,6 +621,7 @@ export class Value {
  * @returns {unknown[] | undefined}
  */
 function describe(value) {
+  if (value instanceof Redacted) return ["redacted", value.expose()];
   if (value instanceof Value) return ["value", valueHandle(value)];
   if (value instanceof Decimal) return ["decimal", value.toString()];
   if (value instanceof Uuid) return ["uuid", value.toString()];
@@ -726,6 +737,8 @@ function make(tag, ...fields) {
       return new TypeName(a, { schema: b });
     case "created":
       return d ? new CreatedMultirange(a, b, { schema: c }) : new CreatedRange(a, b, { schema: c });
+    case "redacted":
+      return new Redacted(a);
   }
   throw new InternalError(`pgorm-napi has no value tagged ${tag}`);
 }

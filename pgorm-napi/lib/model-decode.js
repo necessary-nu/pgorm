@@ -114,7 +114,8 @@ function checked(field, value, textual) {
     const items = column.array ? /** @type {unknown[]} */ (value) : [value];
     for (const item of items) {
       if (item !== null && !labels.includes(/** @type {string} */ (item))) {
-        throw new DecodeError(`${JSON.stringify(item)} is not one of ${field.field}'s values`);
+        const shown = column.redacted ? "<redacted>" : JSON.stringify(item);
+        throw new DecodeError(`${shown} is not one of ${field.field}'s values`);
       }
     }
   }
@@ -175,6 +176,7 @@ function readingOf(fields, castsText) {
     /** @type {Map<string, string>} */
     const masks = new Map();
     for (const field of fields) {
+      if (field.column.redacted) continue;
       if (field.column.classified !== null) masks.set(field.field, "<classified>");
       else if (field.column.personal !== null) masks.set(field.field, "<personal>");
     }
@@ -226,18 +228,19 @@ export function rowDecoder(sources, reading) {
 }
 
 /**
- * Collect `[sql, "personal" | "classified"]` masks from decoded sources so
- * PostgreSQL errors and metrics hooks scrub masked column values.
+ * Collect `[sql, "personal" | "classified" | "redacted"]` masks from decoded
+ * sources so PostgreSQL errors and metrics hooks scrub masked column values.
  *
  * @param {readonly Source[]} sources
- * @returns {[string, "personal" | "classified"][] | undefined}
+ * @returns {[string, "personal" | "classified" | "redacted"][] | undefined}
  */
 function sourceMasks(sources) {
-  /** @type {[string, "personal" | "classified"][]} */
+  /** @type {[string, "personal" | "classified" | "redacted"][]} */
   const masks = [];
   for (const source of sources) {
     for (const field of source.fields) {
-      if (field.column.classified !== null) masks.push([field.sql, "classified"]);
+      if (field.column.redacted) masks.push([field.sql, "redacted"]);
+      else if (field.column.classified !== null) masks.push([field.sql, "classified"]);
       else if (field.column.personal !== null) masks.push([field.sql, "personal"]);
     }
   }

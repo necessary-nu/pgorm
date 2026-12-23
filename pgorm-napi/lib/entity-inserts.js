@@ -8,7 +8,7 @@
 
 import { arg } from "./builder.js";
 import { Conflict, ConflictUpdate } from "./conflicts.js";
-import { runJob } from "./runs.js";
+import { runWriteJob } from "./runs.js";
 import { ownActive, recordOf } from "./entities.js";
 import { VERSIONS, versionsOf } from "./entity-versions.js";
 import { EntityTryInsert, EntityTryInsertMany } from "./entity-try-inserts.js";
@@ -157,7 +157,7 @@ export class Inserted {
   async run(one, answer, db, options) {
     const conflict = this.#conflict === null ? null : this.#conflict === PRIMARY_KEY ? "primaryKey" : arg(this.#conflict);
     const job = native.entityInsertJob(this.#entity, this.#actives, conflict, one, answer, this.#tried, this.#scoping);
-    return await runJob(db, job, options);
+    return await runWriteJob(db, job, options);
   }
 
   /**

@@ -22663,6 +22663,14 @@ children (
                 id immutable.napi
                 title "A JavaScript model's immutable column refuses the statements that would change it, as Rust's does"
                 deps (immutable.rust)
+                log (
+                    {
+                        at 2026-12-23T20:44:55.191482Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
         )
         log (
@@ -22712,6 +22720,14 @@ children (
                 id redact.napi
                 title "A JavaScript model's redacted column decodes to Redacted, masked in inspect and refused by JSON.stringify"
                 deps (redact.rust)
+                log (
+                    {
+                        at 2026-12-23T20:26:44.896644Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
         )
         log (
@@ -22787,6 +22803,14 @@ children (
                 id read-only.napi
                 title "JavaScript's ReadOnlyPool refuses writes, typed so TypeScript rejects a write given one and throwing TypeError at run time"
                 deps (read-only.rust)
+                log (
+                    {
+                        at 2026-12-23T19:29:45.956175Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
+                )
             }
 
             {

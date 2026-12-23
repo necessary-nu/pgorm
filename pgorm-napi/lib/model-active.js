@@ -9,6 +9,7 @@
 
 import { ConstructionError, DecodeError } from "./errors.js";
 import { fieldOf, shapeOf } from "./model-shape.js";
+import { requireWritable } from "./runs.js";
 
 const MADE = Symbol("pgorm-napi model active");
 
@@ -143,6 +144,7 @@ export class ModelActive {
    * @param {{ signal?: AbortSignal }} [options]
    */
   async #insert(insert, db, options) {
+    requireWritable(db);
     const values = await this.#before("beforeSave", true);
     const record = await insert(values).returning().one(db, options);
     return await this.#saved(record, true);
@@ -179,6 +181,7 @@ export class ModelActive {
    * @param {{ signal?: AbortSignal }} [options]
    */
   async #update(update, db, options) {
+    requireWritable(db);
     const values = await this.#before("beforeSave", false);
     const key = this.#key(values, "update");
     const changes = Object.fromEntries(Object.entries(values).filter(([field]) => !Object.hasOwn(key, field)));
@@ -216,6 +219,7 @@ export class ModelActive {
    * @param {{ signal?: AbortSignal }} [options]
    */
   async #delete(remove, db, options) {
+    requireWritable(db);
     const values = await this.#before("beforeDelete");
     const key = this.#key(values, "delete");
     const deleted = await remove().where(this.#model.key(key)).execute(db, options);

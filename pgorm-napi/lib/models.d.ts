@@ -24,6 +24,8 @@ import type {
   Pool,
   Queryable,
   Range,
+  ReadOnlyQueryable,
+  Redacted,
   RowStream,
   SelectorRaw,
   ScalarKind,
@@ -198,6 +200,18 @@ export interface ColumnOptions {
   readonly retainFrom?: boolean;
   /** Custom label for this personal or classified field in exports and reports. */
   readonly personalLabel?: string;
+  /**
+   * Whether the column holds a redacted secret: decoded rows wrap non-null
+   * values in {@link Redacted}, and writes scrub values from PostgreSQL
+   * errors and metrics hooks.
+   */
+  readonly redacted?: boolean;
+  /**
+   * Whether the column is written when its row is inserted and never changed
+   * after: updates and upserts assigning it are refused as
+   * {@link ConstructionError} before any SQL is sent.
+   */
+  readonly immutable?: boolean;
 }
 
 declare const declared: unique symbol;
@@ -240,6 +254,8 @@ export declare class Column<K extends ColumnKind = ColumnKind, O extends ColumnO
   readonly of: SubjectLinkInput | null;
   readonly retainFrom: boolean;
   readonly personalLabel: string | null;
+  readonly redacted: boolean;
+  readonly immutable: boolean;
   /** The options the column was declared with, as the types know them. */
   readonly [declared]?: O;
 }
@@ -332,6 +348,34 @@ export declare function retainFrom<K extends ColumnKind, O extends ColumnOptions
   options?: Extra,
 ): Column<K, O & NoInfer<Extra> & { readonly retainFrom: true }>;
 
+/**
+ * Mark a bare column kind or an existing {@link Column} as redacted
+ * (`redacted: true`), so decoded rows wrap non-null values in {@link Redacted}
+ * and writes scrub values from PostgreSQL errors and metrics.
+ */
+export declare function redacted<const K extends ColumnKind, const O extends ColumnOptions = {}>(
+  kind: K,
+  options?: O,
+): Column<K, NoInfer<O> & { readonly redacted: true }>;
+export declare function redacted<K extends ColumnKind, O extends ColumnOptions, const Extra extends ColumnOptions = {}>(
+  column: Column<K, O>,
+  options?: Extra,
+): Column<K, O & NoInfer<Extra> & { readonly redacted: true }>;
+
+/**
+ * Mark a bare column kind or an existing {@link Column} as immutable
+ * (`immutable: true`), written when its row is inserted and refused on updates
+ * and upserts.
+ */
+export declare function immutable<const K extends ColumnKind, const O extends ColumnOptions = {}>(
+  kind: K,
+  options?: O,
+): Column<K, NoInfer<O> & { readonly immutable: true }>;
+export declare function immutable<K extends ColumnKind, O extends ColumnOptions, const Extra extends ColumnOptions = {}>(
+  column: Column<K, O>,
+  options?: Extra,
+): Column<K, O & NoInfer<Extra> & { readonly immutable: true }>;
+
 type Labels<O> = O extends { readonly values: readonly (infer L extends string)[] } ? L : string;
 
 /** What one value of a column of kind `K`, declared with `O`, reads as, before arrays and NULL. */
@@ -353,9 +397,15 @@ type Decoded<T, O> = O extends { readonly decode: (value: any) => infer D } ? D 
 /** What a field declared with an `encode` is written as: what the function takes. */
 type Encoded<T, O> = O extends { readonly encode: (value: infer E) => any } ? E : T;
 
+/** What a field declared with `redacted: true` reads as: wrapped in {@link Redacted}. */
+type RedactedOut<T, O> = O extends { readonly redacted: true } ? Redacted<T> : T;
+
+/** What a field declared with `redacted: true` accepts: either the plain input or a {@link Redacted} wrapper. */
+type RedactedIn<T, O> = O extends { readonly redacted: true } ? T | Redacted<T> : T;
+
 /** What a column's field reads as in a record. */
 export type FieldValue<C> = C extends Column<infer K, infer O>
-  ? Nulled<Decoded<Arrayed<KindValue<K, O>, O>, O>, O>
+  ? Nulled<RedactedOut<Decoded<Arrayed<KindValue<K, O>, O>, O>, O>, O>
   : never;
 
 /**
@@ -364,7 +414,7 @@ export type FieldValue<C> = C extends Column<infer K, infer O>
  * it stands.
  */
 export type FieldInput<C> = C extends Column<infer K, infer O>
-  ? Nulled<Encoded<Arrayed<KindInput<K, O>, O>, O>, O> | Value | Expr
+  ? Nulled<RedactedIn<Encoded<Arrayed<KindInput<K, O>, O>, O>, O>, O> | Value | Expr
   : never;
 
 /**
@@ -374,7 +424,7 @@ export type FieldInput<C> = C extends Column<infer K, infer O>
  * expression. Never `null`, which `isNull()` tests.
  */
 export type FieldOperand<C> = C extends Column<infer K, infer O>
-  ? Exclude<Encoded<Arrayed<KindInput<K, O>, O>, O>, null> | Value | Expr
+  ? Exclude<RedactedIn<Encoded<Arrayed<KindInput<K, O>, O>, O>, O>, null> | Value | Expr
   : never;
 
 /** A model's columns by field. */
@@ -409,6 +459,7 @@ type Omissible<C> =
   | Optioned<C, { readonly generated: "byDefault" }>;
 type PrimaryKey<C> = Optioned<C, { readonly primaryKey: true }>;
 type ScopeFields<C> = Optioned<C, { readonly scope: ScopeOf<string, any> }>;
+type ImmutableFields<C> = Optioned<C, { readonly immutable: true }>;
 
 /** The scopes the columns `C` hold, by name: `never` for columns holding none. */
 export type ScopesOf<C> = string extends keyof C ? never
@@ -449,8 +500,9 @@ export type InsertForOf<M> = M extends Model<infer C> ? Flat<
   >
   : never;
 
-/** An update's assignments to a model: any fields but the ones generated always and the scopes. */
-export type UpdateOf<M> = M extends Model<infer C> ? { [F in Exclude<keyof C, GeneratedAlways<C> | ScopeFields<C>>]?: FieldInput<C[F]> }
+/** An update's assignments to a model: any fields but the ones generated always, scopes and immutables. */
+export type UpdateOf<M> = M extends Model<infer C>
+  ? { [F in Exclude<keyof C, GeneratedAlways<C> | ScopeFields<C> | ImmutableFields<C>>]?: FieldInput<C[F]> }
   : never;
 
 /** A model's primary key: each key field's value. */
@@ -601,8 +653,8 @@ export declare class Model<C extends Columns = Columns> {
    * `FromQueryResult::find_by_statement` decodes them: each field read from
    * the column of its SQL name and held to its declared kind.
    */
-  findByStatement(statement: SqlTemplate): SelectorRaw<Row<C>>;
-  findByStatement(sql: string, params?: readonly Param[]): SelectorRaw<Row<C>>;
+  findByStatement(statement: SqlTemplate): SelectorRaw<Row<C>, true>;
+  findByStatement(sql: string, params?: readonly Param[]): SelectorRaw<Row<C>, false>;
   /**
    * An INSERT of one row. A field left out takes the table's default; a
    * field the model declares neither nullable, defaulted nor generated must
@@ -823,11 +875,6 @@ declare class ModelClauses {
   groupBy(...items: (Expr | GroupingElement)[]): this;
   having(predicate: Predicate): this;
   /**
-   * Lock the rows read, replacing any lock set before: Rust's `lock`,
-   * `lock_shared`, `lock_exclusive` and `lock_with_behavior`.
-   */
-  lock(strength: "update" | "noKeyUpdate" | "share" | "keyShare", options?: ModelLockOptions): this;
-  /**
    * Join the table at the far end of `relation` — from the query's model or
    * a table it joined — without reading its columns, as a condition on a
    * related row needs.
@@ -856,22 +903,30 @@ type ColumnRecord<L extends readonly unknown[]> = {
  * `intoTuple`, `intoValues` or `intoModel` says what each row becomes. `T`
  * is the items' values in order, `R` the same keyed by name.
  */
-export declare class ModelProjection<C extends Columns = Columns, T extends readonly unknown[] = [], R = {}>
-  extends ModelClauses {
+export declare class ModelProjection<
+  C extends Columns = Columns,
+  T extends readonly unknown[] = [],
+  R = {},
+  Locked extends boolean = false,
+> extends ModelClauses {
   private constructor();
   /** The SELECT it runs; one of no items is a {@link ConstructionError}. */
-  readonly statement: Select;
+  readonly statement: Select<Locked>;
   inspect(): Compiled;
+  lock(
+    strength: "update" | "noKeyUpdate" | "share" | "keyShare",
+    options?: ModelLockOptions,
+  ): ModelProjection<C, T, R, true>;
   /** A model's column, the queried one's or a joined table's, read under its field's name. */
-  column<V, F extends string>(column: ModelColumn<V, any, F>): ModelProjection<C, [...T, V], R & { [K in F]: V }>;
+  column<V, F extends string>(column: ModelColumn<V, any, F>): ModelProjection<C, [...T, V], R & { [K in F]: V }, Locked>;
   columns<const L extends readonly ModelColumn<any, any, any>[]>(
     ...columns: L
-  ): ModelProjection<C, [...T, ...ColumnValues<L>], R & ColumnRecord<L>>;
+  ): ModelProjection<C, [...T, ...ColumnValues<L>], R & ColumnRecord<L>, Locked>;
   /** A model's column under `name`. */
   columnAs<V, const N extends string>(
     column: ModelColumn<V, any, any>,
     name: N,
-  ): ModelProjection<C, [...T, V], R & { [K in N]: V }>;
+  ): ModelProjection<C, [...T, V], R & { [K in N]: V }, Locked>;
   /**
    * An expression under `name`, decoded as `column` declares: its kind,
    * nullable, array and values, any other option a {@link ConstructionError}.
@@ -880,16 +935,16 @@ export declare class ModelProjection<C extends Columns = Columns, T extends read
     expr: Expr,
     name: N,
     column: D,
-  ): ModelProjection<C, [...T, FieldValue<D>], R & { [K in N]: FieldValue<D> }>;
+  ): ModelProjection<C, [...T, FieldValue<D>], R & { [K in N]: FieldValue<D> }, Locked>;
   /** Each row as an array of the items' values, in projection order. */
-  intoTuple(): ModelSelector<T, C>;
+  intoTuple(): ModelSelector<T, C, Locked>;
   /** Each row as an array of the named items' values, in the order named: Rust's `into_values`. */
   intoValues<const N extends readonly [keyof R & string, ...(keyof R & string)[]]>(
     ...names: N
-  ): ModelSelector<{ -readonly [I in keyof N]: R[N[I]] }, C>;
+  ): ModelSelector<{ -readonly [I in keyof N]: R[N[I]] }, C, Locked>;
   /** Each row as an object of the items' values keyed by name, or what `make` makes of it: Rust's `into_model`. */
-  intoModel(): ModelSelector<Flat<R>, C>;
-  intoModel<U>(make: (row: Flat<R>) => U): ModelSelector<U, C>;
+  intoModel(): ModelSelector<Flat<R>, C, Locked>;
+  intoModel<U>(make: (row: Flat<R>) => U): ModelSelector<U, C, Locked>;
 }
 
 /**
@@ -897,20 +952,22 @@ export declare class ModelProjection<C extends Columns = Columns, T extends read
  * columns are not the projection's, of another kind than an item declares,
  * or breaking a declaration is a {@link DecodeError}.
  */
-export declare class ModelSelector<R, C extends Columns = Columns> {
+export declare class ModelSelector<R, C extends Columns = Columns, Locked extends boolean = false> {
   private constructor();
-  readonly statement: Select;
+  readonly statement: Select<Locked>;
   /** The SQL and values it runs, or with `"count"` the ones `count` runs. */
   inspect(terminal?: "count"): Compiled;
-  all(db: Queryable, options?: OperationOptions): Promise<R[]>;
-  one(db: Queryable, options?: OperationOptions): Promise<R>;
-  optional(db: Queryable, options?: OperationOptions): Promise<R | null>;
-  stream(db: Queryable, options?: OperationOptions): RowStream<R>;
+  all(db: Locked extends true ? Queryable : ReadOnlyQueryable, options?: OperationOptions): Promise<R[]>;
+  one(db: Locked extends true ? Queryable : ReadOnlyQueryable, options?: OperationOptions): Promise<R>;
+  optional(db: Locked extends true ? Queryable : ReadOnlyQueryable, options?: OperationOptions): Promise<R | null>;
+  stream(db: Locked extends true ? Queryable : ReadOnlyQueryable, options?: OperationOptions): RowStream<R>;
   /** How many rows it reads, limit and offset aside. */
-  count(db: Queryable, options?: OperationOptions): Promise<number>;
+  count(db: Locked extends true ? Queryable : ReadOnlyQueryable, options?: OperationOptions): Promise<number>;
   /** A keyset cursor over the rows, ordered by `fields` of the queried model. */
-  cursor<const F extends readonly [FieldOf<C>, ...FieldOf<C>[]]>(...fields: F): Cursor<R, KeyInputs<C, F>>;
-  paginate(pageSize: number): Paginator<R>;
+  cursor<const F extends readonly [FieldOf<C>, ...FieldOf<C>[]]>(
+    ...fields: F
+  ): Cursor<R, KeyInputs<C, F>, Locked extends true ? Queryable : ReadOnlyQueryable>;
+  paginate(pageSize: number): Paginator<R, Locked extends true ? Queryable : ReadOnlyQueryable>;
 }
 
 /** A partial model's field read from an expression, decoded as `column` declares: Rust's `from_expr`. */
@@ -973,51 +1030,63 @@ export declare function partialModel<const P extends { readonly [field: string]:
  * in a column not nullable, a label an enum column does not list — is a
  * {@link DecodeError}. `T` is a selected field list's values in order.
  */
-export declare class ModelQuery<C extends Columns = Columns, R = Row<C>, T extends readonly unknown[] = unknown[]>
-  extends ModelClauses {
+export declare class ModelQuery<
+  C extends Columns = Columns,
+  R = Row<C>,
+  T extends readonly unknown[] = unknown[],
+  Locked extends boolean = false,
+> extends ModelClauses {
   private constructor();
   /** The SELECT it runs. */
-  readonly statement: Select;
+  readonly statement: Select<Locked>;
   /** The SQL and values it runs, or with `"count"` the ones `count` runs. */
   inspect(terminal?: "count"): Compiled;
+  lock(
+    strength: "update" | "noKeyUpdate" | "share" | "keyShare",
+    options?: ModelLockOptions,
+  ): ModelQuery<C, R, T, true>;
   /** A projection of no items yet, the query's clauses kept: Rust's `select_only`. */
-  selectOnly(): ModelProjection<C, [], {}>;
+  selectOnly(): ModelProjection<C, [], {}, Locked>;
   /** A projection of the query's fields and `column`. */
-  column<V, F extends string>(column: ModelColumn<V, any, F>): ModelProjection<C, [...T, V], R & { [K in F]: V }>;
+  column<V, F extends string>(column: ModelColumn<V, any, F>): ModelProjection<C, [...T, V], R & { [K in F]: V }, Locked>;
   columns<const L extends readonly ModelColumn<any, any, any>[]>(
     ...columns: L
-  ): ModelProjection<C, [...T, ...ColumnValues<L>], R & ColumnRecord<L>>;
+  ): ModelProjection<C, [...T, ...ColumnValues<L>], R & ColumnRecord<L>, Locked>;
   columnAs<V, const N extends string>(
     column: ModelColumn<V, any, any>,
     name: N,
-  ): ModelProjection<C, [...T, V], R & { [K in N]: V }>;
+  ): ModelProjection<C, [...T, V], R & { [K in N]: V }, Locked>;
   exprAs<const N extends string, D extends Column<any, any>>(
     expr: Expr,
     name: N,
     column: D,
-  ): ModelProjection<C, [...T, FieldValue<D>], R & { [K in N]: FieldValue<D> }>;
+  ): ModelProjection<C, [...T, FieldValue<D>], R & { [K in N]: FieldValue<D> }, Locked>;
   /** The rows as arrays of the fields' values, in the order selected. */
-  intoTuple(): ModelSelector<T, C>;
+  intoTuple(): ModelSelector<T, C, Locked>;
   intoValues<const N extends readonly [keyof R & string, ...(keyof R & string)[]]>(
     ...names: N
-  ): ModelSelector<{ -readonly [I in keyof N]: R[N[I]] }, C>;
-  intoModel(): ModelSelector<Flat<R>, C>;
-  intoModel<U>(make: (row: Flat<R>) => U): ModelSelector<U, C>;
+  ): ModelSelector<{ -readonly [I in keyof N]: R[N[I]] }, C, Locked>;
+  intoModel(): ModelSelector<Flat<R>, C, Locked>;
+  intoModel<U>(make: (row: Flat<R>) => U): ModelSelector<U, C, Locked>;
   /** The rows read as `shape` declares them, the query's clauses kept: Rust's `into_partial_model`. */
-  intoPartialModel<P extends { readonly [field: string]: PartialField }>(shape: PartialModel<P>): ModelSelector<PartialRow<P>, C>;
-  all(db: Queryable, options?: OperationOptions): Promise<R[]>;
+  intoPartialModel<P extends { readonly [field: string]: PartialField }>(
+    shape: PartialModel<P>,
+  ): ModelSelector<PartialRow<P>, C, Locked>;
+  all(db: Locked extends true ? Queryable : ReadOnlyQueryable, options?: OperationOptions): Promise<R[]>;
   /** Exactly one row; any other count is a {@link DecodeError}. */
-  one(db: Queryable, options?: OperationOptions): Promise<R>;
+  one(db: Locked extends true ? Queryable : ReadOnlyQueryable, options?: OperationOptions): Promise<R>;
   /** At most one row, or `null`; more is a {@link DecodeError}. */
-  optional(db: Queryable, options?: OperationOptions): Promise<R | null>;
+  optional(db: Locked extends true ? Queryable : ReadOnlyQueryable, options?: OperationOptions): Promise<R | null>;
   /** The rows, one per pull, over a connection, or in a transaction, the stream holds until it ends. */
-  stream(db: Queryable, options?: OperationOptions): RowStream<R>;
+  stream(db: Locked extends true ? Queryable : ReadOnlyQueryable, options?: OperationOptions): RowStream<R>;
   /** How many rows it reads, limit and offset aside. */
-  count(db: Queryable, options?: OperationOptions): Promise<number>;
+  count(db: Locked extends true ? Queryable : ReadOnlyQueryable, options?: OperationOptions): Promise<number>;
   /** A keyset cursor over the rows, ordered by `fields`. */
-  cursor<const F extends readonly [FieldOf<C>, ...FieldOf<C>[]]>(...fields: F): Cursor<R, KeyInputs<C, F>>;
+  cursor<const F extends readonly [FieldOf<C>, ...FieldOf<C>[]]>(
+    ...fields: F
+  ): Cursor<R, KeyInputs<C, F>, Locked extends true ? Queryable : ReadOnlyQueryable>;
   /** Pages of `pageSize` rows. */
-  paginate(pageSize: number): Paginator<R>;
+  paginate(pageSize: number): Paginator<R, Locked extends true ? Queryable : ReadOnlyQueryable>;
 }
 
 /** A written row as it was before the write, and as the write left it. */
@@ -1277,7 +1346,7 @@ export declare class Relation<
    * {@link DecodeError}.
    */
   load<R = RowOf<To>>(
-    db: Queryable,
+    db: ReadOnlyQueryable,
     rows: readonly Partial<RowOf<From>>[],
     options?: LoadOptions<To, R>,
   ): Promise<Card extends "many" ? R[][] : (R | null)[]>;
@@ -1324,7 +1393,7 @@ export declare class Related<From extends Model<any> = Model<any>, To extends Mo
    * as pgorm's `load_many_via` reads it: an array per row, in the query's
    * order.
    */
-  load<R = RowOf<To>>(db: Queryable, rows: readonly Partial<RowOf<From>>[], options?: LoadOptions<To, R>): Promise<R[][]>;
+  load<R = RowOf<To>>(db: ReadOnlyQueryable, rows: readonly Partial<RowOf<From>>[], options?: LoadOptions<To, R>): Promise<R[][]>;
 }
 
 /**

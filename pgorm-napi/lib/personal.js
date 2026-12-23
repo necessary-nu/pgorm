@@ -32,7 +32,7 @@ import {
   subjectValueHandle,
   wrapGaps,
 } from "./personal-views.js";
-import { runJob } from "./runs.js";
+import { runJob, runWriteJob } from "./runs.js";
 import { heldOf, Scope } from "./scopes.js";
 
 export { ChoiceInventory, KeyedInventory } from "./personal-views.js";
@@ -204,7 +204,7 @@ export class Inventory {
       null,
       null,
     );
-    return maskSubjectReport(await runJob(db, job, options));
+    return maskSubjectReport(await runWriteJob(db, job, options));
   }
 
   /** @param {unknown} db @param {unknown} subject @param {{ signal?: AbortSignal }} [options] */
@@ -224,25 +224,25 @@ export class Inventory {
   /** @param {unknown} db @param {unknown} subject @param {{ signal?: AbortSignal }} [options] */
   async erase(db, subject, options) {
     const job = native.personalInventoryEraseJob(this.#handle, null, subjectValueHandle(subject), null);
-    return maskSubjectReport(await runJob(db, job, options));
+    return maskSubjectReport(await runWriteJob(db, job, options));
   }
 
   /** @param {unknown} db @param {unknown} cx @param {unknown} subject @param {{ signal?: AbortSignal }} [options] */
   async eraseFor(db, cx, subject, options) {
     const job = native.personalInventoryEraseJob(this.#handle, heldOf(cx), subjectValueHandle(subject), null);
-    return maskSubjectReport(await runJob(db, job, options));
+    return maskSubjectReport(await runWriteJob(db, job, options));
   }
 
   /** @param {unknown} db @param {number} batch @param {{ signal?: AbortSignal }} [options] */
   async sweep(db, batch, options) {
     const job = native.personalInventorySweepJob(this.#handle, null, batch, null);
-    return Object.freeze(await runJob(db, job, options));
+    return Object.freeze(await runWriteJob(db, job, options));
   }
 
   /** @param {unknown} db @param {unknown} cx @param {number} batch @param {{ signal?: AbortSignal }} [options] */
   async sweepFor(db, cx, batch, options) {
     const job = native.personalInventorySweepJob(this.#handle, heldOf(cx), batch, null);
-    return Object.freeze(await runJob(db, job, options));
+    return Object.freeze(await runWriteJob(db, job, options));
   }
 
   /** @param {unknown} db @param {unknown} subject @param {unknown} activity @param {{ signal?: AbortSignal }} [options] */
@@ -294,7 +294,7 @@ export class Inventory {
       subjectValueHandle(subject),
       handleOf(disc, "a Disclosure"),
     );
-    return Object.freeze(await runJob(db, job, options));
+    return Object.freeze(await runWriteJob(db, job, options));
   }
 
   /** @param {unknown} db @param {unknown} cx @param {unknown} subject @param {unknown} disc @param {{ signal?: AbortSignal }} [options] */
@@ -306,7 +306,7 @@ export class Inventory {
       subjectValueHandle(subject),
       handleOf(disc, "a Disclosure"),
     );
-    return Object.freeze(await runJob(db, job, options));
+    return Object.freeze(await runWriteJob(db, job, options));
   }
 
   /** @param {unknown} db @param {unknown} subject @param {{ signal?: AbortSignal }} [options] */
@@ -330,7 +330,7 @@ export class Inventory {
   /** @param {unknown} db @param {unknown} cx @param {{ signal?: AbortSignal }} [options] */
   async disposeScope(db, cx, options) {
     const job = native.personalInventoryDisposeScopeJob(this.#handle, heldOf(cx), null);
-    return Object.freeze(await runJob(db, job, options));
+    return Object.freeze(await runWriteJob(db, job, options));
   }
 
   /** @param {unknown} customers */

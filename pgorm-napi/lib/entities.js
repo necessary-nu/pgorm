@@ -11,7 +11,7 @@
 
 import { Handle, TRUSTED } from "./builder.js";
 import { Condition } from "./conditions.js";
-import { runJob } from "./runs.js";
+import { runWriteJob } from "./runs.js";
 import { Expr } from "./expressions.js";
 import { EntityColumn, EntityQuery, QUERIES } from "./entity-queries.js";
 import { EntityRelation, READS } from "./entity-reads.js";
@@ -478,7 +478,7 @@ export class ActiveModel {
   async #write(write, db, options, held = null) {
     const scoping = native.entityScoping(this.#native, held);
     if (write === "update") native.entityCheckUpdateActive(this.#native);
-    return await runJob(db, native.entityActiveJob(this.#native, write, scoping), options);
+    return await runWriteJob(db, native.entityActiveJob(this.#native, write, scoping), options);
   }
 
   /**

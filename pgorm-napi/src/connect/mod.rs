@@ -223,22 +223,33 @@ impl Statement {
             .iter()
             .map(|param| param as &(dyn ToSql + Sync))
             .collect();
+        let redacted_params: Vec<pgorm::ValueHolder> = self
+            .params
+            .iter()
+            .filter_map(|param| match param {
+                Param::Value(holder) if holder.0.contains_redacted() => {
+                    Some(pgorm::ValueHolder(holder.0.clone()))
+                }
+                _ => None,
+            })
+            .collect();
+        let needs_scrub = !redacted_params.is_empty() || !self.masked_columns.is_empty();
         if self.terminal == Terminal::Execute {
-            let res = if self.masked_columns.is_empty() {
-                db.execute(sql_ref, &bound).await
-            } else {
-                let scrubbed = ScrubbedSql::new(sql_ref, &[], &self.masked_columns);
+            let res = if needs_scrub {
+                let scrubbed = ScrubbedSql::new(sql_ref, &redacted_params, &self.masked_columns);
                 db.execute(&scrubbed, &bound).await
+            } else {
+                db.execute(sql_ref, &bound).await
             };
             return res
                 .map(Outcome::Count)
                 .map_err(|error| failure(&error, secrets));
         }
-        let rows = if self.masked_columns.is_empty() {
-            db.query_all(sql_ref, &bound).await
-        } else {
-            let scrubbed = ScrubbedSql::new(sql_ref, &[], &self.masked_columns);
+        let rows = if needs_scrub {
+            let scrubbed = ScrubbedSql::new(sql_ref, &redacted_params, &self.masked_columns);
             db.query_all(&scrubbed, &bound).await
+        } else {
+            db.query_all(sql_ref, &bound).await
         }
         .map_err(|error| failure(&error, secrets))?;
         let expected = match self.terminal {

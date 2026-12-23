@@ -24,16 +24,17 @@ function retryable(error) {
  * [spec:pgorm:req:bindings.transaction-retry]
  *
  * @template T
+ * @template {import("./connections.js").Transaction | import("./read-only.js").ReadOnlyTransaction} Tx
  * @param {unknown} retrying
- * @param {typeof import("./connections.js").Transaction} Transaction
- * @param {import("./connections.js").Connection} parent
- * @param {(transaction: import("./connections.js").Transaction) => Promise<T>} use
+ * @param {new (handle: unknown, parent: any, trusted: symbol) => Tx} TransactionClass
+ * @param {import("./connections.js").Connection | import("./read-only.js").ReadOnlyConnection} parent
+ * @param {(transaction: Tx) => Promise<T>} use
  * @returns {Promise<T>}
  */
-export async function retried(retrying, Transaction, parent, use) {
+export async function retried(retrying, TransactionClass, parent, use) {
   for (;;) {
     const handle = await native.retryingAttempt(retrying);
-    const transaction = new Transaction(handle, parent, TRUSTED);
+    const transaction = new TransactionClass(handle, parent, TRUSTED);
     /** @type {T} */
     let result;
     try {

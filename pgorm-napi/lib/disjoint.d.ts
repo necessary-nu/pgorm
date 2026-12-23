@@ -15,7 +15,7 @@ import type { ActiveModel, EntityRecord } from "./entities.d.ts";
 import type { Holding, ScopeContext } from "./scopes.d.ts";
 import type { AlterTable, CreateTable, CreateType, DDL } from "./schema.d.ts";
 import type { Table } from "./select.d.ts";
-import type { OperationOptions, Queryable, RowStream } from "./index.d.ts";
+import type { OperationOptions, Queryable, ReadOnlyQueryable, RowStream } from "./index.d.ts";
 
 /** Each kind's value, in order, to the model of its table or `null` for a kind with none. */
 export type Kinds = { readonly [kind: string]: Model<any> | null };
@@ -102,9 +102,9 @@ export declare class Disjoint<B extends Model<any> = Model<any>, K extends Kinds
    */
   insert<V extends keyof K & string>(
     this: UnscopedDisjoint<B, K, Disjoint<B, K>>,
-    base: UpdateOf<B>,
+    base: DisjointInsertOf<B>,
     kind: V,
-    values?: K[V] extends Model<any> ? UpdateOf<K[V]> : null,
+    values?: K[V] extends Model<any> ? DisjointInsertOf<K[V]> : null,
   ): DisjointWrite<DisjointRow<B, K>>;
   /** Insert a value of the kind `kind` held to `cx`'s scopes. */
   insertFor<const Cx extends ScopeContext, V extends keyof K & string>(
@@ -116,14 +116,14 @@ export declare class Disjoint<B extends Model<any> = Model<any>, K extends Kinds
   /** Update a value of the kind `kind`, found by the key `base` holds. */
   update<V extends keyof K & string>(
     this: UnscopedDisjoint<B, K, Disjoint<B, K>>,
-    base: UpdateOf<B>,
+    base: Partial<KeyOf<B>> & UpdateOf<B>,
     kind: V,
     values?: K[V] extends Model<any> ? UpdateOf<K[V]> : null,
   ): DisjointWrite<DisjointRow<B, K>>;
   /** Update a value of the kind `kind` held to `cx`'s scopes. */
   updateFor<const Cx extends ScopeContext, V extends keyof K & string>(
     cx: Cx & Holding<DisjointScopes<B, K>, Cx>,
-    base: UpdateOf<B>,
+    base: Partial<KeyOf<B>> & UpdateOf<B>,
     kind: V,
     values?: K[V] extends Model<any> ? UpdateOf<K[V]> : null,
   ): DisjointWrite<DisjointRow<B, K>>;
@@ -132,7 +132,7 @@ export declare class Disjoint<B extends Model<any> = Model<any>, K extends Kinds
     this: UnscopedDisjoint<B, K, Disjoint<B, K>>,
     key: KeyOf<B>,
     kind: V,
-    values?: K[V] extends Model<any> ? UpdateOf<K[V]> : null,
+    values?: K[V] extends Model<any> ? DisjointInsertOf<K[V]> : null,
   ): DisjointWrite<DisjointRow<B, K>>;
   /** Change the kind of the row of `key` to `kind` held to `cx`'s scopes. */
   changeKindFor<const Cx extends ScopeContext, V extends keyof K & string>(
@@ -261,12 +261,12 @@ export declare class DisjointQuery<R, V extends string = string> {
   /** Only base rows of the kind `kind` whose row passes `predicate`. */
   filterKind(kind: V, predicate: Predicate): DisjointQuery<R, V>;
   inspect(options?: DisjointInspectOptions): Compiled;
-  all(db: Queryable, options?: OperationOptions): Promise<R[]>;
+  all(db: ReadOnlyQueryable, options?: OperationOptions): Promise<R[]>;
   /** The first row; none is a `DecodeError`. */
-  one(db: Queryable, options?: OperationOptions): Promise<R>;
-  stream(db: Queryable, options?: OperationOptions): RowStream<R>;
+  one(db: ReadOnlyQueryable, options?: OperationOptions): Promise<R>;
+  stream(db: ReadOnlyQueryable, options?: OperationOptions): RowStream<R>;
   /** The base rows the read matches, counted as pgorm's paginator counts. */
-  count(db: Queryable, options?: OperationOptions): Promise<number>;
+  count(db: ReadOnlyQueryable, options?: OperationOptions): Promise<number>;
   paginate(pageSize: number): DisjointPaginator<R>;
   /** A keyset cursor ordered by the base's `fields`. */
   cursor(...fields: string[]): DisjointCursor<R>;
@@ -284,12 +284,12 @@ export declare class DisjointWrite<R> {
 export declare class DisjointPaginator<R> {
   private constructor();
   inspect(page: number | "count"): Compiled;
-  fetchPage(db: Queryable, page: number, options?: OperationOptions): Promise<R[]>;
-  numItems(db: Queryable, options?: OperationOptions): Promise<number>;
-  numPages(db: Queryable, options?: OperationOptions): Promise<number>;
+  fetchPage(db: ReadOnlyQueryable, page: number, options?: OperationOptions): Promise<R[]>;
+  numItems(db: ReadOnlyQueryable, options?: OperationOptions): Promise<number>;
+  numPages(db: ReadOnlyQueryable, options?: OperationOptions): Promise<number>;
   /** The rows the pages hold and the pages, as a model query's paginator gives them. */
-  numItemsAndPages(db: Queryable, options?: OperationOptions): Promise<{ readonly items: number; readonly pages: number }>;
-  pages(db: Queryable, options?: OperationOptions): AsyncGenerator<R[], void, undefined>;
+  numItemsAndPages(db: ReadOnlyQueryable, options?: OperationOptions): Promise<{ readonly items: number; readonly pages: number }>;
+  pages(db: ReadOnlyQueryable, options?: OperationOptions): AsyncGenerator<R[], void, undefined>;
 }
 
 /** A keyset cursor over a disjoint read; every method returns a new cursor. */
@@ -302,7 +302,7 @@ export declare class DisjointCursor<R> {
   asc(): DisjointCursor<R>;
   desc(): DisjointCursor<R>;
   inspect(): Compiled;
-  all(db: Queryable, options?: OperationOptions): Promise<R[]>;
+  all(db: ReadOnlyQueryable, options?: OperationOptions): Promise<R[]>;
 }
 
 /**

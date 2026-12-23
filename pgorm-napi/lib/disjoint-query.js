@@ -7,7 +7,7 @@
 
 import { arg, TRUSTED } from "./builder.js";
 import { DisjointCursor, rows } from "./disjoint-cursor.js";
-import { decodedStream, runJob } from "./runs.js";
+import { decodedStream, runJob, runWriteJob } from "./runs.js";
 import { predicateOf } from "./entities.js";
 import { ConstructionError } from "./errors.js";
 import { OrderBy } from "./expressions.js";
@@ -343,7 +343,8 @@ function inspectOf(owner, select, terminal) {
  */
 async function runOn(owner, db, select, terminal, options) {
   const job = native.disjointJob(handleOf(owner), arg(select), terminal);
-  return viewOf(owner).rows(await runJob(db, job, terminalOptions(options)));
+  const run = terminal === "write" ? runWriteJob : runJob;
+  return viewOf(owner).rows(await run(db, job, terminalOptions(options)));
 }
 
 /**

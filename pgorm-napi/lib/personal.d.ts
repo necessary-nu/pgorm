@@ -9,7 +9,7 @@
 // [spec:pgorm:req:napi.personal-data-terse]
 
 import type { Entity } from "./entities.d.ts";
-import type { JsonValue, OperationOptions, Param, Queryable } from "./index.d.ts";
+import type { JsonValue, OperationOptions, Param, Queryable, ReadOnlyQueryable } from "./index.d.ts";
 import type { MigrationFile } from "./disjoint.d.ts";
 import type { Column, ColumnKind, ColumnOptions, KindInput, Model } from "./models.d.ts";
 import type { ScopeContext, ScopeOf } from "./scopes.d.ts";
@@ -1217,7 +1217,7 @@ export declare namespace personal {
     readonly regimes: readonly string[];
     readonly digest: string;
     completeness(): readonly Gap[];
-    verify(db: Queryable, options?: OperationOptions): Promise<readonly Gap[]>;
+    verify(db: ReadOnlyQueryable, options?: OperationOptions): Promise<readonly Gap[]>;
     migrationFile(name: string): MigrationFile;
     anonymizerFile(name: string): MigrationFile;
     accessRecordFile(name: string): MigrationFile;
@@ -1226,8 +1226,8 @@ export declare namespace personal {
     checkFrozenAccessRecord(directory: string | URL): void;
     key(key: PseudonymKey): KeyedInventory;
     choice(statement?: string | null, by?: string | null): ChoiceInventory;
-    export(db: Queryable, subject: SubjectValue, options?: OperationOptions): Promise<SubjectExport>;
-    exportFor(db: Queryable, cx: ScopeContext, subject: SubjectValue, options?: OperationOptions): Promise<SubjectExport>;
+    export(db: ReadOnlyQueryable, subject: SubjectValue, options?: OperationOptions): Promise<SubjectExport>;
+    exportFor(db: ReadOnlyQueryable, cx: ScopeContext, subject: SubjectValue, options?: OperationOptions): Promise<SubjectExport>;
     erase(db: Queryable, subject: SubjectValue, options?: OperationOptions): Promise<ErasureReport>;
     eraseFor(db: Queryable, cx: ScopeContext, subject: SubjectValue, options?: OperationOptions): Promise<ErasureReport>;
     sweep(db: Queryable, batch: number, options?: OperationOptions): Promise<SweepReport>;
@@ -1242,9 +1242,9 @@ export declare namespace personal {
     unrestrictFor(db: Queryable, cx: ScopeContext, subject: SubjectValue, options?: OperationOptions): Promise<ChoiceReport>;
     disclose(db: Queryable, subject: SubjectValue, disclosure: Disclosure, options?: OperationOptions): Promise<DisclosureRecord>;
     discloseFor(db: Queryable, cx: ScopeContext, subject: SubjectValue, disclosure: Disclosure, options?: OperationOptions): Promise<DisclosureRecord>;
-    recipients(db: Queryable, subject: SubjectValue, options?: OperationOptions): Promise<Recipients>;
-    recipientsFor(db: Queryable, cx: ScopeContext, subject: SubjectValue, options?: OperationOptions): Promise<Recipients>;
-    exportScope(db: Queryable, cx: ScopeContext, options?: OperationOptions): Promise<ScopeExport>;
+    recipients(db: ReadOnlyQueryable, subject: SubjectValue, options?: OperationOptions): Promise<Recipients>;
+    recipientsFor(db: ReadOnlyQueryable, cx: ScopeContext, subject: SubjectValue, options?: OperationOptions): Promise<Recipients>;
+    exportScope(db: ReadOnlyQueryable, cx: ScopeContext, options?: OperationOptions): Promise<ScopeExport>;
     disposeScope(db: Queryable, cx: ScopeContext, options?: OperationOptions): Promise<DisposalReport>;
     processorReport(customers: readonly Customer[]): ProcessorReport;
     report(): InventoryReport;

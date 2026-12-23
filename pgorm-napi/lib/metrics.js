@@ -11,6 +11,7 @@
 import process from "node:process";
 
 import { Pool, poolHandle } from "./connections.js";
+import { ReadOnlyPool, readOnlyPoolHandle } from "./read-only.js";
 import { native, TRUSTED } from "./operations.js";
 
 /** @typedef {import("./index.d.ts").MetricsCollector} MetricsCollector */
@@ -350,6 +351,48 @@ export class InstrumentedPool extends Pool {
    * The pool this one wraps, whose work is not reported.
    *
    * @returns {Pool}
+   */
+  get inner() {
+    return this.#inner;
+  }
+
+  /**
+   * The collector this pool reports to.
+   *
+   * @returns {M}
+   */
+  get metrics() {
+    return this.#metrics;
+  }
+}
+
+/**
+ * A {@link ReadOnlyPool}, reporting to `metrics` what runs through it while
+ * staying strictly read-only.
+ *
+ * @template {MetricsCollector} M
+ */
+export class InstrumentedReadOnlyPool extends ReadOnlyPool {
+  /** @type {ReadOnlyPool} */
+  #inner;
+  /** @type {M} */
+  #metrics;
+
+  /**
+   * @param {ReadOnlyPool} pool
+   * @param {M} metrics
+   */
+  constructor(pool, metrics) {
+    if (!(pool instanceof ReadOnlyPool)) throw new TypeError("an InstrumentedReadOnlyPool wraps a ReadOnlyPool");
+    super(TRUSTED, native.poolInstrument(readOnlyPoolHandle(pool), hooksOf(metrics), dispatch));
+    this.#inner = pool;
+    this.#metrics = metrics;
+  }
+
+  /**
+   * The read-only pool this one wraps, whose work is not reported.
+   *
+   * @returns {ReadOnlyPool}
    */
   get inner() {
     return this.#inner;

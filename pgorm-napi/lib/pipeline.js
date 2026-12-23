@@ -8,7 +8,7 @@
 // [spec:pgorm:req:bindings.pipeline-binder]
 
 import { arg, args, Builder, Handle, trusted, TRUSTED } from "./builder.js";
-import { Queryable } from "./connections.js";
+import { ReadOnlyQueryable } from "./connections.js";
 import { gateOf, isModel, shapeOf } from "./model-shape.js";
 import { native } from "./operations.js";
 import { col, PipelineExpr } from "./pipeline-expressions.js";
@@ -252,7 +252,7 @@ function listed(pipeline, stage, list, scope) {
  * @param {unknown} db
  */
 function runner(db) {
-  if (!(db instanceof Queryable)) throw new TypeError("a pipeline runs on a Pool, a Connection or a Transaction");
+  if (!(db instanceof ReadOnlyQueryable)) throw new TypeError("a pipeline runs on a Pool, a Connection or a Transaction");
   return db;
 }
 
