@@ -22863,6 +22863,22 @@ children (
                 title "The bindings' refusal of a read-only transaction mode on a native Turso pool is tested, and with metrics on it reports a begin error as it did"
                 kind @test
                 deps (read-only.rust)
+                sealed true
+                log (
+                    {
+                        at 2026-12-23T20:55:39.683128Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+
+                    {
+                        at 2026-12-23T20:55:46.25769Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
             }
 
             {
