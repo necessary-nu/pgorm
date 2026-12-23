@@ -13,7 +13,7 @@ from .. import _native as p
 from . import casts
 from .columns import Column, ModelColumn
 from .clauses import Clauses, Recipe
-from .record import Database, decode_all, decode_single, decode_stream
+from .record import ReadDatabase, decode_all, decode_single, decode_stream
 
 if TYPE_CHECKING:
     from ..results import RowStream
@@ -211,19 +211,19 @@ class ModelSelector[T]:
             )
         return self.read(tuple(item.decoded(row) for item in items))
 
-    async def all(self, db: Database) -> list[T]:
+    async def all(self, db: ReadDatabase) -> list[T]:
         return await decode_all(db, self.statement, self._decode)
 
-    async def one(self, db: Database) -> T:
+    async def one(self, db: ReadDatabase) -> T:
         return cast(T, await decode_single(db, self.statement, self._decode, optional=False))
 
-    async def optional(self, db: Database) -> T | None:
+    async def optional(self, db: ReadDatabase) -> T | None:
         return cast(T | None, await decode_single(db, self.statement, self._decode, optional=True))
 
-    async def stream(self, db: Database) -> RowStream[T]:
+    async def stream(self, db: ReadDatabase) -> RowStream[T]:
         return await decode_stream(db, self.statement, self._decode)
 
-    async def count(self, db: Database) -> int:
+    async def count(self, db: ReadDatabase) -> int:
         """How many rows the projection reads, its limit and offset aside."""
         return int((await db.one(p._model_count(self.statement)))["num_items"])
 

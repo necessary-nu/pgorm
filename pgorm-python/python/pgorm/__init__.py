@@ -158,18 +158,28 @@ from ._native import (
     capabilities,
     require_capability,
 )
-from .runtime import STATEMENT_CACHE_CHANNEL, Connection, Pool, PoolStatus, connect
+from .runtime import (
+    STATEMENT_CACHE_CHANNEL,
+    Connection,
+    Pool,
+    PoolStatus,
+    ReadOnlyConnection,
+    ReadOnlyPool,
+    connect,
+    connect_read_only,
+)
 from .pool_options import HookConnection
 from .multi_pool import MultiPool, connect_listener
 from .metrics import (
     InstrumentedPool,
+    InstrumentedReadOnlyPool,
     LoggingMetrics,
     MetricsCollector,
     NoOpMetrics,
     QueryContext,
     QueryFingerprint,
 )
-from .results import Record, Field, RowStream, Query
+from .results import Record, Field, RowStream, Query, ReadQuery
 from .models import (
     Column, column, key, ModelColumn, Model, ModelActive, ModelRecord, ModelQuery, ModelRows, ModelInsert,
     ModelInsertMany, ModelUpdate,
@@ -181,7 +191,13 @@ from .models import (
     disjoint_entity, disjoint_entities,
     OneOf, OneOfEntity, one_of_entity, one_of_entities,
 )
-from .transactions import Transaction, TransactionMode, IsolationLevel
+from .transactions import (
+    IsolationLevel,
+    ReadOnlyTransaction,
+    ReadOnlyTransactionMode,
+    Transaction,
+    TransactionMode,
+)
 from .copy import CopyOutStream, CopyRows, CopyRowStream, CopySource
 from .copy_rows import CopyRowSink
 from .listen import Listener
@@ -236,14 +252,19 @@ __all__ = [
     "LifecycleError",
     "TimeoutError",
     "Connection",
+    "ReadOnlyConnection",
     "Transaction",
+    "ReadOnlyTransaction",
     "TransactionMode",
+    "ReadOnlyTransactionMode",
     "IsolationLevel",
     "Pool",
+    "ReadOnlyPool",
     "PoolStatus",
     "MultiPool",
     "HookConnection",
     "InstrumentedPool",
+    "InstrumentedReadOnlyPool",
     "MetricsCollector",
     "NoOpMetrics",
     "LoggingMetrics",
@@ -251,11 +272,13 @@ __all__ = [
     "QueryFingerprint",
     "STATEMENT_CACHE_CHANNEL",
     "connect",
+    "connect_read_only",
     "connect_listener",
     "Record",
     "Field",
     "RowStream",
     "Query",
+    "ReadQuery",
     "Column",
     "column",
     "key",

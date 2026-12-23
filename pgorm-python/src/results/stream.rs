@@ -133,15 +133,21 @@ pub(crate) fn row_decoder(decoder: Option<&Bound<'_, PyAny>>) -> PyResult<Option
 
 /// What a stream reads from.
 pub(crate) enum Source {
-    Connection(Arc<ConnectionState>),
-    Transaction(Arc<State>),
+    Connection(Arc<ConnectionState>, bool),
+    Transaction(Arc<State>, bool),
 }
 
 impl Source {
     fn connection(&self) -> &Arc<ConnectionState> {
         match self {
-            Self::Connection(connection) => connection,
-            Self::Transaction(state) => state.connection(),
+            Self::Connection(connection, _) => connection,
+            Self::Transaction(state, _) => state.connection(),
+        }
+    }
+
+    fn is_read_only(&self) -> bool {
+        match self {
+            Self::Connection(_, read_only) | Self::Transaction(_, read_only) => *read_only,
         }
     }
 }
@@ -156,15 +162,19 @@ pub(crate) fn open<'py>(
     let connection = source.connection().clone();
     connection.pool.check_owner(py)?;
     match &source {
-        Source::Connection(connection) => connection.ensure_open().py()?,
-        Source::Transaction(state) => state.check_owner(py)?,
+        Source::Connection(connection, _) => connection.ensure_open().py()?,
+        Source::Transaction(state, _) => state.check_owner(py)?,
     }
-    let compiled = statements::compile(query)?;
+    let compiled = if source.is_read_only() {
+        statements::compile_read(query)?
+    } else {
+        statements::compile(query)?
+    };
     future_into_py(py, async move {
         let values: Vec<_> = compiled.values.0.into_iter().map(ValueHolder).collect();
         let never = CancellationToken::new();
         let state = match source {
-            Source::Connection(connection) => {
+            Source::Connection(connection, _) => {
                 let operation = Operation::begin(connection).py()?;
                 pgorm_bindings::StreamState::on_connection(
                     operation,
@@ -175,7 +185,7 @@ pub(crate) fn open<'py>(
                 )
                 .await
             }
-            Source::Transaction(state) => {
+            Source::Transaction(state, _) => {
                 let lock = state.lock().py()?;
                 pgorm_bindings::StreamState::in_transaction(
                     &state,

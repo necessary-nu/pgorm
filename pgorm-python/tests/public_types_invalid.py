@@ -271,3 +271,40 @@ async def invalid(connection: p.Connection) -> None:
     sql_as_raw: p.RawSQL = p.sql("SELECT 1")  # expected-error: assignment
     p.sql(b"SELECT 1")  # expected-error: call-overload
     p.prql(b"from cake")  # expected-error: call-overload
+    # Read-only pools, connections and transactions refuse writes statically while accepting reads
+    ro_pool = p.ReadOnlyPool("postgres://localhost/db")
+    ro_conn = await ro_pool.acquire()
+    async with ro_pool.transaction() as ro_tx:
+        await accounts.find().all(ro_pool)
+        await accounts.find().all(ro_conn)
+        await accounts.find().all(ro_tx)
+        await ro_pool.execute(p.RawSQL("DELETE FROM accounts"))  # expected-error: attr-defined
+        await ro_conn.execute(p.RawSQL("DELETE FROM accounts"))  # expected-error: attr-defined
+        await ro_tx.execute(p.RawSQL("DELETE FROM accounts"))  # expected-error: attr-defined
+        await ro_pool.batch_execute("DELETE FROM accounts")  # expected-error: attr-defined
+        await ro_conn.notify("ch", "msg")  # expected-error: attr-defined
+        await ro_conn.copy_in(p.CopyFrom(p.Table("accounts"), "text"), b"")  # expected-error: attr-defined
+        await ro_pool.query(p.insert(p.Table("accounts")).columns("id").values(1))  # expected-error: arg-type
+        await ro_pool.query(p.delete(p.Table("accounts")).all_rows())  # expected-error: arg-type
+        await ro_pool.query(p.select(p.literal(1)).inspect())  # expected-error: arg-type
+        ro_pool.transaction(mode="read_write")  # expected-error: arg-type
+        ro_conn.transaction(mode="read_write")  # expected-error: arg-type
+        await insert.execute(ro_pool)  # expected-error: arg-type
+        await insert.returning().one(ro_conn)  # expected-error: arg-type
+        await update.all_rows().execute(ro_conn)  # expected-error: arg-type
+        await delete.all_rows().execute(ro_tx)  # expected-error: arg-type
+        await accounts.active({"id": 1}).insert(ro_pool)  # expected-error: arg-type
+        await accounts.active({"id": 1}).update(ro_conn)  # expected-error: arg-type
+        await accounts.active({"id": 1}).delete(ro_tx)  # expected-error: arg-type
+        await registered.insert(registered.active()).execute(ro_pool)  # expected-error: arg-type
+        await registered.update(registered.active()).returning_change(ro_conn)  # expected-error: arg-type
+        await s.Migrations([]).up(ro_pool)  # expected-error: arg-type
+        await s.Migrations([]).install(ro_conn)  # expected-error: arg-type
+        await s.Migrations([]).get_pending_migrations(ro_pool)
+        await ro_pool.verify(p.RawSQL("SELECT 1 AS id"), accounts)
+        await ro_conn.copy_out(p.CopyTo(p.Table("accounts"), "csv"))
+        await ro_tx.copy_out_columns(p.CopyTo(p.Table("accounts"), "csv"))
+        p.InstrumentedPool(ro_pool, p.NoOpMetrics())  # expected-error: arg-type
+        ro_inst = p.InstrumentedReadOnlyPool(ro_pool, p.NoOpMetrics())
+        await insert.execute(ro_inst)  # expected-error: arg-type
+        await accounts.find().all(ro_inst)

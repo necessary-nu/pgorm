@@ -22781,6 +22781,14 @@ children (
                 id read-only.python
                 title "Python's ReadOnlyPool refuses writes, typed so mypy rejects a write given one and raising TypeError at run time"
                 deps (read-only.rust)
+                log (
+                    {
+                        at 2026-12-23T19:29:44.077055Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
+                )
             }
 
             {

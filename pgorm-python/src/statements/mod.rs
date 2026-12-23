@@ -51,6 +51,56 @@ pub use window::{
 pub use with::{PyCycle, PyReturningRow, PySearch, PySearchOrder, PyWith};
 pub use write::{PyDelete, PyUpdate};
 
+/// Prepare a statement for execution on a read-only handle, refusing writes,
+/// locking selects, DDL, and unclassified SQL with `TypeError` before anything
+/// reaches the server.
+pub fn compile_read(value: &Bound<'_, PyAny>) -> PyResult<crate::expressions::Compiled> {
+    if let Ok(query) = value.extract::<PyRef<'_, PySelect>>() {
+        let compiled = query.inspect()?;
+        if !compiled.read_only {
+            return Err(PyTypeError::new_err(
+                "read-only connection cannot execute a statement that writes or locks rows",
+            ));
+        }
+        Ok(compiled)
+    } else if value.extract::<PyRef<'_, PyInsert>>().is_ok()
+        || value.extract::<PyRef<'_, PyUpdate>>().is_ok()
+        || value.extract::<PyRef<'_, PyDelete>>().is_ok()
+        || value.extract::<PyRef<'_, PyMerge>>().is_ok()
+        || value.extract::<PyRef<'_, PyPendingMerge>>().is_ok()
+        || value.extract::<PyRef<'_, crate::schema::PyDDL>>().is_ok()
+        || crate::schema::refusal(value).is_some()
+    {
+        Err(PyTypeError::new_err(
+            "read-only connection cannot execute write statements",
+        ))
+    } else if let Ok(query) = value.extract::<PyRef<'_, RawSQL>>() {
+        match query.effect() {
+            Some(pgorm::sql_check::Effect::Reads) => query.inspect(),
+            Some(pgorm::sql_check::Effect::Writes) => Err(PyTypeError::new_err(
+                "read-only connection cannot execute a RawSQL statement classified as a write",
+            )),
+            None => Err(PyTypeError::new_err(
+                "read-only connection requires a checked read-only sql(t\"...\") or prql(...) statement, not unclassified RawSQL",
+            )),
+        }
+    } else if let Ok(query) = value.extract::<PyRef<'_, crate::expressions::Compiled>>() {
+        if query.read_only {
+            Ok(query.clone())
+        } else {
+            Err(PyTypeError::new_err(
+                "read-only connection cannot execute write or unclassified statements",
+            ))
+        }
+    } else if let Ok(query) = value.extract::<PyRef<'_, crate::pipeline::PyPipeline>>() {
+        query.compile("all")
+    } else {
+        Err(PyTypeError::new_err(
+            "execution requires a native statement, Compiled object or explicit RawSQL",
+        ))
+    }
+}
+
 /// Prepare the same validated builder state exposed by Python's inspection API.
 pub fn compile(value: &Bound<'_, PyAny>) -> PyResult<crate::expressions::Compiled> {
     if let Ok(query) = value.extract::<PyRef<'_, PySelect>>() {

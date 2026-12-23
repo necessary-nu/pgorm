@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from .. import _native as p
 from .columns import ModelColumn
-from .record import Database, Decode, Row, decode_all
+from .record import Decode, ReadDatabase, Row, decode_all
 
 if TYPE_CHECKING:
     from .model import Model, ModelLike
@@ -175,7 +175,7 @@ class Cursor:
     def inspect(self) -> p.Compiled:
         return self.statement.inspect()
 
-    async def all(self, db: Database) -> list[Row]:
+    async def all(self, db: ReadDatabase) -> list[Row]:
         """The window's rows in the cursor's order: a ``last`` window is read
         backwards and returned forwards."""
         rows = await decode_all(db, self.statement, self.keyed.sources)
@@ -226,26 +226,26 @@ class Paginator:
             raise TypeError('a paginator inspects a page, or its "count"')
         return self._page(page).inspect()
 
-    async def fetch_page(self, db: Database, page: int) -> list[Row]:
+    async def fetch_page(self, db: ReadDatabase, page: int) -> list[Row]:
         statement = self._page(page)
         sources = self.pageable.sources
         if not callable(sources) and not sources:
             return list(await db.query(statement))
         return await decode_all(db, statement, sources)
 
-    async def num_items(self, db: Database) -> int:
+    async def num_items(self, db: ReadDatabase) -> int:
         """How many rows the pages hold."""
         return int((await db.one(self.pageable.counted))["num_items"])
 
-    async def num_pages(self, db: Database) -> int:
+    async def num_pages(self, db: ReadDatabase) -> int:
         return (await self.num_items_and_pages(db))[1]
 
-    async def num_items_and_pages(self, db: Database) -> tuple[int, int]:
+    async def num_items_and_pages(self, db: ReadDatabase) -> tuple[int, int]:
         """The rows the pages hold and the pages, the last one rounded up."""
         items = await self.num_items(db)
         return items, -(-items // self.page_size)
 
-    async def pages(self, db: Database) -> AsyncIterator[list[Row]]:
+    async def pages(self, db: ReadDatabase) -> AsyncIterator[list[Row]]:
         """Each page in turn from the first, ending at the first empty one."""
         page = 0
         while rows := await self.fetch_page(db, page):

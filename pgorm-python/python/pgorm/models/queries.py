@@ -11,12 +11,14 @@ from .clauses import Clauses, Recipe
 from .record import (
     Database,
     ModelRecord,
+    ReadDatabase,
     Source,
     decode_all,
     decode_count,
     decode_single,
     decode_stream,
     own_source,
+    require_writable,
 )
 
 if TYPE_CHECKING:
@@ -64,21 +66,21 @@ class ModelQuery(Clauses):
             return p._model_count(self.statement).inspect()
         raise TypeError('a model query inspects itself, or its "count"')
 
-    async def all(self, db: Database) -> list[ModelRecord]:
+    async def all(self, db: ReadDatabase) -> list[ModelRecord]:
         return await decode_all(db, self.statement, self._sources())
 
-    async def one(self, db: Database) -> ModelRecord:
+    async def one(self, db: ReadDatabase) -> ModelRecord:
         return cast(ModelRecord, await decode_single(db, self.statement, self._sources(), optional=False))
 
-    async def optional(self, db: Database) -> ModelRecord | None:
+    async def optional(self, db: ReadDatabase) -> ModelRecord | None:
         return cast(ModelRecord | None, await decode_single(db, self.statement, self._sources(), optional=True))
 
-    async def stream(self, db: Database) -> RowStream[ModelRecord]:
+    async def stream(self, db: ReadDatabase) -> RowStream[ModelRecord]:
         """The rows, one per pull, over a connection or a transaction the
         stream holds until it ends."""
         return await decode_stream(db, self.statement, self._sources())
 
-    async def count(self, db: Database) -> int:
+    async def count(self, db: ReadDatabase) -> int:
         """How many rows the query reads, its limit and offset aside."""
         return await decode_count(db, self.statement)
 
@@ -195,16 +197,19 @@ class ModelRows:
         return written(self.statement).inspect()
 
     async def all(self, db: Database) -> list[ModelRecord]:
+        require_writable(db)
         if self.statement is None:
             return []
         return await decode_all(db, self.statement, self._sources())
 
     async def one(self, db: Database) -> ModelRecord:
+        require_writable(db)
         if self.statement is None:
             raise p.DecodeError("expected exactly one row, and the insert wrote none")
         return cast(ModelRecord, await decode_single(db, self.statement, self._sources(), optional=False))
 
     async def optional(self, db: Database) -> ModelRecord | None:
+        require_writable(db)
         if self.statement is None:
             return None
         return cast(ModelRecord | None, await decode_single(db, self.statement, self._sources(), optional=True))

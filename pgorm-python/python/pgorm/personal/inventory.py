@@ -52,7 +52,7 @@ if TYPE_CHECKING:
     from .._entities import Entity
     from .._registered.entities import EntityView
     from ..models.model import Model, ModelLike
-    from ..models.record import Database
+    from ..models.record import Database, ReadDatabase
     from ..models.relations import Relation
 
 
@@ -213,7 +213,7 @@ class Inventory:
     def completeness(self) -> list[Gap]:
         return _gaps_from_json(self._native.completeness())
 
-    async def verify(self, conn: Database) -> list[Gap]:
+    async def verify(self, conn: ReadDatabase) -> list[Gap]:
         return _gaps_from_json(await self._native.verify(conn))
 
     def migration_file(self, name: str) -> p.MigrationFile:
@@ -254,12 +254,12 @@ class Inventory:
             raise TypeError("by must be a str or None")
         return ChoiceInventory(self, statement, by)
 
-    async def export(self, conn: Database, subject: Subject[Any]) -> SubjectExport:
+    async def export(self, conn: ReadDatabase, subject: Subject[Any]) -> SubjectExport:
         sdef, val = _subject_parts(subject)
         return _subject_export_from_native(await self._native.export(conn, sdef, val))
 
     async def export_for(
-        self, conn: Database, cx: Context, subject: Subject[Any]
+        self, conn: ReadDatabase, cx: Context, subject: Subject[Any]
     ) -> SubjectExport:
         sdef, val = _subject_parts(subject)
         return _subject_export_from_native(
@@ -382,19 +382,19 @@ class Inventory:
             )
         )
 
-    async def recipients(self, conn: Database, subject: Subject[Any]) -> Recipients:
+    async def recipients(self, conn: ReadDatabase, subject: Subject[Any]) -> Recipients:
         sdef, val = _subject_parts(subject)
         return _recipients_from_json(await self._native.recipients(conn, sdef, val))
 
     async def recipients_for(
-        self, conn: Database, cx: Context, subject: Subject[Any]
+        self, conn: ReadDatabase, cx: Context, subject: Subject[Any]
     ) -> Recipients:
         sdef, val = _subject_parts(subject)
         return _recipients_from_json(
             await self._native.recipients_for(conn, held(cx), sdef, val)
         )
 
-    async def export_scope(self, conn: Database, cx: Context) -> ScopeExport:
+    async def export_scope(self, conn: ReadDatabase, cx: Context) -> ScopeExport:
         return _scope_export_from_json(await self._native.export_scope(conn, held(cx)))
 
     async def dispose_scope(self, conn: Database, cx: Context) -> DisposalReport:

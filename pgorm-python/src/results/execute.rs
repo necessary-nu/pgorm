@@ -24,6 +24,11 @@ pub(crate) fn execute<'py>(
     target: Target,
     query: &Bound<'_, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
+    if target.is_read_only() {
+        return Err(PyTypeError::new_err(
+            "read-only connection cannot execute write statements",
+        ));
+    }
     target.check(py)?;
     let compiled = statements::compile(query)?;
     future_into_py(py, async move {
@@ -103,7 +108,11 @@ fn fetched<'py, T: Send + 'static>(
     into_py: fn(Python<'_>, T) -> PyResult<Py<PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     executor.check(py)?;
-    let compiled = statements::compile(query)?;
+    let compiled = if executor.is_read_only() {
+        statements::compile_read(query)?
+    } else {
+        statements::compile(query)?
+    };
     let mode = match mode {
         "all" => 0,
         "one" => 1,

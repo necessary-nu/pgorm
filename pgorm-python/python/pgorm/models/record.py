@@ -13,11 +13,24 @@ from . import casts
 
 if TYPE_CHECKING:
     from ..results import RowStream
-    from ..runtime import Connection, Pool
-    from ..transactions import Transaction
+    from ..runtime import Connection, Pool, ReadOnlyConnection, ReadOnlyPool
+    from ..transactions import ReadOnlyTransaction, Transaction
     from .model import Model, ModelLike
 
 Database: TypeAlias = "Connection | Pool | Transaction"
+ReadDatabase: TypeAlias = "Connection | Pool | Transaction | ReadOnlyConnection | ReadOnlyPool | ReadOnlyTransaction"
+
+
+def require_writable(db: object) -> None:
+    """Refuse a read-only handle (or non-database value) on a write terminal
+    before any SQL is sent to the server."""
+    from ..runtime import Connection, Pool
+    from ..transactions import Transaction
+
+    if not isinstance(db, (Connection, Pool, Transaction)):
+        raise TypeError(
+            "write operations require a writable Pool, Connection or Transaction"
+        )
 Row: TypeAlias = "ModelRecord | tuple[ModelRecord | None, ...] | p.Record"
 # A row's decode: its sources' records, or what a projection or a raw
 # statement reads it as.
@@ -186,7 +199,7 @@ def masked_columns_of(sources: Decode) -> tuple[tuple[str, str], ...]:
 
 
 async def decode_all(
-    db: Database,
+    db: ReadDatabase,
     statement: Any,
     sources: Decode,
     *,
@@ -198,7 +211,7 @@ async def decode_all(
 
 
 async def decode_single(
-    db: Database,
+    db: ReadDatabase,
     statement: Any,
     sources: Decode,
     *,
@@ -216,16 +229,18 @@ async def decode_single(
 
 
 async def decode_stream(
-    db: Database,
+    db: ReadDatabase,
     statement: Any,
     sources: Decode,
     *,
     masked: tuple[tuple[str, str], ...] = (),
 ) -> RowStream[Any]:
-    from ..runtime import Connection, Pool
-    from ..transactions import Transaction
+    from ..runtime import Connection, Pool, ReadOnlyConnection, ReadOnlyPool
+    from ..transactions import ReadOnlyTransaction, Transaction
 
-    if not isinstance(db, (Connection, Pool, Transaction)):
+    if not isinstance(
+        db, (Connection, Pool, Transaction, ReadOnlyConnection, ReadOnlyPool, ReadOnlyTransaction)
+    ):
         raise TypeError(
             "a model's rows stream from a Pool, a Connection or a Transaction"
         )
@@ -234,6 +249,6 @@ async def decode_stream(
     return stream._decoding(decoder(sources))
 
 
-async def decode_count(db: Database, statement: p.Select) -> int:
+async def decode_count(db: ReadDatabase, statement: p.Select) -> int:
     """The rows ``statement`` reads, counted as pgorm's paginator counts."""
     return int((await db.one(p._model_count(statement)))["num_items"])

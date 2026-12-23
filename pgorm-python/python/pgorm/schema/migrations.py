@@ -12,7 +12,8 @@ from .. import _native
 from .._native import ConstructionError, SqlMigration
 
 if TYPE_CHECKING:
-    from ..runtime import Connection, Pool
+    from ..models.record import Database, ReadDatabase
+    from ..runtime import Pool
     from ..transactions import Transaction
 
 
@@ -112,13 +113,13 @@ class Migrations:
         for warning in await self._native.up(pool, steps):
             logging.getLogger(_LOGGER).warning("%s", warning)
 
-    async def install(self, executor: Pool | Connection | Transaction) -> None:
+    async def install(self, executor: Database) -> None:
         """Create the ledger, and its schema, where either is missing, and
         adopt a ledger SeaORM left under ``seaql_migrations``."""
         await self._native.install(executor)
 
     # [spec:pgorm:req:bindings.migrations.unknown-applied]    a read's warnings, which its caller logs
-    async def _read(self, executor: Pool | Connection | Transaction) -> tuple[list[MigrationWithStatus], list[str]]:
+    async def _read(self, executor: ReadDatabase) -> tuple[list[MigrationWithStatus], list[str]]:
         """Every migration with its status, and the warnings the read gave."""
         found, warnings = await self._native.status(executor)
         migrations = [
@@ -127,7 +128,7 @@ class Migrations:
         ]
         return migrations, warnings
 
-    async def get_migration_with_status(self, executor: Pool | Connection | Transaction) -> list[MigrationWithStatus]:
+    async def get_migration_with_status(self, executor: ReadDatabase) -> list[MigrationWithStatus]:
         """Every migration with its status, read from the ledger and nothing
         else: a database never migrated reports every migration pending, and
         gains no ledger. An edited migration whose checksum no longer matches
@@ -138,7 +139,7 @@ class Migrations:
             logging.getLogger(_LOGGER).warning("%s", warning)
         return migrations
 
-    async def get_pending_migrations(self, executor: Pool | Connection | Transaction) -> list[MigrationWithStatus]:
+    async def get_pending_migrations(self, executor: ReadDatabase) -> list[MigrationWithStatus]:
         """The migrations the ledger does not record, in order."""
         return [
             migration
@@ -146,7 +147,7 @@ class Migrations:
             if migration.status is MigrationStatus.Pending
         ]
 
-    async def get_applied_migrations(self, executor: Pool | Connection | Transaction) -> list[MigrationWithStatus]:
+    async def get_applied_migrations(self, executor: ReadDatabase) -> list[MigrationWithStatus]:
         """The migrations the ledger records, in order."""
         return [
             migration
@@ -155,7 +156,7 @@ class Migrations:
         ]
 
     async def status(
-        self, executor: Pool | Connection | Transaction, logger: logging.Logger | None = None
+        self, executor: ReadDatabase, logger: logging.Logger | None = None
     ) -> None:
         """Log each migration's name and status at ``INFO`` to ``logger``,
         ``pgorm.migration`` unless another is given, as Rust's ``status``

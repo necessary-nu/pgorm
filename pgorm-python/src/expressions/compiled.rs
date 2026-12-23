@@ -13,6 +13,7 @@ pub struct Compiled {
     pub sql: String,
     pub values: Values,
     pub masked: Vec<(String, Mask)>,
+    pub(crate) read_only: bool,
 }
 
 impl Compiled {
@@ -21,7 +22,13 @@ impl Compiled {
             sql,
             values,
             masked: Vec::new(),
+            read_only: false,
         }
+    }
+
+    pub(crate) fn with_read_only(mut self, read_only: bool) -> Self {
+        self.read_only = read_only;
+        self
     }
 }
 
@@ -50,6 +57,7 @@ impl Compiled {
             sql: self.sql.clone(),
             values: self.values.clone(),
             masked,
+            read_only: self.read_only,
         })
     }
 

@@ -19,7 +19,7 @@ from typing import Any, Generic, TypeVar, cast
 from .. import _native as p
 from ..scopes import Context, held as held_context
 from .model import Model, ModelLike
-from .record import Database, ModelRecord
+from .record import ModelRecord, ReadDatabase
 
 # What a reference's records are: a model's, or a registration's entities'.
 R = TypeVar("R")
@@ -99,7 +99,7 @@ class _OneOf(Generic[R]):
         return {field: key if set_ else None for field, set_ in zip(self._fields, assigned)}
 
     async def _load(
-        self, cx: Context | None, db: Database, records: Sequence[R]
+        self, cx: Context | None, db: ReadDatabase, records: Sequence[R]
     ) -> list[tuple[str, R] | None]:
         if not isinstance(records, (list, tuple)):
             raise TypeError("load takes a list or tuple of records")
@@ -124,7 +124,7 @@ class _OneOf(Generic[R]):
                 loaded[row] = (self._values[target], match)
         return loaded
 
-    async def load(self, db: Database, records: Sequence[R]) -> list[tuple[str, R] | None]:
+    async def load(self, db: ReadDatabase, records: Sequence[R]) -> list[tuple[str, R] | None]:
         """Each record's target record, as ``(value, record)``, in order, or
         ``None`` for a record referencing none: each target's table read once,
         for the keys the records hold for it. A key its table does not hold
@@ -132,7 +132,7 @@ class _OneOf(Generic[R]):
         return await self._load(None, db, records)
 
     async def load_for(
-        self, cx: Context, db: Database, records: Sequence[R]
+        self, cx: Context, db: ReadDatabase, records: Sequence[R]
     ) -> list[tuple[str, R] | None]:
         """``load`` held to ``cx``'s scopes across every target: a target
         whose scopes ``cx`` does not hold is refused before anything is sent,

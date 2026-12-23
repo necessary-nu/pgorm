@@ -12,10 +12,8 @@ from .models.model import Model, ModelLike, unwrap_model
 from .models.record import ModelRecord
 
 if TYPE_CHECKING:
-    from .models.record import Database
+    from .models.record import ReadDatabase
     from .results import Record, RowStream
-    from .runtime import Connection, Pool
-    from .transactions import Transaction
 
 R = TypeVar("R")
 
@@ -74,17 +72,17 @@ class SelectorRaw(Generic[R]):
     def _decode(self, row: Record) -> R:
         return cast(R, row if self.model is None else _record(self.model, row))
 
-    async def all(self, db: Database) -> list[R]:
+    async def all(self, db: ReadDatabase) -> list[R]:
         return [self._decode(row) for row in await db.query(self.statement)]
 
-    async def one(self, db: Database) -> R:
+    async def one(self, db: ReadDatabase) -> R:
         return self._decode(await db.one(self.statement))
 
-    async def optional(self, db: Database) -> R | None:
+    async def optional(self, db: ReadDatabase) -> R | None:
         row = await db.optional(self.statement)
         return None if row is None else self._decode(row)
 
-    async def stream(self, db: Database) -> RowStream[R]:
+    async def stream(self, db: ReadDatabase) -> RowStream[R]:
         stream = await db.stream(self.statement)
         return stream._decoding(self._decode)
 
@@ -94,7 +92,7 @@ class SelectorRaw(Generic[R]):
         refused unless it is one row-returning ``SELECT``."""
         return Paginator(_pageable(self.statement, self._decode), page_size)
 
-    async def count(self, db: Database) -> int:
+    async def count(self, db: ReadDatabase) -> int:
         """How many rows the statement returns, counted over it as a subquery."""
         counted = p._model_count(p._raw_select(self.statement))
         return int((await db.one(counted))["num_items"])
@@ -115,7 +113,7 @@ def from_statement(statement: p.RawSQL) -> SelectorRaw[Record]:
 
 
 # [spec:pgorm:req:bindings.verify]
-async def verify(db: Pool | Connection | Transaction, statement: p.RawSQL, model: Model) -> None:
+async def verify(db: ReadDatabase, statement: p.RawSQL, model: ModelLike[Any]) -> None:
     """Check ``model`` against the result the server describes for
     ``statement``, without running it: every field's column present, and of
     a type the field's declared kind reads. A mismatch raises ``DecodeError``

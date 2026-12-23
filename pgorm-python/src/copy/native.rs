@@ -268,14 +268,14 @@ pub(crate) fn copy_in<'py>(
     statement: &Bound<'_, PyAny>,
     rows: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let target = Target::extract(py, target)?;
+    let target = Target::extract_writable(py, target)?;
     let statement = copy_from(statement)?;
     let columns = rows_columns(rows, matches!(statement, CopyFrom::Binary(_)))?;
     future_into_py(py, async move {
         let (messages, receiver) = mpsc::channel(QUEUED);
         let (connection, settle) = match target {
             Target::Hook(_) => return Err(PyTypeError::new_err(HOOKS_COPY_NOTHING)),
-            Target::Connection(state) => {
+            Target::Connection(state, _) => {
                 let operation = Operation::begin(state.clone()).py()?;
                 let (opened, open) = oneshot::channel();
                 let (settled, settle) = oneshot::channel();
@@ -297,7 +297,7 @@ pub(crate) fn copy_in<'py>(
                     }
                 }
             }
-            Target::Transaction(state) => {
+            Target::Transaction(state, _) => {
                 let (lease, settle) =
                     crate::transactions::copy_in(&state, statement, columns.clone(), receiver)
                         .await?;
@@ -337,7 +337,7 @@ pub(crate) fn copy_out<'py>(
         let (pieces, receiver) = mpsc::channel(QUEUED);
         let (connection, transaction, holder) = match target {
             Target::Hook(_) => return Err(PyTypeError::new_err(HOOKS_COPY_NOTHING)),
-            Target::Connection(state) => {
+            Target::Connection(state, _) => {
                 let operation = Operation::begin(state.clone()).py()?;
                 let (opened, open) = oneshot::channel();
                 let stopped = CancellationToken::new();
@@ -363,7 +363,7 @@ pub(crate) fn copy_out<'py>(
                     }
                 }
             }
-            Target::Transaction(state) => {
+            Target::Transaction(state, _) => {
                 let lease =
                     crate::transactions::copy_out(&state, statement, columns.clone(), pieces)
                         .await?;

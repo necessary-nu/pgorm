@@ -7,13 +7,15 @@ from . import _native
 from ._native import Field as Field, Record as Record
 
 if TYPE_CHECKING:
-    from .runtime import Connection
+    from .runtime import Connection, ReadOnlyConnection
 
 Query: TypeAlias = (
     _native.Select | _native.Insert | _native.Update | _native.Delete
     | _native.Merge | _native.RawSQL | _native.Compiled | _native.Pipeline
     | _native.DDL
 )
+
+ReadQuery: TypeAlias = _native.Select | _native.RawSQL | _native.Pipeline
 
 Mapping.register(Record)
 
@@ -37,7 +39,7 @@ class RowStream(Generic[T]):
     """
 
     def __init__(
-        self, native: _native._Stream, connection: "Connection | None", *, release_connection: bool,
+        self, native: _native._Stream, connection: "Connection | ReadOnlyConnection | None", *, release_connection: bool,
     ) -> None:
         if not isinstance(native, _native._Stream):
             raise TypeError("streams must be opened by a pool, a connection or a transaction")

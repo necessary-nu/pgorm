@@ -293,8 +293,14 @@ impl PyEntityRawQuery {
         connection: &Bound<'_, PyAny>,
         terminal: Terminal,
     ) -> PyResult<Bound<'py, PyAny>> {
+        let target = crate::execution::Executor::extract(py, connection)?;
+        if target.is_read_only() && !self.statement.read_only {
+            return Err(PyTypeError::new_err(
+                "read-only connection cannot execute an unclassified or write RawSQL query",
+            ));
+        }
         let work = Work::EntityRaw(self.inner.clone(), self.statement.clone(), terminal);
-        super::io::models(py, connection, work, terminal)
+        super::io::models_on(py, target, work, terminal)
     }
 }
 

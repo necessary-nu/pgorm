@@ -83,6 +83,20 @@ fn run_json<'py>(
     })
 }
 
+fn run_json_writable<'py>(
+    py: Python<'py>,
+    connection: &Bound<'_, PyAny>,
+    work: PersonalWork,
+) -> PyResult<Bound<'py, PyAny>> {
+    let executor = Executor::extract_writable(py, connection)?;
+    future_into_py(py, async move {
+        match executor.run(Work::Personal(work)).await? {
+            Output::Json(text) => Ok(text),
+            _ => Err(InternalError::new_err("unexpected personal-data result")),
+        }
+    })
+}
+
 fn run_export<'py>(
     py: Python<'py>,
     connection: &Bound<'_, PyAny>,
@@ -148,7 +162,7 @@ impl PyInventory {
         let subject = subject_def.subject_value(value)?;
         let key = key.map(|k| k.inner.clone());
         let inv = self.inner.clone();
-        run_json(
+        run_json_writable(
             py,
             conn,
             Box::new(move |db, secrets| {
@@ -177,7 +191,7 @@ impl PyInventory {
     ) -> PyResult<Bound<'py, PyAny>> {
         let key = key.map(|k| k.inner.clone());
         let inv = self.inner.clone();
-        run_json(
+        run_json_writable(
             py,
             conn,
             Box::new(move |db, secrets| {
@@ -208,7 +222,7 @@ impl PyInventory {
     ) -> PyResult<Bound<'py, PyAny>> {
         let subject = subject_def.subject_value(value)?;
         let inv = self.inner.clone();
-        run_json(
+        run_json_writable(
             py,
             conn,
             Box::new(move |db, secrets| {
@@ -259,7 +273,7 @@ impl PyInventory {
         let subject = subject_def.subject_value(value)?;
         let disclosure = disclosure.inner.clone();
         let inv = self.inner.clone();
-        run_json(
+        run_json_writable(
             py,
             conn,
             Box::new(move |db, secrets| {
@@ -773,7 +787,7 @@ impl PyInventory {
         let context = context_values(py, &cx, &self.scope_tags)?;
         let key = key.map(|k| k.inner.clone());
         let inv = self.inner.clone();
-        run_json(
+        run_json_writable(
             py,
             conn,
             Box::new(move |db, secrets| {
