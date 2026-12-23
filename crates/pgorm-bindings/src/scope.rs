@@ -426,6 +426,8 @@ pub fn check_column(nullable: bool, array: bool, generated: bool) -> Result<(), 
     Err(Failure::Construction(refusal.to_owned()))
 }
 
+type ScopeMaker = Arc<dyn Fn(Value) -> Result<Box<dyn Any + Send + Sync>, Failure> + Send + Sync>;
+
 /// A Rust scope type an application registers, so a program's value of its
 /// kind becomes one: its name, as pgorm names a scope, and the kind its
 /// values are given as, its `ValueType`'s column type.
@@ -437,7 +439,7 @@ pub struct RegisteredScope {
     /// binding converts a program's value.
     pub column: ColumnInfo,
     id: TypeId,
-    make: fn(Value) -> Option<Box<dyn Any + Send + Sync>>,
+    make: ScopeMaker,
 }
 
 impl fmt::Debug for RegisteredScope {
@@ -468,8 +470,20 @@ impl RegisteredScope {
     where
         S: Scope + ValueType + Send + Sync,
     {
+        Self::with::<S, S, _>(Ok)
+    }
+
+    /// The scope `S`, whose binding values convert as `V` and are then mapped
+    /// to `S` by `make`: used for written (`ScopeOn`) scopes whose Rust type
+    /// is not itself a column `ValueType`.
+    pub fn with<S, V, F>(make: F) -> Self
+    where
+        S: Scope + Send + Sync,
+        V: ValueType,
+        F: Fn(V) -> Result<S, String> + Send + Sync + 'static,
+    {
         let name = scope_name::<S>();
-        let ty = S::column_type();
+        let ty = V::column_type();
         Self {
             name,
             column: ColumnInfo {
@@ -485,11 +499,12 @@ impl RegisteredScope {
                 mask: None,
             },
             id: TypeId::of::<S>(),
-            make: |value| {
-                S::from_value(value)
-                    .ok()
-                    .map(|scope| Box::new(scope) as Box<dyn Any + Send + Sync>)
-            },
+            make: Arc::new(move |value| {
+                let raw = V::from_value(value.clone())
+                    .map_err(|_| Failure::Construction(format!("{value:?} is no `{name}`")))?;
+                let scope = make(raw).map_err(Failure::Construction)?;
+                Ok(Box::new(scope) as Box<dyn Any + Send + Sync>)
+            }),
         }
     }
 }
@@ -573,13 +588,10 @@ impl Scoping {
             let Some(scope) = scopes.iter().find(|scope| scope.name == name) else {
                 continue;
             };
-            let value =
-                match holding {
-                    Holding::One(value) => Some((scope.make)(value.clone()).ok_or_else(|| {
-                        Failure::Construction(format!("{value:?} is no `{name}`"))
-                    })?),
-                    Holding::Every => None,
-                };
+            let value = match holding {
+                Holding::One(value) => Some((scope.make)(value.clone())?),
+                Holding::Every => None,
+            };
             held.push((scope.id, value));
         }
         Ok(Self {

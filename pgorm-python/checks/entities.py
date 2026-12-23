@@ -328,6 +328,7 @@ def main():
                     "app.Room",
                     "app.Sale",
                     "app.ScopedCompany",
+                    "app.ScopedMessage",
                     "app.ScopedNote",
                     "app.Shipment",
                     "app.Stay",

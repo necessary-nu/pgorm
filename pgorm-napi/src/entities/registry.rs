@@ -76,6 +76,20 @@ impl Registry {
         Ok(self)
     }
 
+    /// Register a Rust scope `S` whose JavaScript values convert as `V` and
+    /// map into `S` through `make`: for hand-written `ScopeOn` scopes that are
+    /// not themselves a column `ValueType`.
+    // [spec:pgorm:req:bindings.scopes-registered]
+    pub fn scope_with<S, V, F>(&mut self, make: F) -> Result<&mut Self, RegistrationError>
+    where
+        S: Scope + Send + Sync,
+        V: ValueType,
+        F: Fn(V) -> Result<S, String> + Send + Sync + 'static,
+    {
+        self.0.scope_with::<S, V, F>(make)?;
+        Ok(self)
+    }
+
     /// Register the scoped entity `E` under `name`: every statement
     /// JavaScript builds on it starts from a `For` form given a context
     /// holding its scopes, and one built without is refused, so it stays

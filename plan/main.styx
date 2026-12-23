@@ -22493,6 +22493,14 @@ children (
                 title "A written scope (ScopeOn: a hand-written condition and insert hook) holds a registered entity's statements in both bindings, as column scopes do"
                 kind @feat
                 deps (scopes.napi)
+                log (
+                    {
+                        at 2026-12-23T16:52:00.98942Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {
@@ -22507,12 +22515,20 @@ children (
                 title "A registry tells apart two scope types sharing a last path segment, and refuses a registered update that sets a scope column when it is built, not when it runs"
                 kind @fix
                 deps (scopes.napi)
+                sealed true
                 log (
                     {
                         at 2026-12-23T16:19:03.985766Z
                         author "brendan@necessary.nu"
                         kind @status
                         text "Todo → Doing (nplan worktree)"
+                    }
+
+                    {
+                        at 2026-12-23T16:52:16.145566Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
                     }
                 )
             }

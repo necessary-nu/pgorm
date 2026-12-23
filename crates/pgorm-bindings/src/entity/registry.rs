@@ -84,6 +84,19 @@ impl Registry {
         self.scopes.add(RegisteredScope::of::<S>())
     }
 
+    /// Register a Rust scope `S` whose binding values convert as `V` and map
+    /// into `S` through `make`: for hand-written `ScopeOn` scopes that are not
+    /// themselves a column `ValueType`.
+    // [spec:pgorm:req:bindings.scopes-registered]
+    pub fn scope_with<S, V, F>(&mut self, make: F) -> Result<(), Failure>
+    where
+        S: Scope + Send + Sync,
+        V: ValueType,
+        F: Fn(V) -> Result<S, String> + Send + Sync + 'static,
+    {
+        self.scopes.add(RegisteredScope::with::<S, V, F>(make))
+    }
+
     /// Register the scoped entity `E` under `name`, its `Default` names
     /// read: every statement of the registration starts from a `_for` form
     /// under the context the program gives it, and one given none is

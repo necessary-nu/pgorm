@@ -21,7 +21,9 @@ import { scratchDatabase } from "../../support.ts";
 
 const CompanyId = scope("CompanyId");
 const UserId = scope("UserId");
+const Recipient = scope("Recipient");
 const Company = entity("app.ScopedCompany");
+const Message = entity("app.ScopedMessage");
 const Note = entity("app.ScopedNote");
 const ada = { company: CompanyId(1n), user: UserId(10n) };
 const admin = { company: CompanyId(1n), users: every(UserId) };
@@ -39,11 +41,11 @@ before(async () => {
   database = await scratchDatabase("pgorm_napi_registered_scopes");
   shared = new Pool(database.dsn, { maxSize: 2 });
   await pool().execute("CREATE SCHEMA napi_scopes");
-  for (const registered of [Company, Note]) await pool().execute(fromEntity(registered).table);
+  for (const registered of [Company, Note, Message]) await pool().execute(fromEntity(registered).table);
 });
 
 beforeEach(async () => {
-  await pool().execute("TRUNCATE napi_scopes.note, napi_scopes.company");
+  await pool().execute("TRUNCATE napi_scopes.message, napi_scopes.note, napi_scopes.company");
   for (const [id, name] of [[1n, "Acme"], [2n, "Globex"]] as const) {
     await Company.insertFor(CompanyId(id), Company.active().set("name", name)).execute(pool());
   }
@@ -133,4 +135,44 @@ test("writes carry the scopes", async () => {
     handed.updateFor(admin, pool()),
     /is written when its row is inserted and never changed/,
   );
+});
+
+test("written scope holds all statements", async () => {
+  assert.deepEqual(Message.scopes, ["Recipient"]);
+  const row = Message.active().set("id", 1n).set("company_id", 1n).set("recipient_id", 11n).set("body", "hi");
+  for (const build of [() => Message.find(), () => Message.insert(row), () => Message.update(row), () => Message.updateMany(), () => pl.from(Message)]) {
+    assert.throws(build, ConstructionError);
+  }
+  assert.throws(() => Message.findFor(UserId(10n)), ConstructionError);
+
+  const m1 = await Message.insertFor(Recipient(10n), row).returningModel(pool());
+  assert.equal(m1.sender_id, 10n);
+  const spoofed = Message.active().set("id", 2n).set("company_id", 1n).set("sender_id", 11n).set("recipient_id", 20n).set("body", "bo to cy");
+  await assert.rejects(Message.insertFor(Recipient(10n), spoofed).execute(pool()), /a message is sent by the user writing it/);
+  await Message.insertFor(every(Recipient), spoofed).execute(pool());
+
+  assert.ok(Message.findFor(Recipient(10n)).inspect().sql.includes(`"message"."sender_id" = $1 OR "message"."recipient_id" = $2`));
+  assert.deepEqual(bodies(await Message.findFor(Recipient(10n)).all(pool())), ["hi"]);
+  assert.deepEqual(bodies(await Message.findFor(Recipient(11n)).all(pool())), ["bo to cy", "hi"]);
+  assert.deepEqual(bodies(await Message.findFor(Recipient(20n)).all(pool())), ["bo to cy"]);
+  assert.deepEqual(bodies(await Message.findFor(every(Recipient)).all(pool())), ["bo to cy", "hi"]);
+
+  const messages = Company.relation("Message");
+  assert.throws(() => Company.findFor(CompanyId(1n)).join(messages), ConstructionError);
+  assert.throws(() => Company.findFor(CompanyId(1n)).joinFor(CompanyId(1n), messages), ConstructionError);
+  const mailCx = { company: CompanyId(1n), recipient: Recipient(10n) };
+  const joined = Company.findFor(mailCx).joinFor(mailCx, messages);
+  assert.ok(joined.inspect().sql.includes(`"message"."sender_id" = $`));
+  assert.deepEqual((await joined.all(pool())).map((company) => company.name), ["Acme"]);
+
+  assert.throws(() => Message.updateFor(Recipient(10n), Message.active().set("id", 1n).set("sender_id", 99n)), ConstructionError);
+  assert.throws(() => Message.updateManyFor(Recipient(10n)).set("sender_id", 99n), ConstructionError);
+  const reassigned = await Message.updateFor(Recipient(10n), Message.active().set("id", 1n).set("recipient_id", 12n)).returningChange(pool());
+  assert.equal(reassigned.new.recipient_id, 12n);
+  await assert.rejects(Message.active().set("id", 1n).set("body", "nope").updateFor(Recipient(20n), pool()), DecodeError);
+  assert.equal(await Message.active().set("id", 1n).deleteFor(Recipient(20n), pool()), 0);
+  assert.equal(await Message.active().set("id", 1n).deleteFor(Recipient(12n), pool()), 1);
+
+  assert.throws(() => pl.fromFor(Recipient(10n), Message).inspect(), /pgorm-query condition/);
+  assert.deepEqual(bodies(await pl.fromFor(every(Recipient), Message).intoModel((r) => r).all(pool())), ["bo to cy"]);
 });

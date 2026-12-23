@@ -77,6 +77,10 @@ fn entity_schemas_match_the_golden_file() {
             generated::<scoped::company::Entity>(),
         ),
         (
+            "app.ScopedMessage".to_owned(),
+            generated::<scoped::message::Entity>(),
+        ),
+        (
             "app.ScopedNote".to_owned(),
             generated::<scoped::note::Entity>(),
         ),

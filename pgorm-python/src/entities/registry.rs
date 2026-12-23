@@ -56,6 +56,20 @@ impl Registry {
         Ok(self)
     }
 
+    /// Register a Rust scope `S` whose Python values convert as `V` and map
+    /// into `S` through `make`: for hand-written `ScopeOn` scopes that are not
+    /// themselves a column `ValueType`.
+    // [spec:pgorm:req:bindings.scopes-registered]
+    pub fn scope_with<S, V, F>(&mut self, make: F) -> PyResult<&mut Self>
+    where
+        S: Scope + Send + Sync,
+        V: ValueType,
+        F: Fn(V) -> Result<S, String> + Send + Sync + 'static,
+    {
+        self.0.scope_with::<S, V, F>(make).py()?;
+        Ok(self)
+    }
+
     /// Register the scoped entity `E`: every statement Python builds on it
     /// starts from a `_for` form given a context holding its scopes, and one
     /// built without is refused, so it stays held to them. Each of its

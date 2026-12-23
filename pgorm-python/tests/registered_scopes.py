@@ -19,10 +19,20 @@ class UserId(p.Scope[int]):
     pass
 
 
+class Recipient(p.Scope[int]):
+    pass
+
+
 @dataclass(frozen=True)
 class Member(p.ScopeContext):
     company: CompanyId
     user: UserId
+
+
+@dataclass(frozen=True)
+class MailMember(p.ScopeContext):
+    company: CompanyId
+    recipient: Recipient
 
 
 @dataclass(frozen=True)
@@ -43,9 +53,10 @@ class RegisteredScopes(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.pool = p.Pool(os.environ["PGORM_TEST_DSN"], max_size=1)
         self.company = p.entity("app.ScopedCompany")
+        self.message = p.entity("app.ScopedMessage")
         self.note = p.entity("app.ScopedNote")
         await self.pool.execute(p.RawSQL("CREATE SCHEMA python_scopes"))
-        for entity in (self.company, self.note):
+        for entity in (self.company, self.note, self.message):
             await self.pool.execute(s.from_entity(entity).table)
         for identity, name in ((1, "Acme"), (2, "Globex")):
             row = self.company.active().set("name", name)
@@ -154,6 +165,77 @@ class RegisteredScopes(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(p.ConstructionError) as raised:
             await handed.update_for(ADMIN, self.pool)
         self.assertIn("is written when its row is inserted and never changed", str(raised.exception))
+
+    async def test_written_scope_holds_all_statements(self):
+        self.assertEqual(self.message.scopes, ["Recipient"])
+        row = self.message.active().set("id", 1).set("company_id", 1).set("recipient_id", 11).set("body", "hi")
+        for build in (
+            lambda: self.message.find(),
+            lambda: self.message.insert(row),
+            lambda: self.message.update(row),
+            lambda: self.message.update_many(),
+            lambda: pl.from_(self.message),
+        ):
+            with self.assertRaises(p.ConstructionError):
+                build()
+        with self.assertRaises(p.ConstructionError):
+            self.message.find_for(UserId(10))
+
+        m1 = await self.message.insert_for(Recipient(10), row).returning_model(self.pool)
+        self.assertEqual(m1["sender_id"], 10)
+        spoofed = (
+            self.message.active()
+            .set("id", 2)
+            .set("company_id", 1)
+            .set("sender_id", 11)
+            .set("recipient_id", 20)
+            .set("body", "bo to cy")
+        )
+        with self.assertRaises(p.ConstructionError) as raised:
+            await self.message.insert_for(Recipient(10), spoofed).execute(self.pool)
+        self.assertIn("a message is sent by the user writing it", str(raised.exception))
+        await self.message.insert_for(p.Every(Recipient), spoofed).execute(self.pool)
+
+        self.assertIn(
+            '"message"."sender_id" = $1 OR "message"."recipient_id" = $2',
+            self.message.find_for(Recipient(10)).inspect().sql,
+        )
+        self.assertEqual(self.bodies(await self.message.find_for(Recipient(10)).all(self.pool)), ["hi"])
+        self.assertEqual(self.bodies(await self.message.find_for(Recipient(11)).all(self.pool)), ["bo to cy", "hi"])
+        self.assertEqual(self.bodies(await self.message.find_for(Recipient(20)).all(self.pool)), ["bo to cy"])
+        self.assertEqual(self.bodies(await self.message.find_for(p.Every(Recipient)).all(self.pool)), ["bo to cy", "hi"])
+
+        messages = self.company.relation("Message")
+        with self.assertRaises(p.ConstructionError):
+            self.company.find_for(CompanyId(1)).join(messages)
+        with self.assertRaises(p.ConstructionError):
+            self.company.find_for(CompanyId(1)).join_for(CompanyId(1), messages)
+        joined = self.company.find_for(MailMember(CompanyId(1), Recipient(10))).join_for(
+            MailMember(CompanyId(1), Recipient(10)), messages
+        )
+        self.assertIn('"message"."sender_id" = $', joined.inspect().sql)
+        self.assertEqual([c["name"] for c in await joined.all(self.pool)], ["Acme"])
+
+        with self.assertRaises(p.ConstructionError):
+            self.message.update_for(Recipient(10), self.message.active().set("id", 1).set("sender_id", 99))
+        with self.assertRaises(p.ConstructionError):
+            self.message.update_many_for(Recipient(10)).set("sender_id", 99)
+        reassigned = await self.message.update_for(
+            Recipient(10), self.message.active().set("id", 1).set("recipient_id", 12)
+        ).returning_change(self.pool)
+        self.assertEqual(reassigned.new["recipient_id"], 12)
+        with self.assertRaises(p.DecodeError):
+            await self.message.active().set("id", 1).set("body", "nope").update_for(Recipient(20), self.pool)
+        self.assertEqual(await self.message.active().set("id", 1).delete_for(Recipient(20), self.pool), 0)
+        self.assertEqual(await self.message.active().set("id", 1).delete_for(Recipient(12), self.pool), 1)
+
+        with self.assertRaises(p.ConstructionError) as raised:
+            pl.from_for(Recipient(10), self.message).inspect()
+        self.assertIn("pgorm-query condition", str(raised.exception))
+        self.assertEqual(
+            self.bodies(await pl.from_for(p.Every(Recipient), self.message).into_model(lambda **r: r).all(self.pool)),
+            ["bo to cy"],
+        )
 
 
 if __name__ == "__main__":

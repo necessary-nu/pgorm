@@ -84,6 +84,12 @@
     "indexes": [],
     "table": "CREATE TABLE \"napi_scopes\".\"company\" ( \"id\" bigint NOT NULL, \"name\" varchar NOT NULL, PRIMARY KEY (\"id\") )"
   },
+  "app.ScopedMessage": {
+    "comments": [],
+    "enums": [],
+    "indexes": [],
+    "table": "CREATE TABLE \"napi_scopes\".\"message\" ( \"id\" bigint NOT NULL, \"company_id\" bigint NOT NULL, \"sender_id\" bigint NOT NULL, \"recipient_id\" bigint NOT NULL, \"body\" varchar NOT NULL, PRIMARY KEY (\"id\"), CONSTRAINT \"fk-message-company_id\" FOREIGN KEY (\"company_id\") REFERENCES \"napi_scopes\".\"company\" (\"id\") )"
+  },
   "app.ScopedNote": {
     "comments": [],
     "enums": [],

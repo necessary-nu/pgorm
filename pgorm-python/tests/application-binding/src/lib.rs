@@ -59,7 +59,10 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     // [spec:pgorm:req:bindings.scopes-registered/test]    a scoped entity registers after its scopes, by scoped
     registry.scope::<scoped::CompanyId>()?;
     registry.scope::<scoped::UserId>()?;
+    registry
+        .scope_with::<scoped::Recipient, i64, _>(|id| Ok(scoped::Recipient(scoped::UserId(id))))?;
     registry.scoped::<scoped::company::Entity>("app.ScopedCompany")?;
+    registry.scoped::<scoped::message::Entity>("app.ScopedMessage")?;
     registry.scoped::<scoped::note::Entity>("app.ScopedNote")?;
     graphs::register(&mut registry)?;
     sources::register(&mut registry)?;
