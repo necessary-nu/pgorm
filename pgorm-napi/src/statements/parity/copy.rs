@@ -5,9 +5,9 @@
 use std::num::NonZeroU32;
 
 use pgorm::pgorm_query::{
-    BinOper, CopyBinary, CopyCsv, CopyFromStatement, CopyIgnore, CopyLogVerbosity, CopySource,
-    CopyText, CopyToStatement, Expr, Expression, FromItem, NamedTable, Query, SimpleExpr,
-    TableName, Values,
+    BinOper, CopyBinary, CopyCsv, CopyFromStatement, CopyIgnore, CopyLogVerbosity, CopySetNull,
+    CopySource, CopyText, CopyToStatement, Expr, Expression, FromItem, NamedTable, Query,
+    SimpleExpr, TableName, Values,
 };
 
 use super::n;
@@ -120,6 +120,16 @@ pub(super) fn cases() -> Vec<(&'static str, (String, Values))> {
                 CopyFromStatement::new(TableName::Table(n("ticket")), CopyCsv)
                     .columns([n("id"), n("note")])
                     .header_lines(NonZeroU32::new(2).unwrap()),
+            ),
+        ),
+        (
+            "from-on-error-set-null",
+            copy(
+                CopyFromStatement::new(TableName::Table(n("ticket")), CopyCsv)
+                    .columns([n("id"), n("note")])
+                    .on_error_set_null(CopySetNull {
+                        log_verbosity: Some(CopyLogVerbosity::Verbose),
+                    }),
             ),
         ),
         (

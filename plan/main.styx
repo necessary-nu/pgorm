@@ -13217,12 +13217,27 @@ children (
                 id pg19-copy-on-error-set-null
                 title "A COPY FROM sets a field that does not convert to NULL: PostgreSQL 19's ON_ERROR set_null"
                 deps (pg19-test-server)
+                sealed true
                 log (
                     {
                         at 2026-11-19T16:48:01.746917Z
                         author "brendan@necessary.nu"
                         kind @note
                         text "Filed by pg19-test-server's run on PostgreSQL 19.0 (2026-11-19); release notes E.1.3.3.2. The beta 4 note called this out of scope, but sql.scope lists no such entry and sql.ast.copy already types ON_ERROR ignore with REJECT_LIMIT and LOG_VERBOSITY (CopyIgnore), so set_null is the next member of a vocabulary the builder holds; retire this node if the operator writes the exclusion into sql.scope instead. Checked live on 19.0 against 18.6: COPY .. FROM STDIN (FORMAT csv | text, ON_ERROR set_null) loads a row whose field fails its type's input with that field NULL (bad,x then 5,v: COPY 2, the first row a NULL), and also a field that fails a domain's CHECK (dpos AS int CHECK (VALUE > 0), -1 becomes NULL); one NOTICE reports \"in N rows, columns were set to null due to data type incompatibility\". LOG_VERBOSITY verbose adds a NOTICE per field (\"setting to null due to data type incompatibility at line 1 for column \\\"a\\\": \\\"bad\\\"\"), silent drops every NOTICE. Refusals on 19.0: REJECT_LIMIT beside set_null is 22023 (\"COPY REJECT_LIMIT requires ON_ERROR to be set to IGNORE\"); FORMAT binary is 42601 (\"only ON_ERROR STOP is allowed in BINARY mode\"); COPY TO is 22023. A NULL the column cannot take still fails the COPY: a NOT NULL column is 23502, a NOT NULL domain \"domain dnn does not allow null values\". On 18.6 every spelling is 22023 ('COPY ON_ERROR \"set_null\" not recognized'), raised by the option check, not the grammar: 18's grammar parses ON_ERROR set_null as a generic option, so this needs no pg-query-19. Builder: a pg-19-only item beside CopyIgnore, for example CopySetNull { log_verbosity: Option<CopyLogVerbosity> } and on_error_set_null on CopyFromStatement<F: CopyDelimitedFormat>, with no reject limit to set (sql.ast.copy's one-spelling-per-state rule; [dec:pgorm:invalid-states-unrepresentable]); ON_ERROR is one slot, so the later of on_error_ignore and on_error_set_null replaces the other, and CopyOptions is pub(crate), so its field can widen without breaking anything. sql.ast.copy's option list and the rustdoc gain it under doc(cfg(feature = \"pg-19\")); the Python and JavaScript COPY builders (bindings.copy) gain it behind their own pg-19, their capability entries carrying the feature. Live tests are #[cfg(feature = \"pg-19\")] against pgorm-test-19, and the default build keeps 18's refusal untested or held as 22023."
+                    }
+
+                    {
+                        at 2026-12-23T22:12:25.295498Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+
+                    {
+                        at 2026-12-23T22:37:15.004708Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
                     }
                 )
             }
@@ -13231,6 +13246,7 @@ children (
                 id pg19-copy-header-lines
                 title "A COPY FROM skips several header lines: PostgreSQL 19's HEADER with a line count"
                 deps (pg19-test-server)
+                sealed true
                 log (
                     {
                         at 2026-11-19T16:48:03.453104Z
@@ -13244,6 +13260,13 @@ children (
                         author "brendan@necessary.nu"
                         kind @status
                         text "Todo → Doing (nplan worktree)"
+                    }
+
+                    {
+                        at 2026-12-23T22:12:39.412451Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
                     }
                 )
             }

@@ -18,6 +18,7 @@ import {
   LifecycleError,
   merge,
   MergeAction,
+  NotNullViolationError,
   Pool,
   select,
   Table,
@@ -157,6 +158,14 @@ test("an option a COPY's format or direction does not take is a ConstructionErro
   assert.throws(() => copyFrom("items", "text").onErrorIgnore({ logVerbosity: "loud" }), TypeError);
   // @ts-expect-error a misspelt option is refused, never left out
   assert.throws(() => copyFrom("items", "text").onErrorIgnore({ limit: 1 }), TypeError);
+  // @ts-expect-error ON_ERROR set_null is the delimited formats'
+  assert.throws(() => binary.onErrorSetNull(), /ON_ERROR belongs to the text and csv formats/);
+  // @ts-expect-error ON_ERROR set_null is COPY FROM's
+  assert.throws(() => csvOut.onErrorSetNull(), /ON_ERROR belongs to COPY FROM/);
+  // @ts-expect-error REJECT_LIMIT is not accepted with ON_ERROR set_null
+  assert.throws(() => copyFrom("items", "csv").onErrorSetNull({ rejectLimit: 1 }), TypeError);
+  // @ts-expect-error a log verbosity PostgreSQL does not name
+  assert.throws(() => copyFrom("items", "csv").onErrorSetNull({ logVerbosity: "loud" }), TypeError);
   // @ts-expect-error JSON is no COPY format
   assert.throws(() => copyFrom("items", "json"), TypeError, /format is one of "text", "csv", "binary"/);
   assert.throws(() => copyFrom(new Table("items", { alias: "i" }), "csv"), ConstructionError);
@@ -224,6 +233,35 @@ test("copyFrom.headerLines skips several header lines in csv and text formats", 
   assert.equal(
     copyFrom("items", "text").headerMatch().headerLines(3n).inspect().sql,
     `COPY "items" FROM STDIN WITH (FORMAT text, HEADER 3)`,
+  );
+});
+
+test("copyFrom.onErrorSetNull sets bad fields and failed domain checks to NULL", async () => {
+  await pool().execute("DROP TABLE IF EXISTS readings");
+  await pool().execute("DROP DOMAIN IF EXISTS dpos");
+  await pool().execute("CREATE DOMAIN dpos AS int CHECK (VALUE > 0)");
+  await pool().execute("CREATE TABLE readings (id int PRIMARY KEY, qty int, pos dpos, required int NOT NULL)");
+  const csv = copyFrom("readings", "csv").onErrorSetNull({ logVerbosity: "verbose" });
+  assert.equal(
+    csv.inspect().sql,
+    `COPY "readings" FROM STDIN WITH (FORMAT csv, ON_ERROR set_null, LOG_VERBOSITY verbose)`,
+  );
+  assert.equal(await pool().copyIn(csv, bytes("1,bad,-1,10\n2,5,3,20\n")), 2);
+  const text = copyFrom("readings", "text").onErrorSetNull({ logVerbosity: "silent" });
+  assert.equal(await pool().copyIn(text, bytes("3\tbad\t0\t30\n")), 1);
+  same(await pool().query("SELECT id, qty, pos, required FROM readings ORDER BY id"), [
+    { id: 1, qty: null, pos: null, required: 10 },
+    { id: 2, qty: 5, pos: 3, required: 20 },
+    { id: 3, qty: null, pos: null, required: 30 },
+  ]);
+  await assert.rejects(
+    pool().copyIn(copyFrom("readings", "csv").onErrorSetNull(), bytes("4,1,2,bad\n")),
+    (error: unknown) => error instanceof NotNullViolationError && error.sqlstate === "23502",
+  );
+  // Replacing ON_ERROR drops an earlier ignore's rejectLimit.
+  assert.equal(
+    copyFrom("readings", "csv").onErrorIgnore({ rejectLimit: 5 }).onErrorSetNull().inspect().sql,
+    `COPY "readings" FROM STDIN WITH (FORMAT csv, ON_ERROR set_null)`,
   );
 });
 

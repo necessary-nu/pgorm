@@ -194,6 +194,10 @@ pub(crate) fn capabilities() -> Map<String, Value> {
             "copy_from.on_error_ignore",
             "pgorm_query::CopyFromStatement::on_error_ignore, CopyIgnore, CopyLogVerbosity",
         ),
+        (
+            "copy_from.on_error_set_null",
+            "pgorm_query::CopyFromStatement::on_error_set_null, CopySetNull, CopyLogVerbosity",
+        ),
         ("copy_from.quote", "pgorm_query::CopyFromStatement::quote"),
         ("copy_from.escape", "pgorm_query::CopyFromStatement::escape"),
         (

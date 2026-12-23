@@ -30,6 +30,8 @@ export const cases: Record<string, () => Builder> = {
       .onErrorIgnore({ logVerbosity: "silent" }),
   "from-binary-freeze": () => copyFrom(new Table("ticket"), "binary").columns(["id"]).freeze(),
   "from-header-lines": () => copyFrom("ticket", "csv").columns(["id", "note"]).headerLines(2),
+  "from-on-error-set-null": () =>
+    copyFrom("ticket", "csv").columns(["id", "note"]).onErrorSetNull({ logVerbosity: "verbose" }),
   "to-table-text": () => copyTo(account, "text").nullString("").encoding("LATIN1"),
   "to-select-csv": () =>
     copyTo(select(col("id"), col("name")).from(account).where(col("name").eq("O'Brien")), "csv")

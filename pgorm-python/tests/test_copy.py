@@ -41,12 +41,14 @@ class CopyStatements(unittest.TestCase):
             (lambda: p.CopyFrom(t, "binary").header_lines(2), "binary"),
             (lambda: p.CopyFrom(t, "binary").delimiter(","), "binary"),
             (lambda: p.CopyFrom(t, "binary").on_error_ignore(), "binary"),
+            (lambda: p.CopyFrom(t, "binary").on_error_set_null(), "binary"),
             (lambda: p.CopyTo(t, "binary").null_string(""), "binary"),
             (lambda: p.CopyTo(t, "text").force_quote_all(), "csv"),
             (lambda: p.CopyFrom(t, "csv").force_quote_all(), "COPY TO"),
             (lambda: p.CopyTo(t, "csv").freeze(), "COPY FROM"),
             (lambda: p.CopyTo(t, "csv").header_match(), "COPY FROM"),
             (lambda: p.CopyTo(t, "csv").header_lines(2), "COPY FROM"),
+            (lambda: p.CopyTo(t, "csv").on_error_set_null(), "COPY FROM"),
             (lambda: p.CopyTo(t, "csv").force_null("id"), "COPY FROM"),
             (lambda: p.CopyTo(t, "csv").columns("id"), "Select"),
             (lambda: p.CopyTo(t, "csv").where(p.col("id") > 1), "Select"),
@@ -72,6 +74,8 @@ class CopyStatements(unittest.TestCase):
             (lambda: p.CopyFrom(t, "csv").header_lines("2"), "header_lines"),
             (lambda: p.CopyFrom(t, "csv").on_error_ignore(reject_limit=True), "reject_limit"),
             (lambda: p.CopyFrom(t, "csv").on_error_ignore(log_verbosity="loud"), "log_verbosity"),
+            (lambda: p.CopyFrom(t, "csv").on_error_set_null(log_verbosity="loud"), "log_verbosity"),
+            (lambda: p.CopyFrom(t, "csv").on_error_set_null(reject_limit=1), "reject_limit"),
             (lambda: p.CopyTo(p.RawSQL("SELECT 1"), "csv"), "Select"),
         ]
         for build, reason in mistyped:
@@ -145,6 +149,18 @@ class CopyStatements(unittest.TestCase):
             p.CopyFrom(t, "csv").header().header_lines(3).inspect().sql,
             'COPY "art"."glyph" FROM STDIN WITH (FORMAT csv, HEADER 3)',
         )
+        self.assertEqual(
+            p.CopyFrom(t, "csv").on_error_set_null().inspect().sql,
+            'COPY "art"."glyph" FROM STDIN WITH (FORMAT csv, ON_ERROR set_null)',
+        )
+        self.assertEqual(
+            p.CopyFrom(t, "text")
+            .on_error_ignore(5, "silent")
+            .on_error_set_null("verbose")
+            .inspect()
+            .sql,
+            'COPY "art"."glyph" FROM STDIN WITH (FORMAT text, ON_ERROR set_null, LOG_VERBOSITY verbose)',
+        )
 
 
 class CopyExecution(unittest.IsolatedAsyncioTestCase):
@@ -202,6 +218,36 @@ class CopyExecution(unittest.IsolatedAsyncioTestCase):
             (1, "alpha", "none", 7),
             (2, "beta", "none", 7),
         ])
+
+    async def test_set_null_converts_bad_fields(self):
+        await self.pool.execute(p.RawSQL("DROP TABLE IF EXISTS python_copy_set_null"))
+        await self.pool.execute(p.RawSQL("DROP DOMAIN IF EXISTS python_copy_pos"))
+        try:
+            await self.pool.execute(p.RawSQL("CREATE DOMAIN python_copy_pos AS int CHECK (VALUE > 0)"))
+            await self.pool.execute(p.RawSQL(
+                "CREATE TABLE python_copy_set_null ("
+                "id int PRIMARY KEY, score int, pos python_copy_pos, required int NOT NULL)"
+            ))
+            tbl = p.Table("python_copy_set_null")
+            csv = p.CopyFrom(tbl, "csv").on_error_set_null("verbose")
+            self.assertEqual(await self.pool.copy_in(csv, b"1,bad,-1,10\n2,5,3,20\n"), 2)
+            text = p.CopyFrom(tbl, "text").on_error_set_null("silent")
+            self.assertEqual(await self.pool.copy_in(text, b"3\tbad\t0\t30\n"), 1)
+            records = await self.pool.query(
+                p.select(p.col("id"), p.col("score"), p.col("pos"), p.col("required"))
+                .from_(tbl)
+                .order_by(p.col("id").asc())
+            )
+            self.assertEqual(
+                [tuple(r.values()) for r in records],
+                [(1, None, None, 10), (2, 5, 3, 20), (3, None, None, 30)],
+            )
+            with self.assertRaises(p.NotNullViolationError) as caught:
+                await self.pool.copy_in(p.CopyFrom(tbl, "csv").on_error_set_null(), b"4,1,2,bad\n")
+            self.assertEqual(caught.exception.sqlstate, "23502")
+        finally:
+            await self.pool.execute(p.RawSQL("DROP TABLE IF EXISTS python_copy_set_null"))
+            await self.pool.execute(p.RawSQL("DROP DOMAIN IF EXISTS python_copy_pos"))
 
     # [spec:pgorm:req:python.truth-testing+5/test]    a stream's truth would not say whether data remains
     async def test_copy_out_stream_refuses_truth_testing(self):

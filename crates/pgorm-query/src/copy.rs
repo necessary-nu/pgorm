@@ -79,7 +79,29 @@ pub struct CopyIgnore {
     pub log_verbosity: Option<CopyLogVerbosity>,
 }
 
-/// `LOG_VERBOSITY`: how much a COPY that ignores errors reports.
+/// `ON_ERROR set_null`: set a field that does not convert to its column's
+/// type — or fails a domain's `CHECK` — to SQL `NULL`, where the default
+/// fails the whole COPY.
+///
+/// PostgreSQL refuses `REJECT_LIMIT` beside `set_null`, so only
+/// `LOG_VERBOSITY` lives here; a `NOT NULL` column or domain still fails the
+/// COPY (`23502`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CopySetNull {
+    /// `LOG_VERBOSITY`: what the server reports about fields set to NULL.
+    /// `None` is its default, one `NOTICE` with the number of rows.
+    pub log_verbosity: Option<CopyLogVerbosity>,
+}
+
+/// The `ON_ERROR` policy on a COPY FROM. `ignore` and `set_null` share one
+/// slot, so the later call replaces the earlier one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CopyOnError {
+    Ignore(CopyIgnore),
+    SetNull(CopySetNull),
+}
+
+/// `LOG_VERBOSITY`: how much a COPY that ignores errors or sets NULL reports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum CopyLogVerbosity {
@@ -135,7 +157,7 @@ pub(crate) struct CopyOptions {
     pub(crate) force_quote: Option<CopyColumns>,
     pub(crate) force_not_null: Option<CopyColumns>,
     pub(crate) force_null: Option<CopyColumns>,
-    pub(crate) on_error: Option<CopyIgnore>,
+    pub(crate) on_error: Option<CopyOnError>,
     pub(crate) encoding: Option<String>,
 }
 
@@ -312,9 +334,18 @@ impl<F: CopyDelimitedFormat> CopyFromStatement<F> {
     }
 
     /// `ON_ERROR ignore`: skip the rows whose fields do not convert rather
-    /// than failing the COPY, under `ignore`'s limit and reporting.
+    /// than failing the COPY, under `ignore`'s limit and reporting. Replaces
+    /// an earlier `on_error_set_null`.
     pub fn on_error_ignore(&mut self, ignore: CopyIgnore) -> &mut Self {
-        self.options.on_error = Some(ignore);
+        self.options.on_error = Some(CopyOnError::Ignore(ignore));
+        self
+    }
+
+    /// `ON_ERROR set_null`: set fields that do not convert to SQL `NULL`
+    /// rather than failing the COPY, under `set_null`'s reporting. Replaces
+    /// an earlier `on_error_ignore`.
+    pub fn on_error_set_null(&mut self, set_null: CopySetNull) -> &mut Self {
+        self.options.on_error = Some(CopyOnError::SetNull(set_null));
         self
     }
 }

@@ -24,6 +24,7 @@ import { registerCopy } from "./queryable.js";
  * @typedef {import("./schema.js").TableRef} TableRef
  * @typedef {import("./expressions.js").Expr | import("./conditions.js").Condition} Predicate
  * @typedef {{ rejectLimit?: number | bigint, logVerbosity?: "verbose" | "silent" }} CopyIgnoreOptions
+ * @typedef {{ logVerbosity?: "verbose" | "silent" }} CopySetNullOptions
  */
 
 /**
@@ -123,6 +124,11 @@ class CopyStatement extends Builder {
   /** @param {CopyIgnoreOptions} [options] */
   onErrorIgnore(options) {
     return this.#next(native.copyOnErrorIgnore(arg(this), options));
+  }
+
+  /** @param {CopySetNullOptions} [options] */
+  onErrorSetNull(options) {
+    return this.#next(native.copyOnErrorSetNull(arg(this), options));
   }
 
   /** @param {string} quote */

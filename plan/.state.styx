@@ -2150,7 +2150,8 @@ assertions (
     {id view-check-rule-callers, kind @complete, author "brendan@necessary.nu", at 2026-11-01T14:08:08.366707Z}
     {id window-frame-bounds, kind @complete, author "brendan@necessary.nu", at 2026-09-15T17:28:37.183269Z}
     {id read-only.binding-native-refusal, kind @complete, author "brendan@necessary.nu", at 2026-12-23T20:55:46.25769Z}
-    {id pg19-copy-header-lines, kind @doing, author "brendan@necessary.nu", at 2026-12-23T21:31:45.941688Z}
+    {id pg19-copy-header-lines, kind @complete, author "brendan@necessary.nu", at 2026-12-23T22:12:39.412451Z}
+    {id pg19-copy-on-error-set-null, kind @complete, author "brendan@necessary.nu", at 2026-12-23T22:37:15.004708Z}
 )
 
 impl_evidence (

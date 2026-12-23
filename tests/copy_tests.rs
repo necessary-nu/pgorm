@@ -19,8 +19,8 @@ use pgorm::{
     metric::{InstrumentedPool, MetricsCollector, QueryContext},
     pgorm_query::{
         CopyBinary, CopyCsv, CopyFormat, CopyFromStatement, CopyIgnore, CopyLogVerbosity,
-        CopySource, CopyText, CopyToStatement, Expr, Func, MergeUpdate, Name, Order, Query,
-        WindowStatement, error::Error as QueryError,
+        CopySetNull, CopySource, CopyText, CopyToStatement, Expr, Func, MergeUpdate, Name, Order,
+        Query, WindowStatement, error::Error as QueryError,
     },
 };
 use pgorm_driver::error::SqlState;
@@ -1094,6 +1094,77 @@ async fn copy_from_header_lines_skips_multiple_lines() -> Result<(), Error> {
             (2, Some("pear".to_owned()), 4),
             (3, Some("fig".to_owned()), 5),
         ]
+    );
+
+    drop(db);
+    ctx.delete().await;
+    Ok(())
+}
+
+#[pgorm_macros::test]
+async fn copy_set_null_converts_bad_fields() -> Result<(), Error> {
+    let ctx = TestContext::new("copy_on_error_set_null").await;
+    let mut db = ctx.db.get().await?;
+    db.batch_execute(
+        "CREATE DOMAIN dpos AS int CHECK (VALUE > 0);
+         CREATE TABLE readings (
+             id int PRIMARY KEY,
+             qty int,
+             pos dpos,
+             required int NOT NULL
+         )",
+    )
+    .await?;
+
+    let csv = CopyFromStatement::new(n("readings"), CopyCsv)
+        .columns([n("id"), n("qty"), n("pos"), n("required")])
+        .on_error_set_null(CopySetNull {
+            log_verbosity: Some(CopyLogVerbosity::Verbose),
+        })
+        .to_owned();
+    assert_eq!(
+        copy_in_all(&mut db, &csv, &["1,bad,-1,10\n2,5,3,20\n"]).await?,
+        2
+    );
+
+    let text = CopyFromStatement::new(n("readings"), CopyText)
+        .columns([n("id"), n("qty"), n("pos"), n("required")])
+        .on_error_set_null(CopySetNull {
+            log_verbosity: Some(CopyLogVerbosity::Silent),
+        })
+        .to_owned();
+    assert_eq!(copy_in_all(&mut db, &text, &["3\tbad\t0\t30\n"]).await?, 1);
+
+    let rows = db
+        .query_all(
+            "SELECT id, qty, pos, required FROM readings ORDER BY id",
+            &[],
+        )
+        .await?;
+    let actual: Vec<(i32, Option<i32>, Option<i32>, i32)> = rows
+        .iter()
+        .map(|row| (row.get(0), row.get(1), row.get(2), row.get(3)))
+        .collect();
+    assert_eq!(
+        actual,
+        [
+            (1, None, None, 10),
+            (2, Some(5), Some(3), 20),
+            (3, None, None, 30),
+        ]
+    );
+
+    let not_null = CopyFromStatement::new(n("readings"), CopyCsv)
+        .columns([n("id"), n("qty"), n("pos"), n("required")])
+        .on_error_set_null(CopySetNull::default())
+        .to_owned();
+    let error = copy_in_all(&mut db, &not_null, &["4,1,2,bad\n"])
+        .await
+        .expect_err("NOT NULL column refuses NULL from set_null");
+    assert_eq!(
+        sqlstate(&error),
+        Some(&SqlState::NOT_NULL_VIOLATION),
+        "{error}"
     );
 
     drop(db);

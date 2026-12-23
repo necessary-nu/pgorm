@@ -775,7 +775,7 @@ pub use query::{
 // is typed by, and what a COPY TO reads.
 pub use copy::{
     CopyBinary, CopyCsv, CopyDelimitedFormat, CopyFormat, CopyFromStatement, CopyIgnore,
-    CopyLogVerbosity, CopySource, CopyText, CopyToStatement, IntoCopySource,
+    CopyLogVerbosity, CopySetNull, CopySource, CopyText, CopyToStatement, IntoCopySource,
 };
 pub use types::{NullOrdering, Order, OrderExpr};
 

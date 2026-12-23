@@ -14,7 +14,7 @@
 use std::num::NonZeroU32;
 
 use neon::prelude::*;
-use pgorm::pgorm_query::{CopyIgnore, CopyLogVerbosity, CopySource, IntoCopySource};
+use pgorm::pgorm_query::{CopyIgnore, CopyLogVerbosity, CopySetNull, CopySource, IntoCopySource};
 use pgorm_bindings::DataFormat;
 
 use super::{
@@ -38,6 +38,7 @@ pub(super) const EXPORTS: &[(&str, super::Build)] = &[
     ("copyHeaderLines", copy_header_lines),
     ("copyEncoding", copy_encoding),
     ("copyOnErrorIgnore", copy_on_error_ignore),
+    ("copyOnErrorSetNull", copy_on_error_set_null),
     ("copyQuote", copy_quote),
     ("copyEscape", copy_escape),
     ("copyForceNotNull", copy_force_not_null),
@@ -490,6 +491,34 @@ fn copy_on_error_ignore(cx: &mut FunctionContext) -> NeonResult<Node> {
         DELIMITED_FROM,
         [CopyFrom::Text, CopyFrom::Csv],
         |s| { s.on_error_ignore(ignore) }
+    )
+}
+
+/// `copyOnErrorSetNull(copy, { logVerbosity })`: `ON_ERROR set_null`, its
+/// reporting `"verbose"` or `"silent"`.
+fn copy_on_error_set_null(cx: &mut FunctionContext) -> NeonResult<Node> {
+    let copy = receiver(cx)?;
+    let options = object(cx, 1, &["logVerbosity"])?;
+    let log_verbosity = match get(cx, options, "logVerbosity")? {
+        None => None,
+        Some(value) => Some(pick(
+            cx,
+            value,
+            "logVerbosity",
+            &[
+                ("verbose", CopyLogVerbosity::Verbose),
+                ("silent", CopyLogVerbosity::Silent),
+            ],
+        )?),
+    };
+    let set_null = CopySetNull { log_verbosity };
+    apply!(
+        cx,
+        copy,
+        "ON_ERROR",
+        DELIMITED_FROM,
+        [CopyFrom::Text, CopyFrom::Csv],
+        |s| { s.on_error_set_null(set_null) }
     )
 }
 

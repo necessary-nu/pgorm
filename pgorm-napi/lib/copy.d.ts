@@ -42,6 +42,14 @@ export interface CopyIgnoreOptions {
 }
 
 /**
+ * `ON_ERROR set_null`'s options: `logVerbosity` is how much the server
+ * reports about fields set to NULL.
+ */
+export interface CopySetNullOptions {
+  readonly logVerbosity?: "verbose" | "silent";
+}
+
+/**
  * What a COPY TO reads: a table, or the rows of a `Select`, or of an INSERT,
  * UPDATE, DELETE or MERGE through its RETURNING list. A write without one is
  * refused with a `ConstructionError` when the COPY is built.
@@ -81,6 +89,8 @@ export declare class CopyFrom<F extends CopyFormat = CopyFormat> extends Builder
   encoding(this: CopyFrom<CopyDelimitedFormat>, encoding: string): CopyFrom<F>;
   /** `ON_ERROR ignore`: skip a row whose field does not convert rather than fail the COPY. */
   onErrorIgnore(this: CopyFrom<CopyDelimitedFormat>, options?: CopyIgnoreOptions): CopyFrom<F>;
+  /** `ON_ERROR set_null`: set a field that does not convert to NULL rather than fail the COPY. */
+  onErrorSetNull(this: CopyFrom<CopyDelimitedFormat>, options?: CopySetNullOptions): CopyFrom<F>;
   /** `QUOTE`, a one-character string, `"` by default. */
   quote(this: CopyFrom<"csv">, quote: string): CopyFrom<F>;
   /** `ESCAPE`, a one-character string, the quote by default. */

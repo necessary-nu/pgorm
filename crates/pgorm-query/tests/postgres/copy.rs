@@ -631,3 +631,56 @@ fn copy_from_header_lines_renders_and_replaces_slot() {
         r#"COPY "glyph" FROM STDIN WITH (FORMAT text, HEADER match)"#
     );
 }
+
+#[test]
+fn copy_from_set_null_renders() {
+    let bare = CopyFromStatement::new(Glyph::Table, CopyCsv)
+        .on_error_set_null(CopySetNull::default())
+        .to_string();
+    assert_eq!(
+        bare,
+        r#"COPY "glyph" FROM STDIN WITH (FORMAT csv, ON_ERROR set_null)"#
+    );
+    assert_eq!(
+        options(&statement(&bare)),
+        [
+            option("format", string("csv")),
+            option("on_error", string("set_null")),
+        ]
+    );
+
+    let verbose = CopyFromStatement::new(Glyph::Table, CopyText)
+        .encoding("UTF8")
+        .on_error_ignore(CopyIgnore {
+            reject_limit: NonZeroU32::new(5),
+            log_verbosity: Some(CopyLogVerbosity::Silent),
+        })
+        .on_error_set_null(CopySetNull {
+            log_verbosity: Some(CopyLogVerbosity::Verbose),
+        })
+        .to_string();
+    assert_eq!(
+        verbose,
+        r#"COPY "glyph" FROM STDIN WITH (FORMAT text, ON_ERROR set_null, ENCODING 'UTF8', LOG_VERBOSITY verbose)"#
+    );
+    assert_eq!(
+        options(&statement(&verbose)),
+        [
+            option("format", string("text")),
+            option("on_error", string("set_null")),
+            option("encoding", string("UTF8")),
+            option("log_verbosity", string("verbose")),
+        ]
+    );
+
+    let back_to_ignore = CopyFromStatement::new(Glyph::Table, CopyCsv)
+        .on_error_set_null(CopySetNull {
+            log_verbosity: Some(CopyLogVerbosity::Silent),
+        })
+        .on_error_ignore(CopyIgnore::default())
+        .to_string();
+    assert_eq!(
+        back_to_ignore,
+        r#"COPY "glyph" FROM STDIN WITH (FORMAT csv, ON_ERROR ignore)"#
+    );
+}

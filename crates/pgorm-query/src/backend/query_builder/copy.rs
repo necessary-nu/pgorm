@@ -1,7 +1,7 @@
 //! `COPY … FROM STDIN` and `COPY … TO STDOUT`.
 
 use super::*;
-use crate::copy::{CopyColumns, CopyHeader, CopyOptions, Source, format_keyword};
+use crate::copy::{CopyColumns, CopyHeader, CopyOnError, CopyOptions, Source, format_keyword};
 
 impl QueryBuilder {
     // [spec:pgorm:req:sql.render.copy]
@@ -78,17 +78,28 @@ impl QueryBuilder {
         self.prepare_copy_forced("FORCE_QUOTE", options.force_quote.as_ref(), sql);
         self.prepare_copy_forced("FORCE_NOT_NULL", options.force_not_null.as_ref(), sql);
         self.prepare_copy_forced("FORCE_NULL", options.force_null.as_ref(), sql);
-        if let Some(ignore) = &options.on_error {
-            write!(sql, ", ON_ERROR ignore").unwrap();
-            if let Some(limit) = ignore.reject_limit {
-                write!(sql, ", REJECT_LIMIT {limit}").unwrap();
+        match &options.on_error {
+            None => {}
+            Some(CopyOnError::Ignore(ignore)) => {
+                write!(sql, ", ON_ERROR ignore").unwrap();
+                if let Some(limit) = ignore.reject_limit {
+                    write!(sql, ", REJECT_LIMIT {limit}").unwrap();
+                }
+            }
+            Some(CopyOnError::SetNull(_)) => {
+                write!(sql, ", ON_ERROR set_null").unwrap();
             }
         }
         if let Some(encoding) = &options.encoding {
             write!(sql, ", ENCODING ").unwrap();
             self.prepare_copy_string(encoding, sql);
         }
-        if let Some(verbosity) = options.on_error.and_then(|ignore| ignore.log_verbosity) {
+        let log_verbosity = match &options.on_error {
+            Some(CopyOnError::Ignore(ignore)) => ignore.log_verbosity,
+            Some(CopyOnError::SetNull(set_null)) => set_null.log_verbosity,
+            None => None,
+        };
+        if let Some(verbosity) = log_verbosity {
             let verbosity = match verbosity {
                 CopyLogVerbosity::Verbose => "verbose",
                 CopyLogVerbosity::Silent => "silent",

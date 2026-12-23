@@ -212,6 +212,17 @@ impl PyCopyTo {
     }
 
     #[pyo3(signature = (*_args, **_kwargs))]
+    fn on_error_set_null(
+        &self,
+        _args: &Bound<'_, PyTuple>,
+        _kwargs: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<()> {
+        Err(ConstructionError::new_err(
+            "ON_ERROR is accepted only by COPY FROM",
+        ))
+    }
+
+    #[pyo3(signature = (*_args, **_kwargs))]
     fn force_not_null(
         &self,
         _args: &Bound<'_, PyTuple>,

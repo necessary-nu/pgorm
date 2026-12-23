@@ -11,6 +11,10 @@
     "sql": "COPY \"ticket\" (\"id\", \"note\") FROM STDIN WITH (FORMAT csv, HEADER 2)",
     "values": []
   },
+  "from-on-error-set-null": {
+    "sql": "COPY \"ticket\" (\"id\", \"note\") FROM STDIN WITH (FORMAT csv, ON_ERROR set_null, LOG_VERBOSITY verbose)",
+    "values": []
+  },
   "from-text-options": {
     "sql": "COPY \"app\".\"account\" (\"id\", \"name\", \"note\") FROM STDIN WITH (FORMAT text, DELIMITER '|', NULL 'NULL', DEFAULT '@default', HEADER true, ON_ERROR ignore, REJECT_LIMIT 10, ENCODING 'UTF8', LOG_VERBOSITY verbose) WHERE \"id\" > 3 AND \"name\" <> E'O\\'Brien'",
     "values": []
