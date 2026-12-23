@@ -206,6 +206,12 @@ export interface ColumnOptions {
    * errors and metrics hooks.
    */
   readonly redacted?: boolean;
+  /**
+   * Whether the column is written when its row is inserted and never changed
+   * after: updates and upserts assigning it are refused as
+   * {@link ConstructionError} before any SQL is sent.
+   */
+  readonly immutable?: boolean;
 }
 
 declare const declared: unique symbol;
@@ -249,6 +255,7 @@ export declare class Column<K extends ColumnKind = ColumnKind, O extends ColumnO
   readonly retainFrom: boolean;
   readonly personalLabel: string | null;
   readonly redacted: boolean;
+  readonly immutable: boolean;
   /** The options the column was declared with, as the types know them. */
   readonly [declared]?: O;
 }
@@ -355,6 +362,20 @@ export declare function redacted<K extends ColumnKind, O extends ColumnOptions, 
   options?: Extra,
 ): Column<K, O & NoInfer<Extra> & { readonly redacted: true }>;
 
+/**
+ * Mark a bare column kind or an existing {@link Column} as immutable
+ * (`immutable: true`), written when its row is inserted and refused on updates
+ * and upserts.
+ */
+export declare function immutable<const K extends ColumnKind, const O extends ColumnOptions = {}>(
+  kind: K,
+  options?: O,
+): Column<K, NoInfer<O> & { readonly immutable: true }>;
+export declare function immutable<K extends ColumnKind, O extends ColumnOptions, const Extra extends ColumnOptions = {}>(
+  column: Column<K, O>,
+  options?: Extra,
+): Column<K, O & NoInfer<Extra> & { readonly immutable: true }>;
+
 type Labels<O> = O extends { readonly values: readonly (infer L extends string)[] } ? L : string;
 
 /** What one value of a column of kind `K`, declared with `O`, reads as, before arrays and NULL. */
@@ -438,6 +459,7 @@ type Omissible<C> =
   | Optioned<C, { readonly generated: "byDefault" }>;
 type PrimaryKey<C> = Optioned<C, { readonly primaryKey: true }>;
 type ScopeFields<C> = Optioned<C, { readonly scope: ScopeOf<string, any> }>;
+type ImmutableFields<C> = Optioned<C, { readonly immutable: true }>;
 
 /** The scopes the columns `C` hold, by name: `never` for columns holding none. */
 export type ScopesOf<C> = string extends keyof C ? never
@@ -478,8 +500,9 @@ export type InsertForOf<M> = M extends Model<infer C> ? Flat<
   >
   : never;
 
-/** An update's assignments to a model: any fields but the ones generated always and the scopes. */
-export type UpdateOf<M> = M extends Model<infer C> ? { [F in Exclude<keyof C, GeneratedAlways<C> | ScopeFields<C>>]?: FieldInput<C[F]> }
+/** An update's assignments to a model: any fields but the ones generated always, scopes and immutables. */
+export type UpdateOf<M> = M extends Model<infer C>
+  ? { [F in Exclude<keyof C, GeneratedAlways<C> | ScopeFields<C> | ImmutableFields<C>>]?: FieldInput<C[F]> }
   : never;
 
 /** A model's primary key: each key field's value. */

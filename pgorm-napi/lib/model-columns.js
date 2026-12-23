@@ -24,7 +24,7 @@ const OPTIONS = new Set([
   "columnType", "defaultValue", "defaultExpr", "generatedStored", "generatedVirtual",
   "autoIncrement", "indexed", "comment", "withoutOverlaps",
   "selectAs", "saveAs", "selectWith", "saveWith", "saveArrayWith", "decode", "encode", "scope",
-  "subject", "personal", "classified", "of", "retainFrom", "personalLabel", "redacted",
+  "subject", "personal", "classified", "of", "retainFrom", "personalLabel", "redacted", "immutable",
 ]);
 
 /**
@@ -293,6 +293,8 @@ export class Column {
     this.personalLabel = declared.personalLabel ?? null;
     /** @readonly */
     this.redacted = flag(declared.redacted, "redacted");
+    /** @readonly */
+    this.immutable = flag(declared.immutable, "immutable");
     checkDdl(this);
     this.#key = native.modelKindKey(kind, this.array);
     /** @readonly @type {Value | null} */
@@ -429,6 +431,7 @@ export function describedColumn(name, column, field = name, fieldToSql = new Map
     retainFrom: column.retainFrom,
     personalLabel: column.personalLabel,
     redacted: column.redacted,
+    immutable: column.immutable,
   };
 }
 

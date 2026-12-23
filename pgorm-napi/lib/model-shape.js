@@ -51,6 +51,7 @@ import { native } from "./operations.js";
  * @property {string | null} comment The table's comment, which its schema writes.
  * @property {Readonly<Record<string, Function>>} hooks The hooks its record writes run, by name.
  * @property {readonly [string, string, string][]} scopes Each scope column's field, SQL name and scope.
+ * @property {readonly [string, string][]} immutables Each immutable column's field and SQL name.
  * @property {boolean} noPersonalData Whether the model declares `noPersonalData: true`.
  * @property {boolean} gated Whether the model declares `gated: true`.
  * @property {{ key: string, described: object }[]} belongsTo Registered belongsTo foreign keys for inventory & via gating.

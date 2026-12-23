@@ -328,6 +328,12 @@ fn column_of_inner<'cx>(
     } else {
         def
     };
+    let immutable = property(cx, column, "immutable")?;
+    let def = if !missing(cx, immutable) && flag(cx, immutable)? {
+        def.immutable()
+    } else {
+        def
+    };
     let default = property(cx, column, "default")?;
     let unstated = flag(cx, default)?;
     Ok((name, def, unstated))

@@ -22663,6 +22663,14 @@ children (
                 id immutable.napi
                 title "A JavaScript model's immutable column refuses the statements that would change it, as Rust's does"
                 deps (immutable.rust)
+                log (
+                    {
+                        at 2026-12-23T20:44:55.191482Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
         )
         log (

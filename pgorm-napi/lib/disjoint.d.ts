@@ -102,9 +102,9 @@ export declare class Disjoint<B extends Model<any> = Model<any>, K extends Kinds
    */
   insert<V extends keyof K & string>(
     this: UnscopedDisjoint<B, K, Disjoint<B, K>>,
-    base: UpdateOf<B>,
+    base: DisjointInsertOf<B>,
     kind: V,
-    values?: K[V] extends Model<any> ? UpdateOf<K[V]> : null,
+    values?: K[V] extends Model<any> ? DisjointInsertOf<K[V]> : null,
   ): DisjointWrite<DisjointRow<B, K>>;
   /** Insert a value of the kind `kind` held to `cx`'s scopes. */
   insertFor<const Cx extends ScopeContext, V extends keyof K & string>(
@@ -116,14 +116,14 @@ export declare class Disjoint<B extends Model<any> = Model<any>, K extends Kinds
   /** Update a value of the kind `kind`, found by the key `base` holds. */
   update<V extends keyof K & string>(
     this: UnscopedDisjoint<B, K, Disjoint<B, K>>,
-    base: UpdateOf<B>,
+    base: Partial<KeyOf<B>> & UpdateOf<B>,
     kind: V,
     values?: K[V] extends Model<any> ? UpdateOf<K[V]> : null,
   ): DisjointWrite<DisjointRow<B, K>>;
   /** Update a value of the kind `kind` held to `cx`'s scopes. */
   updateFor<const Cx extends ScopeContext, V extends keyof K & string>(
     cx: Cx & Holding<DisjointScopes<B, K>, Cx>,
-    base: UpdateOf<B>,
+    base: Partial<KeyOf<B>> & UpdateOf<B>,
     kind: V,
     values?: K[V] extends Model<any> ? UpdateOf<K[V]> : null,
   ): DisjointWrite<DisjointRow<B, K>>;
@@ -132,7 +132,7 @@ export declare class Disjoint<B extends Model<any> = Model<any>, K extends Kinds
     this: UnscopedDisjoint<B, K, Disjoint<B, K>>,
     key: KeyOf<B>,
     kind: V,
-    values?: K[V] extends Model<any> ? UpdateOf<K[V]> : null,
+    values?: K[V] extends Model<any> ? DisjointInsertOf<K[V]> : null,
   ): DisjointWrite<DisjointRow<B, K>>;
   /** Change the kind of the row of `key` to `kind` held to `cx`'s scopes. */
   changeKindFor<const Cx extends ScopeContext, V extends keyof K & string>(

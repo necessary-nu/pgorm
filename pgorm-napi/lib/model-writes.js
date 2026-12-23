@@ -58,6 +58,7 @@ function assignments(shape, values, write) {
   }
   // [spec:pgorm:req:napi.scopes]    a scope column is written by its insert alone
   if (write === "update" && shape.scopes.length > 0) native.scopeImmutable(shape.name, shape.scopes, Object.keys(given));
+  if (write === "update" && shape.immutables.length > 0) native.modelImmutableUpdate(shape.name, shape.immutables, Object.keys(given));
   if (write === "insert") {
     for (const field of shape.fields) {
       const { column } = field;
@@ -130,6 +131,7 @@ class Inserting {
     }
     const { shape, held, statement, columns } = this.#state;
     if (shape.scopes.length > 0) native.scopeUpsert(shape.name, shape.scopes, arg(action));
+    if (shape.immutables.length > 0) native.modelImmutableUpsert(shape.name, shape.immutables, arg(action));
     const nextStmt = statement && statement.onConflict(action);
     if (nextStmt !== null && held !== null && held.activities.length > 0) {
       checkStatementPurpose([{ shape, held, alias: null }], nextStmt);

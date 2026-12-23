@@ -219,6 +219,8 @@ export class Model {
     /** @type {[string, string, string][]} */
     const scopes = fields.flatMap(({ field, sql, column }) => (column.scope === null ? [] : [[field, sql, column.scope.scopeName]]));
     if (scopes.length > 0) native.scopeDeclared(name, scopes);
+    /** @type {[string, string][]} */
+    const immutables = fields.flatMap(({ field, sql, column }) => (column.immutable ? [[field, sql]] : []));
     /** @type {[string, "personal" | "classified" | "redacted"][]} */
     const masks = [];
     for (const { sql, column } of fields) {
@@ -241,6 +243,7 @@ export class Model {
       comment,
       hooks,
       scopes,
+      immutables: Object.freeze(immutables),
       noPersonalData,
       gated,
       belongsTo,
