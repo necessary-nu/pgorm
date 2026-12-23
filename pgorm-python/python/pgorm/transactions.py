@@ -8,16 +8,17 @@ from typing import TYPE_CHECKING, Any, Literal, TypeAlias, TypeVar
 
 from . import _native
 from .copy import CopyOutStream, CopyRowStream, CopySource, copy_in
-from .copy_rows import RowCopies
-from .raw_methods import RawStatements
-from .results import Query, Record, RowStream
+from .copy_rows import ReadRowCopies, RowCopies
+from .raw_methods import RawStatements, ReadRawStatements
+from .results import Query, ReadQuery, Record, RowStream
 
 if TYPE_CHECKING:
-    from .runtime import Connection
+    from .runtime import Connection, ReadOnlyConnection
 
 T = TypeVar("T")
 
 TransactionMode: TypeAlias = Literal["default", "read_write", "read_only", "deferrable"]
+ReadOnlyTransactionMode: TypeAlias = Literal["default", "read_only", "deferrable"]
 IsolationLevel: TypeAlias = Literal["read_uncommitted", "read_committed", "repeatable_read", "serializable"]
 
 
@@ -127,6 +128,55 @@ async def _attempt_rolled_back(
         raise
 
 
+@asynccontextmanager
+async def _read_only_scope(
+    opening: Callable[[], Awaitable[_native._Transaction]],
+    parent: Connection | ReadOnlyConnection | Transaction | ReadOnlyTransaction,
+) -> AsyncIterator[ReadOnlyTransaction]:
+    """Serve one block's read-only transaction or savepoint."""
+    native = await opening()
+    transaction = ReadOnlyTransaction(native, parent)
+    try:
+        yield transaction
+    except BaseException as error:
+        await _roll_back(native, error)
+        raise
+    try:
+        await native.finish(True)
+    except _native.DatabaseError as failure:
+        if failure.sqlstate != "25P02":
+            await native.abort()
+        raise
+    except BaseException:
+        await native.abort()
+        raise
+
+
+async def _with_read_only_retry(
+    retrying: _native._Retrying,
+    parent: Connection | ReadOnlyConnection,
+    work: Callable[[ReadOnlyTransaction], Awaitable[T]],
+) -> T:
+    """Run ``work`` in each read-only attempt pgorm opens, until one commits or
+    pgorm gives up on it."""
+    while True:
+        native = await retrying.attempt()
+        transaction = ReadOnlyTransaction(native, parent)
+        try:
+            result = await work(transaction)
+        except BaseException as error:
+            if await _attempt_rolled_back(retrying, native, error):
+                continue
+            raise
+        try:
+            again = await native.finish_attempt(True, False)
+        except BaseException:
+            retrying.abort()
+            raise
+        if not again:
+            return result
+
+
 # [spec:pgorm:req:python.transactions+3]
 class Transaction(RowCopies, RawStatements):
     """One native transaction or savepoint, open for the ``async with`` block
@@ -203,5 +253,61 @@ class Transaction(RowCopies, RawStatements):
         """Send a notification delivered when this transaction commits, never if it rolls back."""
         await self._native.notify(channel, payload)
 
+    def read_only(self) -> ReadOnlyTransaction:
+        """A read-only view of this transaction that refuses writes statically
+        and at run time without altering the server transaction."""
+        view = ReadOnlyTransaction.__new__(ReadOnlyTransaction)
+        view._native = self._native.as_read_only()
+        view._parent = self
+        return view
+
     def __repr__(self) -> str:
         return f"Transaction(closed={self.closed})"
+
+
+class ReadOnlyTransaction(ReadRowCopies, ReadRawStatements):
+    """One native read-only transaction or savepoint: accepts reads and
+    savepoints of the same kind, and refuses writes both statically and at run
+    time with ``TypeError``."""
+
+    def __init__(
+        self,
+        native: _native._Transaction,
+        parent: Connection | ReadOnlyConnection | Transaction | ReadOnlyTransaction | None,
+    ) -> None:
+        if not isinstance(native, _native._Transaction) or not native.owner_matches(getattr(parent, "_native", None)):
+            raise TypeError("transactions must be opened on their actual parent")
+        self._native = native
+        self._parent = parent
+
+    @property
+    def closed(self) -> bool:
+        return self._native.closed()
+
+    def transaction(self) -> AbstractAsyncContextManager[ReadOnlyTransaction]:
+        """Open a read-only savepoint for an ``async with`` block."""
+        return _read_only_scope(self._native.begin, self)
+
+    async def query(self, query: ReadQuery) -> list[Record]:
+        return await self._native.fetch(query, "all")
+
+    async def one(self, query: ReadQuery) -> Record:
+        return await self._native.fetch(query, "one")
+
+    async def optional(self, query: ReadQuery) -> Record | None:
+        return await self._native.fetch(query, "optional")
+
+    async def stream(self, query: ReadQuery) -> RowStream[Record]:
+        return RowStream(await self._native.stream(query), None, release_connection=False)
+
+    async def copy_out(self, statement: _native.CopyTo[Any]) -> CopyOutStream:
+        return CopyOutStream(await _native._copy_out(self._native, statement), None)
+
+    async def _copy_holder(self) -> tuple[_native._Transaction, None]:
+        return self._native, None
+
+    async def copy_out_rows(self, statement: _native.CopyTo[Literal["binary"]]) -> CopyRowStream:
+        return CopyRowStream(await _native._copy_out(self._native, statement, True), None)
+
+    def __repr__(self) -> str:
+        return f"ReadOnlyTransaction(closed={self.closed})"

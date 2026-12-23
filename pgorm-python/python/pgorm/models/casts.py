@@ -108,12 +108,17 @@ def compared(column: Column, value: p.Value) -> p.Value | p.Expr:
 def read(column: Column, value: p.Value) -> Any:
     """The Python value of ``value``, a decoded value of ``column``: through
     ``decode`` where the column has one, a failure of which is a
-    ``DecodeError``."""
-    if column.decode is None or value.is_null:
-        return value.value
-    try:
-        return column.decode(value.value)
-    except p.DecodeError:
-        raise
-    except Exception as error:
-        raise p.DecodeError(f"the column's decode refused {value.value!r}: {error}") from error
+    ``DecodeError``, then wrapped in ``Redacted`` when the column is redacted."""
+    if value.is_null:
+        return None
+    decoded = value.value
+    if column.decode is not None:
+        try:
+            decoded = column.decode(decoded)
+        except p.DecodeError:
+            raise
+        except Exception as error:
+            raise p.DecodeError(f"the column's decode refused {value.value!r}: {error}") from error
+    if column.redacted:
+        return p.Redacted(decoded)
+    return decoded

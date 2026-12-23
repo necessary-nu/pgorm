@@ -12,6 +12,12 @@ from .copy import CopyOutStream, CopyRowStream, CopySource, copy_in
 from .copy_rows import RowCopies
 from .listen import Listener
 from .raw_methods import RawStatements
+from .read_only import (
+    ReadOnlyConnection as ReadOnlyConnection,
+    ReadOnlyPool as ReadOnlyPool,
+    connect_read_only as connect_read_only,
+)
+from .read_only_views import _ConnectionReadOnlyMixin, _PoolReadOnlyMixin
 from .results import Query, Record, RowStream
 from .transactions import IsolationLevel, Transaction, TransactionMode, _scope, _with_retry
 
@@ -51,7 +57,7 @@ class PoolStatus(NamedTuple):
 # [spec:pgorm:req:bindings.connections+5]
 # [spec:pgorm:req:python.lifecycle+4]
 # [spec:pgorm:req:turso.python+1]
-class Pool(RowCopies, RawStatements):
+class Pool(_PoolReadOnlyMixin, RowCopies, RawStatements):
     """A pool owned by the asyncio loop running at construction.
 
     ``dsn`` accepts a PostgreSQL connection string or, with the experimental
@@ -309,7 +315,7 @@ class Pool(RowCopies, RawStatements):
         return f"Pool(closed={self.closed})"
 
 
-class Connection(RowCopies, RawStatements):
+class Connection(_ConnectionReadOnlyMixin, RowCopies, RawStatements):
     """One checked-out native connection; concurrent operations are errors.
 
     Keep the pool alive until the connection is released. Query cancellation

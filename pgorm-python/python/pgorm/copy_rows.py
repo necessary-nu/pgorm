@@ -12,7 +12,7 @@ from .copy import CopyRows, copy_in_rows
 
 if TYPE_CHECKING:
     from .models.record import ModelRecord
-    from .runtime import Connection
+    from .runtime import Connection, ReadOnlyConnection
 
 
 # [spec:pgorm:req:bindings.copy-rows+3]
@@ -113,7 +113,33 @@ class CopyRowSink:
         return f"CopyRowSink(columns={[column.name for column in self._columns]!r}, closed={self.closed})"
 
 
-class RowCopies(ABC):
+class ReadRowCopies(ABC):
+    """``copy_out_columns``, shared by writable and read-only pools,
+    connections and transactions."""
+
+    @abstractmethod
+    async def _copy_holder(
+        self,
+    ) -> tuple[_native._Connection | _native._Transaction, Connection | ReadOnlyConnection | None]:
+        """What runs the COPY, and the connection lent for it alone, if any."""
+
+    async def copy_out_columns(self, statement: _native.CopyTo[Any]) -> list[_native.CopyColumn]:
+        """The columns a COPY TO reads, with their types, described by the
+        server without starting it."""
+        return await self._described(statement, True)
+
+    async def _described(
+        self, statement: _native.CopyFrom[Any] | _native.CopyTo[Any], out: bool
+    ) -> list[_native.CopyColumn]:
+        native, owned = await self._copy_holder()
+        try:
+            return await _native._copy_columns(native, statement, out)
+        finally:
+            if owned is not None:
+                await owned.close()
+
+
+class RowCopies(ReadRowCopies):
     """The COPY methods a pool, a connection and a transaction share: each
     says through ``_copy_holder`` what runs them, a pool lending a connection
     of their own that is closed once they end."""
@@ -161,18 +187,3 @@ class RowCopies(ABC):
         """The columns a COPY FROM writes, with their types, described by the
         server without starting it."""
         return await self._described(statement, False)
-
-    async def copy_out_columns(self, statement: _native.CopyTo[Any]) -> list[_native.CopyColumn]:
-        """The columns a COPY TO reads, with their types, described by the
-        server without starting it."""
-        return await self._described(statement, True)
-
-    async def _described(
-        self, statement: _native.CopyFrom[Any] | _native.CopyTo[Any], out: bool
-    ) -> list[_native.CopyColumn]:
-        native, owned = await self._copy_holder()
-        try:
-            return await _native._copy_columns(native, statement, out)
-        finally:
-            if owned is not None:
-                await owned.close()

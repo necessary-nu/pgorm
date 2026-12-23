@@ -210,8 +210,22 @@ impl NativeDisjoint {
         query: SelectStatement,
         fetch: Fetch,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let target = Executor::extract(py, db)?;
+        let target = if matches!(fetch, Fetch::Write) {
+            Executor::extract_writable(py, db)?
+        } else {
+            Executor::extract(py, db)?
+        };
         let compiled = compiled(&query)?;
+        if target.is_read_only()
+            && !matches!(
+                pgorm::sql_check::classify_sql(&compiled.sql),
+                Ok(pgorm::sql_check::Effect::Reads)
+            )
+        {
+            return Err(PyTypeError::new_err(
+                "read-only connection cannot execute a disjoint query that writes or locks rows",
+            ));
+        }
         let core = self.core.clone();
         future_into_py(py, async move {
             let Output::Rows(rows) = target.run(Work::Fetch(compiled)).await? else {

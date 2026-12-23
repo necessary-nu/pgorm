@@ -1,10 +1,13 @@
-use crate::errors::Raise as _;
-use std::{collections::BTreeMap, sync::Arc};
+use crate::errors::{ConstructionError, Raise as _, Redactions};
+use std::{collections::BTreeMap, num::NonZeroUsize, sync::Arc, time::Duration};
 
 use crate::panics::future_into_py;
-use pgorm::{Connection, metric::InstrumentedPool};
-use pgorm_bindings::Metrics;
-use pyo3::prelude::*;
+use pgorm::{
+    Config, Connection, ManagerConfig, NoTls, RecyclingMethod, Runtime, StatementCacheSize,
+    metric::InstrumentedPool,
+};
+use pgorm_bindings::{Built, Connector, HookEvent, Metrics, PoolOptions};
+use pyo3::{exceptions::PyTypeError, prelude::*};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -73,18 +76,165 @@ pub(crate) struct NativePool {
     /// pool lends is checked out through.
     pub(crate) metered: Option<InstrumentedPool<Metrics>>,
     closer: Arc<Closer>,
+    pub(crate) read_only: bool,
 }
 
 impl NativePool {
     /// The native pool over `state`, which closes once the last native pool
     /// over it is gone.
-    fn over(state: Arc<PoolState>) -> Self {
+    fn over(state: Arc<PoolState>, read_only: bool) -> Self {
         Self {
             closer: Arc::new(Closer(state.clone())),
             state,
             metered: None,
+            read_only,
         }
     }
+}
+
+/// Build a read-only pool whose sessions start with
+/// `default_transaction_read_only=on` on PostgreSQL or read-only file access
+/// on native Turso (refusing `:memory:` before anything opens).
+fn build_read_only(
+    settings: pgorm_bindings::PoolSettings,
+    options: &PoolOptions<Arc<Py<PyAny>>>,
+    owner: &Owner,
+) -> PyResult<Built> {
+    if options.max_size == 0 || options.max_size > tokio::sync::Semaphore::MAX_PERMITS {
+        return Err(ConstructionError::new_err(
+            "max_size is outside the supported range",
+        ));
+    }
+    if settings
+        .statement_cache_channel
+        .as_ref()
+        .is_some_and(|channel| channel.is_empty() || channel.len() > 63)
+    {
+        return Err(ConstructionError::new_err(
+            "statement_cache_channel must be a channel name of 1 to 63 bytes",
+        ));
+    }
+    if settings.tag.as_ref().is_some_and(String::is_empty) {
+        return Err(ConstructionError::new_err("tag must not be empty"));
+    }
+    let mut config: Config = settings
+        .dsn
+        .parse()
+        .map_err(|_| ConstructionError::new_err("invalid PostgreSQL connection string"))?;
+    if !config.is_turso() && config.get_hosts().is_empty() {
+        return Err(ConstructionError::new_err(
+            "the connection string names no host",
+        ));
+    }
+    if !config.is_turso() {
+        config.connect_timeout(settings.connect_timeout.unwrap_or(Duration::from_secs(10)));
+    }
+    let manager = ManagerConfig {
+        recycling_method: settings.recycling_method.unwrap_or(RecyclingMethod::Fast),
+        tag: settings.tag,
+        statement_cache_channel: settings.statement_cache_channel,
+        statement_cache: match NonZeroUsize::new(settings.statement_cache_size) {
+            None => StatementCacheSize::Disabled,
+            Some(size) => StatementCacheSize::Bounded(size),
+        },
+    };
+    let native = config.is_turso();
+    let connector = if native {
+        if settings.tls.mode.is_some()
+            || settings.tls.ca.is_some()
+            || settings.tls.cert.is_some()
+            || settings.tls.key.is_some()
+        {
+            return Err(ConstructionError::new_err(
+                "native database paths do not accept TLS options",
+            ));
+        }
+        if settings.connect_timeout.is_some() {
+            return Err(ConstructionError::new_err(
+                "native database paths do not accept connect_timeout",
+            ));
+        }
+        if matches!(manager.recycling_method, RecyclingMethod::Clean)
+            || manager.statement_cache_channel.is_some()
+        {
+            return Err(ConstructionError::new_err(
+                "native database paths do not support Clean recycling or notification-based statement cache invalidation",
+            ));
+        }
+        #[cfg(not(feature = "turso"))]
+        return Err(crate::UnsupportedCapabilityError::new_err(
+            "this pgorm build does not include the experimental turso feature",
+        ));
+        #[cfg(feature = "turso")]
+        {
+            config.turso_read_only().map_err(|err| {
+                crate::errors::database_error(pgorm::Error::from(err), &Redactions::default())
+            })?;
+            Connector::Plain
+        }
+    } else {
+        let connector = settings
+            .tls
+            .connector(&mut config, DIALECT)
+            .map_err(|refusal| ConstructionError::new_err(refusal.into_message()))?;
+        const READ_ONLY_OPTION: &str = "-c default_transaction_read_only=on";
+        let opts = match config.get_options() {
+            Some(existing) if !existing.trim().is_empty() => {
+                format!("{existing} {READ_ONLY_OPTION}")
+            }
+            _ => READ_ONLY_OPTION.to_owned(),
+        };
+        config.options(opts);
+        connector
+    };
+    let secrets = Redactions::from_config(&config);
+    let post_create = options
+        .post_create
+        .as_ref()
+        .map(|call| owner.hook(HookEvent::PostCreate, call, &secrets));
+    let pre_recycle = options
+        .pre_recycle
+        .as_ref()
+        .map(|call| owner.hook(HookEvent::PreRecycle, call, &secrets));
+    let post_recycle = options
+        .post_recycle
+        .as_ref()
+        .map(|call| owner.hook(HookEvent::PostRecycle, call, &secrets));
+    let max_size = options.max_size;
+    let wait_timeout = options.wait_timeout;
+    let create_timeout = options.create_timeout;
+    let recycle_timeout = options.recycle_timeout;
+    let queue_mode = options.queue_mode;
+    let build = move |mut builder: pgorm::PoolBuilder| {
+        builder = builder
+            .max_size(max_size)
+            .runtime(Runtime::Tokio1)
+            .wait_timeout(wait_timeout)
+            .create_timeout(create_timeout)
+            .recycle_timeout(recycle_timeout)
+            .queue_mode(queue_mode);
+        if let Some(hook) = post_create {
+            builder = builder.post_create(hook);
+        }
+        if let Some(hook) = pre_recycle {
+            builder = builder.pre_recycle(hook);
+        }
+        if let Some(hook) = post_recycle {
+            builder = builder.post_recycle(hook);
+        }
+        builder
+    };
+    let pool = match connector {
+        Connector::Plain => pgorm::connect_with(config, NoTls, manager, build),
+        Connector::Rustls(tls) => pgorm::connect_with(config, tls, manager, build),
+    }
+    .map_err(|_| ConstructionError::new_err("invalid database pool configuration"))?;
+    Ok(Built {
+        pool,
+        secrets,
+        acquire_timeout: options.acquire_timeout,
+        native,
+    })
 }
 
 /// The options every pool built from one connection string shares, read
@@ -119,7 +269,7 @@ fn settings(
 #[pymethods]
 impl NativePool {
     #[new]
-    #[pyo3(signature = (dsn, shape, *, tag=None, tls=None, ca_pem=None, cert_pem=None, key_pem=None, connect_timeout=None, statement_cache_size=128, recycle=None, recycle_sql=None, statement_cache_channel=None))]
+    #[pyo3(signature = (dsn, shape, *, tag=None, tls=None, ca_pem=None, cert_pem=None, key_pem=None, connect_timeout=None, statement_cache_size=128, recycle=None, recycle_sql=None, statement_cache_channel=None, read_only=false))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         py: Python<'_>,
@@ -135,6 +285,7 @@ impl NativePool {
         recycle: Option<&str>,
         recycle_sql: Option<String>,
         statement_cache_channel: Option<String>,
+        read_only: bool,
     ) -> PyResult<Self> {
         let owner = Owner::current(py)?;
         let settings = settings(
@@ -150,14 +301,21 @@ impl NativePool {
             recycle_sql,
             statement_cache_channel,
         )?;
-        let built = settings
-            .pool(
-                &shape.0,
-                |event, call, secrets| owner.hook(event, call, secrets),
-                DIALECT,
-            )
-            .py()?;
-        Ok(Self::over(PoolState::new(built, owner.owner, DIALECT)))
+        let built = if read_only {
+            build_read_only(settings, &shape.0, &owner)?
+        } else {
+            settings
+                .pool(
+                    &shape.0,
+                    |event, call, secrets| owner.hook(event, call, secrets),
+                    DIALECT,
+                )
+                .py()?
+        };
+        Ok(Self::over(
+            PoolState::new(built, owner.owner, DIALECT),
+            read_only,
+        ))
     }
 
     /// One pool per entry of `shapes`, each tagged with its key, sharing the
@@ -209,7 +367,7 @@ impl NativePool {
             .into_iter()
             .map(|(tag, built)| {
                 let state = PoolState::new(built, owner.owner.clone(), DIALECT);
-                (tag, Self::over(state))
+                (tag, Self::over(state, false))
             })
             .collect())
     }
@@ -249,7 +407,18 @@ impl NativePool {
             state: self.state.clone(),
             metered: Some(InstrumentedPool::new(self.state.pool.clone(), metrics)),
             closer: self.closer.clone(),
+            read_only: self.read_only,
         })
+    }
+
+    /// A read-only view over this pool, sharing its connections and lifecycle.
+    fn as_read_only(&self) -> Self {
+        Self {
+            state: self.state.clone(),
+            metered: self.metered.clone(),
+            closer: self.closer.clone(),
+            read_only: true,
+        }
     }
 
     fn acquire<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
@@ -257,9 +426,12 @@ impl NativePool {
         self.state.ensure_open().py()?;
         let pool = self.state.clone();
         let metered = self.metered.clone();
+        let read_only = self.read_only;
         future_into_py(py, async move {
             Ok(NativeConnection {
                 state: pool.lend(metered.as_ref()).await.py()?,
+                read_only,
+                owned: true,
             })
         })
     }
@@ -280,6 +452,11 @@ impl NativePool {
     /// Open a dedicated listening connection with this pool's configuration.
     #[pyo3(signature = (capacity=1024))]
     fn listener<'py>(&self, py: Python<'py>, capacity: usize) -> PyResult<Bound<'py, PyAny>> {
+        if self.read_only {
+            return Err(PyTypeError::new_err(
+                "a read-only pool cannot open a listener",
+            ));
+        }
         crate::listen::open(py, self.state.clone(), capacity)
     }
 
@@ -312,24 +489,45 @@ impl NativePool {
 #[pyclass(name = "_Connection", module = "pgorm._native", frozen)]
 pub(crate) struct NativeConnection {
     pub(crate) state: Arc<ConnectionState>,
+    pub(crate) read_only: bool,
+    pub(crate) owned: bool,
 }
 
 #[pymethods]
 impl NativeConnection {
-    #[pyo3(signature=(*, mode="default", isolation=None))]
+    /// A non-owning read-only view of this connection: dropping it never closes
+    /// the underlying connection.
+    fn as_read_only(&self) -> Self {
+        Self {
+            state: self.state.clone(),
+            read_only: true,
+            owned: false,
+        }
+    }
+
+    #[pyo3(signature=(*, mode="default", isolation=None, read_only=false))]
     fn begin<'py>(
         &self,
         py: Python<'py>,
         mode: &str,
         isolation: Option<&str>,
+        read_only: bool,
     ) -> PyResult<Bound<'py, PyAny>> {
         self.state.pool.check_owner(py)?;
         self.state.ensure_open().py()?;
+        let effective_read_only = self.read_only || read_only;
+        if effective_read_only && mode == "read_write" {
+            return Err(PyTypeError::new_err(
+                "a read-only connection cannot open a read_write transaction",
+            ));
+        }
         let mode = crate::transactions::mode(mode, isolation)?;
         let state = self.state.clone();
         future_into_py(py, async move {
             Ok(crate::transactions::NativeTransaction {
                 state: crate::transactions::begin(state, mode).await?,
+                read_only: effective_read_only,
+                owned: true,
             })
         })
     }
@@ -337,21 +535,29 @@ impl NativeConnection {
     /// Open a transaction pgorm runs again from `BEGIN`, up to `retries`
     /// times, while an attempt fails with a serialization failure or a
     /// deadlock.
-    #[pyo3(signature=(retries, *, mode="default", isolation=None))]
+    #[pyo3(signature=(retries, *, mode="default", isolation=None, read_only=false))]
     fn begin_retrying<'py>(
         &self,
         py: Python<'py>,
         retries: u32,
         mode: &str,
         isolation: Option<&str>,
+        read_only: bool,
     ) -> PyResult<Bound<'py, PyAny>> {
         self.state.pool.check_owner(py)?;
         self.state.ensure_open().py()?;
+        let effective_read_only = self.read_only || read_only;
+        if effective_read_only && mode == "read_write" {
+            return Err(PyTypeError::new_err(
+                "a read-only connection cannot open a read_write transaction",
+            ));
+        }
         let mode = crate::transactions::mode(mode, isolation)?;
         let state = self.state.clone();
         future_into_py(py, async move {
             Ok(crate::transactions::NativeRetrying {
                 inner: crate::transactions::begin_retrying(state, mode, retries)?,
+                read_only: effective_read_only,
             })
         })
     }
@@ -361,9 +567,14 @@ impl NativeConnection {
         py: Python<'py>,
         query: &Bound<'_, PyAny>,
     ) -> PyResult<Bound<'py, PyAny>> {
+        if self.read_only {
+            return Err(PyTypeError::new_err(
+                "read-only connection cannot execute write statements",
+            ));
+        }
         crate::results::execute(
             py,
-            crate::execution::Target::Connection(self.state.clone()),
+            crate::execution::Target::Connection(self.state.clone(), false),
             query,
         )
     }
@@ -378,6 +589,7 @@ impl NativeConnection {
             py,
             crate::execution::Executor::Held(crate::execution::Target::Connection(
                 self.state.clone(),
+                self.read_only,
             )),
             query,
             mode,
@@ -395,7 +607,7 @@ impl NativeConnection {
     ) -> PyResult<Bound<'py, PyAny>> {
         crate::results::open(
             py,
-            crate::results::Source::Connection(self.state.clone()),
+            crate::results::Source::Connection(self.state.clone(), self.read_only),
             query,
             crate::results::row_decoder(decoder)?,
         )
@@ -407,9 +619,14 @@ impl NativeConnection {
         channel: &Bound<'_, PyAny>,
         payload: &Bound<'_, PyAny>,
     ) -> PyResult<Bound<'py, PyAny>> {
+        if self.read_only {
+            return Err(PyTypeError::new_err(
+                "read-only connection cannot send notifications",
+            ));
+        }
         crate::listen::notify(
             py,
-            crate::execution::Target::Connection(self.state.clone()),
+            crate::execution::Target::Connection(self.state.clone(), false),
             channel,
             payload,
         )
@@ -478,7 +695,9 @@ impl NativeConnection {
 
 impl Drop for NativeConnection {
     fn drop(&mut self) {
-        self.state.close_now();
+        if self.owned {
+            self.state.close_now();
+        }
     }
 }
 

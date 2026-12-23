@@ -20,19 +20,30 @@ pub(crate) fn select<'py>(
     query: Select,
     terminal: Terminal,
 ) -> PyResult<Bound<'py, PyAny>> {
-    pgorm_bindings::parameter_count(query.compile(terminal).1.0.len()).py()?;
-    models(py, connection, Work::Entity(query, terminal), terminal)
+    let (sql, values) = query.compile(terminal);
+    pgorm_bindings::parameter_count(values.0.len()).py()?;
+    let target = Executor::extract(py, connection)?;
+    if target.is_read_only()
+        && !matches!(
+            pgorm::sql_check::classify_sql(&sql),
+            Ok(pgorm::sql_check::Effect::Reads)
+        )
+    {
+        return Err(pyo3::exceptions::PyTypeError::new_err(
+            "read-only connection cannot execute a query that writes or locks rows",
+        ));
+    }
+    models_on(py, target, Work::Entity(query, terminal), terminal)
 }
 
-/// The models `work`, a read of a registration's, gives on `connection`: a
+/// The models `work`, a read of a registration's, gives on `target`: a
 /// list for `all`, and one or `None` otherwise.
-pub(crate) fn models<'py>(
+pub(crate) fn models_on<'py>(
     py: Python<'py>,
-    connection: &Bound<'_, PyAny>,
+    target: Executor,
     work: Work,
     terminal: Terminal,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let target = Executor::extract(py, connection)?;
     listed(
         py,
         target,
@@ -58,7 +69,7 @@ pub(crate) fn write<'py>(
     write: Write,
     cx: Arc<Scoping>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let target = Executor::extract(py, connection)?;
+    let target = Executor::extract_writable(py, connection)?;
     future_into_py(py, async move {
         let Output::Written(result) = target.run(Work::Write(active, write, cx)).await? else {
             return Err(InternalError::new_err("unexpected model write result"));

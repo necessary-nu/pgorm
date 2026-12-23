@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Generic, TypeVar
 
 from .. import _native as p
-from .record import Database
+from .record import ReadDatabase
 
 if TYPE_CHECKING:
     from .disjoint_query import DisjointQuery
@@ -76,7 +76,7 @@ class DisjointCursor(Generic[T]):
     def inspect(self) -> p.Compiled:
         return self.query.owner._native.inspect(self._statement()[0])
 
-    async def all(self, db: Database) -> list[T]:
+    async def all(self, db: ReadDatabase) -> list[T]:
         """The window's rows in the cursor's order: a ``last`` window is read
         backwards and returned forwards."""
         statement, reversed_ = self._statement()

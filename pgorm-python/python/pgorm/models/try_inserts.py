@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Self
 from .. import _native as p
 from ..scopes import Context
 from .queries import ModelRows, written
-from .record import Database, ModelRecord
+from .record import Database, ModelRecord, require_writable
 from .writes import ModelInsert, ModelInsertMany
 
 if TYPE_CHECKING:
@@ -93,6 +93,7 @@ class _Tried[I: (ModelInsert, ModelInsertMany)]:
         """The rows written, as pgorm's ``TryInsert::exec`` answers:
         ``Conflicted`` when a conflict clause wrote none of them, ``Empty``
         for nothing to write."""
+        require_writable(db)
         if self._empty():
             return TryInsertResult.Empty()
         count = await db.execute(written(self.insert.statement))
@@ -155,6 +156,7 @@ class ModelTryRow(_TriedRows):
         """The row written as a record, ``Conflicted`` when the conflict
         clause held it back, or ``Empty`` when it sets no field; with no
         conflict clause, no row is a ``DecodeError``."""
+        require_writable(db)
         if self.empty:
             return TryInsertResult.Empty()
         record = await self.rows.optional(db)
@@ -175,6 +177,7 @@ class ModelTryRows(_TriedRows):
         """The rows written as records, in the order the database wrote them,
         ``Conflicted`` when the conflict clause held every one back, or
         ``Empty`` for a batch of none."""
+        require_writable(db)
         if self.empty:
             return TryInsertResult.Empty()
         records = await self.rows.all(db)

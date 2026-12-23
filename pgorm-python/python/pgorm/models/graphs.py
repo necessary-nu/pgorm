@@ -16,8 +16,8 @@ from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar
 from .. import _native as p
 from .clauses import orderings_of, predicate_of
 from .record import (
-    Database,
     ModelRecord,
+    ReadDatabase,
     Row,
     Source,
     decode_all,
@@ -337,23 +337,23 @@ class Graph(Generic[S]):
             return self._grouped().inspect()
         raise TypeError('a graph inspects itself, its "count" or its "all_grouped"')
 
-    async def count(self: Graph[Literal[False]], db: Database) -> int:
+    async def count(self: Graph[Literal[False]], db: ReadDatabase) -> int:
         """How many rows the graph reads."""
         self._unsliced("count")
         return await decode_count(db, self.statement)
 
-    async def all(self, db: Database) -> list[Row]:
+    async def all(self, db: ReadDatabase) -> list[Row]:
         return await decode_all(db, self.statement, self.state.sources())
 
-    async def one(self, db: Database) -> Row:
+    async def one(self, db: ReadDatabase) -> Row:
         row: Row = await decode_single(db, self.statement, self.state.sources(), optional=False)
         return row
 
-    async def optional(self, db: Database) -> Row | None:
+    async def optional(self, db: ReadDatabase) -> Row | None:
         row: Row | None = await decode_single(db, self.statement, self.state.sources(), optional=True)
         return row
 
-    async def stream(self, db: Database) -> RowStream[Row]:
+    async def stream(self, db: ReadDatabase) -> RowStream[Row]:
         return await decode_stream(db, self.statement, self.state.sources())
 
     def _root_key(self) -> tuple[tuple[Model, str, str], ...]:
@@ -376,7 +376,7 @@ class Graph(Generic[S]):
         return state.select(orders)
 
     async def all_grouped(
-        self: Graph[Literal[False]], db: Database
+        self: Graph[Literal[False]], db: ReadDatabase
     ) -> list[tuple[ModelRecord, list[ModelRecord]]]:
         """Each root with the records its one slot holds for it, as pgorm's
         ``all_grouped`` reads them, in the order roots first appear."""

@@ -83,7 +83,8 @@ impl RawSQL {
     }
 
     pub fn inspect(&self) -> PyResult<Compiled> {
-        common::compiled((self.template.clone(), self.values.clone()))
+        let compiled = common::compiled((self.template.clone(), self.values.clone()))?;
+        Ok(compiled.with_read_only(self.effect == Some(Effect::Reads)))
     }
 
     /// Inline parameters with pgorm's PostgreSQL lexer and Rust renderer.

@@ -265,8 +265,27 @@ impl PyModelScopes {
     }
 }
 
+/// Refuse an insert's conflict action `action` where its `DO UPDATE SET`
+/// assigns any of `columns` (SQL column names of `table`'s immutable columns).
+#[pyfunction(name = "_check_immutable_upsert")]
+fn check_immutable_upsert(
+    table: &str,
+    columns: Vec<String>,
+    action: &Bound<'_, PyAny>,
+) -> PyResult<()> {
+    let on_conflict = conflict_clause(action)?;
+    for name in on_conflict.updated_columns() {
+        let name = name.to_string();
+        if columns.iter().any(|column| column == &name) {
+            return Err(scope::immutable(table, &name)).py();
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyScopeContext>()?;
     module.add_class::<PyModelScopes>()?;
+    module.add_function(wrap_pyfunction!(check_immutable_upsert, module)?)?;
     Ok(())
 }

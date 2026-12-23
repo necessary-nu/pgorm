@@ -16,7 +16,7 @@ from .. import _native as p
 from ..scopes import Context, held as held_context, held_converted
 from .clauses import orderings_of, predicate_of
 from .disjoint_cursor import DisjointCursor as DisjointCursor, rows_count as _rows
-from .record import Database
+from .record import Database, ReadDatabase, require_writable
 
 if TYPE_CHECKING:
     from ..results import RowStream
@@ -148,24 +148,24 @@ class DisjointQuery(Generic[T]):
         """The SQL and values ``all`` or ``one`` sends."""
         return self.owner._native.inspect(self.select, terminal=terminal)
 
-    async def all(self, db: Database) -> list[T]:
+    async def all(self, db: ReadDatabase) -> list[T]:
         """Every row; a row the constraints do not admit is a ``DecodeError``."""
         items = await self.owner._native.run(db, self.select, "all")
         return [self.owner._row(item) for item in items]
 
-    async def one(self, db: Database) -> T:
+    async def one(self, db: ReadDatabase) -> T:
         """The first row of the read narrowed to one, a ``DecodeError`` when
         there is none."""
         return self.owner._row(await self.owner._native.run(db, self.select, "one"))
 
-    async def stream(self, db: Database) -> RowStream[T]:
+    async def stream(self, db: ReadDatabase) -> RowStream[T]:
         """The rows as they arrive; a row that does not decode ends the
         stream as its error."""
         from ..results import RowStream
-        from ..runtime import Connection, Pool
-        from ..transactions import Transaction
+        from ..runtime import Connection, Pool, ReadOnlyConnection, ReadOnlyPool
+        from ..transactions import ReadOnlyTransaction, Transaction
 
-        if isinstance(db, Pool):
+        if isinstance(db, (Pool, ReadOnlyPool)):
             connection = await db.acquire()
             try:
                 native = await connection._native.stream(self.select, self.owner._native)
@@ -173,14 +173,14 @@ class DisjointQuery(Generic[T]):
                 await connection.close()
                 raise
             stream: RowStream[Any] = RowStream(native, connection, release_connection=True)
-        elif isinstance(db, (Connection, Transaction)):
+        elif isinstance(db, (Connection, Transaction, ReadOnlyConnection, ReadOnlyTransaction)):
             native = await db._native.stream(self.select, self.owner._native)
             stream = RowStream(native, None, release_connection=False)
         else:
             raise TypeError("a disjoint read's rows stream from a Pool, a Connection or a Transaction")
         return stream._decoding(self.owner._row)
 
-    async def count(self, db: Database) -> int:
+    async def count(self, db: ReadDatabase) -> int:
         """The base rows the read matches, counted as pgorm's paginator
         counts them."""
         return await self.owner._native.run(db, self.owner._native.counted(self.select), "count")
@@ -216,6 +216,7 @@ class DisjointWrite(Generic[T]):
         A write that touches no row — a key no row has, a row of another kind,
         a change to the row's own kind — changes nothing and is a
         ``DecodeError``."""
+        require_writable(db)
         return self.owner._row(await self.owner._native.run(db, self.select, "write"))
 
     def __bool__(self) -> bool:
@@ -248,21 +249,21 @@ class DisjointPaginator(Generic[T]):
             raise TypeError('a paginator inspects a page, or its "count"')
         return native.inspect(self._page(page))
 
-    async def fetch_page(self, db: Database, page: int) -> list[T]:
+    async def fetch_page(self, db: ReadDatabase, page: int) -> list[T]:
         items = await self.query.owner._native.run(db, self._page(page), "all")
         return [self.query.owner._row(item) for item in items]
 
-    async def num_items(self, db: Database) -> int:
+    async def num_items(self, db: ReadDatabase) -> int:
         return await self.query.count(db)
 
-    async def num_pages(self, db: Database) -> int:
+    async def num_pages(self, db: ReadDatabase) -> int:
         return (await self.num_items_and_pages(db))[1]
 
-    async def num_items_and_pages(self, db: Database) -> tuple[int, int]:
+    async def num_items_and_pages(self, db: ReadDatabase) -> tuple[int, int]:
         items = await self.num_items(db)
         return items, -(-items // self.page_size)
 
-    async def pages(self, db: Database) -> AsyncIterator[list[T]]:
+    async def pages(self, db: ReadDatabase) -> AsyncIterator[list[T]]:
         """Each page in turn from the first, ending at the first empty one."""
         page = 0
         while rows := await self.fetch_page(db, page):

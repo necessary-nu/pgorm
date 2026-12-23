@@ -22657,6 +22657,14 @@ children (
                 id immutable.python
                 title "A Python model's Column(immutable=True) refuses the statements that would change it, as Rust's does"
                 deps (immutable.rust)
+                log (
+                    {
+                        at 2026-12-23T20:42:25.762369Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {
@@ -22714,6 +22722,14 @@ children (
                 id redact.python
                 title "A Python model's redacted column decodes to pgorm.Redacted, masked in repr and refused by json.dumps"
                 deps (redact.rust)
+                log (
+                    {
+                        at 2026-12-23T20:35:16.991568Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {
@@ -22797,6 +22813,14 @@ children (
                 id read-only.python
                 title "Python's ReadOnlyPool refuses writes, typed so mypy rejects a write given one and raising TypeError at run time"
                 deps (read-only.rust)
+                log (
+                    {
+                        at 2026-12-23T19:29:44.077055Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
+                )
             }
 
             {

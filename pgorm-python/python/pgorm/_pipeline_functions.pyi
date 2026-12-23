@@ -4,8 +4,8 @@ from ._entities import EntityColumn
 from ._native import TypeName, Value, _ModelColumnCasts
 from ._ranges import CreatedRange, CreatedMultirange
 from ._pipeline_builder import Pipeline, PipelineSource, SourceInput
-from .runtime import Connection, Pool
-from .transactions import Transaction
+from .runtime import Connection, Pool, ReadOnlyConnection, ReadOnlyPool
+from .transactions import ReadOnlyTransaction, Transaction
 from ._pipeline_expr import PipelineExpr, Operand, LiteralValue, Name
 from ._pipeline_sources import SourceSelection
 
@@ -23,7 +23,7 @@ def pipeline_model_col(
     casts: _ModelColumnCasts | None = None,
 ) -> PipelineExpr: ...
 def pipeline_tuples(
-    connection: Pool | Connection | Transaction, statement: Pipeline, terminal: str
+    connection: Pool | Connection | Transaction | ReadOnlyPool | ReadOnlyConnection | ReadOnlyTransaction, statement: Pipeline, terminal: str
 ) -> Awaitable[Any]: ...
 def pipeline_role(role: str, name: Name) -> PipelineExpr: ...
 def pipeline_function(name: str, *arguments: Operand) -> PipelineExpr: ...

@@ -1,7 +1,7 @@
 """Python declarations over runtime builders; no compiled entity types or hooks."""
 
 from .active import ModelActive, ModelHooks
-from .class_models import column, key
+from .class_models import column, immutable, key, redacted
 from .columns import Column, ModelColumn
 from .cursors import Cursor, Paginator
 from .disjoint import Disjoint, DisjointEntity, disjoint_entities, disjoint_entity
@@ -20,6 +20,8 @@ __all__ = [
     "Column",
     "column",
     "key",
+    "redacted",
+    "immutable",
     "ModelColumn",
     "Model",
     "ModelActive",

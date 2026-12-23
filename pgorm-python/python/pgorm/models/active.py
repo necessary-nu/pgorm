@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Never, TypedDict
 
 from .. import _native as p
 from ..scopes import Context, Scope, held
+from .record import require_writable
 
 if TYPE_CHECKING:
     from .model import Model
@@ -111,6 +112,7 @@ class ModelActive[S: Scope[Any] = Any]:
         return {field: values[field] for field in model.primary_key}
 
     async def _insert(self, cx: p._ScopeContext | None, db: Database) -> ModelRecord:
+        require_writable(db)
         values = await self._before("before_save", True)
         record = await self.model._insert(cx, values).returning().one(db)
         return await self._saved(record, True)
@@ -126,6 +128,7 @@ class ModelActive[S: Scope[Any] = Any]:
         return await self._insert(held(cx), db)
 
     async def _update(self, cx: p._ScopeContext | None, db: Database) -> ModelRecord:
+        require_writable(db)
         values = await self._before("before_save", False)
         key = self._key(values, "update")
         changes = {field: value for field, value in values.items() if field not in key}
@@ -147,6 +150,7 @@ class ModelActive[S: Scope[Any] = Any]:
         return await self._update(held(cx), db)
 
     async def _delete(self, cx: p._ScopeContext | None, db: Database) -> int:
+        require_writable(db)
         values = await self._before("before_delete")
         key = self._key(values, "delete")
         deleted = await self.model._delete(cx).where(self.model.key(key)).execute(db)

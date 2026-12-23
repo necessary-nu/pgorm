@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Generic, TypeVar, final
 from asyncio import CancelledError as CancelledError
 from ._schema import (
     DataType as DataType, ColumnDef as ColumnDef, DDL as DDL, EntitySchema as EntitySchema,
@@ -106,6 +106,15 @@ class TypeName:
     @property
     def schema(self) -> str | None: ...
 
+_R = TypeVar("_R")
+
+@final
+class Redacted(Generic[_R]):
+    def __init__(self, value: _R) -> None: ...
+    def expose(self, /) -> _R: ...
+    def __eq__(self, value: object, /) -> bool: ...
+    def __hash__(self, /) -> int: ...
+
 class Value:
     def __init__(self, value: Any, kind: str | TypeName | CreatedRange | CreatedMultirange | None = ...) -> None: ...
     @staticmethod
@@ -118,6 +127,9 @@ class Value:
     def kind(self) -> str: ...
     @property
     def is_null(self) -> bool: ...
+    @property
+    def is_redacted(self) -> bool: ...
+    def _as_redacted(self, /) -> Value: ...
     @property
     def value(self) -> Any: ...
     @property
@@ -142,6 +154,7 @@ from ._query_types import (
 )
 from ._models import (
     _model_result_names as _model_result_names, _model_count as _model_count,
+    _check_immutable_upsert as _check_immutable_upsert,
     _ScopeContext as _ScopeContext, _ModelScopes as _ModelScopes,
 )
 from ._expressions import (

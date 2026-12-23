@@ -335,7 +335,12 @@ impl PySelect {
     /// SQL exists.
     pub fn inspect(&self) -> PyResult<Compiled> {
         self.check()?;
-        common::compiled(self.inner.build())
+        let compiled = common::compiled(self.inner.build())?;
+        let read_only = matches!(
+            pgorm::sql_check::classify_sql(&compiled.sql),
+            Ok(pgorm::sql_check::Effect::Reads)
+        );
+        Ok(compiled.with_read_only(read_only))
     }
 
     fn __bool__(&self) -> PyResult<bool> {

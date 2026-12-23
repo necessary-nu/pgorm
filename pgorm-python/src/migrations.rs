@@ -173,7 +173,11 @@ impl Host for Call {
         state: Arc<pgorm_bindings::transaction::State<Loop>>,
     ) -> Result<(), Failed<PyErr>> {
         let running = Python::attach(|py| {
-            let native = NativeTransaction { state };
+            let native = NativeTransaction {
+                state,
+                read_only: false,
+                owned: true,
+            };
             let awaitable = py
                 .import(intern!(py, "pgorm.schema.migrations"))?
                 .getattr(intern!(py, "_run_up"))?
@@ -210,7 +214,10 @@ impl NativeMigrations {
         executor: &Bound<'_, PyAny>,
         ledger: Ledger,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let executor = Executor::extract(py, executor)?;
+        let executor = match ledger {
+            Ledger::Install => Executor::extract_writable(py, executor)?,
+            Ledger::Status => Executor::extract(py, executor)?,
+        };
         let work = Work::Ledger(Box::new(self.0.ledger::<Call>()), ledger);
         future_into_py(py, async move {
             match executor.run(work).await? {
@@ -267,12 +274,16 @@ impl NativeMigrations {
         steps: Option<u32>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let native = pool.getattr("_native").unwrap_or_else(|_| pool.clone());
-        let pool = native
+        let native_pool = native
             .cast::<NativePool>()
             .map_err(|_| PyTypeError::new_err("migrations run on a Pool"))?
-            .get()
-            .state
-            .clone();
+            .get();
+        if native_pool.read_only {
+            return Err(PyTypeError::new_err(
+                "migrations cannot run on a read-only pool",
+            ));
+        }
+        let pool = native_pool.state.clone();
         pool.check_owner(py)?;
         pool.ensure_open().py()?;
         let call = Call {

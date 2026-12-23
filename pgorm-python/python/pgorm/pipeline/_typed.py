@@ -15,7 +15,7 @@ from ..models.model import unwrap_model
 from ..models.record import Source, decoder
 
 if TYPE_CHECKING:
-    from ..models.record import Database
+    from ..models.record import ReadDatabase
 
 T = TypeVar("T")
 
@@ -66,7 +66,7 @@ class PipelineSelector(Generic[T]):
         self,
         pipeline: p.Pipeline,
         finish: Callable[[p.Pipeline], p.Pipeline],
-        read: Callable[[Database, p.Pipeline, Terminal], Awaitable[Any]],
+        read: Callable[[ReadDatabase, p.Pipeline, Terminal], Awaitable[Any]],
     ) -> None:
         self._pipeline = pipeline
         self._finish = finish
@@ -81,15 +81,15 @@ class PipelineSelector(Generic[T]):
     def inspect(self, *, terminal: Terminal = "all") -> p.Compiled:
         return self._statement(terminal).inspect()
 
-    async def all(self, db: Database) -> list[T]:
+    async def all(self, db: ReadDatabase) -> list[T]:
         rows: list[T] = await self._read(db, self._statement("all"), "all")
         return rows
 
-    async def one(self, db: Database) -> T:
+    async def one(self, db: ReadDatabase) -> T:
         row: T = await self._read(db, self._statement("one"), "one")
         return row
 
-    async def optional(self, db: Database) -> T | None:
+    async def optional(self, db: ReadDatabase) -> T | None:
         row: T | None = await self._read(db, self._statement("optional"), "optional")
         return row
 
@@ -99,10 +99,10 @@ class PipelineSelector(Generic[T]):
 
 def _rows(
     decode: Callable[[p.Record], Any],
-) -> Callable[[Database, p.Pipeline, Terminal], Awaitable[Any]]:
+) -> Callable[[ReadDatabase, p.Pipeline, Terminal], Awaitable[Any]]:
     """A read decoding each record ``db`` returns through ``decode``."""
 
-    async def read(db: Database, statement: p.Pipeline, terminal: Terminal) -> Any:
+    async def read(db: ReadDatabase, statement: p.Pipeline, terminal: Terminal) -> Any:
         if terminal == "all":
             return [decode(row) for row in await db.query(statement)]
         if terminal == "one":
@@ -159,7 +159,7 @@ def into_tuple(pipeline: p.Pipeline) -> PipelineSelector[tuple[Any, ...]]:
     """Rust's ``into_tuple``: each row a tuple of its values in column order,
     read by position."""
 
-    async def read(db: Database, statement: p.Pipeline, terminal: Terminal) -> Any:
+    async def read(db: ReadDatabase, statement: p.Pipeline, terminal: Terminal) -> Any:
         return await p.pipeline_tuples(db, statement, terminal)
 
     return PipelineSelector(pipeline, _same, read)
