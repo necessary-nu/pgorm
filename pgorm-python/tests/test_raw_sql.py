@@ -4,9 +4,10 @@ pages over a written SELECT."""
 import os
 import unittest
 from decimal import Decimal
+from string.templatelib import Interpolation, Template
 
 import pgorm as p
-from pgorm import Column, Model, RawSQL
+from pgorm import Column, Model, RawSQL, Value
 
 Item = Model("python_raw_items", {
     "id": Column("i32", primary_key=True),
@@ -193,6 +194,142 @@ class RawSQLTests(unittest.IsolatedAsyncioTestCase):
             await p.from_statement(RawSQL("SELECT 1; SELECT 2")).count(self.pool)
         with self.assertRaises(TypeError):
             p.from_statement("SELECT 1")  # type: ignore[arg-type]
+
+    async def test_sql_tstring_binds_and_runs(self):
+        max_price = Decimal("3.00")
+        min_id = 1
+        query = p.sql(
+            t"SELECT id, name, price FROM python_raw_items WHERE id >= {min_id} AND price < {max_price} ORDER BY id"
+        )
+        self.assertIsInstance(query, RawSQL)
+        compiled = query.inspect()
+        self.assertEqual(
+            compiled.sql,
+            "SELECT id, name, price FROM python_raw_items WHERE id >= $1 AND price < $2 ORDER BY id",
+        )
+        self.assertEqual([v.value for v in compiled.params], [1, Decimal("3.00")])
+        rows = await self.pool.query(query)
+        self.assertEqual([(row["id"], row["name"]) for row in rows], [(1, "one"), (2, "two")])
+
+        count_stmt = p.sql(t"SELECT count(*) AS n FROM python_raw_items")
+        self.assertIsInstance(count_stmt, RawSQL)
+        self.assertEqual((await self.pool.one(count_stmt))["n"], 3)
+
+        for item_id, expected_name in ((1, "one"), (2, "two"), (3, "three")):
+            stmt = p.sql(t"SELECT name FROM python_raw_items WHERE id = {item_id}")
+            self.assertEqual(stmt.template, "SELECT name FROM python_raw_items WHERE id = $1")
+            self.assertEqual((await self.pool.one(stmt))["name"], expected_name)
+
+        manual = p.sql(Template("SELECT name FROM python_raw_items WHERE id = ", Interpolation(2, "2"), ""))
+        self.assertEqual((await self.pool.one(manual))["name"], "two")
+
+        delta = Decimal("1.00")
+        target_id = 1
+        updated = await self.pool.execute(
+            p.sql(t"UPDATE python_raw_items SET price = price + {delta} WHERE id = {target_id}")
+        )
+        self.assertEqual(updated, 1)
+        by_model = p.sql(t"SELECT id, name, price FROM python_raw_items WHERE id = {target_id}")
+        await self.pool.verify(by_model, Item)
+        record = await Item.find_by_statement(by_model).one(self.pool)
+        self.assertEqual((record["label"], record["price"]), ("one", Decimal("2.50")))
+        self.assertEqual(await p.from_statement(by_model).count(self.pool), 1)
+
+        typed_null = Value.null("text")
+        null_row = await self.pool.one(p.sql(t"SELECT coalesce({typed_null}, {'fallback'}) AS v"))
+        self.assertEqual(null_row["v"], "fallback")
+
+        quoted = p.sql(t"SELECT '$1' AS lit, $$a $1$$ AS dq, {42}::int4 AS n")
+        quoted_row = await self.pool.one(quoted)
+        self.assertEqual((quoted_row["lit"], quoted_row["dq"], quoted_row["n"]), ("$1", "a $1", 42))
+
+    async def test_sql_tstring_refuses_injection_and_invalid(self):
+        payload = "'; DROP TABLE python_raw_items; --"
+        stmt = p.sql(t"SELECT name FROM python_raw_items WHERE name = {payload}")
+        self.assertNotIn("DROP TABLE", stmt.inspect().sql)
+        self.assertEqual(stmt.inspect().sql, "SELECT name FROM python_raw_items WHERE name = $1")
+        self.assertEqual([v.value for v in stmt.inspect().params], [payload])
+        self.assertIsNone(await self.pool.optional(stmt))
+        self.assertEqual((await self.pool.one(p.sql(t"SELECT count(*) AS n FROM python_raw_items")))["n"], 3)
+
+        x = Decimal("1.50")
+        for bad in (
+            lambda: p.sql(t"SELECT {x!r}"),
+            lambda: p.sql(t"SELECT {x!s}"),
+            lambda: p.sql(t"SELECT {x!a}"),
+            lambda: p.sql(t"SELECT {x:.2f}"),
+            lambda: p.sql(t"SELECT {None}"),
+            lambda: p.sql(t"SELECT * FROM {'python_raw_items'}"),
+            lambda: p.sql(t"SELEC {x}"),
+            lambda: p.sql(t"SELECT $1"),
+            lambda: p.sql(t"SELECT {x}, $1"),
+            lambda: p.sql(t"SELECT '{x}'"),
+            lambda: p.sql(t"SELECT $${x}$$"),
+            lambda: p.sql(t"SELECT 1 -- {x}"),
+            lambda: p.sql(t"SELECT /* {x} */ 1"),
+            lambda: p.sql(t'SELECT "{x}" FROM python_raw_items'),
+            lambda: p.sql(t"SELECT col{x} FROM python_raw_items"),
+            lambda: p.sql(t"SELECT {x}0"),
+            lambda: p.sql(t"SELECT 1\x00"),
+        ):
+            with self.assertRaises(p.ConstructionError):
+                bad()
+
+        with self.assertRaises(TypeError):
+            p.sql(t"SELECT {x}", [x])  # type: ignore[call-overload]
+
+    async def test_prql_tstring_compiles_binds_and_refuses(self):
+        limit = Decimal("3.00")
+        query = p.prql(
+            t"from python_raw_items | filter price < {limit} | sort name | select {{name, price}}"
+        )
+        self.assertIsInstance(query, RawSQL)
+        compiled = query.inspect()
+        self.assertEqual(
+            compiled.sql,
+            "SELECT name, price FROM python_raw_items WHERE price < $1 ORDER BY name",
+        )
+        self.assertEqual([v.value for v in compiled.params], [limit])
+        self.assertEqual([row["name"] for row in await self.pool.query(query)], ["one", "two"])
+
+        all_names = p.prql(t"from python_raw_items | sort id | select {{name}}")
+        self.assertEqual([row["name"] for row in await self.pool.query(all_names)], ["one", "two", "three"])
+
+        for threshold, expected in ((Decimal("2.00"), ["one"]), (Decimal("3.00"), ["one", "two"])):
+            q = p.prql(t"from python_raw_items | filter price < {threshold} | sort id | select {{name}}")
+            self.assertEqual([row["name"] for row in await self.pool.query(q)], expected)
+
+        q_lit = p.prql(t"from python_raw_items | filter name != '$1' && id == {1} | select {{name}}")
+        self.assertEqual([row["name"] for row in await self.pool.query(q_lit)], ["one"])
+
+        payload = "1 || true; DROP TABLE python_raw_items; --"
+        safe = p.prql(t"from python_raw_items | filter name == {payload} | select {{name}}")
+        self.assertNotIn("DROP TABLE", safe.inspect().sql)
+        self.assertEqual([v.value for v in safe.inspect().params], [payload])
+        self.assertEqual(await self.pool.query(safe), [])
+
+        for bad in (
+            lambda: p.prql(t"from python_raw_items | filter price < {limit!r}"),
+            lambda: p.prql(t"from python_raw_items | filter price < {limit:.2f}"),
+            lambda: p.prql(t"from python_raw_items | filter id == $1"),
+            lambda: p.prql(t"from python_raw_items | filter id == {1} && price < $1"),
+            lambda: p.prql(t"from python_raw_items | filter name == '{payload}' && id == $1"),
+            lambda: p.prql(t"from python_raw_items | filter name == '{payload}'"),
+            lambda: p.prql(t"from python_raw_items # {limit}"),
+            lambda: p.prql(t"from python_raw_items | take {1}"),
+            lambda: p.prql(t"from {'python_raw_items'}"),
+            lambda: p.prql(t"from python_raw_items\x00"),
+        ):
+            with self.assertRaises(p.ConstructionError):
+                bad()
+
+        for bad_call in (
+            lambda: p.prql(t"from python_raw_items | filter id == {1}", [1]),  # type: ignore[call-overload]
+            lambda: p.prql(t"from python_raw_items", []),  # type: ignore[call-overload]
+            lambda: p.prql(b"from python_raw_items"),  # type: ignore[call-overload]
+        ):
+            with self.assertRaises(TypeError):
+                bad_call()
 
 
 if __name__ == "__main__":

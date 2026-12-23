@@ -416,8 +416,38 @@ asyncio.run(main())
 
 The check is of the grammar alone. `sql` knows nothing of the schema, so a
 table or column that does not exist passes, and is the server's to refuse,
-as a `DatabaseError` when the statement runs. It takes no values: write `$1`
-placeholders in the SQL and pass the values in the `RawSQL` that runs it.
+as a `DatabaseError` when the statement runs.
+
+Given a Python 3.14 t-string (`t"..."`), `sql` binds each `{...}`
+interpolation as the next `$N` parameter, checks the static SQL once per
+distinct template, and returns a `RawSQL` ready to run anywhere a statement
+goes. Values are never spliced into the SQL text, format specifications and
+conversions such as `{x!r}` or `{x:.2f}` are refused, and placing an
+interpolation where a parameter cannot stand (inside quotes, a comment, or a
+table name) raises `ConstructionError`:
+
+```python
+import asyncio
+import os
+from decimal import Decimal
+
+from pgorm import Pool, sql
+
+
+async def main() -> None:
+    async with Pool(os.environ["DATABASE_URL"]) as pool:
+        bakery_id = 1
+        max_price = Decimal("5.00")
+        query = sql(
+            t"SELECT name FROM cake WHERE bakery_id = {bakery_id} AND price < {max_price} ORDER BY name"
+        )
+        assert query.inspect().sql == "SELECT name FROM cake WHERE bakery_id = $1 AND price < $2 ORDER BY name"
+        rows = await pool.query(query)
+        assert [row["name"] for row in rows] == ["Chocolate Fudge", "Lemon Drizzle"]
+
+
+asyncio.run(main())
+```
 
 ## PRQL
 
@@ -425,9 +455,13 @@ Rust's `prql!` compiles a [PRQL](https://prql-lang.org) literal to SQL while
 the crate compiles. `prql(text, values)` compiles PRQL text when it is
 called, through the same compiler, holds the SQL to PostgreSQL's grammar as
 `sql` does, and gives a `RawSQL` of the SQL and the values, in the order of
-their `$N` placeholders. It raises `ConstructionError` for PRQL the compiler
-rejects, SQL the grammar rejects, a number of values that does not match the
-placeholders, and placeholders numbered with a gap:
+their `$N` placeholders. Given a Python 3.14 t-string (`t"..."`), `prql`
+binds each `{...}` interpolation as the next `$N` parameter (doubling PRQL's
+own braces as `{{...}}`) and compiles the static PRQL once per distinct
+template, refusing a separate `values` argument with `TypeError`. It raises
+`ConstructionError` for PRQL the compiler rejects, SQL the grammar rejects, a
+number of values that does not match the placeholders, and placeholders
+numbered with a gap:
 
 ```python
 import asyncio
@@ -447,6 +481,14 @@ async def main() -> None:
 
         rows = await pool.query(cheap)
         assert [row["name"] for row in rows] == ["Carrot Cake", "Lemon Drizzle", "Vanilla Sponge"]
+
+        templated = prql(t"from cake | filter price < {under} | sort name | select {{name, price}}")
+        assert templated.inspect().sql == compiled.sql
+        assert [row["name"] for row in await pool.query(templated)] == [
+            "Carrot Cake",
+            "Lemon Drizzle",
+            "Vanilla Sponge",
+        ]
 
     try:
         prql("from cake | filter price < $1")
