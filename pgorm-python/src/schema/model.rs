@@ -121,6 +121,15 @@ pub(crate) fn column_of(column: &Bound<'_, PyAny>) -> PyResult<(String, ColumnDe
     }
     let def = filled(described, def)?;
     let def = apply_personal_column(described, &name, def)?;
+    let def = if optional_item(described, "redacted")?
+        .map(|v| v.extract::<bool>())
+        .transpose()?
+        .unwrap_or(false)
+    {
+        def.redacted()
+    } else {
+        def
+    };
     let unstated = item(described, "default")?.extract::<bool>()?;
     Ok((name, def, unstated))
 }

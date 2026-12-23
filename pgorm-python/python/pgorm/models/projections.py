@@ -62,7 +62,7 @@ class Item:
         """The item's value in ``row``, held to its declaration."""
         declaration = self.declaration
         value = declaration._decoded(row.tagged(self.name))
-        if declaration._read_as_text or declaration.decode is not None:
+        if declaration._read_as_text or declaration.decode is not None or declaration.redacted:
             return casts.read(declaration, value)
         return row[self.name]
 

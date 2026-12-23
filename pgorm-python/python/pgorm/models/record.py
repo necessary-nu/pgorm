@@ -91,7 +91,7 @@ class ModelRecord(Mapping[str, Any]):
             as_text = declared._read_as_text
             if as_text:
                 read[name] = value
-            if as_text or declared.decode is not None:
+            if as_text or declared.decode is not None or declared.redacted:
                 values[name] = casts.read(declared, value)
         object.__setattr__(self, "model", model)
         object.__setattr__(self, "native", native)
@@ -126,7 +126,9 @@ class ModelRecord(Mapping[str, Any]):
         for name in self.selected:
             col = self.model.columns[name]
             mask = (
-                "personal"
+                "redacted"
+                if col.redacted
+                else "personal"
                 if col.personal is not None
                 else "classified"
                 if col.classified is not None

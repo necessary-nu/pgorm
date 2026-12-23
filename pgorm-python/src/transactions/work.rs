@@ -100,7 +100,9 @@ impl Work {
             Self::Execute(compiled) => {
                 let values: Vec<_> = compiled.values.0.into_iter().map(ValueHolder).collect();
                 let params: Vec<_> = values.iter().map(|v| v as &(dyn ToSql + Sync)).collect();
-                if !compiled.masked.is_empty() {
+                let has_redacted =
+                    !compiled.masked.is_empty() || values.iter().any(|v| v.0.contains_redacted());
+                if has_redacted {
                     let scrubbed = ScrubbedSql::new(&compiled.sql, &values, &compiled.masked);
                     db.execute(&scrubbed, &params).await.map(Output::Count)
                 } else {
@@ -114,7 +116,9 @@ impl Work {
             Self::Fetch(compiled) => {
                 let values: Vec<_> = compiled.values.0.into_iter().map(ValueHolder).collect();
                 let params: Vec<_> = values.iter().map(|v| v as &(dyn ToSql + Sync)).collect();
-                if !compiled.masked.is_empty() {
+                let has_redacted =
+                    !compiled.masked.is_empty() || values.iter().any(|v| v.0.contains_redacted());
+                if has_redacted {
                     let scrubbed = ScrubbedSql::new(&compiled.sql, &values, &compiled.masked);
                     db.query_all(&scrubbed, &params).await.map(Output::Rows)
                 } else {

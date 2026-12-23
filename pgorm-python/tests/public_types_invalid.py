@@ -308,3 +308,8 @@ async def invalid(connection: p.Connection) -> None:
         ro_inst = p.InstrumentedReadOnlyPool(ro_pool, p.NoOpMetrics())
         await insert.execute(ro_inst)  # expected-error: arg-type
         await accounts.find().all(ro_inst)
+    # Redacted[T]: generic wrapper prevents leaking into plain T and rejects invalid column flags
+    secret_plain: str = p.Redacted("sk_secret")  # expected-error: assignment
+    _bad_add = p.Redacted("sk_secret").expose() + 1  # expected-error: operator
+    p.Column("text", redacted="yes")  # expected-error: arg-type
+    p.redacted()  # expected-error: operator

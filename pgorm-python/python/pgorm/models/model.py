@@ -369,7 +369,9 @@ class Model[S: Scope[Any] = Any](metaclass=_ModelMeta):
                     if target not in via_models:
                         via_models.append(target)
             mask = (
-                "personal"
+                "redacted"
+                if col_decl.redacted
+                else "personal"
                 if col_decl.personal is not None
                 else "classified"
                 if col_decl.classified is not None

@@ -77,6 +77,18 @@ _MULTIRANGE_TYPE_KINDS: dict[type[Any], str] = {
 }
 
 
+class _Redacted:
+    """Marker for ``Annotated[T, pgorm.redacted]`` on class-form models."""
+
+    __slots__ = ()
+
+    def __repr__(self) -> str:
+        return "pgorm.redacted"
+
+
+redacted = _Redacted()
+
+
 @dataclass(frozen=True, slots=True)
 class _FieldSpec:
     """Column options declared through ``pgorm.column(...)`` or ``pgorm.key(...)``
@@ -115,6 +127,7 @@ class _FieldSpec:
     of: str | ColumnLink | None = None
     retain_from: bool = False
     personal_label: str | None = None
+    redacted: bool = False
 
 
 def _resolve_column_name(name: str | None, column_name: str | None) -> str | None:
@@ -163,6 +176,7 @@ def column(
     of: str | ColumnLink | None = None,
     retain_from: bool = False,
     personal_label: str | None = None,
+    redacted: bool = False,
 ) -> Any:
     """Declare column options for a field on a ``pgorm.Model`` subclass,
     usable either in ``Annotated[T, pgorm.column(...)]`` or as
@@ -185,6 +199,8 @@ def column(
         raise TypeError("a column's without_overlaps is a bool")
     if type(retain_from) is not bool:
         raise TypeError("a column's retain_from is a bool")
+    if type(redacted) is not bool:
+        raise TypeError("a column's redacted is a bool")
     resolved_name = _resolve_column_name(name, column)
     return _FieldSpec(
         kind=kind,
@@ -219,6 +235,7 @@ def column(
         of=of,
         retain_from=retain_from,
         personal_label=personal_label,
+        redacted=redacted,
     )
 
 
@@ -451,6 +468,7 @@ def _merge_specs(field_name: str, specs: list[_FieldSpec]) -> _FieldSpec:
         "unique",
         "without_overlaps",
         "retain_from",
+        "redacted",
     )
     for flag in bool_or_fields:
         merged[flag] = any(getattr(spec, flag) for spec in specs)
@@ -641,7 +659,9 @@ def _row_repr(self: Any) -> str:
     for name in fields:
         col = model.columns[name]
         mask = (
-            "personal"
+            "redacted"
+            if col.redacted
+            else "personal"
             if col.personal is not None
             else "classified"
             if col.classified is not None
@@ -708,6 +728,7 @@ def build_class_model(
         classified_metas: list[ClassifiedData] = []
         of_metas: list[ColumnLink] = []
         annotated_retain_from = False
+        annotated_redacted = False
         for meta in metadata:
             if isinstance(meta, _FieldSpec):
                 specs.append(meta)
@@ -719,6 +740,8 @@ def build_class_model(
                 of_metas.append(meta.link)
             elif isinstance(meta, _RetainFrom):
                 annotated_retain_from = True
+            elif isinstance(meta, _Redacted):
+                annotated_redacted = True
             elif isinstance(meta, ColumnLink):
                 raise p.ConstructionError(
                     f"field {field_name!r} on {cls.__name__} places a column link directly in "
@@ -748,6 +771,23 @@ def build_class_model(
                 "which conflicts with nullable=False"
             )
         nullable = is_optional if spec.nullable is None else spec.nullable
+
+        inferred_redacted = False
+        if get_origin(inner) is p.Redacted or inner is p.Redacted:
+            inferred_redacted = True
+            redacted_args = get_args(inner)
+            if len(redacted_args) == 1:
+                inner, inner_opt, inner_meta = _unwrap_annotation(redacted_args[0])
+                if inner_opt:
+                    nullable = True
+                for meta in inner_meta:
+                    if isinstance(meta, _FieldSpec):
+                        specs.append(meta)
+            elif spec.kind is None:
+                raise p.ConstructionError(
+                    f"field {field_name!r} annotated as bare `Redacted` must specify a value type "
+                    "such as `Redacted[str]`, or an explicit kind via pgorm.column(...)"
+                )
 
         inferred_kind, array, inferred_scope, inferred_subject = _infer_type(
             field_name,
@@ -794,6 +834,7 @@ def build_class_model(
             )
         of_link: str | ColumnLink | None = of_metas[0] if of_metas else spec.of
         retain_from_flag = spec.retain_from or annotated_retain_from
+        redacted_flag = spec.redacted or annotated_redacted or inferred_redacted
 
         default_value = None if spec.default_value is _UNSET else spec.default_value
         if has_py_default:
@@ -833,6 +874,7 @@ def build_class_model(
             of=of_link,
             retain_from=retain_from_flag,
             personal_label=spec.personal_label,
+            redacted=redacted_flag,
         )
         columns[field_name] = col_decl
         fields_order.append(field_name)

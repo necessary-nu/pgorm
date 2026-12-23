@@ -31,7 +31,7 @@ EXEMPT = {
     # Values: data compared with ==, which answers a Python bool, so `and`,
     # `or` and `if` over them stay ordinary Python. A multirange is false when
     # it holds no range, as any container is.
-    p.Value, p.Range, p.Multirange, p.CreatedRange, p.CreatedMultirange, p.Interval,
+    p.Value, p.Redacted, p.Range, p.Multirange, p.CreatedRange, p.CreatedMultirange, p.Interval,
     p.TypeName,
     # Rows, models and their write state, and what a write answers: data read
     # after SQL ran. A record or a model is a mapping, false with no fields.
@@ -69,7 +69,7 @@ EXEMPT = {
     p.Entity, p.EntityGraph, p.EntityRelation, Model, Column, _native._ModelColumnCasts, Relation,
     Related, Linked, pl.SourceSelection, pl.Binder,
     model.UniqueKey, model._DeclaredKey, model._ModelMeta, class_models._ModelProp,
-    class_models._ModelMethod, class_models._FieldSpec, active.ModelHooks, p.PartialModel, p.FromExpr, p.Skip,
+    class_models._ModelMethod, class_models._FieldSpec, class_models._Redacted, active.ModelHooks, p.PartialModel, p.FromExpr, p.Skip,
     views.EntityView, graph_views.GraphView, FieldType,
     # The layout the codegen writes source with, and the unkinded set
     # models_from_sql reads, a TypedDict whose instances are dicts: build-time

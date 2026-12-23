@@ -22706,6 +22706,14 @@ children (
                 id redact.python
                 title "A Python model's redacted column decodes to pgorm.Redacted, masked in repr and refused by json.dumps"
                 deps (redact.rust)
+                log (
+                    {
+                        at 2026-12-23T20:35:16.991568Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {
