@@ -19429,6 +19429,7 @@ children (
                 id disjoint.read-key-bounds
                 title "A disjoint read whose condition bounds the base's key carries the bound onto each kind table's join, so PostgreSQL reads a kind table by its index rather than whole (probe on PostgreSQL 19, 200k rows, half of one kind: a 1,000-row key range takes 10.8 ms as a hash join over the whole kind table at the default random_page_cost, 0.59 ms with the bound repeated, 0.36 ms on one table)"
                 kind @perf
+                sealed true
                 log (
                     {
                         at 2026-12-02T23:41:51.553497Z
@@ -19442,6 +19443,13 @@ children (
                         author "brendan@necessary.nu"
                         kind @status
                         text "Todo → Doing (nplan worktree)"
+                    }
+
+                    {
+                        at 2026-12-23T16:17:14.923805Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
                     }
                 )
             }
