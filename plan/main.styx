@@ -22507,6 +22507,14 @@ children (
                 title "A registry tells apart two scope types sharing a last path segment, and refuses a registered update that sets a scope column when it is built, not when it runs"
                 kind @fix
                 deps (scopes.napi)
+                log (
+                    {
+                        at 2026-12-23T16:19:03.985766Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
+                )
             }
         )
         log (

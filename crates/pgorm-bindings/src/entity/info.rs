@@ -47,6 +47,9 @@ pub struct ColumnInfo {
     pub nullable: bool,
     /// Whether it is part of the primary key.
     pub primary_key: bool,
+    /// Whether the column is immutable (written on insert and never changed,
+    /// including every column scope).
+    pub immutable: bool,
     /// The kind its values bind and read as, or `None` for a type no kind
     /// names, whose values are given tagged.
     pub tag: Option<Tag>,
@@ -152,6 +155,10 @@ pub struct EntityInfo {
     rust: [&'static str; 4],
     /// The scopes the entity declares, by name, empty for an unscoped one.
     pub scoped: Vec<&'static str>,
+    /// The exact Rust scope identities the entity declares, matching
+    /// [`RegisteredScope::type_id`](crate::scope::RegisteredScope::type_id)
+    /// so two scope types sharing a last path segment are never confused.
+    pub scope_ids: Vec<pgorm::ScopeId>,
     /// Whether the entity is gated by personal-data choices (`#[pgorm(gated)]`
     /// or any personal category with an `opt_out` or `opt_in` activity).
     pub gated: bool,
@@ -224,6 +231,7 @@ impl EntityInfo {
                         .map(|field| field.rust_type())
                 }),
                 primary_key: primary_key.contains(&column_name),
+                immutable: definition.is_immutable(),
                 json_key: column.json_key().to_owned(),
                 sql_type: format!("{:?}", definition.get_column_type()),
                 nullable: definition.is_null(),
@@ -241,6 +249,11 @@ impl EntityInfo {
         let masked_columns = columns
             .iter()
             .filter_map(|col| col.mask.map(|mask| (col.name.clone(), mask)))
+            .collect();
+        let scope_ids: Vec<pgorm::ScopeId> = TableShape::of_entity(entity)
+            .scopes()
+            .iter()
+            .map(pgorm::TableScope::scope)
             .collect();
         Ok(Self {
             name: name.to_owned(),
@@ -262,6 +275,7 @@ impl EntityInfo {
             scoped: E::scopes()
                 .map(|scopes| scopes.names().to_vec())
                 .unwrap_or_default(),
+            scope_ids,
             gated,
             gate,
             masked_columns,
@@ -334,9 +348,68 @@ impl EntityInfo {
             }
         }
         match cx {
-            Some(cx) => Ok(Arc::new(Scoping::new(&self.scopes.get(), cx)?)),
+            Some(cx) => {
+                let scoping = Scoping::new(&self.scopes.get(), cx)?;
+                for id in &self.scope_ids {
+                    if pgorm::ScopeContext::held(&scoping, id.type_id()).is_none() {
+                        return Err(crate::scope::unheld(
+                            &self.name,
+                            &self.scoped,
+                            Some(cx.label()),
+                            dialect,
+                        ));
+                    }
+                }
+                Ok(Arc::new(scoping))
+            }
             None => Ok(Arc::new(Scoping::default())),
         }
+    }
+
+    /// Refuse an update of `active` by key when any non-primary-key column it
+    /// marks `Set` is immutable (including scope columns), as Rust's
+    /// `Update::one` refuses it (`Error::ImmutableColumn`), when built rather
+    /// than when run.
+    pub fn check_update_active(&self, active: &super::Active) -> Result<(), Failure> {
+        for column in &self.columns {
+            if column.primary_key || !column.immutable {
+                continue;
+            }
+            if matches!(active.get(&column.name)?, pgorm::ActiveValue::Set(_)) {
+                return Err(crate::scope::immutable(&self.table, &column.name));
+            }
+        }
+        Ok(())
+    }
+
+    /// Refuse an update assignment naming `name` when the column is unknown or
+    /// immutable (including scope columns), as Rust's `Update::many` refuses
+    /// it (`Error::ImmutableColumn`), when built rather than when run.
+    pub fn check_update_column(&self, name: &str) -> Result<(), Failure> {
+        let column = self.column(name)?;
+        if column.immutable {
+            return Err(crate::scope::immutable(&self.table, &column.name));
+        }
+        Ok(())
+    }
+
+    /// Refuse an `ON CONFLICT .. DO UPDATE SET` assigning an immutable column
+    /// (including scope columns) when the conflict clause is attached.
+    pub fn check_upsert(
+        &self,
+        on_conflict: &pgorm::pgorm_query::OnConflict,
+    ) -> Result<(), Failure> {
+        for name in on_conflict.updated_columns() {
+            let name = name.to_string();
+            if self
+                .columns
+                .iter()
+                .any(|column| column.name == name && column.immutable)
+            {
+                return Err(crate::scope::immutable(&self.table, &name));
+            }
+        }
+        Ok(())
     }
 
     /// Refuse a whole-model read or write under `cx` when `cx` holds an

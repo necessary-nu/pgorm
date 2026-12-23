@@ -21,6 +21,8 @@ use crate::{
 pub(super) fn export(cx: &mut ModuleContext) -> NeonResult<()> {
     cx.export_function("entityChangeJob", change_job)?;
     cx.export_function("entityChangesJob", changes_job)?;
+    cx.export_function("entityCheckUpdateActive", check_update_active)?;
+    cx.export_function("entityCheckUpdateColumn", check_update_column)?;
     Ok(())
 }
 
@@ -55,6 +57,29 @@ fn own_active(cx: &mut FunctionContext, index: usize) -> NeonResult<Active> {
         ));
     }
     Ok(active)
+}
+
+/// `entityCheckUpdateActive(active)`: refuse an ActiveModel update
+/// setting a scope or immutable column when the update is built.
+fn check_update_active(mut cx: FunctionContext) -> JsResult<JsUndefined> {
+    let active = held!(cx, super::ActiveHandle, 0);
+    if let Err(failure) = active.info().check_update_active(&active) {
+        let error = failure.into_js(&mut cx)?;
+        return cx.throw(error);
+    }
+    Ok(cx.undefined())
+}
+
+/// `entityCheckUpdateColumn(entity, column)`: refuse an `updateMany().set`
+/// naming an unknown, scope, or immutable column when it is built.
+fn check_update_column(mut cx: FunctionContext) -> JsResult<JsUndefined> {
+    let entity = held!(cx, super::EntityHandle, 0);
+    let column = text!(cx, 1);
+    if let Err(failure) = entity.info().check_update_column(&column) {
+        let error = failure.into_js(&mut cx)?;
+        return cx.throw(error);
+    }
+    Ok(cx.undefined())
 }
 
 /// `entityChangeJob(entity, active, scoping)`: `Update::one_for(scoping,

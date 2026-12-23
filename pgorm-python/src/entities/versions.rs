@@ -216,6 +216,7 @@ impl PyEntityUpdate {
         cx: Arc<Scoping>,
     ) -> PyResult<Self> {
         let active = owned(&entity, active)?;
+        entity.info().check_update_active(&active).py()?;
         Ok(Self { entity, active, cx })
     }
 }
@@ -281,6 +282,7 @@ impl PyEntityUpdateMany {
     /// written through its `save_as`, or to an expression.
     fn set(&self, column: &Bound<'_, PyAny>, value: &Bound<'_, PyAny>) -> PyResult<Self> {
         let name = super::column::name(column, self.entity.info())?;
+        self.entity.info().check_update_column(&name).py()?;
         let assignment = if let Ok(expression) = value.extract::<PyRef<'_, PyExpr>>() {
             Assignment::Expr(expression.inner.clone())
         } else {
@@ -337,5 +339,183 @@ impl PyEntityUpdateMany {
         Err(ConstructionError::new_err(
             "entity writes cannot be tested as Python booleans",
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::entities::{PyActiveModel, PyEntityInsert, Registry};
+    use crate::scopes::PyScopeContext;
+    use crate::statements::PyConflict;
+    use pgorm::pgorm_query::Value;
+
+    mod scoped {
+        use pgorm::entity::prelude::*;
+
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueType, Scope)]
+        pub struct CompanyId(pub i64);
+
+        #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+        #[pgorm(table_name = "note")]
+        pub struct Model {
+            #[pgorm(primary_key, auto_increment = false)]
+            pub id: i64,
+            #[pgorm(scope)]
+            pub company_id: CompanyId,
+            pub body: String,
+        }
+
+        #[derive(Copy, Clone, Debug, Relation)]
+        pub enum Relation {}
+    }
+
+    #[test]
+    fn scope_updates_refuse_at_build() -> Result<(), String> {
+        struct Refusals {
+            setup_err: Option<String>,
+            update_one: String,
+            update_many: String,
+            active_write: String,
+            upsert: String,
+        }
+
+        fn produce() -> Refusals {
+            let run = || -> PyResult<Refusals> {
+                Python::initialize();
+                Python::attach(|py| {
+                    let mut registry = Registry::default();
+                    registry.scope::<scoped::CompanyId>()?;
+                    registry.scoped::<scoped::Entity>("app.Note")?;
+                    let backend = registry.0.entities()["app.Note"].clone();
+                    let scoping = backend
+                        .info()
+                        .scoping(
+                            Some(
+                                &pgorm_bindings::scope::Context::new(
+                                    "CompanyId",
+                                    vec![(
+                                        "CompanyId".to_owned(),
+                                        pgorm_bindings::scope::Holding::One(Value::from(1i64)),
+                                    )],
+                                )
+                                .py()?,
+                            ),
+                            crate::config::DIALECT,
+                        )
+                        .py()?;
+                    let bad_active = PyActiveModel {
+                        inner: backend
+                            .active()
+                            .set("id", Value::from(1i64))
+                            .py()?
+                            .set("company_id", Value::from(2i64))
+                            .py()?,
+                    };
+                    let update_one =
+                        PyEntityUpdate::new(backend.clone(), &bad_active, scoping.clone())
+                            .err()
+                            .map(|e| e.to_string())
+                            .unwrap_or_default();
+                    let col_name = "company_id".into_pyobject(py)?.into_any();
+                    let val = 2i64.into_pyobject(py)?.into_any();
+                    let update_many = PyEntityUpdateMany::new(backend.clone(), scoping.clone())
+                        .set(&col_name, &val)
+                        .err()
+                        .map(|e| e.to_string())
+                        .unwrap_or_default();
+                    let cx_obj = Py::new(
+                        py,
+                        PyScopeContext {
+                            inner: pgorm_bindings::scope::Context::new(
+                                "CompanyId",
+                                vec![(
+                                    "CompanyId".to_owned(),
+                                    pgorm_bindings::scope::Holding::One(
+                                        1i64.into_pyobject(py)?.into_any().unbind(),
+                                    ),
+                                )],
+                            )
+                            .py()?,
+                        },
+                    )?;
+                    let dummy = py.None().into_bound(py);
+                    let active_write = bad_active
+                        .write(
+                            py,
+                            Some(cx_obj.get()),
+                            &dummy,
+                            pgorm_bindings::entity::Write::Update,
+                        )
+                        .err()
+                        .map(|e| e.to_string())
+                        .unwrap_or_default();
+                    let ok_active = Py::new(
+                        py,
+                        PyActiveModel {
+                            inner: backend
+                                .active()
+                                .set("id", Value::from(1i64))
+                                .py()?
+                                .set("body", Value::from("hi"))
+                                .py()?,
+                        },
+                    )?;
+                    let ins = PyEntityInsert::new(backend.clone(), ok_active.borrow(py), scoping)?;
+                    let action = py
+                        .get_type::<PyConflict>()
+                        .call_method1("on", ("id",))?
+                        .call_method1("update", ("company_id",))?;
+                    let upsert = ins
+                        .on_conflict(&action)
+                        .err()
+                        .map(|e| e.to_string())
+                        .unwrap_or_default();
+                    Ok(Refusals {
+                        setup_err: None,
+                        update_one,
+                        update_many,
+                        active_write,
+                        upsert,
+                    })
+                })
+            };
+            run().unwrap_or_else(|e| Refusals {
+                setup_err: Some(e.to_string()),
+                update_one: String::new(),
+                update_many: String::new(),
+                active_write: String::new(),
+                upsert: String::new(),
+            })
+        }
+
+        fn verify(
+            Refusals {
+                setup_err,
+                update_one,
+                update_many,
+                active_write,
+                upsert,
+            }: Refusals,
+        ) -> Result<(), String> {
+            if let Some(err) = setup_err {
+                return Err(format!("setup failed: {err}"));
+            }
+            let expected =
+                "`note`.`company_id` is written when its row is inserted and never changed";
+            for (label, msg) in [
+                ("update_one", update_one),
+                ("update_many", update_many),
+                ("active_write", active_write),
+                ("upsert", upsert),
+            ] {
+                if !msg.contains(expected) {
+                    return Err(format!("{label}: {msg}"));
+                }
+            }
+            Ok(())
+        }
+
+        verify(produce())
     }
 }

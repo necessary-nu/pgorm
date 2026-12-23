@@ -102,12 +102,12 @@ impl Registry {
         E::Model: IntoActiveModel<E::ActiveModel> + Sync + 'static,
         E::ActiveModel: ActiveModelBehavior + Send + Sync + 'static,
     {
-        let Some(declared) = E::scopes() else {
+        if E::scopes().is_none() {
             return Err(Failure::Construction(format!(
                 "{name:?} declares no scope: register it with entity"
             )));
-        };
-        self.check_scopes_registered(name, declared.names())?;
+        }
+        self.check_scopes_registered::<E>(name)?;
         self.add::<E, Typed>(name, Typed)
     }
 
@@ -129,8 +129,8 @@ impl Registry {
                 "{name:?} is not gated: register it with entity or scoped"
             )));
         }
-        if let Some(declared) = E::scopes() {
-            self.check_scopes_registered(name, declared.names())?;
+        if E::scopes().is_some() {
+            self.check_scopes_registered::<E>(name)?;
         }
         self.add::<E, Typed>(name, Typed)
     }
@@ -153,14 +153,25 @@ impl Registry {
         Ok(())
     }
 
-    fn check_scopes_registered(&self, name: &str, declared: &[&str]) -> Result<(), Failure> {
+    fn check_scopes_registered<E: Entity>(&self, name: &str) -> Result<(), Failure> {
         let known = self.scopes.get();
-        if let Some(missing) = declared
-            .iter()
-            .find(|scope| !known.iter().any(|known| known.name == **scope))
-        {
+        let shape = pgorm::TableShape::of_entity(E::default());
+        for declared in shape.scopes() {
+            let id = declared.scope();
+            if known.iter().any(|scope| scope.type_id() == id.type_id()) {
+                continue;
+            }
+            if let Some(other) = known.iter().find(|scope| scope.name == id.name()) {
+                return Err(Failure::Construction(format!(
+                    "register the scope `{}` before {name:?}, which it scopes: `{}` is registered as a different Rust type ({})",
+                    id.name(),
+                    other.name,
+                    other.column.rust_type.unwrap_or(other.name),
+                )));
+            }
             return Err(Failure::Construction(format!(
-                "register the scope `{missing}` before {name:?}, which it scopes"
+                "register the scope `{}` before {name:?}, which it scopes",
+                id.name(),
             )));
         }
         Ok(())
@@ -450,6 +461,231 @@ mod tests {
                 Company,
             }
         }
+
+        pub mod note {
+            use super::CompanyId;
+            use pgorm::entity::prelude::*;
+
+            #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+            #[pgorm(table_name = "note")]
+            pub struct Model {
+                #[pgorm(primary_key, auto_increment = false)]
+                pub id: i64,
+                #[pgorm(scope)]
+                pub company_id: CompanyId,
+                pub body: String,
+            }
+
+            #[derive(Copy, Clone, Debug, Relation)]
+            pub enum Relation {}
+        }
+
+        pub mod other {
+            use pgorm::entity::prelude::*;
+
+            #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueType, Scope)]
+            pub struct CompanyId(pub i64);
+
+            pub mod item {
+                use super::CompanyId;
+                use pgorm::entity::prelude::*;
+
+                #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+                #[pgorm(table_name = "other_item")]
+                pub struct Model {
+                    #[pgorm(primary_key, auto_increment = false)]
+                    pub id: i64,
+                    #[pgorm(scope)]
+                    pub company_id: CompanyId,
+                }
+
+                #[derive(Copy, Clone, Debug, Relation)]
+                pub enum Relation {}
+            }
+        }
+    }
+
+    #[test]
+    fn scopes_match_by_type_and_refuse_updates() -> Result<(), String> {
+        use crate::scope::{Context, Holding};
+        use pgorm::pgorm_query::{OnConflict, Value};
+
+        struct Outcome {
+            setup_err: Option<String>,
+            dup: String,
+            mismatch: String,
+            gated: String,
+            scoping_ok: bool,
+            active_err: String,
+            ok_active: bool,
+            bulk_err: String,
+            ok_bulk: bool,
+            pk_active: bool,
+            pk_bulk_err: String,
+            upsert_err: String,
+        }
+
+        fn produce() -> Outcome {
+            let run = || -> Result<Outcome, Failure> {
+                let mut registry = Registry::new(Dialect::Python);
+                registry.scope::<scoped::CompanyId>()?;
+                let dup = registry
+                    .scope::<scoped::other::CompanyId>()
+                    .err()
+                    .map(|e| e.message().to_owned())
+                    .unwrap_or_default();
+                let mismatch = registry
+                    .scoped::<scoped::other::item::Entity>("app.OtherItem")
+                    .err()
+                    .map(|e| e.message().to_owned())
+                    .unwrap_or_default();
+                let gated = registry
+                    .gated::<scoped::note::Entity>("app.NotGated")
+                    .err()
+                    .map(|e| e.message().to_owned())
+                    .unwrap_or_default();
+                registry.scoped::<scoped::company::Entity>("app.Company")?;
+                registry.scoped::<scoped::note::Entity>("app.Note")?;
+
+                let note = registry.entities()["app.Note"].clone();
+                let cx = Context::new(
+                    "CompanyId",
+                    vec![("CompanyId".to_owned(), Holding::One(Value::from(1i64)))],
+                )?;
+                let scoping_ok = note.info().scoping(Some(&cx), Dialect::Python).is_ok();
+                let bad_active = note
+                    .active()
+                    .set("id", Value::from(1i64))?
+                    .set("company_id", Value::from(2i64))?;
+                let active_err = note
+                    .info()
+                    .check_update_active(&bad_active)
+                    .err()
+                    .map(|e| e.message().to_owned())
+                    .unwrap_or_default();
+                let ok_active = note
+                    .info()
+                    .check_update_active(
+                        &note
+                            .active()
+                            .set("id", Value::from(1i64))?
+                            .set("body", Value::from("edited"))?,
+                    )
+                    .is_ok();
+                let bulk_err = note
+                    .info()
+                    .check_update_column("company_id")
+                    .err()
+                    .map(|e| e.message().to_owned())
+                    .unwrap_or_default();
+                let ok_bulk = note.info().check_update_column("body").is_ok();
+                let company = registry.entities()["app.Company"].clone();
+                let pk_active = company
+                    .info()
+                    .check_update_active(
+                        &company
+                            .active()
+                            .set("id", Value::from(7i64))?
+                            .set("name", Value::from("Acme"))?,
+                    )
+                    .is_ok();
+                let pk_bulk_err = company
+                    .info()
+                    .check_update_column("id")
+                    .err()
+                    .map(|e| e.message().to_owned())
+                    .unwrap_or_default();
+                let conflict: OnConflict = OnConflict::column(pgorm::alias("id"))
+                    .update_column(pgorm::alias("company_id"))
+                    .into();
+                let upsert_err = note
+                    .info()
+                    .check_upsert(&conflict)
+                    .err()
+                    .map(|e| e.message().to_owned())
+                    .unwrap_or_default();
+                Ok(Outcome {
+                    setup_err: None,
+                    dup,
+                    mismatch,
+                    gated,
+                    scoping_ok,
+                    active_err,
+                    ok_active,
+                    bulk_err,
+                    ok_bulk,
+                    pk_active,
+                    pk_bulk_err,
+                    upsert_err,
+                })
+            };
+            run().unwrap_or_else(|e| Outcome {
+                setup_err: Some(e.message().to_owned()),
+                dup: String::new(),
+                mismatch: String::new(),
+                gated: String::new(),
+                scoping_ok: false,
+                active_err: String::new(),
+                ok_active: false,
+                bulk_err: String::new(),
+                ok_bulk: false,
+                pk_active: false,
+                pk_bulk_err: String::new(),
+                upsert_err: String::new(),
+            })
+        }
+
+        fn verify(
+            Outcome {
+                setup_err,
+                dup,
+                mismatch,
+                gated,
+                scoping_ok,
+                active_err,
+                ok_active,
+                bulk_err,
+                ok_bulk,
+                pk_active,
+                pk_bulk_err,
+                upsert_err,
+            }: Outcome,
+        ) -> Result<(), String> {
+            if let Some(err) = setup_err {
+                return Err(format!("setup failed: {err}"));
+            }
+            let immutable_note =
+                "`note`.`company_id` is written when its row is inserted and never changed";
+            let immutable_co =
+                "`company`.`id` is written when its row is inserted and never changed";
+            if !dup.contains("CompanyId") {
+                return Err(format!("dup mismatch: {dup}"));
+            }
+            if !mismatch.contains("different Rust type") {
+                return Err(format!("type mismatch not reported: {mismatch}"));
+            }
+            if !gated.contains("not gated") {
+                return Err(format!("gated refusal missing: {gated}"));
+            }
+            if !scoping_ok || !ok_active || !ok_bulk || !pk_active {
+                return Err("valid scope operations failed".to_owned());
+            }
+            if !active_err.contains(immutable_note) {
+                return Err(format!("active_err: {active_err}"));
+            }
+            if !bulk_err.contains(immutable_note) {
+                return Err(format!("bulk_err: {bulk_err}"));
+            }
+            if !pk_bulk_err.contains(immutable_co) {
+                return Err(format!("pk_bulk_err: {pk_bulk_err}"));
+            }
+            if !upsert_err.contains(immutable_note) {
+                return Err(format!("upsert_err: {upsert_err}"));
+            }
+            Ok(())
+        }
+
+        verify(produce())
     }
 
     // [spec:pgorm:req:bindings.scopes-registered/test]    a scoped entity registers after its scopes; its statements under no context, or one missing a scope, are refused, and under one hold its scopes, its joins' included

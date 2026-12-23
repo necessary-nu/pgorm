@@ -27,7 +27,24 @@ use crate::{
 
 pub(super) fn export(cx: &mut ModuleContext) -> NeonResult<()> {
     cx.export_function("entityInsertJob", insert_job)?;
+    cx.export_function("entityCheckUpsert", check_upsert)?;
     Ok(())
+}
+
+/// `entityCheckUpsert(entity, conflict)`: refuse an `ON CONFLICT .. DO UPDATE`
+/// assigning a scope or immutable column when the conflict clause is attached.
+fn check_upsert(mut cx: FunctionContext) -> JsResult<JsUndefined> {
+    let entity = held!(cx, super::EntityHandle, 0);
+    let conflict = cx.argument::<JsValue>(1)?;
+    let clause = match statements::node(&mut cx, conflict) {
+        Some(Node::Conflict(conflict)) => conflict,
+        Some(Node::ConflictUpdate(update)) => update.into(),
+        _ => return cx.throw_type_error("onConflict takes a Conflict action"),
+    };
+    if let Err(failure) = entity.info().check_upsert(&clause) {
+        return throw(&mut cx, failure);
+    }
+    Ok(cx.undefined())
 }
 
 /// What an insert's terminal gave, as `lib/entity-inserts.js` reads it: a

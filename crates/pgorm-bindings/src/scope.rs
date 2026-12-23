@@ -457,6 +457,12 @@ pub fn scope_name<S>() -> &'static str {
 }
 
 impl RegisteredScope {
+    /// The Rust [`TypeId`] of the registered scope type, distinguishing two
+    /// scope types that share a last path segment.
+    pub fn type_id(&self) -> TypeId {
+        self.id
+    }
+
     /// The scope `S`, whose values are its `ValueType`'s.
     pub fn of<S>() -> Self
     where
@@ -473,6 +479,7 @@ impl RegisteredScope {
                 rust_type: Some(std::any::type_name::<S>()),
                 nullable: false,
                 primary_key: false,
+                immutable: false,
                 tag: Tag::of_column(&ty),
                 labels: None,
                 mask: None,
@@ -495,14 +502,22 @@ impl RegisteredScope {
 pub struct ScopeList(Arc<RwLock<Vec<Arc<RegisteredScope>>>>);
 
 impl ScopeList {
-    /// Add `scope`, refused where a scope of its name is known: a context
-    /// names its scopes by name alone.
+    /// Add `scope`, refused where a scope of its type or name is known: a
+    /// context names its scopes by name alone.
     pub(crate) fn add(&self, scope: RegisteredScope) -> Result<(), Failure> {
         let mut scopes = self.0.write().unwrap_or_else(PoisonError::into_inner);
-        if scopes.iter().any(|known| known.name == scope.name) {
+        if let Some(existing) = scopes.iter().find(|known| known.id == scope.id) {
             return Err(Failure::Construction(format!(
                 "a scope named `{}` is already registered",
-                scope.name
+                existing.name
+            )));
+        }
+        if let Some(existing) = scopes.iter().find(|known| known.name == scope.name) {
+            return Err(Failure::Construction(format!(
+                "a scope named `{}` is already registered ({}): cannot also register {} under the same name",
+                existing.name,
+                existing.column.rust_type.unwrap_or(existing.name),
+                scope.column.rust_type.unwrap_or(scope.name),
             )));
         }
         scopes.push(Arc::new(scope));

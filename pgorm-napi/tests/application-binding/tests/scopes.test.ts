@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 
 import {
+  Conflict,
   ConstructionError,
   DecodeError,
   entity,
@@ -108,8 +109,28 @@ test("writes carry the scopes", async () => {
   assert.deepEqual(changed.map((change) => change.new.id).sort(), [1n, 4n]);
   assert.equal(await Note.active().set("id", 2n).deleteFor(ada, pool()), 0);
   assert.equal(await Note.active().set("id", 2n).deleteFor(admin, pool()), 1);
+  const handed = Note.active().set("id", 1n).set("author_id", 11n);
+  assert.throws(
+    () => Note.updateFor(admin, handed),
+    /is written when its row is inserted and never changed/,
+  );
+  assert.throws(
+    () => Note.updateManyFor(admin).set("author_id", 11n),
+    /is written when its row is inserted and never changed/,
+  );
+  assert.throws(
+    () => Company.updateManyFor(ada).set("id", 99n),
+    /is written when its row is inserted and never changed/,
+  );
+  assert.throws(
+    () =>
+      Note.insertFor(admin, Note.active().set("id", 9n).set("author_id", 10n).set("body", "x")).onConflict(
+        Conflict.on("id").update("author_id"),
+      ),
+    /is written when its row is inserted and never changed/,
+  );
   await assert.rejects(
-    Note.active().set("id", 1n).set("author_id", 11n).updateFor(admin, pool()),
+    handed.updateFor(admin, pool()),
     /is written when its row is inserted and never changed/,
   );
 });

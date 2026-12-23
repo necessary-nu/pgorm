@@ -138,6 +138,20 @@ class RegisteredScopes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.note.active().set("id", 2).delete_for(ADMIN, self.pool), 1)
         handed = self.note.active().set("id", 1).set("author_id", 11)
         with self.assertRaises(p.ConstructionError) as raised:
+            self.note.update_for(ADMIN, handed)
+        self.assertIn("is written when its row is inserted and never changed", str(raised.exception))
+        with self.assertRaises(p.ConstructionError) as raised:
+            self.note.update_many_for(ADMIN).set("author_id", 11)
+        self.assertIn("is written when its row is inserted and never changed", str(raised.exception))
+        with self.assertRaises(p.ConstructionError) as raised:
+            self.company.update_many_for(ADA).set("id", 99)
+        self.assertIn("is written when its row is inserted and never changed", str(raised.exception))
+        with self.assertRaises(p.ConstructionError) as raised:
+            self.note.insert_for(ADMIN, self.note.active().set("id", 9).set("author_id", 10).set("body", "x")).on_conflict(
+                p.Conflict.on("id").update("author_id")
+            )
+        self.assertIn("is written when its row is inserted and never changed", str(raised.exception))
+        with self.assertRaises(p.ConstructionError) as raised:
             await handed.update_for(ADMIN, self.pool)
         self.assertIn("is written when its row is inserted and never changed", str(raised.exception))
 

@@ -124,6 +124,7 @@ mod tests {
             rust_type: None,
             nullable: true,
             primary_key: false,
+            immutable: false,
             tag: Tag::of_column(ty),
             labels: None,
             mask: None,

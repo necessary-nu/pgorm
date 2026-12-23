@@ -115,6 +115,7 @@ export class Inserted {
     if (!(action instanceof Conflict) && !(action instanceof ConflictUpdate)) {
       throw new TypeError("a conflict's action is Conflict.doNothing(), or a target's doNothing() or update(..)");
     }
+    native.entityCheckUpsert(this.#entity, arg(action));
     return new Inserted(this.#entity, this.#name, this.#columns, this.#actives, action, this.#tried, this.#scoping);
   }
 
