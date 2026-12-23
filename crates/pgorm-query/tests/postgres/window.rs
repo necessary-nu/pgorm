@@ -869,3 +869,69 @@ fn window_clause_precedes_union() {
         .join(" ")
     );
 }
+
+#[test]
+fn window_null_treatment_renders_and_parses() {
+    let ordered = WindowStatement::new().order_by(Char::Id, Order::Asc).take();
+    let full = WindowStatement::new()
+        .order_by(Char::Id, Order::Asc)
+        .frame(
+            FrameType::Rows
+                .unbounded_preceding()
+                .and_unbounded_following(),
+        )
+        .take();
+
+    let query = Query::select()
+        .expr_window(
+            Func::lag(Expr::col(Char::SizeW)).ignore_nulls(),
+            ordered.clone(),
+        )
+        .expr_window_as(
+            Func::lead_with_default(Expr::col(Char::SizeW), 1, 0).respect_nulls(),
+            ordered.clone(),
+            Name::runtime("nxt"),
+        )
+        .expr_window(
+            Func::first_value(Expr::col(Char::SizeW)).ignore_nulls(),
+            full.clone(),
+        )
+        .expr_window_name(
+            Func::last_value(Expr::col(Char::SizeW)).ignore_nulls(),
+            Name::runtime("w"),
+        )
+        .expr_window_name_as(
+            Func::nth_value(Expr::col(Char::SizeW), 2).respect_nulls(),
+            Name::runtime("w"),
+            Name::runtime("second"),
+        )
+        .expr(
+            Func::lag_with_offset(Expr::col(Char::SizeW), 2)
+                .ignore_nulls()
+                .over_as(ordered, Name::runtime("prev2")),
+        )
+        .window(Name::runtime("w"), full)
+        .from(Char::Table)
+        .to_owned();
+
+    assert_eq!(
+        query.to_string(),
+        [
+            r#"SELECT lag("size_w") IGNORE NULLS OVER (  ORDER BY "id" ASC ),"#,
+            r#"lead("size_w", 1, 0) RESPECT NULLS OVER (  ORDER BY "id" ASC ) AS "nxt","#,
+            r#"first_value("size_w") IGNORE NULLS OVER (  ORDER BY "id" ASC ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING ),"#,
+            r#"last_value("size_w") IGNORE NULLS OVER "w","#,
+            r#"nth_value("size_w", 2) RESPECT NULLS OVER "w" AS "second","#,
+            r#"lag("size_w", 2) IGNORE NULLS OVER (  ORDER BY "id" ASC ) AS "prev2""#,
+            r#"FROM "character""#,
+            r#"WINDOW "w" AS (  ORDER BY "id" ASC ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING )"#,
+        ]
+        .join(" ")
+    );
+    let (sql, values) = query.build();
+    assert_eq!(
+        values,
+        Values(vec![1i32.into(), 0i32.into(), 2i32.into(), 2i32.into()])
+    );
+    assert_eq!(parsed_nodes(&sql, "FuncCall").len(), 6);
+}

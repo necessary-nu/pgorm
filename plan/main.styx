@@ -13189,6 +13189,13 @@ children (
                         kind @note
                         text "pg19-only (2026-11-23) removed the pg-19 feature: pgorm targets PostgreSQL 19 alone (sql.target+4). The notes above about a home under cfg(feature = \"pg-19\") no longer apply. This is ordinary surface in the one build, tested against pgorm-test-19 (port 54319)."
                     }
+
+                    {
+                        at 2026-12-23T22:16:37.293655Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
                 )
             }
 

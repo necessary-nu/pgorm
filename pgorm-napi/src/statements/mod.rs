@@ -38,8 +38,8 @@ mod write;
 use neon::{prelude::*, types::Finalize};
 use pgorm::pgorm_query::{
     AnyWithClause, ColumnType, Condition, ConflictUpdate, ExtendedWindow, FrameClause, FromItem,
-    FunctionCall, GroupingElement, JsonInput, JsonTableColumn, LikeExpr, MergeStatement,
-    NamedTable, NullOrdering, OnConflict, Order, PendingMerge, Query, SelectStatement, SimpleExpr,
+    GroupingElement, JsonInput, JsonTableColumn, LikeExpr, MergeStatement, NamedTable,
+    NullOrdering, OnConflict, Order, PendingMerge, Query, SelectStatement, SimpleExpr,
     TableFunction, Value, Values, WindowStatement,
 };
 
@@ -119,7 +119,7 @@ pub(crate) enum Node {
     Windowed(window::Windowed),
     /// A function PostgreSQL computes only over a window, which has no form
     /// but `over`.
-    WindowFunction(FunctionCall),
+    WindowFunction(pgorm_bindings::WindowFunc),
     /// A DDL statement, or a part one is built from.
     Schema(Box<schema::Part>),
     /// pgorm's pipeline state: a pipeline, a grouping, an expression, a

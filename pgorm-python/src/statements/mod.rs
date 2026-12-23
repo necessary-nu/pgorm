@@ -20,6 +20,7 @@ mod table_sample;
 #[cfg(test)]
 mod tests;
 mod window;
+mod window_func;
 mod with;
 mod write;
 #[cfg(test)]
@@ -46,8 +47,9 @@ pub use table_sample::PySampleMethod;
 pub(crate) use window::WindowCall;
 pub use window::{
     PyExtendedWindow, PyFrame, PyFrameCurrentRow, PyFrameExclusion, PyFrameFollowing,
-    PyFramePreceding, PyFrameType, PyWindow, PyWindowFunction, PyWindowed,
+    PyFramePreceding, PyFrameType, PyWindow, PyWindowed,
 };
+pub use window_func::PyWindowFunction;
 pub use with::{PyCycle, PyReturningRow, PySearch, PySearchOrder, PyWith};
 pub use write::{PyDelete, PyUpdate};
 
@@ -150,7 +152,7 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyExtendedWindow>()?;
     module.add_class::<PyWindowed>()?;
     module.add_class::<PyWindowFunction>()?;
-    module.add_function(wrap_pyfunction!(window::window_function, module)?)?;
+    module.add_function(wrap_pyfunction!(window_func::window_function, module)?)?;
     module.add_class::<PySelect>()?;
     module.add_function(wrap_pyfunction!(subquery::subquery_array, module)?)?;
     module.add_function(wrap_pyfunction!(subquery::subquery_exists, module)?)?;

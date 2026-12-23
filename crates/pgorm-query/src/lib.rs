@@ -645,8 +645,8 @@
 // `Error`/`Result`), `extension` (PostgreSQL's `CREATE EXTENSION` / `CREATE
 // TYPE` surface, deliberately not flattened into the root), and `value`
 // (`value::with_array::NotU8`, which pgorm's derives name in generated code).
-// [spec:pgorm:req:sql.surface+43]
-// [spec:pgorm:req:sql.surface+43/test]    the two `compile_fail,E0603` examples in
+// [spec:pgorm:req:sql.surface+44]
+// [spec:pgorm:req:sql.surface+44/test]    the two `compile_fail,E0603` examples in
 // the crate docs above, under "The public surface": a module path into the
 // crate does not resolve. `cargo test --doc -p pgorm-query` runs them; nextest
 // runs the rest of the rule's tests, in `tests/surface`.
@@ -668,6 +668,7 @@ mod expr_trait;
 pub mod extension;
 mod foreign_key;
 mod func;
+mod func_window;
 mod index;
 mod json;
 mod key;
@@ -757,11 +758,12 @@ pub use query::{
     ConditionExpression, ConditionType, ConditionalStatement, Cycle, DeleteStatement,
     ExtendedWindow, FrameClause, FrameCurrentRow, FrameExclusion, FrameFollowing, FramePreceding,
     FrameStart, FrameType, Grouping, GroupingElement, GroupingSets, InsertStatement, IntoCondition,
-    IntoSubQueryStatement, LockBehavior, LockType, OrderedStatement, OverStatement, Overriding,
-    Query, QueryStatementBuilder, RecursiveWithClause, Returning, ReturningClause, ReturningRow,
-    SampleMethod, Search, SearchOrder, SelectExpr, SelectStatement, SimpleCaseStatement,
-    SubQueryStatement, TableFunction, TableSample, UnionType, UpdateStatement, WindowDefinition,
-    WindowFunction, WindowSelectType, WindowStatement, WithClause,
+    IntoSubQueryStatement, LockBehavior, LockType, NullTreatment, OrderedStatement, OverStatement,
+    Overriding, Query, QueryStatementBuilder, RecursiveWithClause, Returning, ReturningClause,
+    ReturningRow, SampleMethod, Search, SearchOrder, SelectExpr, SelectStatement,
+    SimpleCaseStatement, SubQueryStatement, TableFunction, TableSample, UnionType, UpdateStatement,
+    ValueWindowFunc, WindowDefinition, WindowFunction, WindowSelectType, WindowStatement,
+    WithClause,
 };
 pub use query::{
     ConflictAction, ConflictArbiter, ConflictAssignment, ConflictAssignments, ConflictConstraint,

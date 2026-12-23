@@ -582,6 +582,40 @@ fn windows_refuse_what_the_grammar_refuses() -> PyResult<()> {
                 "{source}: {error}"
             );
         }
+        for source in [
+            "p.window_function('row_number').ignore_nulls()",
+            "p.window_function('rank').respect_nulls()",
+        ] {
+            let error = py
+                .eval(&CString::new(source)?, Some(&globals), None)
+                .expect_err(source);
+            assert!(
+                error.is_instance_of::<crate::errors::ConstructionError>(py),
+                "{source}: {error}"
+            );
+        }
+        let n = Name::runtime;
+        py.run(c"r = p.Table('reading', alias='r')", Some(&globals), None)?;
+        let ordered = WindowStatement::new()
+            .order_by((n("r"), n("id")), Order::Asc)
+            .take();
+        let expected = Query::select()
+            .expr_window(
+                Func::lag(Expr::col((n("r"), n("weight")))).ignore_nulls(),
+                ordered.clone(),
+            )
+            .expr_window(
+                Func::first_value(Expr::col((n("r"), n("weight")))).respect_nulls(),
+                ordered,
+            )
+            .from(n("reading").into_named_table().alias(n("r")))
+            .build();
+        parity(
+            py,
+            &globals,
+            "p.Select(p.window_function('lag', r.col('weight')).ignore_nulls().over(p.Window().order_by(r.col('id').asc())), p.window_function('first_value', r.col('weight')).respect_nulls().over(p.Window().order_by(r.col('id').asc()))).from_(r)",
+            expected,
+        )?;
         Ok(())
     })
 }

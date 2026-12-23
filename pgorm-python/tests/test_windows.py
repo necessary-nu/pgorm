@@ -258,3 +258,46 @@ class WindowTests(unittest.IsolatedAsyncioTestCase):
             p.window_function("lag")
         with self.assertRaises(AttributeError):
             getattr(p.window_function("rank"), "eq")
+        with self.assertRaises(p.ConstructionError):
+            p.window_function("row_number").ignore_nulls()
+        with self.assertRaises(p.ConstructionError):
+            p.window_function("rank").respect_nulls()
+
+    async def test_window_null_treatment(self):
+        name = "window_nulls_" + uuid4().hex[:8]
+        table = p.Table(name)
+        await self.connection.execute(p.RawSQL(f'CREATE TEMP TABLE "{name}" (id int PRIMARY KEY, v int)'))
+        await self.connection.execute(p.RawSQL(
+            f'INSERT INTO "{name}" VALUES (1, NULL), (2, 10), (3, NULL), (4, 20), (5, NULL), (6, 30), (7, NULL)'
+        ))
+        ordered = p.Window().order_by(p.col("id").asc())
+        full = ordered.frame(F.Rows.unbounded_preceding().and_unbounded_following())
+        v = p.col("v")
+        query = (
+            p.Select(
+                p.window_function("lag", v).ignore_nulls().over(ordered).as_("lag_ign"),
+                p.window_function("lag", v).respect_nulls().over(ordered).as_("lag_res"),
+                p.window_function("lead", v, p.literal(1), p.literal(-1)).ignore_nulls().over(ordered).as_("lead_ign"),
+                p.window_function("lead", v, p.literal(1), p.literal(-1)).respect_nulls().over(ordered).as_("lead_res"),
+                p.window_function("first_value", v).ignore_nulls().over(full).as_("first_ign"),
+                p.window_function("first_value", v).respect_nulls().over(full).as_("first_res"),
+                p.window_function("last_value", v).ignore_nulls().over("w").as_("last_ign"),
+                p.window_function("last_value", v).respect_nulls().over("w").as_("last_res"),
+                p.window_function("nth_value", v, p.literal(2)).ignore_nulls().over("w").as_("nth_ign"),
+                p.window_function("nth_value", v, p.literal(2)).respect_nulls().over("w").as_("nth_res"),
+            )
+            .from_(table)
+            .window("w", full)
+            .order_by(p.col("id").asc())
+        )
+        rows = await self.connection.query(query)
+        self.assertEqual([r["lag_ign"] for r in rows], [None, None, 10, 10, 20, 20, 30])
+        self.assertEqual([r["lag_res"] for r in rows], [None, None, 10, None, 20, None, 30])
+        self.assertEqual([r["lead_ign"] for r in rows], [10, 20, 20, 30, 30, -1, -1])
+        self.assertEqual([r["lead_res"] for r in rows], [10, None, 20, None, 30, None, -1])
+        self.assertEqual([r["first_ign"] for r in rows], [10] * 7)
+        self.assertEqual([r["first_res"] for r in rows], [None] * 7)
+        self.assertEqual([r["last_ign"] for r in rows], [30] * 7)
+        self.assertEqual([r["last_res"] for r in rows], [None] * 7)
+        self.assertEqual([r["nth_ign"] for r in rows], [20] * 7)
+        self.assertEqual([r["nth_res"] for r in rows], [10] * 7)
