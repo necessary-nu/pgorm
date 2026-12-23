@@ -1,5 +1,5 @@
 use crate::entity::entity_table;
-use crate::entity::{hold_statement, scope_condition};
+use crate::entity::{hold_statement, hold_statement_as, scope_condition};
 use crate::personal::gate::PurposeCheck;
 use crate::{
     ActiveModel, ActiveValue, Column, Entity, Error, IntoActiveModel, Iterable, NoContext,
@@ -7,7 +7,7 @@ use crate::{
     UnscopedFromItem,
 };
 use core::marker::PhantomData;
-use pgorm_query::DeleteStatement;
+use pgorm_query::{DeleteStatement, IntoName, Name};
 
 /// Defines the structure for a delete operation
 #[derive(Clone, Debug)]
@@ -405,6 +405,66 @@ where
     {
         self.query.using(entity_table(&entity));
         hold_statement::<R>(cx, &mut self.query, &mut self.refused, &mut self.purpose);
+        self
+    }
+
+    /// [`using`](Self::using) under the alias `alias`: adds `tbl_ref` to the
+    /// `USING` list aliased as `alias`. A scoped entity is added by
+    /// [`using_as_for`](Self::using_as_for), so naming one here does not
+    /// compile.
+    // [spec:pgorm:sem:scope.from-using]
+    pub fn using_as<R, A>(mut self, tbl_ref: R, alias: A) -> Self
+    where
+        R: UnscopedFromItem,
+        A: IntoName,
+    {
+        self.query.using(tbl_ref.into_from_item().alias(alias));
+        self
+    }
+
+    /// [`using_for`](Self::using_for) under the alias `alias`: adds `entity`'s
+    /// table to the `USING` list aliased as `alias`, and ANDs `cx`'s scopes on
+    /// its rows, qualified by `alias`, into the `WHERE`.
+    ///
+    /// ```
+    /// use pgorm::{entity::*, query::*, pgorm_query::{Expr, Expression, alias}};
+    /// use pgorm::tests_cfg::scoped::{company, note, CompanyAdmin, CompanyId, Member, UserId};
+    ///
+    /// let admin = CompanyAdmin { company: CompanyId(7), users: Every::new() };
+    /// let member = Member { company: CompanyId(7), user: UserId(3) };
+    /// assert_eq!(
+    ///     Delete::many_for(&admin, note::Entity)
+    ///         .using_as_for(&member, company::Entity, alias("c"))
+    ///         .filter(Expr::col((note::Entity, note::Column::CompanyId)).equals((alias("c"), company::Column::Id)))
+    ///         .as_query()
+    ///         .to_string(),
+    ///     [
+    ///         r#"DELETE FROM "note" USING "company" AS "c""#,
+    ///         r#"WHERE "note"."company_id" = 7 AND "c"."id" = 7"#,
+    ///         r#"AND "note"."company_id" = "c"."id""#,
+    ///     ]
+    ///     .join(" "),
+    /// );
+    /// ```
+    // [spec:pgorm:sem:scope.from-using]
+    // [spec:pgorm:req:personal.gated]
+    // [spec:pgorm:req:personal.purpose]
+    pub fn using_as_for<Cx, R, A>(mut self, cx: &Cx, entity: R, alias: A) -> Self
+    where
+        Cx: ScopeContext,
+        R: ScopedIn<Cx>,
+        A: IntoName,
+    {
+        let alias = alias.into_name();
+        self.query
+            .using(entity_table(&entity).alias(Name::clone(&alias)));
+        hold_statement_as::<R>(
+            cx,
+            alias,
+            &mut self.query,
+            &mut self.refused,
+            &mut self.purpose,
+        );
         self
     }
 }

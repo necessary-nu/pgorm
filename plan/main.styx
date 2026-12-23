@@ -22465,12 +22465,20 @@ children (
                 title "A one-of load is held to its targets' scopes at compile time, as scope.compile says: load bounded by ScopedIn<NoContext> and load_for by ScopedIn<Cx> for every target, not refused at run time"
                 kind @fix
                 deps (scopes.one-of-live)
+                sealed true
                 log (
                     {
                         at 2026-12-23T16:19:03.365487Z
                         author "brendan@necessary.nu"
                         kind @status
                         text "Todo → Doing (nplan worktree)"
+                    }
+
+                    {
+                        at 2026-12-23T16:54:00.134572Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
                     }
                 )
             }
@@ -22480,6 +22488,14 @@ children (
                 title "A scoped entity added to a bulk update's FROM or a bulk delete's USING under an alias is held to its scopes (from_as_for, using_as_for)"
                 kind @feat
                 deps (scopes.from-using)
+                log (
+                    {
+                        at 2026-12-23T16:53:45.24652Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {
