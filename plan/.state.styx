@@ -2137,7 +2137,8 @@ assertions (
     {id view-check-rule-callers, kind @complete, author "brendan@necessary.nu", at 2026-11-01T14:08:08.366707Z}
     {id window-frame-bounds, kind @complete, author "brendan@necessary.nu", at 2026-09-15T17:28:37.183269Z}
     {id scopes.one-of-compile, kind @complete, author "brendan@necessary.nu", at 2026-12-23T16:54:00.134572Z}
-    {id scopes.from-using-alias, kind @doing, author "brendan@necessary.nu", at 2026-12-23T16:53:45.24652Z}
+    {id scopes.from-using-alias, kind @complete, author "brendan@necessary.nu", at 2026-12-23T17:51:35.727386Z}
+    {id scopes.diagnostic-forms, kind @doing, author "brendan@necessary.nu", at 2026-12-23T17:51:36.898225Z}
 )
 
 impl_evidence (

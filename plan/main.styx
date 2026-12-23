@@ -22488,12 +22488,20 @@ children (
                 title "A scoped entity added to a bulk update's FROM or a bulk delete's USING under an alias is held to its scopes (from_as_for, using_as_for)"
                 kind @feat
                 deps (scopes.from-using)
+                sealed true
                 log (
                     {
                         at 2026-12-23T16:53:45.24652Z
                         author "brendan@necessary.nu"
                         kind @status
                         text "Todo → Doing (nplan start)"
+                    }
+
+                    {
+                        at 2026-12-23T17:51:35.727386Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
                     }
                 )
             }
@@ -22503,6 +22511,14 @@ children (
                 title "The derive's per-entity scope diagnostic names every _for form a refused call has, from_for and using_for among them"
                 kind @fix
                 deps (scopes.from-using)
+                log (
+                    {
+                        at 2026-12-23T17:51:36.898225Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {
