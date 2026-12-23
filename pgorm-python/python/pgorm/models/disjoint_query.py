@@ -8,12 +8,14 @@ registration share, the shape and the view each native row is read through.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar, cast
 
 from .. import _native as p
+from ..scopes import Context, held as held_context, held_converted
 from .clauses import orderings_of, predicate_of
+from .disjoint_cursor import DisjointCursor as DisjointCursor, rows_count as _rows
 from .record import Database
 
 if TYPE_CHECKING:
@@ -26,17 +28,6 @@ if TYPE_CHECKING:
 # [spec:pgorm:req:bindings.codegen-disjoint]
 T = TypeVar("T")
 
-# PostgreSQL reads LIMIT and OFFSET as bigint.
-ROWS_MAX = 2**63 - 1
-
-
-def _rows(value: object, what: str) -> int:
-    if type(value) is not int:
-        raise TypeError(f"{what} is an int")
-    if not 0 <= value <= ROWS_MAX:
-        raise p.ConstructionError(f"{what} is a non-negative int within bigint")
-    return value
-
 
 class _Disjoint(ABC, Generic[T]):
     """What a disjoint model and a registered one share: the native shape
@@ -45,6 +36,7 @@ class _Disjoint(ABC, Generic[T]):
     __slots__ = ("_native",)
 
     _native: p._Disjoint
+    _scope_converters: Mapping[str, Callable[[Any], p.Value]] | None = None
 
     @abstractmethod
     def _row(self, item: Any) -> T:
@@ -66,9 +58,21 @@ class _Disjoint(ABC, Generic[T]):
         """A cursor boundary's ``values`` for ``fields``, as the native cursor
         binds them."""
 
+    def _context(self, cx: Context) -> p._ScopeContext:
+        """``cx`` validated and converted for this disjoint model or
+        registration."""
+        if self._scope_converters is not None:
+            return held_converted(cx, self._scope_converters)
+        return held_context(cx)
+
     @property
     def name(self) -> str:
         return cast(str, self._native.describe()["name"])
+
+    @property
+    def scopes(self) -> tuple[str, ...]:
+        """The scope names declared by the base or any kind, in order."""
+        return tuple(self._native.scopes())
 
     # [spec:pgorm:req:bindings.disjoint+2]
     def describe(self) -> dict[str, Any]:
@@ -81,10 +85,20 @@ class _Disjoint(ABC, Generic[T]):
         """Every base row with its kind's row, in one statement."""
         return DisjointQuery(self, self._native.find())
 
+    def find_for(self, cx: Context) -> DisjointQuery[T]:
+        """Every base row with its kind's row held to ``cx``'s scopes."""
+        return DisjointQuery(self, self._native.find(self._context(cx)))
+
     def find_by_key(self, key: Mapping[str, Any]) -> DisjointQuery[T]:
         """The base row of the key ``key`` gives, every key part and no other
         named."""
         return DisjointQuery(self, self._native.narrow_key(self._native.find(), self._key(key)))
+
+    def find_by_key_for(self, cx: Context, key: Mapping[str, Any]) -> DisjointQuery[T]:
+        """The base row of the key ``key`` gives, held to ``cx``'s scopes."""
+        return DisjointQuery(
+            self, self._native.narrow_key(self._native.find(self._context(cx)), self._key(key))
+        )
 
 
 
@@ -257,67 +271,3 @@ class DisjointPaginator(Generic[T]):
 
     def __bool__(self) -> bool:
         raise p.ConstructionError("disjoint paginators cannot be tested as Python booleans")
-
-
-@dataclass(frozen=True, eq=False, slots=True)
-class DisjointCursor(Generic[T]):
-    """A keyset cursor over a disjoint read, as pgorm's ``Cursor`` pages
-    one: ordered by base fields, each base row one row of the read, so the
-    order fields are the whole keyset. Every method returns a new cursor."""
-
-    query: DisjointQuery[T]
-    fields: tuple[str, ...]
-    after_values: tuple[Any, ...] | None = None
-    before_values: tuple[Any, ...] | None = None
-    window: tuple[bool, int] | None = None
-    descending: bool = False
-
-    def _values(self, values: tuple[Any, ...]) -> list[Any]:
-        if len(values) != len(self.fields):
-            raise p.ConstructionError(
-                f"a cursor boundary of {len(values)} values does not match "
-                f"{len(self.fields)} order field(s)"
-            )
-        return self.query.owner._boundary(self.fields, values)
-
-    def after(self, *values: Any) -> DisjointCursor[T]:
-        return replace(self, after_values=tuple(self._values(values)))
-
-    def before(self, *values: Any) -> DisjointCursor[T]:
-        return replace(self, before_values=tuple(self._values(values)))
-
-    def first(self, rows: int) -> DisjointCursor[T]:
-        return replace(self, window=(False, _rows(rows, "a window's rows")))
-
-    def last(self, rows: int) -> DisjointCursor[T]:
-        return replace(self, window=(True, _rows(rows, "a window's rows")))
-
-    def asc(self) -> DisjointCursor[T]:
-        return replace(self, descending=False)
-
-    def desc(self) -> DisjointCursor[T]:
-        return replace(self, descending=True)
-
-    def _statement(self) -> tuple[p.Select, bool]:
-        return self.query.owner._native.cursor(
-            self.query.select,
-            self.query.owner._columns(self.fields),
-            after=None if self.after_values is None else list(self.after_values),
-            before=None if self.before_values is None else list(self.before_values),
-            window=self.window,
-            descending=self.descending,
-        )
-
-    def inspect(self) -> p.Compiled:
-        return self.query.owner._native.inspect(self._statement()[0])
-
-    async def all(self, db: Database) -> list[T]:
-        """The window's rows in the cursor's order: a ``last`` window is read
-        backwards and returned forwards."""
-        statement, reversed_ = self._statement()
-        items = await self.query.owner._native.run(db, statement, "all")
-        rows = [self.query.owner._row(item) for item in items]
-        return rows[::-1] if reversed_ else rows
-
-    def __bool__(self) -> bool:
-        raise p.ConstructionError("disjoint cursors cannot be tested as Python booleans")

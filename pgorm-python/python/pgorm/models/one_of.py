@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import Any, Generic, TypeVar, cast
 
 from .. import _native as p
+from ..scopes import Context, held as held_context
 from .model import Model, ModelLike
 from .record import Database, ModelRecord
 
@@ -27,12 +28,14 @@ R = TypeVar("R")
 @dataclass(frozen=True, slots=True)
 class _Reader(Generic[R]):
     """How a reference reads its records and its targets: a record's key as
-    a list of ``Value`` objects, the query a target's rows are read by, and a
-    target's key field."""
+    a list of ``Value`` objects, the query a target's rows are read by (under
+    an optional context), a target's key field, and the deduplicated scope
+    names declared by any target."""
 
     row_key: Callable[[R], list[p.Value]]
-    query: Callable[[int], Any]
+    query: Callable[[int, Context | None], Any]
     key: Callable[[int], str]
+    scopes: tuple[str, ...]
 
 
 class _OneOf(Generic[R]):
@@ -59,6 +62,11 @@ class _OneOf(Generic[R]):
     @property
     def name(self) -> str:
         return cast(str, self._native.describe()["name"])
+
+    @property
+    def scopes(self) -> tuple[str, ...]:
+        """The scope names declared by any target, in target order."""
+        return self._reader.scopes
 
     def describe(self) -> dict[str, Any]:
         """The reference as data: its ``name``, its ``model``, each target's
@@ -90,13 +98,14 @@ class _OneOf(Generic[R]):
         assigned = self._native.assigned(target)
         return {field: key if set_ else None for field, set_ in zip(self._fields, assigned)}
 
-    async def load(self, db: Database, records: Sequence[R]) -> list[tuple[str, R] | None]:
-        """Each record's target record, as ``(value, record)``, in order, or
-        ``None`` for a record referencing none: each target's table read once,
-        for the keys the records hold for it. A key its table does not hold
-        is a ``DecodeError``."""
+    async def _load(
+        self, cx: Context | None, db: Database, records: Sequence[R]
+    ) -> list[tuple[str, R] | None]:
         if not isinstance(records, (list, tuple)):
             raise TypeError("load takes a list or tuple of records")
+        if cx is not None:
+            held_context(cx)
+        queries = [self._reader.query(target, cx) for target in range(len(self._fields))]
         referenced = [self._referenced(record) for record in records]
         loaded: list[tuple[str, R] | None] = [None] * len(records)
         for target, field in enumerate(self._fields):
@@ -105,7 +114,7 @@ class _OneOf(Generic[R]):
                 continue
             keys = [cast(Any, records[row]).tagged(field) for row in rows]
             condition = self._native.load_condition(target, keys)
-            found = await self._reader.query(target).where(condition).all(db)
+            found = await queries[target].where(condition).all(db)
             key = self._reader.key(target)
             for row, tagged in zip(rows, keys):
                 held = cast(Any, records[row])[field]
@@ -114,6 +123,21 @@ class _OneOf(Generic[R]):
                     raise self._native.absent(target, self._reader.row_key(records[row]), tagged)
                 loaded[row] = (self._values[target], match)
         return loaded
+
+    async def load(self, db: Database, records: Sequence[R]) -> list[tuple[str, R] | None]:
+        """Each record's target record, as ``(value, record)``, in order, or
+        ``None`` for a record referencing none: each target's table read once,
+        for the keys the records hold for it. A key its table does not hold
+        is a ``DecodeError``."""
+        return await self._load(None, db, records)
+
+    async def load_for(
+        self, cx: Context, db: Database, records: Sequence[R]
+    ) -> list[tuple[str, R] | None]:
+        """``load`` held to ``cx``'s scopes across every target: a target
+        whose scopes ``cx`` does not hold is refused before anything is sent,
+        and a reference to a row outside ``cx``'s scopes is a ``DecodeError``."""
+        return await self._load(cx, db, records)
 
 
 # [spec:pgorm:req:bindings.one-of+1]
@@ -168,10 +192,14 @@ class OneOf(_OneOf[ModelRecord]):
             )
         native = p._one_of_model(name, (model.table.name, model._described()), described, optional)
         models = [target_model for _, target_model in held.values()]
+        target_scopes = tuple(dict.fromkeys(s for m in models for s in m.scopes))
         self._bind(native, _Reader(
             row_key=lambda record: [record.tagged(field) for field in model.primary_key],
-            query=lambda target: models[target].find(),
+            query=lambda target, cx: (
+                models[target].find() if cx is None else models[target].find_for(cx)
+            ),
             key=lambda target: models[target].primary_key[0],
+            scopes=target_scopes,
         ))
         object.__setattr__(self, "model", model)
         object.__setattr__(self, "targets", held)
@@ -203,12 +231,16 @@ class OneOfEntity(_OneOf[p.EntityModel]):
         description = native.describe()
         entity = p.entity(description["model"])
         targets = [p.entity(target["target"]) for target in description["targets"]]
+        target_scopes = tuple(dict.fromkeys(s for t in targets for s in t.scopes))
         self._bind(native, _Reader(
             row_key=lambda record: [
                 record.tagged(column) for column in entity.describe()["primary_key"]
             ],
-            query=lambda target: targets[target].find(),
+            query=lambda target, cx: (
+                targets[target].find() if cx is None else targets[target].find_for(cx)
+            ),
             key=lambda target: cast(str, targets[target].describe()["primary_key"][0]),
+            scopes=target_scopes,
         ))
 
     def set(self, active: p.ActiveModel, value: str | None, key: Any = None) -> p.ActiveModel:

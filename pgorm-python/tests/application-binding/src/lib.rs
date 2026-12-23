@@ -64,6 +64,12 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     registry.scoped::<scoped::company::Entity>("app.ScopedCompany")?;
     registry.scoped::<scoped::message::Entity>("app.ScopedMessage")?;
     registry.scoped::<scoped::note::Entity>("app.ScopedNote")?;
+    registry.entity::<scoped::pin::Entity>("app.ScopedPin")?;
+    registry.one_of::<scoped::pin::ScopedPinned>("app.ScopedPinned")?;
+    registry.scoped::<scoped::item::Entity>("app.ScopedItem")?;
+    registry.entity::<scoped::doc::Entity>("app.ScopedDoc")?;
+    registry.entity::<scoped::link::Entity>("app.ScopedLink")?;
+    registry.disjoint::<scoped::item::ScopedEntry>("app.ScopedEntries")?;
     graphs::register(&mut registry)?;
     sources::register(&mut registry)?;
     pgorm_python::install(module, registry)

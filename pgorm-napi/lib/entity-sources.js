@@ -59,6 +59,11 @@ export class SourceSelection {
     return this.#name;
   }
 
+  /** The deduplicated scope names declared by any entity in this source tuple. */
+  get scopes() {
+    return Object.freeze(/** @type {string[]} */ (native.sourcesScopes(this.#native)));
+  }
+
   /** The tuple as data: its Rust shape and each source's entity. */
   describe() {
     return JSON.parse(native.sourcesDescribe(this.#native));

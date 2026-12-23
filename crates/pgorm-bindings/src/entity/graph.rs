@@ -9,12 +9,12 @@ use std::{fmt, marker::PhantomData, sync::Arc};
 
 use futures_util::future::BoxFuture;
 use pgorm::pgorm_query::{
-    Condition, Expr, Name, NullOrdering, Order, SelectStatement, SimpleExpr, Values,
+    Condition, Expr, Name, NullOrdering, Order, SelectStatement, SimpleExpr, Value, Values,
 };
 use pgorm::{
-    DecodeRow, Entity, ErasedCursor, Error, GraphItem, GraphRow, IntoActiveModel, Opt, QueryFilter,
-    QueryOrder, Req, SelectGraph, Slot, SlotAt, Slots, Statement, graph_cursor, graph_cursor_key,
-    graph_cursor_on, grouped_read,
+    DecodeRow, Entity, ErasedCursor, Error, GraphItem, GraphRow, IntoActiveModel, KeyArity,
+    KeyedRead, Opt, QueryFilter, QueryOrder, Req, ScopeContext, SelectGraph, Slot, SlotAt, Slots,
+    Statement, graph_cursor_key, query::Unsliced,
 };
 use pgorm::{NoContext, ScopedIn};
 use serde_json::Value as Json;
@@ -25,7 +25,10 @@ use super::{
     model_of, object,
     reads::{Decode, KeyColumn, Keyset, Pages, Row},
 };
-use crate::{Database, Dialect, Failure, Metrics};
+use crate::{
+    Database, Dialect, Failure, Metrics,
+    scope::{Context, Scoping},
+};
 
 /// `all_grouped` of a graph, pgorm's erased grouped read: each root with its
 /// slot's models.
@@ -78,17 +81,21 @@ pub trait RegisteredSlot: Slot<Out: Send> {
     fn model(value: Self::Out, source: &Source) -> Option<Model>;
     /// `all_grouped` of a graph whose one slot this is; `None` for a `Req`
     /// slot, which Rust's `all_grouped` is not on.
-    fn grouped<E>(graph: SelectGraph<E, (Self,)>, bindings: &GraphBindings) -> Option<GroupedRead>
+    fn grouped<E, Cx>(
+        graph: SelectGraph<E, (Self,), Unsliced, Cx>,
+        bindings: &GraphBindings,
+    ) -> Option<GroupedRead>
     where
-        E: Entity + ScopedIn<NoContext> + Send + Sync + 'static,
+        E: Entity + Send + Sync + 'static,
         E::Model: IntoActiveModel<E::ActiveModel> + Sync + 'static,
         E::ActiveModel: Send + Sync + 'static,
+        Cx: ScopeContext + Clone + Send + Sync + 'static,
         Self: Sized + Send + Sync + 'static;
 }
 
 impl<F> RegisteredSlot for Req<F>
 where
-    F: Entity + ScopedIn<NoContext> + Send + Sync + 'static,
+    F: Entity + Send + Sync + 'static,
     F::Model: IntoActiveModel<F::ActiveModel> + Sync + 'static,
     F::ActiveModel: Send + Sync + 'static,
 {
@@ -103,11 +110,15 @@ where
         Some(model_of::<F>(value, &source.entity))
     }
 
-    fn grouped<E>(_: SelectGraph<E, (Self,)>, _: &GraphBindings) -> Option<GroupedRead>
+    fn grouped<E, Cx>(
+        _: SelectGraph<E, (Self,), Unsliced, Cx>,
+        _: &GraphBindings,
+    ) -> Option<GroupedRead>
     where
-        E: Entity + ScopedIn<NoContext> + Send + Sync + 'static,
+        E: Entity + Send + Sync + 'static,
         E::Model: IntoActiveModel<E::ActiveModel> + Sync + 'static,
         E::ActiveModel: Send + Sync + 'static,
+        Cx: ScopeContext + Clone + Send + Sync + 'static,
     {
         None
     }
@@ -115,7 +126,7 @@ where
 
 impl<F> RegisteredSlot for Opt<F>
 where
-    F: Entity + ScopedIn<NoContext> + Send + Sync + 'static,
+    F: Entity + Send + Sync + 'static,
     F::Model: IntoActiveModel<F::ActiveModel> + Sync + 'static,
     F::ActiveModel: Send + Sync + 'static,
 {
@@ -130,13 +141,17 @@ where
         value.map(|value| model_of::<F>(value, &source.entity))
     }
 
-    fn grouped<E>(graph: SelectGraph<E, (Self,)>, bindings: &GraphBindings) -> Option<GroupedRead>
+    fn grouped<E, Cx>(
+        graph: SelectGraph<E, (Self,), Unsliced, Cx>,
+        bindings: &GraphBindings,
+    ) -> Option<GroupedRead>
     where
-        E: Entity + ScopedIn<NoContext> + Send + Sync + 'static,
+        E: Entity + Send + Sync + 'static,
         E::Model: IntoActiveModel<E::ActiveModel> + Sync + 'static,
         E::ActiveModel: Send + Sync + 'static,
+        Cx: ScopeContext + Clone + Send + Sync + 'static,
     {
-        Some(GroupedRead(grouped_by::<E, F>(graph, bindings)))
+        Some(GroupedRead(grouped_by::<E, F, Cx>(graph, bindings)))
     }
 }
 
@@ -154,20 +169,27 @@ where
     /// `cursor_by` over root columns for source 0, `cursor_by_on::<I, _>`
     /// over slot `I`'s otherwise.
     #[doc(hidden)]
-    fn keyset(
-        graph: &SelectGraph<E, Self>,
+    fn keyset<Cx>(
+        graph: &SelectGraph<E, Self, Unsliced, Cx>,
         source: usize,
         columns: &[String],
         bindings: &GraphBindings,
-    ) -> Result<Arc<Keyset>, Failure>;
+    ) -> Result<Arc<Keyset>, Failure>
+    where
+        Cx: ScopeContext + Clone + Send + Sync + 'static;
     #[doc(hidden)]
-    fn grouped(graph: SelectGraph<E, Self>, bindings: &GraphBindings) -> Option<GroupedRead>;
+    fn grouped<Cx>(
+        graph: SelectGraph<E, Self, Unsliced, Cx>,
+        bindings: &GraphBindings,
+    ) -> Option<GroupedRead>
+    where
+        Cx: ScopeContext + Clone + Send + Sync + 'static;
 }
 
 /// The root's model of a graph row.
 fn root<E>(value: E::Model, bindings: &GraphBindings) -> Option<Model>
 where
-    E: Entity + ScopedIn<NoContext> + Send + Sync + 'static,
+    E: Entity + Send + Sync + 'static,
     E::Model: IntoActiveModel<E::ActiveModel> + Sync + 'static,
     E::ActiveModel: Send + Sync + 'static,
 {
@@ -180,7 +202,7 @@ where
 // [spec:pgorm:req:bindings.entity-graphs+5]
 impl<E> GraphSlots<E> for ()
 where
-    E: Entity + ScopedIn<NoContext> + Send + Sync + 'static,
+    E: Entity + Send + Sync + 'static,
     E::Model: IntoActiveModel<E::ActiveModel> + Sync + 'static,
     E::ActiveModel: Send + Sync + 'static,
 {
@@ -197,12 +219,15 @@ where
         vec![root::<E>(value, bindings)]
     }
 
-    fn keyset(
-        graph: &SelectGraph<E, Self>,
+    fn keyset<Cx>(
+        graph: &SelectGraph<E, Self, Unsliced, Cx>,
         source: usize,
         columns: &[String],
         bindings: &GraphBindings,
-    ) -> Result<Arc<Keyset>, Failure> {
+    ) -> Result<Arc<Keyset>, Failure>
+    where
+        Cx: ScopeContext + Clone + Send + Sync + 'static,
+    {
         match source {
             0 => root_keyset(graph, columns, bindings),
             other => Err(Failure::Construction(format!(
@@ -211,7 +236,10 @@ where
         }
     }
 
-    fn grouped(_: SelectGraph<E, Self>, _: &GraphBindings) -> Option<GroupedRead> {
+    fn grouped<Cx>(_: SelectGraph<E, Self, Unsliced, Cx>, _: &GraphBindings) -> Option<GroupedRead>
+    where
+        Cx: ScopeContext + Clone + Send + Sync + 'static,
+    {
         None
     }
 }
@@ -221,7 +249,7 @@ macro_rules! slots {
         // [spec:pgorm:req:bindings.entity-graphs+5]
         impl<E, $($slot),+> GraphSlots<E> for ($($slot,)+)
         where
-            E: Entity + ScopedIn<NoContext> + Send + Sync + 'static,
+            E: Entity + Send + Sync + 'static,
             E::Model: IntoActiveModel<E::ActiveModel> + Sync + 'static,
             E::ActiveModel: Send + Sync + 'static,
             $($slot: RegisteredSlot + fmt::Debug + Send + Sync + 'static,)+
@@ -243,20 +271,29 @@ macro_rules! slots {
                 ]
             }
 
-            fn keyset(
-                graph: &SelectGraph<E, Self>,
+            fn keyset<Cx>(
+                graph: &SelectGraph<E, Self, Unsliced, Cx>,
                 source: usize,
                 columns: &[String],
                 bindings: &GraphBindings,
-            ) -> Result<Arc<Keyset>, Failure> {
+            ) -> Result<Arc<Keyset>, Failure>
+            where
+                Cx: ScopeContext + Clone + Send + Sync + 'static,
+            {
                 match source {
                     0 => root_keyset(graph, columns, bindings),
-                    $($at => slot_keyset::<$at, E, Self>(graph, columns, bindings),)+
+                    $($at => slot_keyset::<$at, E, Self, Cx>(graph, columns, bindings),)+
                     other => Err(Failure::Construction(format!("the graph has no slot {other}"))),
                 }
             }
 
-            fn grouped(graph: SelectGraph<E, Self>, bindings: &GraphBindings) -> Option<GroupedRead> {
+            fn grouped<Cx>(
+                graph: SelectGraph<E, Self, Unsliced, Cx>,
+                bindings: &GraphBindings,
+            ) -> Option<GroupedRead>
+            where
+                Cx: ScopeContext + Clone + Send + Sync + 'static,
+            {
                 slots!(@grouped $grouped graph bindings $($slot)+)
             }
         }
@@ -301,11 +338,80 @@ fn key_of(
     (key[..columns.len()].to_vec(), key)
 }
 
+macro_rules! keyed_by_arity {
+    ($graph:ident, $columns:ident, $decode:ident, |$g:ident, $k:ident| $make:expr) => {
+        match $columns {
+            [a] => {
+                let a = *a;
+                Ok(Arc::new(KeyedRead::new(
+                    move || {
+                        let ($g, $k) = ($graph.clone(), a);
+                        $make
+                    },
+                    $decode,
+                )) as Arc<dyn ErasedCursor<Row, Metrics>>)
+            }
+            [a, b] => {
+                let key = (*a, *b);
+                Ok(Arc::new(KeyedRead::new(
+                    move || {
+                        let ($g, $k) = ($graph.clone(), key);
+                        $make
+                    },
+                    $decode,
+                )) as Arc<dyn ErasedCursor<Row, Metrics>>)
+            }
+            [a, b, c] => {
+                let key = (*a, *b, *c);
+                Ok(Arc::new(KeyedRead::new(
+                    move || {
+                        let ($g, $k) = ($graph.clone(), key);
+                        $make
+                    },
+                    $decode,
+                )) as Arc<dyn ErasedCursor<Row, Metrics>>)
+            }
+            [a, b, c, d] => {
+                let key = (*a, *b, *c, *d);
+                Ok(Arc::new(KeyedRead::new(
+                    move || {
+                        let ($g, $k) = ($graph.clone(), key);
+                        $make
+                    },
+                    $decode,
+                )) as Arc<dyn ErasedCursor<Row, Metrics>>)
+            }
+            [a, b, c, d, e] => {
+                let key = (*a, *b, *c, *d, *e);
+                Ok(Arc::new(KeyedRead::new(
+                    move || {
+                        let ($g, $k) = ($graph.clone(), key);
+                        $make
+                    },
+                    $decode,
+                )) as Arc<dyn ErasedCursor<Row, Metrics>>)
+            }
+            [a, b, c, d, e, f] => {
+                let key = (*a, *b, *c, *d, *e, *f);
+                Ok(Arc::new(KeyedRead::new(
+                    move || {
+                        let ($g, $k) = ($graph.clone(), key);
+                        $make
+                    },
+                    $decode,
+                )) as Arc<dyn ErasedCursor<Row, Metrics>>)
+            }
+            [] => Err(KeyArity::Empty),
+            _ => Err(KeyArity::TooMany),
+        }
+    };
+}
+
 fn decoder<E, S>(
     bindings: &GraphBindings,
 ) -> impl Fn(GraphItem<E, S>) -> Row + Send + Sync + 'static
 where
-    E: Entity + ScopedIn<NoContext> + Send + Sync + 'static,
+    E: Entity + Send + Sync + 'static,
     S: GraphSlots<E>,
     GraphRow<E, S>: DecodeRow,
 {
@@ -330,14 +436,15 @@ fn keyset(
 
 /// `SelectGraph::cursor_by` over root columns.
 // [spec:pgorm:req:bindings.entity-graphs+5]
-fn root_keyset<E, S>(
-    graph: &SelectGraph<E, S>,
+fn root_keyset<E, S, Cx>(
+    graph: &SelectGraph<E, S, Unsliced, Cx>,
     columns: &[String],
     bindings: &GraphBindings,
 ) -> Result<Arc<Keyset>, Failure>
 where
-    E: Entity + ScopedIn<NoContext> + Send + Sync + 'static,
+    E: Entity + Send + Sync + 'static,
     S: GraphSlots<E>,
+    Cx: ScopeContext + Clone + Send + Sync + 'static,
     GraphRow<E, S>: DecodeRow + Send + Sync + 'static,
     GraphItem<E, S>: Send,
 {
@@ -345,21 +452,25 @@ where
         .iter()
         .map(|name| column::<E>(&bindings.sources[0].entity, name))
         .collect::<Result<Vec<_>, _>>()?;
-    let cursor = graph_cursor(graph, &resolved, decoder::<E, S>(bindings))
+    let graph = graph.clone();
+    let decode = decoder::<E, S>(bindings);
+    let cols = resolved.as_slice();
+    let cursor = keyed_by_arity!(graph, cols, decode, |g, k| g.cursor_by(k))
         .map_err(|arity| Failure::Construction(arity.to_string()))?;
     Ok(keyset(bindings, 0, columns, cursor))
 }
 
 /// `SelectGraph::cursor_by_on::<I, _>` over slot `I`'s columns.
 // [spec:pgorm:req:bindings.entity-graphs+5]
-fn slot_keyset<const I: usize, E, S>(
-    graph: &SelectGraph<E, S>,
+fn slot_keyset<const I: usize, E, S, Cx>(
+    graph: &SelectGraph<E, S, Unsliced, Cx>,
     columns: &[String],
     bindings: &GraphBindings,
 ) -> Result<Arc<Keyset>, Failure>
 where
-    E: Entity + ScopedIn<NoContext> + Send + Sync + 'static,
+    E: Entity + Send + Sync + 'static,
     S: GraphSlots<E> + SlotAt<I>,
+    Cx: ScopeContext + Clone + Send + Sync + 'static,
     GraphRow<E, S>: DecodeRow + Send + Sync + 'static,
     GraphItem<E, S>: Send,
 {
@@ -369,32 +480,52 @@ where
             column::<<<S as SlotAt<I>>::Slot as Slot>::Entity>(&bindings.sources[I].entity, name)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let cursor = graph_cursor_on::<I, _, _, _, _>(graph, &resolved, decoder::<E, S>(bindings))
+    let graph = graph.clone();
+    let decode = decoder::<E, S>(bindings);
+    let cols = resolved.as_slice();
+    let cursor = keyed_by_arity!(graph, cols, decode, |g, k| g.cursor_by_on::<I, _>(k))
         .map_err(|arity| Failure::Construction(arity.to_string()))?;
     Ok(keyset(bindings, I, columns, cursor))
 }
 
-/// `all_grouped` of a graph of one `Opt` slot, pgorm's `grouped_read`: each
-/// root with its slot's models, in the order roots first appear.
+/// `all_grouped` of a graph of one `Opt` slot: each root with its slot's
+/// models, in the order roots first appear.
 // [spec:pgorm:req:bindings.entity-graphs+5]
-fn grouped_by<E, F>(graph: SelectGraph<E, (Opt<F>,)>, bindings: &GraphBindings) -> Grouped
+fn grouped_by<E, F, Cx>(
+    graph: SelectGraph<E, (Opt<F>,), Unsliced, Cx>,
+    bindings: &GraphBindings,
+) -> Grouped
 where
-    E: Entity + ScopedIn<NoContext> + Send + Sync + 'static,
+    E: Entity + Send + Sync + 'static,
     E::Model: IntoActiveModel<E::ActiveModel> + Sync + 'static,
     E::ActiveModel: Send + Sync + 'static,
-    F: Entity + ScopedIn<NoContext> + Send + Sync + 'static,
+    F: Entity + Send + Sync + 'static,
     F::Model: IntoActiveModel<F::ActiveModel> + Sync + 'static,
     F::ActiveModel: Send + Sync + 'static,
+    Cx: ScopeContext + Clone + Send + Sync + 'static,
 {
     let (root, slot) = (
         bindings.sources[0].entity.clone(),
         bindings.sources[1].entity.clone(),
     );
-    grouped_read(
-        graph,
-        move |parent| model_of::<E>(parent, &root),
-        move |child| model_of::<F>(child, &slot),
-    )
+    Box::new(move |db| {
+        let (graph, root, slot) = (graph.clone(), root.clone(), slot.clone());
+        Box::pin(async move {
+            let groups = graph.all_grouped(&db).await?;
+            Ok(groups
+                .into_iter()
+                .map(|(parent, children)| {
+                    (
+                        model_of::<E>(parent, &root),
+                        children
+                            .into_iter()
+                            .map(|child| model_of::<F>(child, &slot))
+                            .collect(),
+                    )
+                })
+                .collect())
+        })
+    })
 }
 
 /// A registered graph: its name, the Rust shape, its sources, and the
@@ -411,6 +542,40 @@ pub struct GraphInfo {
 }
 
 impl GraphInfo {
+    /// The deduplicated scope names declared by the graph's root and joined
+    /// slots, in source order.
+    pub fn scopes(&self) -> Vec<&'static str> {
+        let entities: Vec<&EntityInfo> = self
+            .bindings
+            .sources
+            .iter()
+            .map(|source| source.entity.as_ref())
+            .collect();
+        crate::scope::combined_scope_names(&entities)
+    }
+
+    /// The registry's scope list shared by this graph's sources.
+    pub fn scope_list(&self) -> crate::scope::ScopeList {
+        self.bindings
+            .sources
+            .first()
+            .map(|source| source.entity.scopes.clone())
+            .unwrap_or_default()
+    }
+
+    /// Refuse a read of this graph under `cx` (`None` for `find()`) unless
+    /// `cx` holds every scope (and activity, if gated) declared by its root
+    /// and every joined slot.
+    pub fn scoping(&self, cx: Option<&Context<Value>>) -> Result<Arc<Scoping>, Failure> {
+        let entities: Vec<&EntityInfo> = self
+            .bindings
+            .sources
+            .iter()
+            .map(|source| source.entity.as_ref())
+            .collect();
+        crate::scope::scoping_for_entities(&self.name, &entities, cx, self.dialect)
+    }
+
     /// The graph as `describe()` reports it: its name, the Rust shape, and
     /// each source's entity and slot kind.
     // [spec:pgorm:req:bindings.entity-graphs+5]
@@ -503,9 +668,8 @@ pub type GraphQuery = Arc<dyn GraphQueryBackend>;
 pub trait GraphBackend: fmt::Debug + Send + Sync {
     /// What the graph is.
     fn info(&self) -> &Arc<GraphInfo>;
-    /// The graph built by the application's factory under `aliases`, one
-    /// per slot.
-    fn find(&self, aliases: Vec<String>) -> GraphQuery;
+    /// The graph built by the application's factory under `aliases` and `cx`.
+    fn find(&self, aliases: Vec<String>, cx: &Scoping) -> GraphQuery;
 }
 
 /// One step a graph query takes, each the `SelectGraph` method of its
@@ -588,8 +752,8 @@ where
         &self.info
     }
 
-    fn find(&self, aliases: Vec<String>) -> GraphQuery {
-        Arc::new(GraphRead::<E, S> {
+    fn find(&self, aliases: Vec<String>, _: &Scoping) -> GraphQuery {
+        Arc::new(GraphRead::<E, S, NoContext> {
             query: (self.build)(&aliases),
             info: self.info.clone(),
             aliases,
@@ -597,14 +761,51 @@ where
     }
 }
 
-/// A registered graph's query, the real `SelectGraph<E, S>`.
-struct GraphRead<E: Entity, S> {
-    query: SelectGraph<E, S>,
+/// A registered scoped `SelectGraph<E, S, Unsliced, Scoping>` shape and its
+/// context-taking factory.
+pub(crate) struct ScopedGraphFactory<E: Entity, S, Build> {
+    pub(crate) info: Arc<GraphInfo>,
+    pub(crate) build: Build,
+    pub(crate) marker: PhantomData<(E, S)>,
+}
+
+impl<E: Entity, S, Build> fmt::Debug for ScopedGraphFactory<E, S, Build> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ScopedGraphFactory")
+            .field("info", &self.info)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<E, S, Build> GraphBackend for ScopedGraphFactory<E, S, Build>
+where
+    E: Entity + ScopedIn<Scoping> + Send + Sync + 'static,
+    S: GraphSlots<E>,
+    GraphRow<E, S>: DecodeRow + Send + Sync + 'static,
+    GraphItem<E, S>: Send + 'static,
+    Build: Fn(&Scoping, &[String]) -> SelectGraph<E, S, Unsliced, Scoping> + Send + Sync + 'static,
+{
+    fn info(&self) -> &Arc<GraphInfo> {
+        &self.info
+    }
+
+    fn find(&self, aliases: Vec<String>, cx: &Scoping) -> GraphQuery {
+        Arc::new(GraphRead::<E, S, Scoping> {
+            query: (self.build)(cx, &aliases),
+            info: self.info.clone(),
+            aliases,
+        })
+    }
+}
+
+/// A registered graph's query, the real `SelectGraph<E, S, Unsliced, Cx>`.
+struct GraphRead<E: Entity, S, Cx = NoContext> {
+    query: SelectGraph<E, S, Unsliced, Cx>,
     info: Arc<GraphInfo>,
     aliases: Vec<String>,
 }
 
-impl<E: Entity, S> fmt::Debug for GraphRead<E, S> {
+impl<E: Entity, S, Cx> fmt::Debug for GraphRead<E, S, Cx> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("GraphRead")
             .field("info", &self.info)
@@ -614,10 +815,11 @@ impl<E: Entity, S> fmt::Debug for GraphRead<E, S> {
 }
 
 // [spec:pgorm:req:bindings.entity-graphs+5]
-impl<E, S> GraphQueryBackend for GraphRead<E, S>
+impl<E, S, Cx> GraphQueryBackend for GraphRead<E, S, Cx>
 where
-    E: Entity + ScopedIn<NoContext> + Send + Sync + 'static,
+    E: Entity + Send + Sync + 'static,
     S: GraphSlots<E>,
+    Cx: ScopeContext + Clone + Send + Sync + 'static,
     GraphRow<E, S>: DecodeRow + Send + Sync + 'static,
     GraphItem<E, S>: Send + 'static,
 {

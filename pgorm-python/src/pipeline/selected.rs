@@ -45,6 +45,10 @@ impl PySourceSelection {
     fn name(&self) -> &str {
         &self.factory.info().name
     }
+    #[getter]
+    fn scopes(&self) -> Vec<&'static str> {
+        self.factory.info().scopes()
+    }
     fn describe<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         py.import("json")?
             .call_method1("loads", (self.factory.info().describe().to_string(),))

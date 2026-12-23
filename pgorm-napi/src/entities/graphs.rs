@@ -29,6 +29,7 @@ pub(super) fn export(cx: &mut ModuleContext) -> NeonResult<()> {
     cx.export_function("graphNames", graph_names)?;
     cx.export_function("graphGet", graph_get)?;
     cx.export_function("graphDescribe", graph_describe)?;
+    cx.export_function("graphScopes", graph_scopes)?;
     cx.export_function("graphFind", graph_find)?;
     cx.export_function("graphQueryAliases", query_aliases)?;
     cx.export_function("graphQueryChange", query_change)?;
@@ -71,6 +72,17 @@ fn graph_describe(mut cx: FunctionContext) -> JsResult<JsValue> {
     Ok(cx.string(graph.info().describe().to_string()).upcast())
 }
 
+fn graph_scopes(mut cx: FunctionContext) -> JsResult<JsValue> {
+    let graph = held!(cx, GraphHandle, 0);
+    let scopes: Vec<String> = graph
+        .info()
+        .scopes()
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    strings(&mut cx, scopes.into_iter())
+}
+
 /// The aliases at argument 1, one per slot, or `null` for the defaults,
 /// as `GraphInfo::aliases` takes them.
 fn aliases(cx: &mut FunctionContext, factory: &dyn GraphBackend) -> NeonResult<Vec<String>> {
@@ -91,13 +103,21 @@ fn aliases(cx: &mut FunctionContext, factory: &dyn GraphBackend) -> NeonResult<V
         .or_else(|failure| throw(cx, failure))
 }
 
-/// `graphFind(graph, aliases)`: the graph built by its factory under the
-/// aliases.
+/// `graphFind(graph, aliases, context?)`: the graph built by its factory
+/// under the aliases and optional scope context.
 // [spec:pgorm:req:bindings.entity-graphs+5]
 fn graph_find(mut cx: FunctionContext) -> JsResult<JsValue> {
     let factory = held!(cx, GraphHandle, 0);
+    let info = factory.info();
+    let context = crate::scopes::registered_context_for(&mut cx, &info.scope_list(), 2)?;
+    let scoping = match info.scoping(context.as_ref()) {
+        Ok(scoping) => scoping,
+        Err(failure) => return throw(&mut cx, failure),
+    };
     let aliases = aliases(&mut cx, factory.as_ref())?;
-    Ok(cx.boxed(GraphQueryHandle(factory.find(aliases))).upcast())
+    Ok(cx
+        .boxed(GraphQueryHandle(factory.find(aliases, &scoping)))
+        .upcast())
 }
 
 fn query_aliases(mut cx: FunctionContext) -> JsResult<JsValue> {

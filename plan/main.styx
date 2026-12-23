@@ -22486,6 +22486,14 @@ children (
                 title "Registered graphs, source tuples, disjoint and one-of enums over scoped entities, and declared disjoint and one-of models over scoped models, are held to their scopes in both bindings rather than refused"
                 kind @feat
                 deps (scopes.napi)
+                log (
+                    {
+                        at 2026-12-23T17:01:27.443123Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {
@@ -22493,12 +22501,20 @@ children (
                 title "A written scope (ScopeOn: a hand-written condition and insert hook) holds a registered entity's statements in both bindings, as column scopes do"
                 kind @feat
                 deps (scopes.napi)
+                sealed true
                 log (
                     {
                         at 2026-12-23T16:52:00.98942Z
                         author "brendan@necessary.nu"
                         kind @status
                         text "Todo → Doing (nplan start)"
+                    }
+
+                    {
+                        at 2026-12-23T17:01:27.002263Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
                     }
                 )
             }

@@ -9,10 +9,14 @@ import { after, before, beforeEach, test } from "node:test";
 import {
   Conflict,
   ConstructionError,
+  createDisjoint,
   DecodeError,
+  disjointEntity,
   entity,
   every,
   fromEntity,
+  graph,
+  oneOfEntity,
   pipeline as pl,
   Pool,
   scope,
@@ -25,6 +29,15 @@ const Recipient = scope("Recipient");
 const Company = entity("app.ScopedCompany");
 const Message = entity("app.ScopedMessage");
 const Note = entity("app.ScopedNote");
+const Pin = entity("app.ScopedPin");
+const Item = entity("app.ScopedItem");
+const Doc = entity("app.ScopedDoc");
+const Link = entity("app.ScopedLink");
+const Entries = disjointEntity("app.ScopedEntries");
+const Pinned = oneOfEntity("app.ScopedPinned");
+const CompanyNotes = graph("app.ScopedCompanyNotes");
+const NoteTuple = pl.sources("app.ScopedNotes");
+const PairTuple = pl.sources("app.ScopedCompanyNoteTuple");
 const ada = { company: CompanyId(1n), user: UserId(10n) };
 const admin = { company: CompanyId(1n), users: every(UserId) };
 const NO_CONTEXT = "`app.ScopedNote` is scoped by `CompanyId` and `UserId`, which a statement taking no context does not hold";
@@ -41,11 +54,12 @@ before(async () => {
   database = await scratchDatabase("pgorm_napi_registered_scopes");
   shared = new Pool(database.dsn, { maxSize: 2 });
   await pool().execute("CREATE SCHEMA napi_scopes");
-  for (const registered of [Company, Note, Message]) await pool().execute(fromEntity(registered).table);
+  for (const registered of [Company, Note, Message, Pin]) await pool().execute(fromEntity(registered).table);
+  for (const ddl of createDisjoint(Entries)) await pool().execute(ddl);
 });
 
 beforeEach(async () => {
-  await pool().execute("TRUNCATE napi_scopes.message, napi_scopes.note, napi_scopes.company");
+  await pool().execute("TRUNCATE napi_scopes.doc, napi_scopes.link, napi_scopes.item, napi_scopes.pin, napi_scopes.message, napi_scopes.note, napi_scopes.company");
   for (const [id, name] of [[1n, "Acme"], [2n, "Globex"]] as const) {
     await Company.insertFor(CompanyId(id), Company.active().set("name", name)).execute(pool());
   }
@@ -175,4 +189,104 @@ test("written scope holds all statements", async () => {
 
   assert.throws(() => pl.fromFor(Recipient(10n), Message).inspect(), /pgorm-query condition/);
   assert.deepEqual(bodies(await pl.fromFor(every(Recipient), Message).intoModel((r) => r).all(pool())), ["bo to cy"]);
+});
+
+test("compound scoped registrations hold their scopes", async () => {
+  // 1. Registered scoped graph (`graph_for`).
+  assert.deepEqual(CompanyNotes.scopes, ["CompanyId", "UserId"]);
+  assert.throws(() => CompanyNotes.find(), ConstructionError);
+  assert.throws(() => CompanyNotes.findFor(CompanyId(1n)), ConstructionError);
+  const adaRows = await CompanyNotes.findFor(ada).all(pool()) as [Record<string, unknown>, Record<string, unknown> | null][];
+  assert.deepEqual(adaRows.map(([c, n]) => [c.name, n?.body ?? null]), [["Acme", "Ada's plan"]]);
+  const grouped = await CompanyNotes.findFor(admin).allGrouped(pool());
+  assert.equal(grouped.length, 1);
+  assert.deepEqual(bodies(grouped[0]![1]), ["Ada's plan", "Bo's draft"]);
+  const cursorRows = await CompanyNotes.findFor(admin).cursor("id").all(pool());
+  assert.equal(cursorRows.length, 2);
+
+  // 2. Registered scoped source tuples (`sources`).
+  assert.deepEqual(NoteTuple.scopes, ["CompanyId", "UserId"]);
+  assert.deepEqual(PairTuple.scopes, ["CompanyId", "UserId"]);
+  const singleRows = await pl.fromFor(ada, Note).selectSources(NoteTuple).all(pool());
+  assert.deepEqual(singleRows.map((r) => r[0]?.body), ["Ada's plan"]);
+  const joinedPipe = pl.fromFor(admin, Company).join(
+    pl.source(pl.fromFor(admin, Note)).named("n"),
+    pl.col("company", "id").eq(pl.col("n", "company_id")),
+    { kind: "left" },
+  );
+  const pairRows = await joinedPipe.selectSources(PairTuple, { qualifiers: ["company", "n"] }).all(pool());
+  assert.deepEqual(pairRows.map(([, n]) => n?.body).sort(), ["Ada's plan", "Bo's draft"]);
+
+  // 3. Registered scoped disjoint enum (`DisjointEntity`).
+  assert.deepEqual(Entries.scopes, ["CompanyId"]);
+  for (const build of [
+    () => Entries.find(),
+    () => Entries.findByKey({ id: 10n }),
+    () => Entries.insert(Item.active().set("id", 10n).set("title", "x"), "blank"),
+    () => Entries.update(Item.active().set("id", 10n).set("title", "x"), "blank"),
+    () => Entries.changeKind({ id: 10n }, "blank"),
+    () => Entries.findFor(UserId(1n)),
+  ]) {
+    assert.throws(build, ConstructionError);
+  }
+  const written1 = await Entries.insertFor(
+    CompanyId(1n),
+    Item.active().set("id", 10n).set("title", "Acme Spec"),
+    "doc",
+    Doc.active().set("body", "hello"),
+  ).returningModel(pool());
+  assert.deepEqual([written1[0].company_id, written1[1], written1[2]?.body], [1n, "doc", "hello"]);
+  assert.throws(
+    () => Entries.insertFor(CompanyId(1n), Item.active().set("id", 11n).set("company_id", 2n).set("title", "Wrong"), "blank"),
+    ConstructionError,
+  );
+  await Entries.insertFor(CompanyId(2n), Item.active().set("id", 20n).set("title", "Globex Blank"), "blank").returningModel(pool());
+  assert.deepEqual((await Entries.findFor(CompanyId(1n)).all(pool())).map((r) => r[0].id), [10n]);
+  await assert.rejects(Entries.findByKeyFor(CompanyId(2n), { id: 10n }).one(pool()), DecodeError);
+  assert.throws(
+    () => Entries.updateFor(CompanyId(1n), Item.active().set("id", 10n).set("company_id", 2n), "doc"),
+    ConstructionError,
+  );
+  await assert.rejects(
+    Entries.updateFor(CompanyId(2n), Item.active().set("id", 10n).set("title", "Hacked"), "doc").returningModel(pool()),
+    DecodeError,
+  );
+  const updated = await Entries.updateFor(
+    CompanyId(1n),
+    Item.active().set("id", 10n).set("title", "Acme Spec v2"),
+    "doc",
+    Doc.active().set("body", "updated"),
+  ).returningModel(pool());
+  assert.deepEqual([updated[0].title, updated[2]?.body], ["Acme Spec v2", "updated"]);
+  await assert.rejects(
+    Entries.changeKindFor(CompanyId(2n), { id: 10n }, "link", Link.active().set("url", "https://x")).returningModel(pool()),
+    DecodeError,
+  );
+  const changed = await Entries.changeKindFor(
+    CompanyId(1n),
+    { id: 10n },
+    "link",
+    Link.active().set("url", "https://acme.example"),
+  ).returningModel(pool());
+  assert.deepEqual([changed[1], changed[2]?.url], ["link", "https://acme.example"]);
+
+  // 4. Registered scoped one-of enum (`OneOfEntity`).
+  assert.deepEqual(Pinned.scopes, ["CompanyId", "UserId"]);
+  await assert.rejects(Pinned.load(pool(), []), ConstructionError);
+  await assert.rejects(Pinned.loadFor(CompanyId(1n), pool(), []), ConstructionError);
+  for (const [pid, nid] of [[1n, 1n], [2n, 2n], [3n, null]] as const) {
+    let row = Pin.active().set("id", pid);
+    row = Pinned.set(row, nid === null ? null : "note", nid);
+    await Pin.insert(row).execute(pool());
+  }
+  const pins = await Pin.find().orderBy(Pin.col("id").asc()).all(pool());
+  const loadedAda = await Pinned.loadFor(ada, pool(), [pins[0]!, pins[2]!]);
+  assert.equal(loadedAda[0]?.[1].body, "Ada's plan");
+  assert.equal(loadedAda[1], null);
+  await assert.rejects(Pinned.loadFor(ada, pool(), [pins[1]!]), DecodeError);
+  const loadedAdmin = await Pinned.loadFor(admin, pool(), pins);
+  assert.deepEqual(
+    loadedAdmin.map((item) => item === null ? null : item[1].body),
+    ["Ada's plan", "Bo's draft", null],
+  );
 });

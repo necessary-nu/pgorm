@@ -324,6 +324,8 @@ export declare function sources<N extends SourceTupleName>(name: N): SourceSelec
 export declare class SourceSelection<Row extends readonly unknown[] = (EntityRecord | null)[]> {
   private constructor();
   readonly name: string;
+  /** The deduplicated scope names declared by any entity in this source tuple. */
+  readonly scopes: readonly string[];
   describe(): { readonly name: string; readonly rustShape: string; readonly entities: readonly string[] };
   /** The row type, for the types alone. */
   private readonly row?: Row;

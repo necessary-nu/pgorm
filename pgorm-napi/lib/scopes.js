@@ -155,3 +155,35 @@ export function heldOf(cx) {
   }
   throw new TypeError("a context is a scope's value, an every(..), an Activity or an object of them");
 }
+
+/**
+ * `cx` validated as a context, with each held scope value named in `converters`
+ * converted through its converter (omitting extra scopes not declared by the
+ * target, while checking duplicates on the full context).
+ *
+ * @param {unknown} cx
+ * @param {ReadonlyMap<string, (value: unknown) => unknown>} converters
+ * @returns {{ label: string, held: [string, unknown, boolean][], activities: unknown[] }}
+ */
+export function heldConvertedOf(cx, converters) {
+  const full = heldOf(cx);
+  /** @type {Set<string>} */
+  const seen = new Set();
+  /** @type {[string, unknown, boolean][]} */
+  const converted = [];
+  for (const [name, value, isEvery] of full.held) {
+    if (seen.has(name)) {
+      // Preserve duplicates so native Context::new reports the exact refusal.
+      converted.push([name, null, true]);
+      continue;
+    }
+    seen.add(name);
+    if (isEvery) {
+      converted.push([name, null, true]);
+    } else {
+      const convert = converters.get(name);
+      if (convert !== undefined) converted.push([name, convert(value), false]);
+    }
+  }
+  return { label: full.label, held: converted, activities: full.activities };
+}

@@ -18,7 +18,7 @@ use pgorm::{NoContext, ScopedIn};
 use super::{
     EntityAdapter, EntityBackend, EntityInfo,
     disjoint::DisjointCore,
-    graph::{GraphBackend, GraphFactory, GraphInfo, GraphSlots},
+    graph::{GraphBackend, GraphFactory, GraphInfo, GraphSlots, ScopedGraphFactory},
     one_of::OneOfCore,
     reach::{Instance, Reach, Typed},
     registration_name,
@@ -259,7 +259,8 @@ impl Registry {
     /// Register a `SelectGraph` shape and the factory that builds it. The
     /// factory receives one alias per joined slot, in tuple order, and must
     /// join each slot under its alias; every source entity is registered
-    /// first.
+    /// first. For a graph whose root or any slot is scoped, register it with
+    /// [`graph_for`](Self::graph_for).
     // [spec:pgorm:req:bindings.entity-graphs+5]
     pub fn graph<E, S, Build>(&mut self, name: &str, build: Build) -> Result<(), Failure>
     where
@@ -275,15 +276,68 @@ impl Registry {
                 "the graph {name:?} is already registered"
             )));
         }
+        let bindings = S::bindings(self)?;
+        let entities: Vec<&EntityInfo> = bindings
+            .sources
+            .iter()
+            .map(|source| source.entity.as_ref())
+            .collect();
+        let scoped = crate::scope::combined_scope_names(&entities);
+        if !scoped.is_empty() {
+            return Err(Failure::Construction(format!(
+                "{name:?} includes a scoped entity ({}): register it with graph_for",
+                scoped.join(", ")
+            )));
+        }
         let info = Arc::new(GraphInfo {
             name: name.to_owned(),
             shape: std::any::type_name::<SelectGraph<E, S>>(),
-            bindings: S::bindings(self)?,
+            bindings,
             dialect: self.dialect,
         });
         self.graphs.insert(
             name.to_owned(),
             Arc::new(GraphFactory::<E, S, Build> {
+                info,
+                build,
+                marker: PhantomData,
+            }),
+        );
+        Ok(())
+    }
+
+    /// Register a scoped `SelectGraph` shape and the factory that builds it
+    /// under a [`Scoping`] context: `build(cx, aliases)` starts from
+    /// `E::graph_for(cx)` and joins each slot under its alias. Every source
+    /// entity (and its scopes) is registered first.
+    // [spec:pgorm:req:bindings.entity-graphs+5]
+    // [spec:pgorm:req:bindings.scopes-registered]
+    pub fn graph_for<E, S, Build>(&mut self, name: &str, build: Build) -> Result<(), Failure>
+    where
+        E: Entity + ScopedIn<Scoping> + Send + Sync + 'static,
+        S: GraphSlots<E>,
+        GraphRow<E, S>: DecodeRow + Send + Sync + 'static,
+        GraphItem<E, S>: Send + 'static,
+        Build: Fn(&Scoping, &[String]) -> SelectGraph<E, S, pgorm::query::Unsliced, Scoping>
+            + Send
+            + Sync
+            + 'static,
+    {
+        registration_name(name)?;
+        if self.graphs.contains_key(name) {
+            return Err(Failure::Construction(format!(
+                "the graph {name:?} is already registered"
+            )));
+        }
+        let info = Arc::new(GraphInfo {
+            name: name.to_owned(),
+            shape: std::any::type_name::<SelectGraph<E, S, pgorm::query::Unsliced, Scoping>>(),
+            bindings: S::bindings(self)?,
+            dialect: self.dialect,
+        });
+        self.graphs.insert(
+            name.to_owned(),
+            Arc::new(ScopedGraphFactory::<E, S, Build> {
                 info,
                 build,
                 marker: PhantomData,

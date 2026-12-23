@@ -35,11 +35,18 @@ class GraphView(Generic[R]):
     def name(self) -> str:
         return self._graph.name
 
+    @property
+    def scopes(self) -> list[str]:
+        return self._graph.scopes
+
     def describe(self):
         return self._graph.describe()
 
     def find(self, *, aliases=None) -> "GraphQueryView[R]":
         return GraphQueryView(self._graph.find(aliases=aliases), self._decode)
+
+    def find_for(self, cx, *, aliases=None) -> "GraphQueryView[R]":
+        return GraphQueryView(self._graph.find_for(cx, aliases=aliases), self._decode)
 
 
 class GraphQueryView(Generic[R]):

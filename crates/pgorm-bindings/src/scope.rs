@@ -212,6 +212,96 @@ pub fn check<V>(
     }
 }
 
+/// Deduplicated scope names across multiple registered entities, in order.
+pub fn combined_scope_names(entities: &[&crate::entity::EntityInfo]) -> Vec<&'static str> {
+    let mut names = Vec::new();
+    for entity in entities {
+        for &name in &entity.scoped {
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+    }
+    names
+}
+
+/// Refuse a compound statement (graph, disjoint, one-of) over `entities`
+/// unless `cx` holds every scope declared by any entity (and an activity
+/// serving every gated entity); otherwise the [`Scoping`] it runs under.
+pub fn scoping_for_entities(
+    label: &str,
+    entities: &[&crate::entity::EntityInfo],
+    cx: Option<&Context<Value>>,
+    dialect: Dialect,
+) -> Result<Arc<Scoping>, Failure> {
+    let names = combined_scope_names(entities);
+    check(label, &names, cx, dialect)?;
+    for entity in entities {
+        if entity.gated {
+            match cx {
+                None => return Err(crate::personal::gate_no_activity(label, None, dialect)),
+                Some(cx) if cx.activity().is_none() => {
+                    return Err(crate::personal::gate_no_activity(
+                        label,
+                        Some(cx.label()),
+                        dialect,
+                    ));
+                }
+                Some(cx) => {
+                    if let (Some(gate), Some(activity)) = (&entity.gate, cx.activity()) {
+                        gate.check_serves(activity)
+                            .map_err(|err| Failure::Construction(err.to_string()))?;
+                    }
+                }
+            }
+        }
+    }
+    match cx {
+        Some(cx) => {
+            let registered = entities
+                .first()
+                .map(|entity| entity.scopes.get())
+                .unwrap_or_default();
+            let scoping = Scoping::new(&registered, cx)?;
+            for entity in entities {
+                for id in &entity.scope_ids {
+                    if ScopeContext::held(&scoping, id.type_id()).is_none() {
+                        return Err(unheld(label, &names, Some(cx.label()), dialect));
+                    }
+                }
+            }
+            Ok(Arc::new(scoping))
+        }
+        None => Ok(Arc::new(Scoping::default())),
+    }
+}
+
+/// Deduplicated scope names across multiple declared models, in order.
+pub fn combined_declared_names<'a>(scopes: &'a [&'a DeclaredScopes]) -> Vec<&'a str> {
+    let mut names = Vec::new();
+    for declared in scopes {
+        for column in declared.columns() {
+            let name = column.scope.as_str();
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+    }
+    names
+}
+
+/// Refuse a compound statement over declared models unless `cx` holds every
+/// scope declared by any of `scopes`.
+pub fn check_many<V>(
+    label: &str,
+    scopes: &[&DeclaredScopes],
+    cx: Option<&Context<V>>,
+    dialect: Dialect,
+) -> Result<(), Failure> {
+    let names = combined_declared_names(scopes);
+    check(label, &names, cx, dialect)
+}
+
 /// The refusal of a join into `table`, scoped by `scopes`, by a form taking
 /// no context, as Rust's `ScopeError::Unscoped` words it.
 // [spec:pgorm:req:bindings.scopes]
@@ -426,7 +516,7 @@ pub fn check_column(nullable: bool, array: bool, generated: bool) -> Result<(), 
     Err(Failure::Construction(refusal.to_owned()))
 }
 
-type ScopeMaker = Arc<dyn Fn(Value) -> Result<Box<dyn Any + Send + Sync>, Failure> + Send + Sync>;
+type ScopeMaker = Arc<dyn Fn(Value) -> Result<Arc<dyn Any + Send + Sync>, Failure> + Send + Sync>;
 
 /// A Rust scope type an application registers, so a program's value of its
 /// kind becomes one: its name, as pgorm names a scope, and the kind its
@@ -503,7 +593,7 @@ impl RegisteredScope {
                 let raw = V::from_value(value.clone())
                     .map_err(|_| Failure::Construction(format!("{value:?} is no `{name}`")))?;
                 let scope = make(raw).map_err(Failure::Construction)?;
-                Ok(Box::new(scope) as Box<dyn Any + Send + Sync>)
+                Ok(Arc::new(scope) as Arc<dyn Any + Send + Sync>)
             }),
         }
     }
@@ -556,9 +646,9 @@ impl ScopeList {
 /// and inventory calls run under it as they run under a derived context.
 // [spec:pgorm:req:bindings.scopes-registered]
 // [spec:pgorm:req:bindings.personal-gates]
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Scoping {
-    held: Vec<(TypeId, Option<Box<dyn Any + Send + Sync>>)>,
+    held: Vec<(TypeId, Option<Arc<dyn Any + Send + Sync>>)>,
     named: Vec<(String, Holding<Value>)>,
     activity: Option<ActivityDef>,
 }

@@ -55,9 +55,20 @@ class RegisteredScopes(unittest.IsolatedAsyncioTestCase):
         self.company = p.entity("app.ScopedCompany")
         self.message = p.entity("app.ScopedMessage")
         self.note = p.entity("app.ScopedNote")
+        self.pin = p.entity("app.ScopedPin")
+        self.item = p.entity("app.ScopedItem")
+        self.doc = p.entity("app.ScopedDoc")
+        self.link = p.entity("app.ScopedLink")
+        self.entries = p.disjoint_entity("app.ScopedEntries")
+        self.pinned = p.one_of_entity("app.ScopedPinned")
+        self.company_notes = p.graph("app.ScopedCompanyNotes")
+        self.note_tuple = pl.sources("app.ScopedNotes")
+        self.pair_tuple = pl.sources("app.ScopedCompanyNoteTuple")
         await self.pool.execute(p.RawSQL("CREATE SCHEMA python_scopes"))
-        for entity in (self.company, self.note, self.message):
+        for entity in (self.company, self.note, self.message, self.pin):
             await self.pool.execute(s.from_entity(entity).table)
+        for ddl in s.create_disjoint(self.entries):
+            await self.pool.execute(ddl)
         for identity, name in ((1, "Acme"), (2, "Globex")):
             row = self.company.active().set("name", name)
             await self.company.insert_for(CompanyId(identity), row).execute(self.pool)
@@ -235,6 +246,106 @@ class RegisteredScopes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             self.bodies(await pl.from_for(p.Every(Recipient), self.message).into_model(lambda **r: r).all(self.pool)),
             ["bo to cy"],
+        )
+
+    async def test_compound_scoped_registrations(self):
+        # 1. Registered scoped graph (`graph_for`).
+        self.assertEqual(self.company_notes.scopes, ["CompanyId", "UserId"])
+        with self.assertRaises(p.ConstructionError):
+            self.company_notes.find()
+        with self.assertRaises(p.ConstructionError):
+            self.company_notes.find_for(CompanyId(1))
+        ada_rows = await self.company_notes.find_for(ADA).all(self.pool)
+        self.assertEqual([(c["name"], n and n["body"]) for c, n in ada_rows], [("Acme", "Ada's plan")])
+        grouped = await self.company_notes.find_for(ADMIN).all_grouped(self.pool)
+        self.assertEqual(len(grouped), 1)
+        self.assertEqual(self.bodies(grouped[0][1]), ["Ada's plan", "Bo's draft"])
+        cursor_rows = await self.company_notes.find_for(ADMIN).cursor("id").all(self.pool)
+        self.assertEqual(len(cursor_rows), 2)
+
+        # 2. Registered scoped source tuples (`sources`).
+        self.assertEqual(self.note_tuple.scopes, ["CompanyId", "UserId"])
+        self.assertEqual(self.pair_tuple.scopes, ["CompanyId", "UserId"])
+        single_rows = await pl.from_for(ADA, self.note).select_sources(self.note_tuple).all(self.pool)
+        self.assertEqual([r[0]["body"] for r in single_rows], ["Ada's plan"])
+        joined_pipe = pl.from_for(ADMIN, self.company).join(
+            pl.source(pl.from_for(ADMIN, self.note)).named("n"),
+            pl.col("company", "id") == pl.col("n", "company_id"),
+            kind=p.Join.Left,
+        )
+        pair_rows = await joined_pipe.select_sources(self.pair_tuple, qualifiers=["company", "n"]).all(self.pool)
+        self.assertEqual(sorted(n["body"] for _, n in pair_rows), ["Ada's plan", "Bo's draft"])
+
+        # 3. Registered scoped disjoint enum (`DisjointEntity`).
+        self.assertEqual(self.entries.scopes, ("CompanyId",))
+        for build in (
+            lambda: self.entries.find(),
+            lambda: self.entries.find_by_key({"id": 10}),
+            lambda: self.entries.insert(self.item.active().set("id", 10).set("title", "x"), "blank"),
+            lambda: self.entries.update(self.item.active().set("id", 10).set("title", "x"), "blank"),
+            lambda: self.entries.change_kind({"id": 10}, "blank"),
+            lambda: self.entries.find_for(UserId(1)),
+        ):
+            with self.assertRaises(p.ConstructionError):
+                build()
+        base1 = self.item.active().set("id", 10).set("title", "Acme Spec")
+        doc1 = self.doc.active().set("body", "hello")
+        written1 = await self.entries.insert_for(CompanyId(1), base1, "doc", doc1).returning_model(self.pool)
+        self.assertEqual((written1[0]["company_id"], written1[1], written1[2]["body"]), (1, "doc", "hello"))
+        with self.assertRaises(p.ConstructionError):
+            self.entries.insert_for(
+                CompanyId(1), self.item.active().set("id", 11).set("company_id", 2).set("title", "Wrong"), "blank"
+            )
+        await self.entries.insert_for(
+            CompanyId(2), self.item.active().set("id", 20).set("title", "Globex Blank"), "blank"
+        ).returning_model(self.pool)
+        self.assertEqual([r[0]["id"] for r in await self.entries.find_for(CompanyId(1)).all(self.pool)], [10])
+        with self.assertRaises(p.DecodeError):
+            await self.entries.find_by_key_for(CompanyId(2), {"id": 10}).one(self.pool)
+        with self.assertRaises(p.ConstructionError):
+            self.entries.update_for(
+                CompanyId(1), self.item.active().set("id", 10).set("company_id", 2), "doc"
+            )
+        with self.assertRaises(p.DecodeError):
+            await self.entries.update_for(
+                CompanyId(2), self.item.active().set("id", 10).set("title", "Hacked"), "doc"
+            ).returning_model(self.pool)
+        updated = await self.entries.update_for(
+            CompanyId(1),
+            self.item.active().set("id", 10).set("title", "Acme Spec v2"),
+            "doc",
+            self.doc.active().set("body", "updated"),
+        ).returning_model(self.pool)
+        self.assertEqual((updated[0]["title"], updated[2]["body"]), ("Acme Spec v2", "updated"))
+        with self.assertRaises(p.DecodeError):
+            await self.entries.change_kind_for(
+                CompanyId(2), {"id": 10}, "link", self.link.active().set("url", "https://x")
+            ).returning_model(self.pool)
+        changed = await self.entries.change_kind_for(
+            CompanyId(1), {"id": 10}, "link", self.link.active().set("url", "https://acme.example")
+        ).returning_model(self.pool)
+        self.assertEqual((changed[1], changed[2]["url"]), ("link", "https://acme.example"))
+
+        # 4. Registered scoped one-of enum (`OneOfEntity`).
+        self.assertEqual(self.pinned.scopes, ("CompanyId", "UserId"))
+        with self.assertRaises(p.ConstructionError):
+            await self.pinned.load(self.pool, [])
+        with self.assertRaises(p.ConstructionError):
+            await self.pinned.load_for(CompanyId(1), self.pool, [])
+        for pid, nid in ((1, 1), (2, 2), (3, None)):
+            row = self.pin.active().set("id", pid)
+            row = self.pinned.set(row, None if nid is None else "note", nid)
+            await self.pin.insert(row).execute(self.pool)
+        pins = await self.pin.find().order_by(self.pin.col("id").asc()).all(self.pool)
+        loaded_ada = await self.pinned.load_for(ADA, self.pool, [pins[0], pins[2]])
+        self.assertEqual(loaded_ada[0][1]["body"], "Ada's plan")
+        self.assertIsNone(loaded_ada[1])
+        with self.assertRaises(p.DecodeError):
+            await self.pinned.load_for(ADA, self.pool, [pins[1]])
+        loaded_admin = await self.pinned.load_for(ADMIN, self.pool, pins)
+        self.assertEqual(
+            [None if item is None else item[1]["body"] for item in loaded_admin],
+            ["Ada's plan", "Bo's draft", None],
         )
 
 

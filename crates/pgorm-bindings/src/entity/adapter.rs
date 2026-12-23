@@ -220,6 +220,21 @@ where
     fn decode(&self, row: &pgorm::QueryResult, prefix: &str) -> Result<Model, Error> {
         E::Model::from_query_result(row, prefix).map(|value| model_of::<E>(value, &self.info))
     }
+
+    fn scope_condition(&self, cx: &Scoping) -> Option<pgorm::pgorm_query::Condition> {
+        self.reach.scope_condition(cx)
+    }
+
+    fn fill_scopes(&self, cx: &Scoping, active: &Active) -> Result<Active, Failure> {
+        let mut am = super::active::concrete::<E>(active)
+            .map_err(|error| Failure::Construction(error.to_string()))?;
+        <E as pgorm::EntityScopes>::fill_scopes(cx, &mut am)
+            .map_err(|error| Failure::Construction(error.to_string()))?;
+        Ok(Arc::new(ActiveAdapter::<E> {
+            value: am,
+            info: self.info.clone(),
+        }))
+    }
 }
 
 /// A registered entity's query, the real `Select<E, Act>`.

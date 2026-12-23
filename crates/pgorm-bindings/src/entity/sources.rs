@@ -11,7 +11,6 @@ use pgorm::{
     pgorm_query::{Name, Values},
     pipeline::{self as pl, PipelineError, SourceList},
 };
-use pgorm::{NoContext, ScopedIn};
 use serde_json::Value as Json;
 
 use super::{EntityInfo, Read, Registry, model_of, object, reads::Row};
@@ -47,7 +46,7 @@ pub trait SourceTypes: sealed::Sealed + Send + Sync + 'static {
 
 fn decoded<E>(value: Option<E::Model>, bindings: &SourceBindings, at: usize) -> Option<super::Model>
 where
-    E: Entity + ScopedIn<NoContext> + Send + Sync + 'static,
+    E: Entity + Send + Sync + 'static,
     E::Model: IntoActiveModel<E::ActiveModel> + Sync + 'static,
     E::ActiveModel: Send + Sync + 'static,
 {
@@ -59,7 +58,7 @@ impl<E> sealed::Sealed for (E,) {}
 
 impl<E> SourceTypes for (E,)
 where
-    E: Entity + ScopedIn<NoContext> + Send + Sync + 'static,
+    E: Entity + Send + Sync + 'static,
     E::Model: IntoActiveModel<E::ActiveModel> + Sync + 'static,
     E::ActiveModel: Send + Sync + 'static,
 {
@@ -90,7 +89,7 @@ macro_rules! sources {
 
         impl<$($entity),+> SourceTypes for ($($entity,)+)
         where $(
-            $entity: Entity + ScopedIn<NoContext> + Send + Sync + 'static,
+            $entity: Entity + Send + Sync + 'static,
             $entity::Model: IntoActiveModel<$entity::ActiveModel> + Sync + 'static,
             $entity::ActiveModel: Send + Sync + 'static,
         )+ {
@@ -131,6 +130,13 @@ pub struct SourcesInfo {
 }
 
 impl SourcesInfo {
+    /// The deduplicated scope names declared by any entity in this source
+    /// tuple, in source order.
+    pub fn scopes(&self) -> Vec<&'static str> {
+        let refs: Vec<&EntityInfo> = self.bindings.entities.iter().map(Arc::as_ref).collect();
+        crate::scope::combined_scope_names(&refs)
+    }
+
     /// The source tuple as `describe()` reports it: its name, the Rust shape,
     /// and each source's entity.
     // [spec:pgorm:req:bindings.pipeline-sources+3]

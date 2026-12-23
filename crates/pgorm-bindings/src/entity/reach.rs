@@ -64,6 +64,9 @@ pub(crate) trait Reach<E: Entity>: fmt::Debug + Send + Sync + 'static {
         write: Write,
         active: E::ActiveModel,
     ) -> BoxFuture<'a, Result<Wrote<E::Model>, Error>>;
+    /// The scope (and gate) `WHERE` condition `cx` puts on `E`'s rows, or
+    /// `None` for an unscoped instance or lifted scopes.
+    fn scope_condition(&self, cx: &Scoping) -> Option<pgorm::pgorm_query::Condition>;
 }
 
 fn change_versions<E>(change: pgorm::Change<E::Model>, info: &Arc<EntityInfo>) -> Versions
@@ -227,6 +230,10 @@ where
             })
         })
     }
+
+    fn scope_condition(&self, _: &Scoping) -> Option<pgorm::pgorm_query::Condition> {
+        None
+    }
 }
 
 /// An entity registered by its type, its `Default` names read, reached
@@ -323,5 +330,12 @@ where
                 Write::Delete => Wrote::Count(active.delete_for(cx, &db).await?),
             })
         })
+    }
+
+    fn scope_condition(&self, cx: &Scoping) -> Option<pgorm::pgorm_query::Condition> {
+        let update = Update::many_for(cx, E::default());
+        pgorm::Statement::as_query(&update)
+            .where_condition()
+            .cloned()
     }
 }

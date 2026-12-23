@@ -139,6 +139,8 @@ impl Registry {
     /// in tuple order, and must use those aliases in the corresponding joins.
     /// Register every source entity first. Python can vary aliases and builder
     /// operations but cannot change this Rust tuple's entity or slot types.
+    /// For a graph whose root or any slot is scoped, register it with
+    /// `graph_for`.
     // [spec:pgorm:req:bindings.entity-graphs+5]
     pub fn graph<E, S, Build>(&mut self, name: &str, build: Build) -> PyResult<&mut Self>
     where
@@ -149,6 +151,27 @@ impl Registry {
         Build: Fn(&[String]) -> SelectGraph<E, S> + Send + Sync + 'static,
     {
         self.0.graph(name, build).py()?;
+        Ok(self)
+    }
+
+    /// Register a scoped SelectGraph shape whose factory builds under a
+    /// [`Scoping`] context: `build(cx, aliases)` starts from `E::graph_for(cx)`
+    /// and joins each slot under its alias. Register every source entity and
+    /// its scopes first.
+    // [spec:pgorm:req:bindings.entity-graphs+5]
+    // [spec:pgorm:req:bindings.scopes-registered]
+    pub fn graph_for<E, S, Build>(&mut self, name: &str, build: Build) -> PyResult<&mut Self>
+    where
+        E: Entity + ScopedIn<Scoping> + Send + Sync + 'static,
+        S: GraphSlots<E>,
+        GraphRow<E, S>: DecodeRow + Send + Sync + 'static,
+        GraphItem<E, S>: Send + 'static,
+        Build: Fn(&Scoping, &[String]) -> SelectGraph<E, S, pgorm::query::Unsliced, Scoping>
+            + Send
+            + Sync
+            + 'static,
+    {
+        self.0.graph_for(name, build).py()?;
         Ok(self)
     }
 

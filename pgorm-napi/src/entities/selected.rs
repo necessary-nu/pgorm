@@ -31,6 +31,7 @@ pub(super) fn export(cx: &mut ModuleContext) -> NeonResult<()> {
     cx.export_function("sourcesNames", sources_names)?;
     cx.export_function("sourcesGet", sources_get)?;
     cx.export_function("sourcesDescribe", sources_describe)?;
+    cx.export_function("sourcesScopes", sources_scopes)?;
     cx.export_function("sourcesSelect", sources_select)?;
     cx.export_function("selectedInspect", selected_inspect)?;
     cx.export_function("selectedJob", selected_job)?;
@@ -70,6 +71,17 @@ fn sources_get(mut cx: FunctionContext) -> JsResult<JsValue> {
 fn sources_describe(mut cx: FunctionContext) -> JsResult<JsValue> {
     let factory = held!(cx, SourcesHandle, 0);
     Ok(cx.string(factory.info().describe().to_string()).upcast())
+}
+
+fn sources_scopes(mut cx: FunctionContext) -> JsResult<JsValue> {
+    let factory = held!(cx, SourcesHandle, 0);
+    let scopes: Vec<String> = factory
+        .info()
+        .scopes()
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    strings(&mut cx, scopes.into_iter())
 }
 
 /// The qualifiers at argument 2, one per source, or `null` for the sources'

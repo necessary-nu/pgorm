@@ -73,7 +73,7 @@ async function seed() {
 
 // [spec:pgorm:req:bindings.disjoint+2/test]    a registered disjoint enum is listed and described under the declared keys beside its base and kind entities; a name the module does not register is refused; its schema is Schema::create_disjoint's
 test("the registration describes the enum", () => {
-  assert.deepStrictEqual(disjointEntities(), ["app.Listings", "app.Shipments"]);
+  assert.deepStrictEqual(disjointEntities(), ["app.Listings", "app.ScopedEntries", "app.Shipments"]);
   assert.deepStrictEqual(Shipments.describe(), {
     name: "app.Shipments",
     base: "app.Shipment",
@@ -232,7 +232,7 @@ test("a registration's kind changes are the enum's", async () => {
 
 // [spec:pgorm:req:bindings.one-of+1/test]    a registered one-of enum is listed and described beside its entities, writes the CHECK Schema::create_one_of writes, sets a reference on its entity's ActiveModel, reads it back as a tagged key named by its variant, and loads each target as the target entity's record, a name the module does not register refused
 test("a registered one-of enum reads, sets and loads", async () => {
-  assert.deepStrictEqual(oneOfEntities(), ["app.Labelled"]);
+  assert.deepStrictEqual(oneOfEntities(), ["app.Labelled", "app.ScopedPinned"]);
   const labelled = oneOfEntity("app.Labelled");
   assert.deepStrictEqual(labelled.describe(), {
     name: "app.Labelled",

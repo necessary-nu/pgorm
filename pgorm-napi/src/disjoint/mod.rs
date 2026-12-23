@@ -19,11 +19,12 @@ mod rows;
 use std::{num::NonZeroU64, sync::Arc};
 
 use neon::{prelude::*, types::Finalize};
+use pgorm::Error;
 use pgorm::pgorm_query::{IntoCondition, SelectStatement, Value, ValueTuple};
-use pgorm::{ActiveValue, DisjointTable, DisjointValues, Error};
 
-use pgorm_bindings::entity::{
-    DisjointCore, Entity, KindRow, RowCodec, active_values, foreign_active,
+use pgorm_bindings::{
+    entity::{Active, DisjointCore, Entity, RowCodec, foreign_active},
+    scope::Context as Given,
 };
 
 use crate::{
@@ -57,6 +58,7 @@ const EXPORTS: &[(&str, Export)] = &[
     ("disjointEntity", registered::disjoint_entity),
     ("disjointEntities", registered::disjoint_entities),
     ("disjointDescribe", describe),
+    ("disjointScopes", scopes),
     ("disjointKinds", kinds),
     ("disjointKeyColumns", key_columns),
     ("disjointResultNames", result_names),
@@ -121,47 +123,97 @@ fn string_list(cx: &mut FunctionContext, index: usize) -> NeonResult<Vec<String>
         .collect()
 }
 
-/// What a write gives `table`'s columns: a model's `[column, Value]` pairs,
-/// each `Set`, or a registration's `ActiveModel` of `entity`.
-fn values_of<'cx>(
+fn built_failure<'cx>(
     cx: &mut FunctionContext<'cx>,
-    table: &DisjointTable,
-    entity: Option<&Entity>,
+    select: Result<SelectStatement, Failure>,
+) -> JsResult<'cx, JsValue> {
+    match select {
+        Ok(select) => Ok(cx.boxed(Node::Select(select)).upcast()),
+        Err(failure) => throw(cx, failure),
+    }
+}
+
+fn context_for(
+    cx: &mut FunctionContext,
+    core: &DisjointCore,
+    index: usize,
+) -> NeonResult<Option<Given<Value>>> {
+    match &core.codec {
+        RowCodec::Entities { base, .. } => {
+            crate::scopes::registered_context_for(cx, &base.info().scopes, index)
+        }
+        RowCodec::Models => {
+            let Some(val) = cx.argument_opt(index) else {
+                return Ok(None);
+            };
+            crate::scopes::context_values_from(cx, val)
+        }
+    }
+}
+
+fn model_pairs<'cx>(
+    cx: &mut FunctionContext<'cx>,
     given: Handle<'cx, JsValue>,
-) -> NeonResult<DisjointValues> {
-    let outcome = match entity {
-        None => {
-            let Ok(pairs) = given.downcast::<JsArray, _>(cx) else {
-                return cx.throw_type_error("a model's values are [column, Value] pairs");
-            };
-            let codec = Codec::get(cx)?;
-            let mut values = Vec::new();
-            for pair in pairs.to_vec(cx)? {
-                let Ok(pair) = pair.downcast::<JsArray, _>(cx) else {
-                    return cx.throw_type_error("a model's values are [column, Value] pairs");
-                };
-                let column: Handle<JsString> = pair.get(cx, 0)?;
-                let column = column.value(cx);
-                let data: Handle<JsValue> = pair.get(cx, 1)?;
-                let Some(value) = read::infer(cx, codec, data)? else {
-                    return cx.throw_type_error("a model's values are Values");
-                };
-                values.push((column, ActiveValue::Set(value.datum)));
-            }
-            table.values(values)
-        }
-        Some(entity) => {
-            let Ok(active) = given.downcast::<JsBox<ActiveHandle>, _>(cx) else {
-                return cx.throw_type_error("a registered disjoint entity writes an ActiveModel");
-            };
-            let active = active.0.clone();
-            if let Some(refusal) = foreign_active(entity.info(), active.info()) {
-                return cx.throw_type_error(refusal);
-            }
-            return active_values(table, entity, &active).or_else(|failure| throw(cx, failure));
-        }
+) -> NeonResult<Vec<(String, Value)>> {
+    let Ok(pairs) = given.downcast::<JsArray, _>(cx) else {
+        return cx.throw_type_error("a model's values are [column, Value] pairs");
     };
-    outcome.or_else(|error| throw(cx, Failure::Construction(error.to_string())))
+    let codec = Codec::get(cx)?;
+    let mut values = Vec::new();
+    for pair in pairs.to_vec(cx)? {
+        let Ok(pair) = pair.downcast::<JsArray, _>(cx) else {
+            return cx.throw_type_error("a model's values are [column, Value] pairs");
+        };
+        let column: Handle<JsString> = pair.get(cx, 0)?;
+        let column = column.value(cx);
+        let data: Handle<JsValue> = pair.get(cx, 1)?;
+        let Some(value) = read::infer(cx, codec, data)? else {
+            return cx.throw_type_error("a model's values are Values");
+        };
+        values.push((column, value.datum));
+    }
+    Ok(values)
+}
+
+fn checked_active<'cx>(
+    cx: &mut FunctionContext<'cx>,
+    entity: &Entity,
+    given: Handle<'cx, JsValue>,
+) -> NeonResult<Active> {
+    let Ok(active) = given.downcast::<JsBox<ActiveHandle>, _>(cx) else {
+        return cx.throw_type_error("a registered disjoint entity writes an ActiveModel");
+    };
+    let active = active.0.clone();
+    if let Some(refusal) = foreign_active(entity.info(), active.info()) {
+        return cx.throw_type_error(refusal);
+    }
+    Ok(active)
+}
+
+fn checked_kind_active<'cx>(
+    cx: &mut FunctionContext<'cx>,
+    kind: &str,
+    entity: Option<&Entity>,
+    index: usize,
+) -> NeonResult<Option<Active>> {
+    let given = cx.argument::<JsValue>(index)?;
+    let given =
+        (!given.is_a::<JsNull, _>(cx) && !given.is_a::<JsUndefined, _>(cx)).then_some(given);
+    match (entity, given) {
+        (Some(entity), Some(given)) => checked_active(cx, entity, given).map(Some),
+        (None, Some(given)) => {
+            if given.downcast::<JsBox<ActiveHandle>, _>(cx).is_err() {
+                return cx.throw_type_error("a registered disjoint entity writes an ActiveModel");
+            }
+            throw(
+                cx,
+                Failure::Construction(format!(
+                    "the kind `{kind}` has no table, so a write of it gives no row's values"
+                )),
+            )
+        }
+        _ => Ok(None),
+    }
 }
 
 /// The values the base's columns `columns` are given, in order: a model's
@@ -203,33 +255,18 @@ fn base_values(
     Ok(values)
 }
 
-/// The kind row's values: `None` for a kind without a table given none,
-/// empty for one with a table given none.
-fn kind_row<'cx>(
-    cx: &mut FunctionContext<'cx>,
-    core: &DisjointCore,
-    kind: &str,
-    index: usize,
-) -> NeonResult<Option<DisjointValues>> {
-    let given = cx.argument::<JsValue>(index)?;
-    let given =
-        (!given.is_a::<JsNull, _>(cx) && !given.is_a::<JsUndefined, _>(cx)).then_some(given);
-    match core.kind_row(kind, given.is_some()) {
-        Ok(KindRow::Absent) => Ok(None),
-        Ok(KindRow::Empty(values)) => Ok(Some(values)),
-        Ok(KindRow::Given { table, entity }) => match given {
-            Some(given) => values_of(cx, table, entity, given).map(Some),
-            None => Ok(None),
-        },
-        Err(failure) => throw(cx, failure),
-    }
-}
-
 /// `disjointDescribe(disjoint)`: the model or registration as JSON.
 // [spec:pgorm:req:bindings.disjoint+2]
 fn describe(mut cx: FunctionContext) -> JsResult<JsValue> {
     let core = cx.argument::<JsBox<DisjointHandle>>(0)?.0.clone();
     Ok(cx.string(core.description.to_string()).upcast())
+}
+
+/// `disjointScopes(disjoint)`: the deduplicated scope names declared by the
+/// base or any kind.
+fn scopes(mut cx: FunctionContext) -> JsResult<JsValue> {
+    let core = cx.argument::<JsBox<DisjointHandle>>(0)?.0.clone();
+    strings(&mut cx, core.scopes().into_iter())
 }
 
 /// `disjointKinds(disjoint)`: the kinds' values, in order.
@@ -258,11 +295,13 @@ fn result_names(mut cx: FunctionContext) -> JsResult<JsValue> {
     strings(&mut cx, names.into_iter())
 }
 
-/// `disjointFind(disjoint)`: the shape's read.
+/// `disjointFind(disjoint, context?)`: the shape's read, held to scopes under
+/// `context` (`null` / omitted for plain `find`).
 // [spec:pgorm:req:bindings.disjoint+2]
 fn find(mut cx: FunctionContext) -> JsResult<JsValue> {
     let core = cx.argument::<JsBox<DisjointHandle>>(0)?.0.clone();
-    built(&mut cx, Ok(core.shape.find()))
+    let context = context_for(&mut cx, &core, 1)?;
+    built_failure(&mut cx, core.find_under(context.as_ref()))
 }
 
 /// `disjointNarrowKey(disjoint, select, key)`: the read of the base row of
@@ -388,50 +427,111 @@ fn cursor(mut cx: FunctionContext) -> JsResult<JsValue> {
     Ok(pair.upcast())
 }
 
-/// The base's values and the kind row's for the write at arguments 1–3.
-fn written(
+fn optional_model_pairs(
     cx: &mut FunctionContext,
-    core: &DisjointCore,
-) -> NeonResult<(DisjointValues, String, Option<DisjointValues>)> {
-    let kind = cx.argument::<JsString>(2)?.value(cx);
-    let position = match core.kind_index(&kind) {
-        Ok(position) => position,
-        Err(failure) => return throw(cx, failure),
-    };
-    let (base_entity, _) = core.entities(position);
-    let given = cx.argument::<JsValue>(1)?;
-    let base = values_of(cx, core.shape.base(), base_entity, given)?;
-    let row = kind_row(cx, core, &kind, 3)?;
-    Ok((base, kind, row))
+    index: usize,
+) -> NeonResult<Option<Vec<(String, Value)>>> {
+    let given = cx.argument::<JsValue>(index)?;
+    if given.is_a::<JsNull, _>(cx) || given.is_a::<JsUndefined, _>(cx) {
+        return Ok(None);
+    }
+    model_pairs(cx, given).map(Some)
 }
 
-/// `disjointInsert(disjoint, base, kind, row)`: the statement inserting a
-/// value of the kind `kind`.
+/// `disjointInsert(disjoint, base, kind, row, context?)`: the statement
+/// inserting a value of the kind `kind`.
 // [spec:pgorm:req:bindings.disjoint+2]
 fn insert(mut cx: FunctionContext) -> JsResult<JsValue> {
     let core = cx.argument::<JsBox<DisjointHandle>>(0)?.0.clone();
-    let (base, kind, row) = written(&mut cx, &core)?;
-    built(&mut cx, core.shape.insert(&base, &kind, row.as_ref()))
+    let kind = cx.argument::<JsString>(2)?.value(&mut cx);
+    let context = context_for(&mut cx, &core, 4)?;
+    let result = match &core.codec {
+        RowCodec::Models => {
+            let base = cx.argument::<JsValue>(1)?;
+            let base_pairs = model_pairs(&mut cx, base)?;
+            let kind_pairs = optional_model_pairs(&mut cx, 3)?;
+            core.insert_models(context.as_ref(), base_pairs, &kind, kind_pairs)
+        }
+        RowCodec::Entities { .. } => {
+            let position = match core.kind_index(&kind) {
+                Ok(position) => position,
+                Err(failure) => return throw(&mut cx, failure),
+            };
+            let (base_entity, kind_entity) = core.entities(position);
+            let Some(base_entity) = base_entity else {
+                return throw(
+                    &mut cx,
+                    Failure::Internal("registered disjoint entity has no base entity".to_owned()),
+                );
+            };
+            let base_val = cx.argument::<JsValue>(1)?;
+            let base_active = checked_active(&mut cx, base_entity, base_val)?;
+            let kind_active = checked_kind_active(&mut cx, &kind, kind_entity, 3)?;
+            core.insert_entities(context.as_ref(), &base_active, &kind, kind_active.as_ref())
+        }
+    };
+    built_failure(&mut cx, result)
 }
 
-/// `disjointUpdate(disjoint, base, kind, row)`: the statement updating a
-/// value of the kind `kind`, found by the key `base` holds.
+/// `disjointUpdate(disjoint, base, kind, row, context?)`: the statement
+/// updating a value of the kind `kind`, found by the key `base` holds.
 // [spec:pgorm:req:bindings.disjoint+2]
 fn update(mut cx: FunctionContext) -> JsResult<JsValue> {
     let core = cx.argument::<JsBox<DisjointHandle>>(0)?.0.clone();
-    let (base, kind, row) = written(&mut cx, &core)?;
-    built(&mut cx, core.shape.update(&base, &kind, row.as_ref()))
+    let kind = cx.argument::<JsString>(2)?.value(&mut cx);
+    let context = context_for(&mut cx, &core, 4)?;
+    let result = match &core.codec {
+        RowCodec::Models => {
+            let base = cx.argument::<JsValue>(1)?;
+            let base_pairs = model_pairs(&mut cx, base)?;
+            let kind_pairs = optional_model_pairs(&mut cx, 3)?;
+            core.update_models(context.as_ref(), base_pairs, &kind, kind_pairs)
+        }
+        RowCodec::Entities { .. } => {
+            let position = match core.kind_index(&kind) {
+                Ok(position) => position,
+                Err(failure) => return throw(&mut cx, failure),
+            };
+            let (base_entity, kind_entity) = core.entities(position);
+            let Some(base_entity) = base_entity else {
+                return throw(
+                    &mut cx,
+                    Failure::Internal("registered disjoint entity has no base entity".to_owned()),
+                );
+            };
+            let base_val = cx.argument::<JsValue>(1)?;
+            let base_active = checked_active(&mut cx, base_entity, base_val)?;
+            let kind_active = checked_kind_active(&mut cx, &kind, kind_entity, 3)?;
+            core.update_entities(context.as_ref(), &base_active, &kind, kind_active.as_ref())
+        }
+    };
+    built_failure(&mut cx, result)
 }
 
-/// `disjointChangeKind(disjoint, key, kind, row)`: the statement changing
-/// the kind of the row whose key `key` gives in key order.
+/// `disjointChangeKind(disjoint, key, kind, row, context?)`: the statement
+/// changing the kind of the row whose key `key` gives in key order.
 // [spec:pgorm:req:bindings.disjoint+2]
 fn change_kind(mut cx: FunctionContext) -> JsResult<JsValue> {
     let core = cx.argument::<JsBox<DisjointHandle>>(0)?.0.clone();
     let key = base_values(&mut cx, &core, &core.key_names(), 1)?;
     let kind = cx.argument::<JsString>(2)?.value(&mut cx);
-    let row = kind_row(&mut cx, &core, &kind, 3)?;
-    built(&mut cx, core.shape.change_kind(key, &kind, row.as_ref()))
+    let context = context_for(&mut cx, &core, 4)?;
+    let result = match &core.codec {
+        RowCodec::Models => {
+            let kind_pairs = optional_model_pairs(&mut cx, 3)?;
+            core.change_kind_models(context.as_ref(), key, &kind, kind_pairs)
+        }
+        RowCodec::Entities { .. } => {
+            let position = match core.kind_index(&kind) {
+                Ok(position) => position,
+                Err(failure) => return throw(&mut cx, failure),
+            };
+            let (_, kind_entity) = core.entities(position);
+            let kind_active = checked_kind_active(&mut cx, &kind, kind_entity, 3)?;
+            core.change_kind_entities(context.as_ref(), key, &kind, kind_active.as_ref())
+        }
+    };
+    built_failure(&mut cx, result)
 }
 
 /// Which terminal a job runs.

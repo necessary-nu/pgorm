@@ -119,3 +119,90 @@ pub mod message {
         }
     }
 }
+
+pub mod pin {
+    use pgorm::entity::prelude::*;
+
+    #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    #[pgorm(schema_name = "python_scopes", table_name = "pin")]
+    pub struct Model {
+        #[pgorm(primary_key, auto_increment = false)]
+        pub id: i64,
+        pub note_id: Option<i64>,
+    }
+
+    #[derive(Copy, Clone, Debug, Relation)]
+    pub enum Relation {
+        #[pgorm(
+            belongs_to = super::note::Entity,
+            from = Column::NoteId,
+            to = super::note::Column::Id
+        )]
+        Note,
+    }
+
+    #[derive(Clone, Debug, OneOf)]
+    #[pgorm(entity = Entity)]
+    pub enum ScopedPinned {
+        #[pgorm(column = Column::NoteId)]
+        Note(super::note::Entity),
+        None,
+    }
+}
+
+pub mod item {
+    use super::CompanyId;
+    use pgorm::entity::prelude::*;
+
+    #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    #[pgorm(schema_name = "python_scopes", table_name = "item")]
+    pub struct Model {
+        #[pgorm(primary_key, auto_increment = false)]
+        pub id: i64,
+        #[pgorm(scope)]
+        pub company_id: CompanyId,
+        pub kind: ScopedEntryKind,
+        pub title: String,
+    }
+
+    #[derive(Copy, Clone, Debug, Relation)]
+    pub enum Relation {}
+
+    #[derive(Clone, Debug, PartialEq, Eq, Disjoint)]
+    #[pgorm(base = Entity, schema_name = "python_scopes")]
+    pub enum ScopedEntry {
+        Doc(super::doc::Model),
+        Link(super::link::Model),
+        Blank,
+    }
+}
+
+pub mod doc {
+    use pgorm::entity::prelude::*;
+
+    #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    #[pgorm(schema_name = "python_scopes", table_name = "doc")]
+    pub struct Model {
+        #[pgorm(primary_key, auto_increment = false)]
+        pub id: i64,
+        pub body: String,
+    }
+
+    #[derive(Copy, Clone, Debug, Relation)]
+    pub enum Relation {}
+}
+
+pub mod link {
+    use pgorm::entity::prelude::*;
+
+    #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    #[pgorm(schema_name = "python_scopes", table_name = "link")]
+    pub struct Model {
+        #[pgorm(primary_key, auto_increment = false)]
+        pub id: i64,
+        pub url: String,
+    }
+
+    #[derive(Copy, Clone, Debug, Relation)]
+    pub enum Relation {}
+}
