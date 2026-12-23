@@ -314,6 +314,60 @@ fn from_and_using_hold_entities_to_scopes() {
             .to_string(),
         r#"DELETE FROM "fruit" USING "cake""#,
     );
+    assert_eq!(
+        Update::many_for(&CompanyId(1), company::Entity)
+            .col_expr(
+                company::Column::Name,
+                Expr::col((alias("n"), note::Column::Body)).into()
+            )
+            .from_as_for(&MEMBER, note::Entity, alias("n"))
+            .filter(
+                Expr::col((company::Entity, company::Column::Id))
+                    .equals((alias("n"), note::Column::CompanyId))
+            )
+            .as_query()
+            .to_string(),
+        [
+            r#"UPDATE "company" SET "name" = "n"."body" FROM "note" AS "n""#,
+            r#"WHERE "company"."id" = 1 AND "n"."company_id" = 1 AND "n"."author_id" = 10"#,
+            r#"AND "company"."id" = "n"."company_id""#,
+        ]
+        .join(" ")
+    );
+    assert_eq!(
+        Delete::many_for(&ADMIN, note::Entity)
+            .using_as_for(&UserId(10), message::Entity, alias("m"))
+            .filter(
+                Expr::col((note::Entity, note::Column::AuthorId))
+                    .equals((alias("m"), message::Column::SenderId))
+            )
+            .as_query()
+            .to_string(),
+        [
+            r#"DELETE FROM "note" USING "message" AS "m" WHERE "note"."company_id" = 1"#,
+            r#"AND ("m"."sender_id" = 10 OR "m"."recipient_id" = 10)"#,
+            r#"AND "note"."author_id" = "m"."sender_id""#,
+        ]
+        .join(" ")
+    );
+    assert_eq!(
+        Update::many(fruit::Entity)
+            .col_expr(
+                fruit::Column::Name,
+                Expr::col((alias("c"), cake::Column::Name)).into(),
+            )
+            .from_as(cake::Entity, alias("c"))
+            .as_query()
+            .to_string(),
+        r#"UPDATE "fruit" SET "name" = "c"."name" FROM "cake" AS "c""#,
+    );
+    assert_eq!(
+        Delete::many(fruit::Entity)
+            .using_as(cake::Entity, alias("c"))
+            .as_query()
+            .to_string(),
+        r#"DELETE FROM "fruit" USING "cake" AS "c""#,
+    );
 }
 
 // [spec:pgorm:req:scope.immutable+1/test]    a scope column set in an update is
@@ -509,6 +563,147 @@ async fn from_and_using_read_only_scoped_rows() -> Result<(), Error> {
     drop(db);
     ctx.delete().await;
     Ok(())
+}
+
+// [spec:pgorm:sem:scope.from-using/test]    aliased `from_as_for` and
+// `using_as_for` qualify the added table's scopes by its alias, isolating
+// self-joins and aliased tables on a live server and refusing unheld contexts
+#[pgorm_macros::test]
+async fn aliased_from_and_using_read_scoped_rows() -> Result<(), Error> {
+    struct Checked {
+        renamed: u64,
+        company_names: Vec<String>,
+        deleted: u64,
+        left_bodies: Vec<String>,
+        from_unheld: Result<u64, Error>,
+        using_unheld: Result<u64, Error>,
+    }
+
+    async fn produce(db: &DatabaseConnection) -> Checked {
+        let companies = Every::<CompanyId>::new();
+        let renamed = Update::many_for(&companies, company::Entity)
+            .col_expr(
+                company::Column::Name,
+                Expr::col((alias("n"), note::Column::Body)).into(),
+            )
+            .from_as_for(&MEMBER, note::Entity, alias("n"))
+            .filter(
+                Expr::col((company::Entity, company::Column::Id))
+                    .equals((alias("n"), note::Column::CompanyId)),
+            )
+            .exec(db)
+            .await
+            .expect("aliased from_as_for update");
+        let company_names: Vec<String> = company::Entity::find_for(&companies)
+            .order_by_asc(company::Column::Id)
+            .all(db)
+            .await
+            .expect("read companies")
+            .into_iter()
+            .map(|company| company.name)
+            .collect();
+
+        let deleted = Delete::many_for(&OPERATOR, note::Entity)
+            .using_as_for(&MEMBER, note::Entity, alias("other"))
+            .filter(
+                Expr::col((note::Entity, note::Column::CompanyId))
+                    .equals((alias("other"), note::Column::CompanyId)),
+            )
+            .filter(
+                Expr::col((note::Entity, note::Column::Id))
+                    .ne(Expr::col((alias("other"), note::Column::Id))),
+            )
+            .exec(db)
+            .await
+            .expect("aliased using_as_for delete");
+        let left_bodies = bodies(
+            note::Entity::find_for(&OPERATOR)
+                .order_by_asc(note::Column::Id)
+                .all(db)
+                .await
+                .expect("read remaining notes"),
+        );
+
+        let from_unheld = Update::many_for(&ADMIN, note::Entity)
+            .col_expr(note::Column::Body, Expr::value("unheld"))
+            .from_as_for(&Unheld, company::Entity, alias("c"))
+            .filter(
+                Expr::col((note::Entity, note::Column::CompanyId))
+                    .equals((alias("c"), company::Column::Id)),
+            )
+            .exec(db)
+            .await;
+
+        let using_unheld = Delete::many_for(&OPERATOR, note::Entity)
+            .using_as_for(&Unheld, company::Entity, alias("c"))
+            .filter(
+                Expr::col((note::Entity, note::Column::CompanyId))
+                    .equals((alias("c"), company::Column::Id)),
+            )
+            .exec(db)
+            .await;
+
+        Checked {
+            renamed,
+            company_names,
+            deleted,
+            left_bodies,
+            from_unheld,
+            using_unheld,
+        }
+    }
+
+    fn verify(
+        Checked {
+            renamed,
+            company_names,
+            deleted,
+            left_bodies,
+            from_unheld,
+            using_unheld,
+        }: Checked,
+    ) -> Result<(), Error> {
+        if renamed != 1 {
+            return Err(Error::Type(format!(
+                "expected 1 renamed row, got {renamed}"
+            )));
+        }
+        if company_names != ["mine", "Globex"] {
+            return Err(Error::Type(format!(
+                "unexpected company names: {company_names:?}"
+            )));
+        }
+        if deleted != 1 {
+            return Err(Error::Type(format!(
+                "expected 1 deleted row, got {deleted}"
+            )));
+        }
+        if left_bodies != ["mine", "another company's"] {
+            return Err(Error::Type(format!(
+                "unexpected remaining notes: {left_bodies:?}"
+            )));
+        }
+        let check_unheld = |res: Result<u64, Error>| match res {
+            Err(Error::Scope(ScopeError::NotHeld { table, scope }))
+                if table == "company" && scope == "CompanyId" =>
+            {
+                Ok(())
+            }
+            other => Err(Error::Type(format!(
+                "expected company NotHeld(CompanyId), got {other:?}"
+            ))),
+        };
+        check_unheld(from_unheld)?;
+        check_unheld(using_unheld)
+    }
+
+    let ctx = TestContext::new("scope_from_using_alias").await;
+    let db = ctx.db.get().await?;
+    schema(&db).await?;
+    let produced = produce(&db).await;
+    drop(db);
+    ctx.delete().await;
+    verify(produced)
 }
 
 // [spec:pgorm:req:scope.refusals+1/test]    a join into a scoped table with no

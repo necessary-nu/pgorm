@@ -145,6 +145,9 @@ pub struct DisjointTable {
     /// writes: `EntityName::unique_keys`, none for a table described at run
     /// time.
     pub(crate) declared_keys: &'static [crate::UniqueKey],
+    /// The scopes a typed table's entity declares, or `None` for an unscoped
+    /// or run-time-described table.
+    pub(crate) scopes: Option<crate::Scopes>,
 }
 
 impl fmt::Debug for DisjointTable {
@@ -212,6 +215,7 @@ impl DisjointTable {
             body: TableBody::Columns,
             unique_keys: Vec::new(),
             declared_keys: &[],
+            scopes: None,
         })
     }
 
@@ -297,6 +301,7 @@ impl DisjointTable {
             })),
             unique_keys: Vec::new(),
             declared_keys: entity.unique_keys(),
+            scopes: E::scopes(),
         }
     }
 

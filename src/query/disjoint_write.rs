@@ -16,7 +16,8 @@ use std::fmt;
 
 use pgorm_query::{
     BinOper, CommonTableExpression, Condition, Expr, InsertStatement, IntoSubQueryStatement,
-    LockType, Name, Query, ReturningClause, SelectStatement, UpdateStatement, Value, WithClause,
+    LockType, Name, Query, ReturningClause, SelectStatement, SimpleExpr, UpdateStatement, Value,
+    WithClause,
 };
 
 use super::disjoint::{KindRows, key_filter};
@@ -335,6 +336,7 @@ impl DisjointShape {
         &self,
         kind: &DisjointKind,
         row: Option<&DisjointValues>,
+        kind_scope: Option<Condition>,
     ) -> Result<Option<CommonTableExpression>, Error> {
         let Some((table, values)) = kind_row(kind, row)? else {
             return Ok(None);
@@ -351,23 +353,50 @@ impl DisjointShape {
         if update.get_values().is_empty() {
             return Ok(None);
         }
+        let mut filter = self.key_condition(table)?;
+        if let Some(scope) = kind_scope {
+            filter = filter.add(scope);
+        }
         update
             .from(self.base.written())
-            .cond_where(self.key_condition(table)?)
+            .cond_where(filter)
             .returning(returned(table));
         Ok(Some(written_part(table, update)))
     }
 
     /// The part deleting the base row's row from `table`.
     // [spec:pgorm:sem:disjoint.write+2]
-    fn delete_kind(&self, table: &DisjointTable) -> Result<CommonTableExpression, Error> {
+    fn delete_kind(
+        &self,
+        table: &DisjointTable,
+        kind_scope: Option<Condition>,
+    ) -> Result<CommonTableExpression, Error> {
+        let mut filter = self.key_condition(table)?;
+        if let Some(scope) = kind_scope {
+            filter = filter.add(scope);
+        }
         let mut delete = Query::delete();
         delete
             .from_table(table.named())
             .using(self.base.written())
-            .cond_where(self.key_condition(table)?)
+            .cond_where(filter)
             .returning(returned(table));
         Ok(written_part(table, delete))
+    }
+
+    /// `EXISTS (SELECT 1 FROM <table> WHERE <key_cond> AND <kind_scope>)`,
+    /// correlating `table` against the base row so a write cannot touch a
+    /// base row whose kind row lies outside `kind_scope`.
+    fn kind_exists_in_scope(
+        &self,
+        table: &DisjointTable,
+        kind_scope: Condition,
+    ) -> Result<SimpleExpr, Error> {
+        let mut sub = SelectStatement::new();
+        sub.expr(SimpleExpr::Constant(1.into()))
+            .from(table.joined())
+            .cond_where(self.key_condition(table)?.add(kind_scope));
+        Ok(Expr::exists(sub))
     }
 
     /// Insert a value of the kind `kind`: the base row from `base`, its kind
@@ -451,12 +480,12 @@ impl DisjointShape {
         kind: &str,
         row: Option<&DisjointValues>,
     ) -> Result<SelectStatement, Error> {
-        self.update_under(base, kind, row, None)
+        self.update_under(base, kind, row, None, None)
     }
 
     /// [`update`](Self::update) with `scope`, the condition a context's scopes
-    /// put on the base row, beside the key and the kind, so a row outside
-    /// them is no row.
+    /// put on the base row, and `cx`, enforcing any scopes on the kind's table
+    /// as well so a row outside them is no row.
     // [spec:pgorm:sem:disjoint.write+2]
     // [spec:pgorm:sem:scope.write]
     pub(crate) fn update_under(
@@ -465,6 +494,7 @@ impl DisjointShape {
         kind: &str,
         row: Option<&DisjointValues>,
         scope: Option<Condition>,
+        cx: Option<&dyn crate::DynScopeContext>,
     ) -> Result<SelectStatement, Error> {
         let kinded = self.writable()?;
         let values = self.base.owns(base)?;
@@ -496,7 +526,19 @@ impl DisjointShape {
         if let Some(scope) = scope {
             condition = condition.add(scope);
         }
-        let row = self.update_kind(entry, row)?;
+        let kind_scope = match (&entry.table, cx) {
+            (Some(table), Some(cx)) => match table.scopes {
+                Some(scopes) => scopes
+                    .condition(cx, Name::clone(table.qualifier()))
+                    .map_err(Error::Scope)?,
+                None => None,
+            },
+            _ => None,
+        };
+        if let (Some(table), Some(ks)) = (&entry.table, kind_scope.clone()) {
+            condition = condition.add(self.kind_exists_in_scope(table, ks)?);
+        }
+        let row = self.update_kind(entry, row, kind_scope)?;
         let written = row.is_some();
         Ok(
             self.write(self.updated_base(update, condition), row, &|kind| {
@@ -561,11 +603,12 @@ impl DisjointShape {
         kind: &str,
         row: Option<&DisjointValues>,
     ) -> Result<SelectStatement, Error> {
-        self.change_kind_under(key, kind, row, None)
+        self.change_kind_under(key, kind, row, None, None)
     }
 
     /// [`change_kind`](Self::change_kind) with `scope`, the condition a
-    /// context's scopes put on the base row, beside the key and the kind.
+    /// context's scopes put on the base row, and `cx`, enforcing any scopes on
+    /// previous kind tables so a row outside them is never deleted or changed.
     // [spec:pgorm:sem:disjoint.write+2]
     // [spec:pgorm:sem:scope.write]
     pub(crate) fn change_kind_under(
@@ -574,19 +617,12 @@ impl DisjointShape {
         kind: &str,
         row: Option<&DisjointValues>,
         scope: Option<Condition>,
+        cx: Option<&dyn crate::DynScopeContext>,
     ) -> Result<SelectStatement, Error> {
         let kinded = self.writable()?;
         mutable(&self.base, &self.base.columns[kinded.column])?;
         self.key_arity(key.len())?;
         let (new, entry) = self.kind(kind)?;
-        let mut parts = Vec::new();
-        for (index, kind) in self.kinds.iter().enumerate() {
-            if index == new {
-                parts.extend(self.insert_kind(kind, row)?);
-            } else if let Some(table) = &kind.table {
-                parts.push(self.delete_kind(table)?);
-            }
-        }
         let column = &self.base.columns[kinded.column];
         let mut condition = key_filter(&self.base, key).add(self.kind_compare(
             kinded,
@@ -595,6 +631,26 @@ impl DisjointShape {
         ));
         if let Some(scope) = scope {
             condition = condition.add(scope);
+        }
+        let mut parts = Vec::new();
+        for (index, kind) in self.kinds.iter().enumerate() {
+            if index == new {
+                parts.extend(self.insert_kind(kind, row)?);
+            } else if let Some(table) = &kind.table {
+                let kind_scope = match (table.scopes, cx) {
+                    (Some(scopes), Some(cx)) => scopes
+                        .condition(cx, Name::clone(table.qualifier()))
+                        .map_err(Error::Scope)?,
+                    _ => None,
+                };
+                if let Some(ks) = kind_scope.clone() {
+                    let guard = Condition::any()
+                        .add(self.kind_compare(kinded, BinOper::NotEqual, kind.value.clone()))
+                        .add(self.kind_exists_in_scope(table, ks)?);
+                    condition = condition.add(guard);
+                }
+                parts.push(self.delete_kind(table, kind_scope)?);
+            }
         }
         let mut update = UpdateStatement::new();
         update

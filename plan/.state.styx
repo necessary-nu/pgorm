@@ -2021,8 +2021,15 @@ assertions (
     {id scope-range-types, kind @complete, author "brendan@necessary.nu", at 2026-10-04T23:55:37.285787Z}
     {id scope-sequences, kind @complete, author "brendan@necessary.nu", at 2026-10-01T23:10:34.664342Z}
     {id scope-simple-case, kind @complete, author "brendan@necessary.nu", at 2026-09-25T01:02:12.227018Z}
+    {id scopes.bindings-compound, kind @complete, author "brendan@necessary.nu", at 2026-12-23T19:03:47.24368Z}
+    {id scopes.bindings-registry-names, kind @complete, author "brendan@necessary.nu", at 2026-12-23T16:52:16.145566Z}
+    {id scopes.bindings-written, kind @complete, author "brendan@necessary.nu", at 2026-12-23T17:01:27.002263Z}
+    {id scopes.codegen-registrations, kind @complete, author "brendan@necessary.nu", at 2026-12-23T19:17:35.947144Z}
+    {id scopes.diagnostic-forms, kind @complete, author "brendan@necessary.nu", at 2026-12-23T18:11:52.155721Z}
+    {id scopes.from-using-alias, kind @complete, author "brendan@necessary.nu", at 2026-12-23T17:51:35.727386Z}
+    {id scopes.one-of-compile, kind @complete, author "brendan@necessary.nu", at 2026-12-23T16:54:00.134572Z}
     {id scopes.one-of-live, kind @complete, author "brendan@necessary.nu", at 2026-11-26T09:20:42.441316Z}
-    {id scopes.security-regressions, kind @doing, author "brendan@necessary.nu", at 2026-11-24T09:41:46.543776Z}
+    {id scopes.security-regressions, kind @complete, author "brendan@necessary.nu", at 2026-12-23T19:26:01.697202Z}
     {id sea-config-residue, kind @complete, author "brendan@necessary.nu", at 2026-09-06T00:40:06.389769Z}
     {id sea-orm-active-enums-name, kind @complete, author "brendan@necessary.nu", at 2026-09-06T00:46:15.78141Z}
     {id sea-rc-name, kind @complete, author "brendan@necessary.nu", at 2026-09-06T10:49:46.138719Z}
@@ -2136,10 +2143,6 @@ assertions (
     {id view-check-dedup, kind @complete, author "brendan@necessary.nu", at 2026-10-19T13:16:21.425085Z}
     {id view-check-rule-callers, kind @complete, author "brendan@necessary.nu", at 2026-11-01T14:08:08.366707Z}
     {id window-frame-bounds, kind @complete, author "brendan@necessary.nu", at 2026-09-15T17:28:37.183269Z}
-    {id scopes.bindings-registry-names, kind @complete, author "brendan@necessary.nu", at 2026-12-23T16:52:16.145566Z}
-    {id scopes.bindings-written, kind @complete, author "brendan@necessary.nu", at 2026-12-23T17:01:27.002263Z}
-    {id scopes.bindings-compound, kind @complete, author "brendan@necessary.nu", at 2026-12-23T19:03:47.24368Z}
-    {id scopes.codegen-registrations, kind @complete, author "brendan@necessary.nu", at 2026-12-23T19:17:35.947144Z}
 )
 
 impl_evidence (

@@ -160,6 +160,7 @@ pub mod row_lock_tests;
 pub mod schema_foreign_key_tests;
 pub mod schema_gen_tests;
 pub mod schema_qualified_tests;
+pub mod scope_security_tests;
 pub mod scope_tests;
 pub mod select_extras_tests;
 pub mod self_join_tests;

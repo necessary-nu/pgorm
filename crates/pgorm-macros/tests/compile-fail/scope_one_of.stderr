@@ -1,0 +1,86 @@
+error[E0277]: `note::Entity` is scoped by `CompanyId` and `UserId`, which `NoContext` does not hold
+  --> tests/compile-fail/scope_one_of.rs:75:13
+   |
+75 |     let _ = Bookmarked::load(models, db).await;
+   |             ^^^^^^^^^^ `note::Entity` needs a context holding `CompanyId` and `UserId`
+   |
+   = help: the trait `NoteScopes<note::Entity>` is not implemented for `NoContext`
+   = note: a statement on `note::Entity` uses a `_for` form, given a context holding its scopes first: `note::Entity::find_for(&cx)`, `find_by_id_for`, `graph_for`, `delete_by_id_for`; `Insert::one_for`, `many_for`, `add_for`, `add_many_for` (and `TryInsert`'s); `Update::one_for`, `many_for`, `from_for`, `from_as_for`; `Delete::one_for`, `many_for`, `using_for`, `using_as_for`; `insert_for`, `update_for`, `delete_for`, `find_related_for`, `find_linked_for`; `left_join_for`, `right_join_for`, `inner_join_for`, `reverse_join_for`, `join_for`, `join_rev_for`, `join_as_for`, `join_as_rev_for`; `change_kind_for`, `load_for`, and `Pipeline::from_for`
+help: the trait `OneOfScopedIn<Cx>` is conditionally implemented for `Bookmarked`
+  --> tests/compile-fail/scope_one_of.rs:65:30
+   |
+65 | #[derive(Clone, Copy, Debug, OneOf)]
+   |                              ^^^^^
+...
+71 |     Note(note::Entity),
+   |          ----
+   |          |
+   |          unsatisfied requirement introduced here: `note::Entity: ScopedIn<NoContext>`
+   |          unsatisfied requirement introduced here: `note::Entity: ScopedIn<NoContext>`
+note: required for `note::Entity` to implement `ScopedIn<NoContext>`
+  --> tests/compile-fail/scope_one_of.rs:14:39
+   |
+14 |     #[derive(Clone, Debug, PartialEq, Entity)]
+   |                                       ^^^^^^ type parameter would need to implement `ScopedIn<NoContext>`
+note: required for `Bookmarked` to implement `OneOfScopedIn<NoContext>`
+  --> tests/compile-fail/scope_one_of.rs:67:10
+   |
+67 | pub enum Bookmarked {
+   |          ^^^^^^^^^^
+...
+71 |     Note(note::Entity),
+   |          ---- unsatisfied trait bound
+note: required by a bound in `load`
+  --> $WORKSPACE/src/entity/one_of.rs
+   |
+   | pub trait OneOf: Sized + Send + Sync + 'static {
+...
+   |     async fn load<C>(
+...
+   |         Self: OneOfScopedIn<NoContext>,
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `OneOf::load`
+   = note: this error originates in the derive macro `OneOf` which comes from the expansion of the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `note::Entity` is scoped by `CompanyId` and `UserId`, which `CompanyId` does not hold
+  --> tests/compile-fail/scope_one_of.rs:76:13
+   |
+76 |     let _ = Bookmarked::load_for(&CompanyId(1), models, db).await;
+   |             ^^^^^^^^^^ `note::Entity` needs a context holding `CompanyId` and `UserId`
+   |
+help: the trait `NoteScopes<note::Entity>` is not implemented for `CompanyId`
+  --> tests/compile-fail/scope_one_of.rs:5:1
+   |
+ 5 | pub struct CompanyId(pub i64);
+   | ^^^^^^^^^^^^^^^^^^^^
+   = note: a statement on `note::Entity` uses a `_for` form, given a context holding its scopes first: `note::Entity::find_for(&cx)`, `find_by_id_for`, `graph_for`, `delete_by_id_for`; `Insert::one_for`, `many_for`, `add_for`, `add_many_for` (and `TryInsert`'s); `Update::one_for`, `many_for`, `from_for`, `from_as_for`; `Delete::one_for`, `many_for`, `using_for`, `using_as_for`; `insert_for`, `update_for`, `delete_for`, `find_related_for`, `find_linked_for`; `left_join_for`, `right_join_for`, `inner_join_for`, `reverse_join_for`, `join_for`, `join_rev_for`, `join_as_for`, `join_as_rev_for`; `change_kind_for`, `load_for`, and `Pipeline::from_for`
+help: the trait `OneOfScopedIn<Cx>` is conditionally implemented for `Bookmarked`
+  --> tests/compile-fail/scope_one_of.rs:65:30
+   |
+65 | #[derive(Clone, Copy, Debug, OneOf)]
+   |                              ^^^^^
+...
+71 |     Note(note::Entity),
+   |          ---- unsatisfied requirement introduced here: `note::Entity: ScopedIn<CompanyId>`
+note: required for `note::Entity` to implement `ScopedIn<CompanyId>`
+  --> tests/compile-fail/scope_one_of.rs:14:39
+   |
+14 |     #[derive(Clone, Debug, PartialEq, Entity)]
+   |                                       ^^^^^^ type parameter would need to implement `ScopedIn<CompanyId>`
+note: required for `Bookmarked` to implement `OneOfScopedIn<CompanyId>`
+  --> tests/compile-fail/scope_one_of.rs:67:10
+   |
+67 | pub enum Bookmarked {
+   |          ^^^^^^^^^^
+...
+71 |     Note(note::Entity),
+   |          ---- unsatisfied trait bound
+note: required by a bound in `load_for`
+  --> $WORKSPACE/src/entity/one_of.rs
+   |
+   | pub trait OneOf: Sized + Send + Sync + 'static {
+...
+   |     async fn load_for<Cx, C>(
+...
+   |         Self: OneOfScopedIn<Cx>,
+   |               ^^^^^^^^^^^^^^^^^ required by this bound in `OneOf::load_for`
+   = note: this error originates in the derive macro `OneOf` which comes from the expansion of the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)

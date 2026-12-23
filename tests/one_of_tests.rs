@@ -622,9 +622,78 @@ async fn load_for_reads_targets_under_scopes_live() -> Result<(), Error> {
     Ok(())
 }
 
-// [spec:pgorm:req:scope.refusals+1/test]    a one-of load whose context does not hold a target's scopes is refused with `NotHeld` before any target is read, whichever targets its rows reference, the plain `load` included
+/// A hand-written context whose `Provides` claim both scopes while `held`
+/// omits `CompanyId`, exercising `load_for`'s runtime `NotHeld` check.
+struct UnheldCompany(UserId);
+
+impl ScopeContext for UnheldCompany {
+    type Activity = pgorm::personal::NoActivity;
+
+    fn held(&self, scope: std::any::TypeId) -> Option<pgorm::Held<'_, dyn std::any::Any>> {
+        self.0.held(scope)
+    }
+}
+
+impl pgorm::Provides<CompanyId> for UnheldCompany {}
+impl pgorm::Provides<UserId> for UnheldCompany {}
+
+// [spec:pgorm:req:scope.refusals+1/test]    a one-of load whose hand-written context does not hold a target's scopes at run time is refused with `NotHeld` before any target is read, whichever targets its rows reference
 #[pgorm_macros::test]
 async fn load_for_refuses_unheld_target_scopes_live() -> Result<(), Error> {
+    struct Checked {
+        all_refused: Result<Vec<BookmarkedModel>, Error>,
+        subset_refused: Result<Vec<BookmarkedModel>, Error>,
+        unscoped_empty: Result<Vec<CommentableModel>, Error>,
+        sent: Vec<String>,
+    }
+
+    async fn produce<C: Connection>(
+        marks: &[bookmark::Model],
+        statements: &Statements,
+        db: &C,
+    ) -> Checked {
+        let unheld = UnheldCompany(UserId(10));
+        let all_refused = Bookmarked::load_for(&unheld, marks, db).await;
+        let subset_refused = Bookmarked::load_for(&unheld, &marks[1..2], db).await;
+        let unscoped_empty = Commentable::load(&[], db).await;
+        let sent = statements.take();
+        Checked {
+            all_refused,
+            subset_refused,
+            unscoped_empty,
+            sent,
+        }
+    }
+
+    fn verify(
+        Checked {
+            all_refused,
+            subset_refused,
+            unscoped_empty,
+            sent,
+        }: Checked,
+    ) -> Result<(), Error> {
+        let check_not_held = |loaded: Result<Vec<BookmarkedModel>, Error>| match loaded {
+            Err(Error::Scope(ScopeError::NotHeld {
+                table: refused,
+                scope: lacking,
+            })) if refused == "note" && lacking == "CompanyId" => Ok(()),
+            other => Err(Error::Type(format!(
+                "expected `note` refused for `CompanyId`, got {other:?}"
+            ))),
+        };
+        check_not_held(all_refused)?;
+        check_not_held(subset_refused)?;
+        let empty = unscoped_empty?;
+        if !empty.is_empty() {
+            return Err(Error::Type(format!("expected empty load, got {empty:?}")));
+        }
+        if !sent.is_empty() {
+            return Err(Error::Type(format!("expected no SQL sent, got {sent:?}")));
+        }
+        Ok(())
+    }
+
     let ctx = TestContext::new("one_of_unscoped").await;
     let statements = Statements::default();
     let pool = InstrumentedPool::new(ctx.db.clone(), statements.clone());
@@ -632,28 +701,8 @@ async fn load_for_refuses_unheld_target_scopes_live() -> Result<(), Error> {
     let marks = bookmarks(&db).await?;
     statements.take();
 
-    let not_held =
-        |loaded: Result<Vec<BookmarkedModel>, Error>, table: &str, scope: &str| match loaded {
-            Err(Error::Scope(ScopeError::NotHeld {
-                table: refused,
-                scope: lacking,
-            })) => assert_eq!((refused.as_str(), lacking), (table, scope)),
-            other => panic!("expected `{table}` refused for `{scope}`, got {other:?}"),
-        };
-    not_held(
-        Bookmarked::load_for(&UserId(10), &marks, &db).await,
-        "note",
-        "CompanyId",
-    );
-    not_held(
-        Bookmarked::load_for(&UserId(10), &marks[1..2], &db).await,
-        "note",
-        "CompanyId",
-    );
-    not_held(Bookmarked::load(&marks, &db).await, "message", "UserId");
-    assert_eq!(statements.take(), Vec::<String>::new());
-
+    let produced = produce(&marks, &statements, &db).await;
     drop(db);
     ctx.delete().await;
-    Ok(())
+    verify(produced)
 }

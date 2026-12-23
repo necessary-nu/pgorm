@@ -39,4 +39,6 @@ mod note {
 fn main() {
     let _ = Update::many(company::Entity).from(note::Entity);
     let _ = Delete::many(company::Entity).using(note::Entity);
+    let _ = Update::many(company::Entity).from_as(note::Entity, alias("n"));
+    let _ = Delete::many(company::Entity).using_as(note::Entity, alias("n"));
 }

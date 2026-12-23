@@ -50,6 +50,19 @@ pub trait QuerySelect: Sized {
         None
     }
 
+    /// Take this builder's held refusal, if any, when combining two queries.
+    #[doc(hidden)]
+    fn take_refused(&mut self) -> Option<ScopeError> {
+        None
+    }
+
+    /// Take this builder's purpose-check state, if any, when combining two
+    /// queries.
+    #[doc(hidden)]
+    fn take_purpose(&mut self) -> Option<crate::personal::PurposeCheck> {
+        None
+    }
+
     /// Move to [`QuerySelect::Projected`] once a projection expression has
     /// been written into the statement.
     #[doc(hidden)]
@@ -858,10 +871,18 @@ pub trait QuerySelect: Sized {
     /// );
     /// ```
     // [spec:pgorm:sem:query.build.union+1]
-    fn union(mut self, union_type: UnionType, other: Self) -> Self
+    fn union(mut self, union_type: UnionType, mut other: Self) -> Self
     where
         Self: Statement<QueryStatement = SelectStatement>,
     {
+        if let Some(refusal) = other.take_refused() {
+            self.refuse(refusal);
+        }
+        if let Some(other_purpose) = other.take_purpose()
+            && let Some(purpose) = self.purpose_mut()
+        {
+            purpose.merge(&other_purpose);
+        }
         let other = other.into_query();
         QuerySelect::query(&mut self).union(union_type, other);
         self

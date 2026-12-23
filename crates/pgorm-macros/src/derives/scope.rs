@@ -435,9 +435,15 @@ pub(crate) fn expand_entity_scopes(
     let list = listed(&labels);
     let message = format!("`{{E}}` is scoped by {list}, which `{{Self}}` does not hold");
     let label = format!("`{{E}}` needs a context holding {list}");
-    let note = "a statement on `{E}` starts from a `_for` form, given a context holding its \
-                scopes first: `{E}::find_for(&cx)`, `Insert::one_for(&cx, row)`, \
-                `Update::one_for(&cx, row)`";
+    let note = "a statement on `{E}` uses a `_for` form, given a context holding its scopes \
+                first: `{E}::find_for(&cx)`, `find_by_id_for`, `graph_for`, `delete_by_id_for`; \
+                `Insert::one_for`, `many_for`, `add_for`, `add_many_for` (and `TryInsert`'s); \
+                `Update::one_for`, `many_for`, `from_for`, `from_as_for`; \
+                `Delete::one_for`, `many_for`, `using_for`, `using_as_for`; \
+                `insert_for`, `update_for`, `delete_for`, `find_related_for`, `find_linked_for`; \
+                `left_join_for`, `right_join_for`, `inner_join_for`, `reverse_join_for`, \
+                `join_for`, `join_rev_for`, `join_as_for`, `join_as_rev_for`; \
+                `change_kind_for`, `load_for`, and `Pipeline::from_for`";
     let checking = checking_trait(table_name);
     let column_conditions = scopes.columns.iter().map(|(variant, ty)| {
         let name = scope_label(ty);
@@ -564,5 +570,69 @@ pub(crate) fn expand_entity_scopes(
                 ::std::result::Result::Ok(())
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scope_diagnostic_lists_every_for_form() -> Result<(), String> {
+        struct Emitted {
+            tokens: String,
+        }
+
+        fn produce() -> Emitted {
+            let scopes = DeclaredScopes {
+                columns: vec![(format_ident!("CompanyId"), syn::parse_quote!(CompanyId))],
+                written: Vec::new(),
+            };
+            let tokens =
+                expand_entity_scopes(&scopes, Some("note"), EntityGating::None).to_string();
+            Emitted { tokens }
+        }
+
+        fn verify(Emitted { tokens }: Emitted) -> Result<(), String> {
+            for form in [
+                "find_for",
+                "find_by_id_for",
+                "graph_for",
+                "delete_by_id_for",
+                "Insert::one_for",
+                "many_for",
+                "add_for",
+                "add_many_for",
+                "Update::one_for",
+                "from_for",
+                "from_as_for",
+                "Delete::one_for",
+                "using_for",
+                "using_as_for",
+                "insert_for",
+                "update_for",
+                "delete_for",
+                "find_related_for",
+                "find_linked_for",
+                "left_join_for",
+                "right_join_for",
+                "inner_join_for",
+                "reverse_join_for",
+                "join_for",
+                "join_rev_for",
+                "join_as_for",
+                "join_as_rev_for",
+                "change_kind_for",
+                "load_for",
+                "Pipeline::from_for",
+            ] {
+                if !tokens.contains(form) {
+                    return Err(format!("missing `{form}` in diagnostic:\n{tokens}"));
+                }
+            }
+            Ok(())
+        }
+
+        verify(produce())
     }
 }
