@@ -22465,6 +22465,14 @@ children (
                 title "A one-of load is held to its targets' scopes at compile time, as scope.compile says: load bounded by ScopedIn<NoContext> and load_for by ScopedIn<Cx> for every target, not refused at run time"
                 kind @fix
                 deps (scopes.one-of-live)
+                log (
+                    {
+                        at 2026-12-23T16:19:03.365487Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
+                )
             }
 
             {

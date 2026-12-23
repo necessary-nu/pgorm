@@ -332,6 +332,9 @@ fn impl_one_of(
     let visits = targets.iter().map(|Target { entity, .. }| {
         quote_spanned! {entity.span()=> #visitor.target::<#entity>(); }
     });
+    let scoped_bounds = targets.iter().map(|Target { entity, .. }| {
+        quote_spanned! {entity.span()=> #entity: pgorm::ScopedIn<Cx>, }
+    });
     quote! {
         #[automatically_derived]
         impl pgorm::OneOf for #ident {
@@ -351,6 +354,12 @@ fn impl_one_of(
                 #( #visits )*
             }
         }
+
+        #[automatically_derived]
+        impl<Cx: pgorm::ScopeContext + ?Sized> pgorm::OneOfScopedIn<Cx> for #ident
+        where
+            #( #scoped_bounds )*
+        {}
     }
 }
 
@@ -451,4 +460,47 @@ fn distinct_columns(targets: &[&Target]) -> TokenStream {
         }
     }
     checks
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_of_derive_emits_target_scope_bounds() -> Result<(), String> {
+        struct Expanded {
+            tokens: String,
+        }
+
+        fn produce() -> Expanded {
+            let input: DeriveInput = syn::parse_quote! {
+                #[pgorm(entity = bookmark::Entity)]
+                pub enum Bookmarked {
+                    #[pgorm(column = bookmark::Column::PostId)]
+                    Post(post::Entity),
+                    #[pgorm(column = bookmark::Column::NoteId)]
+                    Note(note::Entity),
+                }
+            };
+            let tokens = expand_derive_one_of(input)
+                .expect("valid OneOf input expands")
+                .to_string();
+            Expanded { tokens }
+        }
+
+        fn verify(Expanded { tokens }: Expanded) -> Result<(), String> {
+            for expected in [
+                "pgorm :: OneOfScopedIn < Cx > for Bookmarked",
+                "post :: Entity : pgorm :: ScopedIn < Cx >",
+                "note :: Entity : pgorm :: ScopedIn < Cx >",
+            ] {
+                if !tokens.contains(expected) {
+                    return Err(format!("missing `{expected}` in:\n{tokens}"));
+                }
+            }
+            Ok(())
+        }
+
+        verify(produce())
+    }
 }
