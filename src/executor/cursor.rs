@@ -5,13 +5,14 @@ use crate::entity::{compared_enum, compared_value};
 use crate::personal::{PurposeAllowed, gate::PurposeCheck};
 use crate::query::graph::{Tiebreak, Tiebreaks, qualified_pk_tiebreaks};
 use crate::{
-    Column, Connection, DecodeRow, Entity, Error, FromQueryResult, IntoBoundary, IntoKey, Key,
-    KeyOf, PartialModel, QueryOrder, QuerySelect, ScopeError, Select, SelectGraph, SelectModel,
-    SelectProjected, Slot, SlotAt, Slots, Unsliced, database::Kinded, error::query_err,
+    Column, Connection, DecodeRow, DisjointShape, Entity, Error, FromQueryResult, IntoBoundary,
+    IntoKey, Key, KeyOf, PartialModel, QueryOrder, QuerySelect, ScopeError, Select, SelectGraph,
+    SelectModel, SelectProjected, Slot, SlotAt, Slots, Unsliced, database::Kinded,
+    error::query_err,
 };
 use pgorm_driver::types::{IsNull, Kind, ToSql, Type, to_sql_checked};
 use pgorm_query::{
-    Condition, Expr, Expression, IntoName, IntoValueTuple, Name, Order, SelectStatement,
+    BinOper, Condition, Expr, Expression, IntoName, IntoValueTuple, Name, Order, SelectStatement,
     SimpleExpr, TypeName, Value, ValueTuple,
 };
 // use uuid::Uuid;
@@ -142,6 +143,9 @@ pub struct Cursor<S, K = ValueTuple> {
     /// Purpose-limitation checks collected from every entity under an activity
     /// in this statement, run before the SQL is sent.
     purpose: PurposeCheck,
+    /// When this cursor reads a disjoint entity, its shape is retained so
+    /// keyset bounds are carried onto each kind table's `LEFT JOIN ... ON`.
+    disjoint: Option<DisjointShape>,
     phantom: PhantomData<(S, K)>,
 }
 
@@ -155,6 +159,13 @@ impl<S, K> Cursor<S, K> {
     /// Carry the statement's purpose-limitation checks into this cursor.
     pub(crate) fn with_purpose(mut self, purpose: PurposeCheck) -> Self {
         self.purpose = purpose;
+        self
+    }
+
+    /// Attach a disjoint entity's shape so keyset bounds on base key columns
+    /// are carried onto each kind table's `LEFT JOIN ... ON`.
+    pub(crate) fn with_disjoint_shape(mut self, shape: DisjointShape) -> Self {
+        self.disjoint = Some(shape);
         self
     }
 
@@ -175,6 +186,7 @@ impl<S, K> Cursor<S, K> {
             is_result_reversed: false,
             refused: None,
             purpose: PurposeCheck::none(),
+            disjoint: None,
             phantom: PhantomData,
             secondary_order_by: Default::default(),
         }
@@ -426,13 +438,129 @@ impl<S, K> Cursor<S, K> {
         let mut query = self.query.clone();
         self.apply_limit(&mut query);
         self.apply_order_by(&mut query);
-        self.apply_filters(&mut query)?;
+        if let Some(shape) = self.disjoint.clone() {
+            shape.carry_key_bounds(&mut query);
+            self.apply_filters(&mut query)?;
+            self.carry_disjoint_bounds(&shape, &mut query);
+        } else {
+            self.apply_filters(&mut query)?;
+        }
         ensure_select_list(&query)?;
         if !self.purpose.is_empty() {
             let (stmt, _) = query.build();
             self.purpose.check_sql(&stmt).map_err(Error::Scope)?;
         }
         Ok(query)
+    }
+
+    /// Carry this cursor's `after`/`before` keyset boundaries onto each kind
+    /// table's `LEFT JOIN ... ON` clause when the cursor's leading order
+    /// columns are primary-key columns of the base table.
+    ///
+    /// Emits row-value comparisons `(k1, k2) > (v1, v2)` for composite keys
+    /// because PostgreSQL plans a B-tree `Index Cond` for row comparisons
+    /// whereas it leaves the expanded disjunctive form as a post-scan filter.
+    fn carry_disjoint_bounds(&self, shape: &DisjointShape, query: &mut SelectStatement) {
+        if query.has_nullifying_outer_join() {
+            return;
+        }
+        let keyset = self.keyset_columns();
+        let primary = self.order_columns.arity();
+        if let Some(values) = &self.after {
+            let (strict, inclusive) = if self.sort_asc {
+                (BinOper::GreaterThan, BinOper::GreaterThanOrEqual)
+            } else {
+                (BinOper::SmallerThan, BinOper::SmallerThanOrEqual)
+            };
+            self.carry_disjoint_boundary(shape, query, &keyset, primary, values, strict, inclusive);
+        }
+        if let Some(values) = &self.before {
+            let (strict, inclusive) = if self.sort_asc {
+                (BinOper::SmallerThan, BinOper::SmallerThanOrEqual)
+            } else {
+                (BinOper::GreaterThan, BinOper::GreaterThanOrEqual)
+            };
+            self.carry_disjoint_boundary(shape, query, &keyset, primary, values, strict, inclusive);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn carry_disjoint_boundary(
+        &self,
+        shape: &DisjointShape,
+        query: &mut SelectStatement,
+        keyset: &[(Name, Name, BoundaryCast)],
+        primary: usize,
+        values: &ValueTuple,
+        strict: BinOper,
+        inclusive: BinOper,
+    ) {
+        let arity = values.arity();
+        let columns = if arity == primary {
+            &keyset[..primary]
+        } else if arity == keyset.len() {
+            keyset
+        } else {
+            return;
+        };
+        let values: Vec<Value> = values.clone().into_iter().collect();
+        let base_qualifier = shape.base().qualifier().to_string();
+        let mut prefix = Vec::new();
+        for ((tbl, col, cast), val) in columns.iter().zip(values.iter()) {
+            if tbl.to_string() != base_qualifier || val.is_null() {
+                break;
+            }
+            let col_name = col.to_string();
+            let Some(key_idx) = shape
+                .base()
+                .key()
+                .position(|k| k.name().to_string() == col_name)
+            else {
+                break;
+            };
+            prefix.push((key_idx, cast, val));
+        }
+        if prefix.is_empty() {
+            return;
+        }
+        // A strict bound on a full keyset `(k1, k2) > (v1, v2)` stays strict;
+        // when non-key columns follow the leading key prefix, rows sharing the
+        // prefix's boundary value can still pass, so the carried bound widens
+        // to inclusive (`>=` / `<=`).
+        let op = if prefix.len() == columns.len() {
+            strict
+        } else {
+            inclusive
+        };
+        for (_, _, table) in shape.sources() {
+            let mut col_exprs = Vec::with_capacity(prefix.len());
+            let mut val_exprs = Vec::with_capacity(prefix.len());
+            let mut all_mapped = true;
+            for (key_idx, cast, val) in &prefix {
+                let Some(kind_col) = table.key().nth(*key_idx) else {
+                    all_mapped = false;
+                    break;
+                };
+                col_exprs.push(SimpleExpr::from(cast.column(Expr::col((
+                    Name::clone(table.qualifier()),
+                    Name::clone(kind_col.name()),
+                )))));
+                val_exprs.push((cast.value)(Expr::val((*val).clone())));
+            }
+            if !all_mapped {
+                continue;
+            }
+            let bound = if col_exprs.len() == 1 {
+                SimpleExpr::Binary(
+                    Box::new(col_exprs.remove(0)),
+                    op,
+                    Box::new(val_exprs.remove(0)),
+                )
+            } else {
+                Expr::tuple(col_exprs).binary(op, Expr::tuple(val_exprs))
+            };
+            query.and_left_join_on_by_qualifier(&table.qualifier().to_string(), bound);
+        }
     }
 
     /// The statement [`all`](Cursor::all) sends: the cursor's query with its
@@ -472,6 +600,7 @@ impl<S, K> Cursor<S, K> {
             is_result_reversed: self.is_result_reversed,
             refused: self.refused,
             purpose: self.purpose,
+            disjoint: self.disjoint,
             phantom: PhantomData,
             secondary_order_by: self.secondary_order_by,
         }

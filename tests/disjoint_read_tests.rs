@@ -807,3 +807,387 @@ async fn same_named_tables_read_apart_live() -> Result<(), Error> {
     ctx.delete().await;
     Ok(())
 }
+
+fn collect_plan_nodes(
+    node: &serde_json::Value,
+    out: &mut Vec<(String, Option<String>, Option<String>)>,
+) {
+    let node_type = node
+        .get("Node Type")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_owned();
+    let relation = node
+        .get("Relation Name")
+        .and_then(|v| v.as_str())
+        .map(str::to_owned);
+    let index_cond = node
+        .get("Index Cond")
+        .and_then(|v| v.as_str())
+        .map(str::to_owned);
+    out.push((node_type, relation, index_cond));
+    if let Some(plans) = node.get("Plans").and_then(|v| v.as_array()) {
+        for child in plans {
+            collect_plan_nodes(child, out);
+        }
+    }
+}
+
+async fn explain_plan_nodes(
+    db: &DatabaseConnection,
+    sql: &str,
+    values: pgorm::pgorm_query::Values,
+) -> Result<Vec<(String, Option<String>, Option<String>)>, Error> {
+    let explain_sql = format!("EXPLAIN (FORMAT JSON) {sql}");
+    let holders: Vec<pgorm::ValueHolder> = values.into_iter().map(pgorm::ValueHolder).collect();
+    let params: Vec<&(dyn pgorm_driver::types::ToSql + Sync)> = holders
+        .iter()
+        .map(|h| h as &(dyn pgorm_driver::types::ToSql + Sync))
+        .collect();
+    let row = db.query_one(&explain_sql, &params).await?;
+    let json: serde_json::Value = row.get(0);
+    let root = &json[0]["Plan"];
+    let mut nodes = Vec::new();
+    collect_plan_nodes(root, &mut nodes);
+    Ok(nodes)
+}
+
+#[track_caller]
+fn assert_indexed_with_cond(
+    label: &str,
+    relation: &str,
+    nodes: &[(String, Option<String>, Option<String>)],
+) {
+    assert!(
+        !nodes
+            .iter()
+            .any(|(kind, rel, _)| kind == "Seq Scan" && rel.as_deref() == Some(relation)),
+        "{label}: `{relation}` fell back to Seq Scan in plan: {nodes:?}"
+    );
+    let indexed = nodes.iter().any(|(kind, rel, cond)| {
+        kind.contains("Index") && cond.is_some() && rel.as_deref() == Some(relation)
+    }) || nodes.iter().any(|(kind, _, cond)| {
+        // Bitmap Index Scan reports Index Cond on the child node while the
+        // parent Bitmap Heap Scan holds Relation Name.
+        kind == "Bitmap Index Scan"
+            && cond.is_some()
+            && nodes
+                .iter()
+                .any(|(pk, prel, _)| pk == "Bitmap Heap Scan" && prel.as_deref() == Some(relation))
+    });
+    assert!(
+        indexed,
+        "{label}: `{relation}` had no bounded Index Cond in plan: {nodes:?}"
+    );
+}
+
+#[pgorm_macros::test]
+async fn key_bounds_plan_kind_index_scans_live() -> Result<(), Error> {
+    let ctx = TestContext::new("disjoint_read_key_bounds_plan").await;
+    let db = ctx.db.get().await?;
+
+    create_disjoint::<Vehicle>(&db).await?;
+    db.batch_execute(
+        "BEGIN; SET CONSTRAINTS ALL DEFERRED; \
+         INSERT INTO vehicle (id, kind, name) \
+         SELECT g, CASE WHEN g % 4 < 2 THEN 'car'::vehicle_kind \
+                        WHEN g % 4 = 2 THEN 'truck'::vehicle_kind \
+                        ELSE 'bike'::vehicle_kind END, 'v' || g \
+         FROM generate_series(1, 20000) g; \
+         INSERT INTO car (id, seats) \
+         SELECT g, 4 FROM generate_series(1, 20000) g WHERE g % 4 < 2; \
+         INSERT INTO truck (vehicle_id, axles, payload_kg) \
+         SELECT g, 2, 1000 FROM generate_series(1, 20000) g WHERE g % 4 = 2; \
+         COMMIT; ANALYZE;",
+    )
+    .await?;
+
+    let (sql, vals) = Vehicle::find()
+        .filter(vehicle::Column::Id.between(5_000, 5_499))
+        .build();
+    let nodes = explain_plan_nodes(&db, &sql, vals).await?;
+    assert_indexed_with_cond("BETWEEN", "car", &nodes);
+    assert_indexed_with_cond("BETWEEN", "truck", &nodes);
+
+    let (sql, vals) = Vehicle::find()
+        .filter(vehicle::Column::Id.gte(5_000))
+        .filter(vehicle::Column::Id.lte(5_499))
+        .build();
+    let nodes = explain_plan_nodes(&db, &sql, vals).await?;
+    assert_indexed_with_cond(">= and <=", "car", &nodes);
+    assert_indexed_with_cond(">= and <=", "truck", &nodes);
+
+    let (sql, vals) = Vehicle::find()
+        .filter(vehicle::Column::Id.is_in(5_000..5_200))
+        .build();
+    let nodes = explain_plan_nodes(&db, &sql, vals).await?;
+    assert_indexed_with_cond("IN", "car", &nodes);
+    assert_indexed_with_cond("IN", "truck", &nodes);
+
+    let (sql, vals) = Vehicle::find()
+        .filter(vehicle::Column::Id.eq_any(5_000..5_200))
+        .build();
+    let nodes = explain_plan_nodes(&db, &sql, vals).await?;
+    assert_indexed_with_cond("= ANY", "car", &nodes);
+    assert_indexed_with_cond("= ANY", "truck", &nodes);
+
+    let (sql, vals) = Vehicle::find_by_id(5_000).build();
+    let nodes = explain_plan_nodes(&db, &sql, vals).await?;
+    assert_indexed_with_cond("find_by_id", "car", &nodes);
+    assert_indexed_with_cond("find_by_id", "truck", &nodes);
+
+    let mut cursor = Vehicle::find().cursor_by(vehicle::Column::Id)?;
+    let (sql, vals) = cursor.after(15_000).first(200).statement()?.build();
+    let nodes = explain_plan_nodes(&db, &sql, vals).await?;
+    assert_indexed_with_cond("cursor after", "car", &nodes);
+    assert_indexed_with_cond("cursor after", "truck", &nodes);
+
+    db.execute("CREATE SCHEMA market", &[]).await?;
+    create_disjoint::<Listing>(&db).await?;
+    db.batch_execute(
+        "BEGIN; SET CONSTRAINTS ALL DEFERRED; \
+         INSERT INTO market.listing (tenant_id, id, category, title) \
+         SELECT t, g, CASE WHEN g % 2 = 0 THEN 'apartment'::market.listing_category \
+                           ELSE 'building_plot'::market.listing_category END, 'l' || g \
+         FROM generate_series(1, 20) t, generate_series(1, 1000) g; \
+         INSERT INTO market.flat (tenant, listing, rooms) \
+         SELECT t, g, 3 FROM generate_series(1, 20) t, generate_series(1, 1000) g \
+         WHERE g % 2 = 0; \
+         COMMIT; ANALYZE;",
+    )
+    .await?;
+
+    let (sql, vals) = Listing::find()
+        .filter(listing::Column::TenantId.eq(15))
+        .filter(listing::Column::Id.between(500_i64, 599_i64))
+        .build();
+    let nodes = explain_plan_nodes(&db, &sql, vals).await?;
+    assert_indexed_with_cond("composite PK range", "flat", &nodes);
+    assert!(
+        nodes.iter().any(|(_, _, cond)| {
+            cond.as_deref()
+                .is_some_and(|c| c.contains("tenant") && c.contains("listing"))
+        }),
+        "composite PK range did not bound both tenant and listing on flat: {nodes:?}"
+    );
+
+    let mut comp_cursor =
+        Listing::find().cursor_by((listing::Column::TenantId, listing::Column::Id))?;
+    let (sql, vals) = comp_cursor
+        .after((15, 500_i64))
+        .first(50)
+        .statement()?
+        .build();
+    let nodes = explain_plan_nodes(&db, &sql, vals).await?;
+    assert_indexed_with_cond("composite PK cursor", "flat", &nodes);
+    assert!(
+        nodes.iter().any(|(_, rel, cond)| {
+            rel.as_deref() == Some("flat")
+                && cond
+                    .as_deref()
+                    .is_some_and(|c| c.contains("ROW(tenant, listing)"))
+        }),
+        "composite PK cursor did not produce a ROW() Index Cond on flat: {nodes:?}"
+    );
+
+    drop(db);
+    ctx.delete().await;
+    Ok(())
+}
+
+#[pgorm_macros::test]
+async fn key_bounds_preserve_semantics_across_edge_cases_live() -> Result<(), Error> {
+    let ctx = TestContext::new("disjoint_read_key_bounds_sem").await;
+    let db = ctx.db.get().await?;
+    let fleet = fleet(&db).await?;
+    let all = fleet.all();
+    let ids: Vec<i32> = all.iter().map(|(b, _)| b.id).collect();
+
+    let mid = Vehicle::find()
+        .filter(vehicle::Column::Id.between(ids[1], ids[3]))
+        .order_by_asc(vehicle::Column::Id)
+        .all(&db)
+        .await?;
+    assert_eq!(mid, all[1..=3]);
+
+    let sym = Vehicle::find()
+        .filter(vehicle::Column::Id.between_symmetric(ids[3], ids[1]))
+        .order_by_asc(vehicle::Column::Id)
+        .all(&db)
+        .await?;
+    assert_eq!(sym, all[1..=3]);
+
+    let pick = [ids[0], ids[2], ids[3]];
+    let by_in = Vehicle::find()
+        .filter(vehicle::Column::Id.is_in(pick))
+        .order_by_asc(vehicle::Column::Id)
+        .all(&db)
+        .await?;
+    let by_any = Vehicle::find()
+        .filter(vehicle::Column::Id.eq_any(pick))
+        .order_by_asc(vehicle::Column::Id)
+        .all(&db)
+        .await?;
+    assert_eq!(by_in, [all[0].clone(), all[2].clone(), all[3].clone()]);
+    assert_eq!(by_any, by_in);
+
+    // A mixed OR (`id BETWEEN ... OR name = 'van'`) must not carry the key
+    // bound onto ON, or `van` would lose its truck row and fail decoding.
+    let mixed_or = Vehicle::find()
+        .filter(
+            pgorm::Condition::any()
+                .add(vehicle::Column::Id.between(ids[0], ids[1]))
+                .add(vehicle::Column::Name.eq("van")),
+        )
+        .order_by_asc(vehicle::Column::Id)
+        .all(&db)
+        .await?;
+    assert_eq!(mixed_or, [all[0].clone(), all[1].clone(), all[4].clone()]);
+
+    let pure_or = Vehicle::find()
+        .filter(
+            pgorm::Condition::any()
+                .add(vehicle::Column::Id.between(ids[0], ids[1]))
+                .add(vehicle::Column::Id.between(ids[3], ids[4])),
+        )
+        .order_by_asc(vehicle::Column::Id)
+        .all(&db)
+        .await?;
+    assert_eq!(
+        pure_or,
+        [
+            all[0].clone(),
+            all[1].clone(),
+            all[3].clone(),
+            all[4].clone(),
+        ]
+    );
+
+    let negated = Vehicle::find()
+        .filter(
+            pgorm::Condition::all()
+                .not()
+                .add(vehicle::Column::Id.between(ids[1], ids[3])),
+        )
+        .order_by_asc(vehicle::Column::Id)
+        .all(&db)
+        .await?;
+    assert_eq!(negated, [all[0].clone(), all[4].clone()]);
+
+    let filtered_kind = Vehicle::find()
+        .filter(vehicle::Column::Id.between(ids[0], ids[3]))
+        .filter_kind::<car::Model>(car::Column::Seats.gte(4))
+        .all(&db)
+        .await?;
+    assert_eq!(filtered_kind, [all[0].clone()]);
+
+    let mut cursor = Vehicle::find().cursor_by(vehicle::Column::Id)?;
+    assert_eq!(
+        cursor
+            .after(ids[0])
+            .before(ids[4])
+            .first(10)
+            .all(&db)
+            .await?,
+        all[1..4]
+    );
+    assert_eq!(
+        cursor
+            .desc()
+            .after(ids[4])
+            .before(ids[0])
+            .first(10)
+            .all(&db)
+            .await?,
+        [all[3].clone(), all[2].clone(), all[1].clone()]
+    );
+    assert_eq!(
+        cursor
+            .asc()
+            .after(ids[0])
+            .before(ids[4])
+            .last(2)
+            .all(&db)
+            .await?,
+        all[2..4]
+    );
+
+    let pages = Vehicle::find()
+        .filter(vehicle::Column::Id.between(ids[1], ids[4]))
+        .order_by_asc(vehicle::Column::Id)
+        .paginate(&db, NonZeroU64::new(2).unwrap())?;
+    assert_eq!(pages.num_items().await?, 4);
+    assert_eq!(pages.fetch_page(0).await?, all[1..3]);
+    assert_eq!(pages.fetch_page(1).await?, all[3..5]);
+
+    db.execute("CREATE SCHEMA market", &[]).await?;
+    create_disjoint::<Listing>(&db).await?;
+    db.batch_execute(
+        "BEGIN; SET CONSTRAINTS ALL DEFERRED; \
+         INSERT INTO market.listing (tenant_id, id, category, title) VALUES \
+             (7, 1, 'apartment', 'alpha'), \
+             (7, 2, 'building_plot', 'beta'), \
+             (7, 3, 'apartment', 'gamma'), \
+             (8, 1, 'apartment', 'delta'); \
+         INSERT INTO market.flat (tenant, listing, rooms) VALUES \
+             (7, 1, 2), (7, 3, 4), (8, 1, 5); \
+         COMMIT;",
+    )
+    .await?;
+
+    let mut comp_cursor =
+        Listing::find().cursor_by((listing::Column::TenantId, listing::Column::Id))?;
+    let after_7_1 = comp_cursor.after((7, 1_i64)).first(10).all(&db).await?;
+    assert_eq!(
+        after_7_1
+            .iter()
+            .map(|(m, _)| (m.tenant_id, m.id))
+            .collect::<Vec<_>>(),
+        [(7, 2), (7, 3), (8, 1)]
+    );
+
+    // Leading-prefix cursor on `(tenant_id, title)`: rows with `tenant_id = 7`
+    // and `title > 'alpha'` must still decode their `flat` row (`(7, 3)`).
+    let mut prefix_cursor =
+        Listing::find().cursor_by((listing::Column::TenantId, listing::Column::Title))?;
+    let after_7_alpha = prefix_cursor.after((7, "alpha")).first(10).all(&db).await?;
+    assert_eq!(
+        after_7_alpha
+            .iter()
+            .map(|(m, d)| (m.tenant_id, m.id, matches!(d, Listing::Flat(_))))
+            .collect::<Vec<_>>(),
+        [(7, 2, false), (7, 3, true), (8, 1, true)]
+    );
+
+    db.batch_execute("CREATE SCHEMA gallery; CREATE SCHEMA archive; CREATE SCHEMA loan;")
+        .await?;
+    create_disjoint::<Exhibit>(&db).await?;
+    db.batch_execute(
+        "BEGIN; SET CONSTRAINTS ALL DEFERRED; \
+         INSERT INTO gallery.exhibit (id, kind, title) VALUES \
+             (1, 'archived', 'A'), (2, 'loaned', 'B'), (3, 'hung', 'C'), (4, 'archived', 'D'); \
+         INSERT INTO archive.exhibit (id, shelf) VALUES (1, 'S1'), (4, 'S4'); \
+         INSERT INTO loan.exhibit (id, lender) VALUES (2, 'L2'); \
+         COMMIT;",
+    )
+    .await?;
+    let range_ex = Exhibit::find()
+        .filter(gallery_exhibit::Column::Id.between(2, 4))
+        .order_by_asc(gallery_exhibit::Column::Id)
+        .all(&db)
+        .await?;
+    assert_eq!(
+        range_ex.iter().map(|(m, _)| m.id).collect::<Vec<_>>(),
+        [2, 3, 4]
+    );
+    let mut ex_cursor = Exhibit::find().cursor_by(gallery_exhibit::Column::Id)?;
+    let ex_after = ex_cursor.after(1).before(4).first(5).all(&db).await?;
+    assert_eq!(
+        ex_after.iter().map(|(m, _)| m.id).collect::<Vec<_>>(),
+        [2, 3]
+    );
+
+    drop(db);
+    ctx.delete().await;
+    Ok(())
+}
