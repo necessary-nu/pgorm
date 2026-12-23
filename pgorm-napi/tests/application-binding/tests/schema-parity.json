@@ -84,11 +84,43 @@
     "indexes": [],
     "table": "CREATE TABLE \"napi_scopes\".\"company\" ( \"id\" bigint NOT NULL, \"name\" varchar NOT NULL, PRIMARY KEY (\"id\") )"
   },
+  "app.ScopedDoc": {
+    "comments": [],
+    "enums": [],
+    "indexes": [],
+    "table": "CREATE TABLE \"napi_scopes\".\"doc\" ( \"id\" bigint NOT NULL, \"body\" varchar NOT NULL, PRIMARY KEY (\"id\") )"
+  },
+  "app.ScopedItem": {
+    "comments": [],
+    "enums": [
+      "CREATE TYPE \"napi_scopes\".\"scoped_entry_kind\" AS ENUM ('doc', 'link', 'blank')"
+    ],
+    "indexes": [],
+    "table": "CREATE TABLE \"napi_scopes\".\"item\" ( \"id\" bigint NOT NULL, \"company_id\" bigint NOT NULL, \"kind\" napi_scopes.scoped_entry_kind NOT NULL, \"title\" varchar NOT NULL, PRIMARY KEY (\"id\") )"
+  },
+  "app.ScopedLink": {
+    "comments": [],
+    "enums": [],
+    "indexes": [],
+    "table": "CREATE TABLE \"napi_scopes\".\"link\" ( \"id\" bigint NOT NULL, \"url\" varchar NOT NULL, PRIMARY KEY (\"id\") )"
+  },
+  "app.ScopedMessage": {
+    "comments": [],
+    "enums": [],
+    "indexes": [],
+    "table": "CREATE TABLE \"napi_scopes\".\"message\" ( \"id\" bigint NOT NULL, \"company_id\" bigint NOT NULL, \"sender_id\" bigint NOT NULL, \"recipient_id\" bigint NOT NULL, \"body\" varchar NOT NULL, PRIMARY KEY (\"id\"), CONSTRAINT \"fk-message-company_id\" FOREIGN KEY (\"company_id\") REFERENCES \"napi_scopes\".\"company\" (\"id\") )"
+  },
   "app.ScopedNote": {
     "comments": [],
     "enums": [],
     "indexes": [],
     "table": "CREATE TABLE \"napi_scopes\".\"note\" ( \"id\" bigserial NOT NULL, \"company_id\" bigint NOT NULL, \"author_id\" bigint NOT NULL, \"body\" varchar NOT NULL, PRIMARY KEY (\"id\"), CONSTRAINT \"fk-note-company_id\" FOREIGN KEY (\"company_id\") REFERENCES \"napi_scopes\".\"company\" (\"id\") )"
+  },
+  "app.ScopedPin": {
+    "comments": [],
+    "enums": [],
+    "indexes": [],
+    "table": "CREATE TABLE \"napi_scopes\".\"pin\" ( \"id\" bigint NOT NULL, \"note_id\" bigint, PRIMARY KEY (\"id\"), CONSTRAINT \"fk-pin-note_id\" FOREIGN KEY (\"note_id\") REFERENCES \"napi_scopes\".\"note\" (\"id\") )"
   },
   "app.Shipment": {
     "comments": [],

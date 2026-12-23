@@ -1,12 +1,12 @@
 use crate::entity::entity_table;
-use crate::entity::{hold_statement, immutable, immutable_set, scope_condition};
+use crate::entity::{hold_statement, hold_statement_as, immutable, immutable_set, scope_condition};
 use crate::personal::{NoActivity, gate::PurposeCheck};
 use crate::{
     ActiveModel, ActiveValue, Column, Entity, Error, Iterable, NoContext, PrimaryKeyToColumn,
     QueryFilter, ScopeContext, ScopeError, ScopedIn, Statement, UnscopedFromItem,
 };
 use core::marker::PhantomData;
-use pgorm_query::{Expr, IntoName, SimpleExpr, StaticName, UpdateStatement};
+use pgorm_query::{Expr, IntoName, Name, SimpleExpr, StaticName, UpdateStatement};
 
 /// Defines a structure to perform UPDATE query operations on a ActiveModel
 #[derive(Clone, Debug)]
@@ -545,6 +545,66 @@ where
     {
         self.query.from(entity_table(&entity));
         hold_statement::<R>(cx, &mut self.query, &mut self.refused, &mut self.purpose);
+        self
+    }
+
+    /// [`from`](Self::from) under the alias `alias`: adds `tbl_ref` to the
+    /// `FROM` list aliased as `alias`. A scoped entity is added by
+    /// [`from_as_for`](Self::from_as_for), so naming one here does not compile.
+    // [spec:pgorm:sem:query.build.update+6]
+    // [spec:pgorm:sem:scope.from-using]
+    pub fn from_as<R, A>(mut self, tbl_ref: R, alias: A) -> Self
+    where
+        R: UnscopedFromItem,
+        A: IntoName,
+    {
+        self.query.from(tbl_ref.into_from_item().alias(alias));
+        self
+    }
+
+    /// [`from_for`](Self::from_for) under the alias `alias`: adds `entity`'s
+    /// table to the `FROM` list aliased as `alias`, and ANDs `cx`'s scopes on
+    /// its rows, qualified by `alias`, into the `WHERE`.
+    ///
+    /// ```
+    /// use pgorm::{entity::*, query::*, pgorm_query::{Expr, Expression, alias}};
+    /// use pgorm::tests_cfg::scoped::{company, note, CompanyId, Member, UserId};
+    ///
+    /// let member = Member { company: CompanyId(7), user: UserId(3) };
+    /// assert_eq!(
+    ///     Update::many_for(&member, company::Entity)
+    ///         .col_expr(company::Column::Name, Expr::col((alias("n"), note::Column::Body)).into())
+    ///         .from_as_for(&member, note::Entity, alias("n"))
+    ///         .filter(Expr::col((company::Entity, company::Column::Id)).equals((alias("n"), note::Column::CompanyId)))
+    ///         .as_query()
+    ///         .to_string(),
+    ///     [
+    ///         r#"UPDATE "company" SET "name" = "n"."body" FROM "note" AS "n""#,
+    ///         r#"WHERE "company"."id" = 7 AND "n"."company_id" = 7 AND "n"."author_id" = 3"#,
+    ///         r#"AND "company"."id" = "n"."company_id""#,
+    ///     ]
+    ///     .join(" "),
+    /// );
+    /// ```
+    // [spec:pgorm:sem:scope.from-using]
+    // [spec:pgorm:req:personal.gated]
+    // [spec:pgorm:req:personal.purpose]
+    pub fn from_as_for<Cx, R, A>(mut self, cx: &Cx, entity: R, alias: A) -> Self
+    where
+        Cx: ScopeContext,
+        R: ScopedIn<Cx>,
+        A: IntoName,
+    {
+        let alias = alias.into_name();
+        self.query
+            .from(entity_table(&entity).alias(Name::clone(&alias)));
+        hold_statement_as::<R>(
+            cx,
+            alias,
+            &mut self.query,
+            &mut self.refused,
+            &mut self.purpose,
+        );
         self
     }
 }

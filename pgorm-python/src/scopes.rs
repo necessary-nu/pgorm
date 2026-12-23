@@ -106,7 +106,7 @@ impl PyScopeContext {
 /// `cx`'s values for the scopes `scopes` lists, each converted as the
 /// scope's column converts a value: a scope it does not list is no Rust
 /// scope a registered statement reads, and is left out.
-fn registered(
+pub(crate) fn registered(
     py: Python<'_>,
     cx: &Context<Py<PyAny>>,
     scopes: &[Arc<RegisteredScope>],

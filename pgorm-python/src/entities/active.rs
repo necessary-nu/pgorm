@@ -35,7 +35,7 @@ pub struct PyActiveModel {
 impl PyActiveModel {
     /// The write `write` names under `cx`, refused before anything is sent
     /// where the entity is scoped and `cx` does not hold its scopes.
-    fn write<'py>(
+    pub(super) fn write<'py>(
         &self,
         py: Python<'py>,
         cx: Option<&PyScopeContext>,
@@ -43,6 +43,9 @@ impl PyActiveModel {
         write: Write,
     ) -> PyResult<Bound<'py, PyAny>> {
         let cx = PyScopeContext::scoping(cx, self.inner.info())?;
+        if matches!(write, Write::Update) {
+            self.inner.info().check_update_active(&self.inner).py()?;
+        }
         super::io::write(py, connection, self.inner.clone(), write, cx)
     }
 }

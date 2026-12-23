@@ -137,7 +137,7 @@ class SourceTests(unittest.IsolatedAsyncioTestCase):
     # [spec:pgorm:req:bindings.pipeline-sources+3/test]
     async def test_registration_and_shape_rejections(self):
         entries = {x["name"]: x for x in p.capabilities()["registrations"]["sources"]}
-        self.assertEqual(len(entries), 6)
+        self.assertEqual(len(entries), 8)
         self.assertEqual(pl.source_tuples(), sorted(entries))
         selection = pl.sources("app.TwoSources")
         self.assertEqual(selection.describe(), entries[selection.name])

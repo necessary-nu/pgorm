@@ -5,7 +5,9 @@ use crate::{
     ScopeContext, ScopedIn, Select,
 };
 pub use pgorm_query::JoinType;
-use pgorm_query::{Condition, ConditionType, Expr, Expression, Name, TypeName};
+use pgorm_query::{
+    Asterisk, Condition, ConditionType, Expr, Expression, FromItem, Name, SelectStatement, TypeName,
+};
 
 // [spec:pgorm:sem:query.build.join+5]
 impl<E, Act: ?Sized> Select<E, Act>
@@ -144,20 +146,35 @@ pub(crate) fn join_side<Q: QuerySelect>(
     rel: RelationDef,
     joined: Joined,
 ) -> Q {
-    let (table, scopes) = match joined {
+    let (mut table, scopes) = match joined {
         Joined::To => (rel.to_tbl.clone(), rel.to_scopes),
         Joined::From => (rel.from_tbl.clone(), rel.from_scopes),
     };
     let mut condition = join_condition(rel);
     if let Some(scopes) = scopes {
-        let qualifier = Name::clone(table.qualifier());
-        let table_name = unpack_table_name(&table).table().to_string();
+        let outer_qualifier = Name::clone(table.qualifier());
+        let inner_table = unpack_table_name(&table).clone();
+        let table_name = inner_table.table().to_string();
+        let preserves_right = matches!(join, JoinType::RightJoin | JoinType::FullOuterJoin);
+        let scope_qualifier = if preserves_right {
+            Name::clone(inner_table.table())
+        } else {
+            Name::clone(&outer_qualifier)
+        };
         let mut added = PurposeCheck::none();
-        let scoped = scopes.join_condition(cx, &table_name, qualifier, &mut added);
+        let scoped = scopes.join_condition(cx, &table_name, scope_qualifier, &mut added);
         if let Some(purpose) = query.purpose_mut() {
             purpose.merge(&added);
         }
         match scoped {
+            Ok(Some(scope)) if preserves_right => {
+                // RIGHT and FULL OUTER joins emit unmatched rows from the
+                // joined side even when ON fails; filter the right side before
+                // joining so out-of-scope rows can never leak through.
+                let mut sub = SelectStatement::new();
+                sub.column(Asterisk).from(inner_table).cond_where(scope);
+                table = FromItem::SubQuery(sub, outer_qualifier);
+            }
             Ok(Some(scope)) => condition = Condition::all().add(condition).add(scope),
             Ok(None) => {}
             Err(refusal) => query.refuse(refusal),

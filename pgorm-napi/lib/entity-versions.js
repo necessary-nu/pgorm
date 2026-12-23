@@ -50,6 +50,7 @@ export class EntityUpdate {
    */
   constructor(entity, name, active, scoping, token) {
     if (token !== VERSIONS) throw new TypeError("an EntityUpdate comes from an entity's update()");
+    native.entityCheckUpdateActive(active);
     this.#entity = entity;
     this.#name = name;
     this.#active = active;
@@ -109,6 +110,7 @@ export class EntityUpdateMany {
    */
   set(column, value) {
     if (typeof column !== "string") throw new TypeError("a column is named by a string");
+    native.entityCheckUpdateColumn(this.#entity, column);
     return new EntityUpdateMany(this.#entity, this.#name, [...this.#assignments, [column, value]], this.#predicate, this.#scoping, VERSIONS);
   }
 

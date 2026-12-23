@@ -95,14 +95,26 @@ function only(entry, keys, what) {
 }
 
 /**
+ * @param {unknown} list
+ * @param {string} what
+ * @returns {string[]}
+ */
+function scopeList(list, what) {
+  if (list === undefined) return [];
+  if (!Array.isArray(list)) throw new CodegenError(`${what} is a list of Rust scope paths`);
+  return list.map(rustPath);
+}
+
+/**
  * A validated build description.
  *
  * @typedef {object} Description
  * @property {1} schema_version
  * @property {string} module
  * @property {string} entity_crate The entity crate's directory, absolute.
- * @property {{ name: string, rust: string, typescript: string }[]} entities
- * @property {{ name: string, rust: string, typescript: string }[]} graphs
+ * @property {string[]} scopes
+ * @property {{ name: string, rust: string, typescript: string, scopes: string[] }[]} entities
+ * @property {{ name: string, rust: string, typescript: string, scoped?: boolean }[]} graphs
  * @property {{ name: string, rust: string[], typescript: string }[]} sources
  * @property {{ name: string, rust: string, typescript: string }[]} disjoints
  * @property {{ name: string, rust: string, typescript: string }[]} oneOfs
@@ -122,7 +134,7 @@ export function validate(config, base) {
     throw new CodegenError("the build description is an object");
   }
   const raw = /** @type {Record<string, unknown>} */ (config);
-  only(raw, ["schema_version", "module", "entity_crate", "entities", "graphs", "sources", "disjoints", "one_ofs"], "the build description");
+  only(raw, ["schema_version", "module", "entity_crate", "scopes", "entities", "graphs", "sources", "disjoints", "one_ofs"], "the build description");
   if (raw.schema_version !== 1) throw new CodegenError("schema_version is 1");
   const module = identifier(raw.module, "module");
   if (typeof raw.entity_crate !== "string") throw new CodegenError("entity_crate is a path");
@@ -130,6 +142,7 @@ export function validate(config, base) {
   if (!existsSync(resolve(crate, "Cargo.toml")) || !statSync(crate).isDirectory()) {
     throw new CodegenError(`entity_crate names no Cargo crate: ${crate}`);
   }
+  const scopes = scopeList(raw.scopes, "scopes");
   const exports = new Set();
   /** @param {unknown} name @param {string} what */
   const exported = (name, what) => {
@@ -142,21 +155,36 @@ export function validate(config, base) {
    * @param {unknown} list
    * @param {string} what
    * @param {(entry: Record<string, unknown>) => unknown} rust
+   * @param {readonly string[]} [extraKeys]
    */
-  const kind = (list, what, rust) => {
+  const kind = (list, what, rust, extraKeys = []) => {
     const names = new Set();
     return entries(list, what).map((entry) => {
-      only(entry, ["name", "rust", "typescript"], `a ${what} entry`);
+      only(entry, ["name", "rust", "typescript", ...extraKeys], `a ${what} entry`);
       const name = registration(entry.name, `a ${what} entry`);
       if (names.has(name)) throw new CodegenError(`the ${what} registration ${name} is named twice`);
       names.add(name);
-      return { name, rust: rust(entry), typescript: exported(entry.typescript, `${name}'s TypeScript export`) };
+      return { name, rust: rust(entry), typescript: exported(entry.typescript, `${name}'s TypeScript export`), entry };
     });
   };
-  const entities = kind(raw.entities, "entities", (entry) => rustPath(entry.rust));
+  const entities = kind(raw.entities, "entities", (entry) => rustPath(entry.rust), ["scopes"]).map(
+    ({ name, rust, typescript, entry }) => ({
+      name,
+      rust,
+      typescript,
+      scopes: scopeList(entry.scopes, `${name}'s scopes`),
+    }),
+  );
   const rustEntities = new Set(entities.map((entry) => entry.rust));
   if (rustEntities.size !== entities.length) throw new CodegenError("each Rust entity is registered once");
-  const graphs = kind(raw.graphs, "graphs", (entry) => rustPath(entry.rust));
+  const graphs = kind(raw.graphs, "graphs", (entry) => rustPath(entry.rust), ["scoped"]).map(
+    ({ name, rust, typescript, entry }) => {
+      if (entry.scoped !== undefined && typeof entry.scoped !== "boolean") {
+        throw new CodegenError(`${name}'s scoped flag is a boolean`);
+      }
+      return entry.scoped ? { name, rust, typescript, scoped: true } : { name, rust, typescript };
+    },
+  );
   const sources = kind(raw.sources, "sources", (entry) => {
     if (!Array.isArray(entry.rust) || entry.rust.length < 1 || entry.rust.length > 6) {
       throw new CodegenError("a source tuple lists one to six Rust entities");
@@ -166,13 +194,15 @@ export function validate(config, base) {
       if (!rustEntities.has(checked)) throw new CodegenError(`the source entity ${checked} is not among the entities`);
       return checked;
     });
-  });
-  const disjoints = kind(raw.disjoints, "disjoints", (entry) => rustPath(entry.rust));
+  }).map(({ name, rust, typescript }) => ({ name, rust, typescript }));
+  const disjoints = kind(raw.disjoints, "disjoints", (entry) => rustPath(entry.rust))
+    .map(({ name, rust, typescript }) => ({ name, rust, typescript }));
   if (new Set(disjoints.map((entry) => entry.rust)).size !== disjoints.length) {
     throw new CodegenError("each Rust disjoint enum is registered once");
   }
   // [spec:pgorm:req:bindings.codegen-coverage]
-  const oneOfs = kind(raw.one_ofs, "one_ofs", (entry) => rustPath(entry.rust));
+  const oneOfs = kind(raw.one_ofs, "one_ofs", (entry) => rustPath(entry.rust))
+    .map(({ name, rust, typescript }) => ({ name, rust, typescript }));
   if (new Set(oneOfs.map((entry) => entry.rust)).size !== oneOfs.length) {
     throw new CodegenError("each Rust one-of enum is registered once");
   }
@@ -180,6 +210,7 @@ export function validate(config, base) {
     schema_version: 1,
     module,
     entity_crate: crate,
+    scopes,
     entities: /** @type {Description["entities"]} */ (entities),
     graphs: /** @type {Description["graphs"]} */ (graphs),
     sources: /** @type {Description["sources"]} */ (sources),

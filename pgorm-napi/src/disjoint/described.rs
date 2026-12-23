@@ -4,7 +4,10 @@ use std::sync::Arc;
 
 use neon::prelude::*;
 use pgorm::{DisjointColumn, DisjointTable};
-use pgorm_bindings::entity::{DisjointCore, Kinded};
+use pgorm_bindings::{
+    entity::{DisjointCore, Kinded},
+    scope::{DeclaredScopes, ScopeColumn},
+};
 
 use super::DisjointHandle;
 use crate::{
@@ -71,9 +74,29 @@ fn described<'cx>(
     Ok((name, table_of(cx, table)?))
 }
 
-/// `disjointModel(name, base, kinded, kinds)`: the disjoint model `name`
-/// over the described `base` and each kind in order, `[value, [model, table]
-/// or null]`. A kinded model's `kinded` is `[kindColumn, kindField,
+fn declared_scopes<'cx>(
+    cx: &mut FunctionContext<'cx>,
+    table: &str,
+    specs: Handle<'cx, JsValue>,
+) -> NeonResult<DeclaredScopes> {
+    let mut columns = Vec::new();
+    for item in specs.downcast_or_throw::<JsArray, _>(cx)?.to_vec(cx)? {
+        let parts = item.downcast_or_throw::<JsArray, _>(cx)?.to_vec(cx)?;
+        let [field, sql, scope] = parts.as_slice() else {
+            return cx.throw_type_error("a scope column is [field, column, scope]");
+        };
+        columns.push(ScopeColumn {
+            field: text(cx, *field, "scope field")?,
+            column: text(cx, *sql, "scope column")?,
+            scope: text(cx, *scope, "scope name")?,
+        });
+    }
+    DeclaredScopes::new(table, columns).or_else(|failure| throw(cx, failure))
+}
+
+/// `disjointModel(name, base, kinded, kinds, scopes?)`: the disjoint model
+/// `name` over the described `base` and each kind in order, `[value, [model,
+/// table] or null]`. A kinded model's `kinded` is `[kindColumn, kindField,
 /// kindType]`, its kind column, the field that column is of and its kind
 /// type; an unkinded model's is `null`, its base holding no kind. What the
 /// shape refuses is a `ConstructionError`, thrown as the model is declared.
@@ -109,6 +132,7 @@ pub(crate) fn disjoint_model(mut cx: FunctionContext) -> JsResult<JsValue> {
     };
     let kinds = cx.argument::<JsArray>(3)?.to_vec(&mut cx)?;
     let mut tables = Vec::with_capacity(kinds.len());
+    let mut kind_names = Vec::with_capacity(kinds.len());
     for kind in kinds {
         let Ok(kind) = kind.downcast::<JsArray, _>(&mut cx) else {
             return cx.throw_type_error("a kind is [value, [model, table] or null]");
@@ -117,13 +141,42 @@ pub(crate) fn disjoint_model(mut cx: FunctionContext) -> JsResult<JsValue> {
         let value = text(&mut cx, value, "kind value")?;
         let table: Handle<JsValue> = kind.get(&mut cx, 1)?;
         if table.is_a::<JsNull, _>(&mut cx) {
+            kind_names.push(None);
             tables.push((value, None));
         } else {
-            tables.push((value, Some(described(&mut cx, table)?)));
+            let (model_name, model_table) = described(&mut cx, table)?;
+            kind_names.push(Some(model_name.clone()));
+            tables.push((value, Some((model_name, model_table))));
         }
     }
-    match DisjointCore::model(DIALECT, &name, (base_name, base), kinded, tables) {
-        Ok(core) => Ok(cx.boxed(DisjointHandle(Arc::new(core))).upcast()),
-        Err(failure) => throw(&mut cx, failure),
+    let mut core =
+        match DisjointCore::model(DIALECT, &name, (base_name.clone(), base), kinded, tables) {
+            Ok(core) => core,
+            Err(failure) => return throw(&mut cx, failure),
+        };
+    if let Some(scopes_arg) = cx.argument_opt(4)
+        && !scopes_arg.is_a::<JsNull, _>(&mut cx)
+        && !scopes_arg.is_a::<JsUndefined, _>(&mut cx)
+    {
+        let pair = scopes_arg.downcast_or_throw::<JsArray, _>(&mut cx)?;
+        let base_specs: Handle<JsValue> = pair.get(&mut cx, 0)?;
+        let kind_specs_val: Handle<JsValue> = pair.get(&mut cx, 1)?;
+        let base_scopes = declared_scopes(&mut cx, &base_name, base_specs)?;
+        let kind_specs = kind_specs_val
+            .downcast_or_throw::<JsArray, _>(&mut cx)?
+            .to_vec(&mut cx)?;
+        let mut parsed_kinds = Vec::with_capacity(kind_specs.len());
+        for (model_name, spec) in kind_names.iter().zip(kind_specs) {
+            if let Some(table) = model_name
+                && !spec.is_a::<JsNull, _>(&mut cx)
+                && !spec.is_a::<JsUndefined, _>(&mut cx)
+            {
+                parsed_kinds.push(Some(declared_scopes(&mut cx, table, spec)?));
+            } else {
+                parsed_kinds.push(None);
+            }
+        }
+        core = core.with_model_scopes(base_scopes, parsed_kinds);
     }
+    Ok(cx.boxed(DisjointHandle(Arc::new(core))).upcast())
 }

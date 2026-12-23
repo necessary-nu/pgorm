@@ -138,13 +138,25 @@ test("the module names its registrations and describes each, and refuses a name 
     "app.Parcel",
     "app.Sale",
     "app.ScopedCompany",
+    "app.ScopedDoc",
+    "app.ScopedItem",
+    "app.ScopedLink",
+    "app.ScopedMessage",
     "app.ScopedNote",
+    "app.ScopedPin",
     "app.Shipment",
     "app.Temper",
     "app.TenantNote",
     "app.Till",
   ]);
-  assert.deepStrictEqual(graphs(), ["app.AccountNotes", "app.AccountOnly", "app.MembershipOnly", "app.MixedNotes", "app.RequiredNotes"]);
+  assert.deepStrictEqual(graphs(), [
+    "app.AccountNotes",
+    "app.AccountOnly",
+    "app.MembershipOnly",
+    "app.MixedNotes",
+    "app.RequiredNotes",
+    "app.ScopedCompanyNotes",
+  ]);
   assert.throws(() => entity("app.Missing"), refused(/no entity is registered as "app.Missing"/));
   assert.throws(() => graph("app.Missing"), refused(/no graph is registered as "app.Missing"/));
   assert.deepStrictEqual(Account.columns, ["id", "display name", "note", "version", "mood"]);
@@ -913,7 +925,13 @@ test("a pipeline reads a registered entity's table, and selects registered sourc
     "app.Note",
     "app.Note",
   ]);
-  assert.deepStrictEqual(pl.sourceTuples(), ["app.AccountWithNote", "app.SingleAccount", "app.SixSources"]);
+  assert.deepStrictEqual(pl.sourceTuples(), [
+    "app.AccountWithNote",
+    "app.ScopedCompanyNoteTuple",
+    "app.ScopedNotes",
+    "app.SingleAccount",
+    "app.SixSources",
+  ]);
 });
 
 // [spec:pgorm:req:bindings.pipeline-sources+3/test]

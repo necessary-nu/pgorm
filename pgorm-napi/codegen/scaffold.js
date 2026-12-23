@@ -55,6 +55,68 @@ function required(values, key, path) {
 }
 
 /**
+ * The generated Rust registration source (`src/lib.rs`) for a validated
+ * description and its entity crate's library name.
+ *
+ * @param {import("./config.js").Description} description
+ * @param {string} library
+ */
+export function registrationSource(description, library) {
+  const at = (/** @type {string} */ path) => `entities::${path}`;
+  /** @type {string[]} */
+  const scopePaths = [];
+  /** @type {Set<string>} */
+  const seenScopes = new Set();
+  for (
+    const path of [
+      ...(description.scopes ?? []),
+      ...description.entities.flatMap((entry) => entry.scopes ?? []),
+    ]
+  ) {
+    if (!seenScopes.has(path)) {
+      seenScopes.add(path);
+      scopePaths.push(path);
+    }
+  }
+  const lines = [
+    `//! The native module of \`${description.module}\`, written by pgorm-napi's codegen:`,
+    "//! the binding's API and the application's registrations, in one library.",
+    "",
+    "use neon::prelude::*;",
+    "use pgorm_napi::{RegistrationError, Registry};",
+    `use ${library} as entities;`,
+    "",
+    "fn registry() -> Result<Registry, RegistrationError> {",
+    "    let mut registry = Registry::default();",
+    ...scopePaths.map((path) => `    registry.scope::<${at(path)}>()?;`),
+    ...description.entities.map((entry) =>
+      `    registry.${entry.scopes && entry.scopes.length > 0 ? "scoped" : "entity"}::<${at(entry.rust)}>(${JSON.stringify(entry.name)})?;`
+    ),
+    ...description.disjoints.map((entry) => `    registry.disjoint::<${at(entry.rust)}>(${JSON.stringify(entry.name)})?;`),
+    // [spec:pgorm:req:bindings.codegen-coverage]
+    ...description.oneOfs.map((entry) => `    registry.one_of::<${at(entry.rust)}>(${JSON.stringify(entry.name)})?;`),
+    ...description.graphs.map((entry) =>
+      `    registry.${entry.scoped ? "graph_for" : "graph"}(${JSON.stringify(entry.name)}, ${at(entry.rust)})?;`
+    ),
+    ...description.sources.map((entry) =>
+      `    registry.sources::<(${entry.rust.map(at).join(", ")},)>(${JSON.stringify(entry.name)})?;`
+    ),
+    "    Ok(registry)",
+    "}",
+    "",
+    "#[neon::main]",
+    "fn main(mut cx: ModuleContext) -> NeonResult<()> {",
+    "    match registry() {",
+    "        Ok(registry) => pgorm_napi::install(&mut cx, registry),",
+    "        Err(error) => cx.throw_error(error.to_string()),",
+    "    }",
+    "}",
+    "",
+  ];
+  return lines.join("\n");
+}
+
+/**
  * The project's Rust crate: its manifest and the registration module.
  *
  * @param {import("./config.js").Description} description
@@ -88,38 +150,7 @@ function crate(description, source) {
     `${name} = { path = ${JSON.stringify(description.entity_crate)} }`,
     "",
   ].join("\n");
-  const at = (/** @type {string} */ path) => `entities::${path}`;
-  const lines = [
-    `//! The native module of \`${description.module}\`, written by pgorm-napi's codegen:`,
-    "//! the binding's API and the application's registrations, in one library.",
-    "",
-    "use neon::prelude::*;",
-    "use pgorm_napi::{RegistrationError, Registry};",
-    `use ${library} as entities;`,
-    "",
-    "fn registry() -> Result<Registry, RegistrationError> {",
-    "    let mut registry = Registry::default();",
-    ...description.entities.map((entry) => `    registry.entity::<${at(entry.rust)}>(${JSON.stringify(entry.name)})?;`),
-    ...description.disjoints.map((entry) => `    registry.disjoint::<${at(entry.rust)}>(${JSON.stringify(entry.name)})?;`),
-    // [spec:pgorm:req:bindings.codegen-coverage]
-    ...description.oneOfs.map((entry) => `    registry.one_of::<${at(entry.rust)}>(${JSON.stringify(entry.name)})?;`),
-    ...description.graphs.map((entry) => `    registry.graph(${JSON.stringify(entry.name)}, ${at(entry.rust)})?;`),
-    ...description.sources.map((entry) =>
-      `    registry.sources::<(${entry.rust.map(at).join(", ")},)>(${JSON.stringify(entry.name)})?;`
-    ),
-    "    Ok(registry)",
-    "}",
-    "",
-    "#[neon::main]",
-    "fn main(mut cx: ModuleContext) -> NeonResult<()> {",
-    "    match registry() {",
-    "        Ok(registry) => pgorm_napi::install(&mut cx, registry),",
-    "        Err(error) => cx.throw_error(error.to_string()),",
-    "    }",
-    "}",
-    "",
-  ];
-  return { toml, lib: lines.join("\n"), version };
+  return { toml, lib: registrationSource(description, library), version };
 }
 
 /**

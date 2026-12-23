@@ -5,7 +5,7 @@ error[E0277]: `pgorm::tests_cfg::scoped::note::Entity` is scoped by `CompanyId` 
   |                                             ^^^^^^^^^^^^ `pgorm::tests_cfg::scoped::note::Entity` needs a context holding `CompanyId` and `UserId`
   |
   = help: the trait `pgorm::tests_cfg::scoped::note::NoteScopes<pgorm::tests_cfg::scoped::note::Entity>` is not implemented for `NoContext`
-  = note: a statement on `pgorm::tests_cfg::scoped::note::Entity` starts from a `_for` form, given a context holding its scopes first: `pgorm::tests_cfg::scoped::note::Entity::find_for(&cx)`, `Insert::one_for(&cx, row)`, `Update::one_for(&cx, row)`
+  = note: a statement on `pgorm::tests_cfg::scoped::note::Entity` uses a `_for` form, given a context holding its scopes first: `pgorm::tests_cfg::scoped::note::Entity::find_for(&cx)`, `find_by_id_for`, `graph_for`, `delete_by_id_for`; `Insert::one_for`, `many_for`, `add_for`, `add_many_for` (and `TryInsert`'s); `Update::one_for`, `many_for`, `from_for`, `from_as_for`; `Delete::one_for`, `many_for`, `using_for`, `using_as_for`; `insert_for`, `update_for`, `delete_for`, `find_related_for`, `find_linked_for`; `left_join_for`, `right_join_for`, `inner_join_for`, `reverse_join_for`, `join_for`, `join_rev_for`, `join_as_for`, `join_as_rev_for`; `change_kind_for`, `load_for`, and `Pipeline::from_for`
 help: the trait `ScopedIn<Cx, Mode>` is conditionally implemented for `pgorm::tests_cfg::scoped::note::Entity`
  --> src/tests_cfg/scoped.rs
   |

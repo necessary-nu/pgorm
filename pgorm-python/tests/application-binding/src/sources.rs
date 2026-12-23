@@ -1,4 +1,8 @@
-use crate::{account::Entity as A, note::Entity as N};
+use crate::{
+    account::Entity as A,
+    note::Entity as N,
+    scoped::{company::Entity as SC, note::Entity as SN},
+};
 use pgorm_python::entities::Registry;
 use pyo3::prelude::*;
 
@@ -10,6 +14,8 @@ pub fn register(registry: &mut Registry) -> PyResult<()> {
     registry.sources::<(A, N, N, N)>("app.FourSources")?;
     registry.sources::<(A, N, N, N, N)>("app.FiveSources")?;
     registry.sources::<(A, N, N, N, N, N)>("app.SixSources")?;
+    registry.sources::<(SN,)>("app.ScopedNotes")?;
+    registry.sources::<(SC, SN)>("app.ScopedCompanyNoteTuple")?;
     Ok(())
 }
 

@@ -45,3 +45,7 @@ trybuild = "1.0.126"
 default = ["derive"]
 postgres-array = []
 derive = ["dep:pgorm-query-derive-internals"]
+
+[lints.rust]
+dead_code = "deny"
+unused_variables = "deny"

@@ -8,6 +8,7 @@ import unittest
 
 from pgorm.codegen.config import CodegenError, rust_path, rust_string, validate
 from pgorm.codegen.emit import attributes, disjoint_code, entity_code, import_block
+from pgorm.codegen.scaffold import registration_source
 from pgorm.codegen.source import literal, statement, string
 from pgorm.codegen.types import field_type
 
@@ -322,3 +323,92 @@ class CodegenTests(unittest.TestCase):
             attributes(
                 {"columns": columns + [{**columns[0], "name": "displayName"}]}, entry
             )
+
+    def test_scoped_entities_register_deduplicated_scopes(self):
+        data = copy.deepcopy(self.config)
+        data["scopes"] = ["scoped::OrgId"]
+        data["entities"] = [
+            {"name": "app.Plain", "rust": "plain::Entity", "python": "Plain"},
+            {
+                "name": "app.Company",
+                "rust": "scoped::company::Entity",
+                "python": "Company",
+                "scopes": ["scoped::CompanyId"],
+            },
+            {
+                "name": "app.Note",
+                "rust": "scoped::note::Entity",
+                "python": "Note",
+                "scopes": ["scoped::CompanyId", "scoped::UserId"],
+            },
+        ]
+        data["graphs"] = [
+            {"name": "app.PlainGraph", "rust": "plain_graph", "python": "PlainGraph"},
+            {
+                "name": "app.ScopedGraph",
+                "rust": "scoped_graph",
+                "python": "ScopedGraph",
+                "scoped": True,
+            },
+        ]
+        validated = validate(data, self.base)
+        source = registration_source(validated)
+        self.assertEqual(
+            source.count("registry.scope::<app_entities::scoped::CompanyId>()?;"), 1
+        )
+        self.assertIn("registry.scope::<app_entities::scoped::OrgId>()?;", source)
+        self.assertIn("registry.scope::<app_entities::scoped::UserId>()?;", source)
+        self.assertLess(
+            source.index("registry.scope::<app_entities::scoped::CompanyId>()?;"),
+            source.index('registry.scoped::<app_entities::scoped::company::Entity>("app.Company")?;'),
+        )
+        self.assertIn('registry.entity::<app_entities::plain::Entity>("app.Plain")?;', source)
+        self.assertIn(
+            'registry.scoped::<app_entities::scoped::company::Entity>("app.Company")?;', source
+        )
+        self.assertIn(
+            'registry.scoped::<app_entities::scoped::note::Entity>("app.Note")?;', source
+        )
+        self.assertIn('registry.graph("app.PlainGraph", app_entities::plain_graph)?;', source)
+        self.assertIn(
+            'registry.graph_for("app.ScopedGraph", app_entities::scoped_graph)?;', source
+        )
+        for broken in (
+            {**self.config, "scopes": "scoped::CompanyId"},
+            {**self.config, "scopes": ["crate::CompanyId"]},
+            {
+                **self.config,
+                "entities": [
+                    {
+                        "name": "app.Note",
+                        "rust": "scoped::note::Entity",
+                        "python": "Note",
+                        "scopes": "scoped::CompanyId",
+                    }
+                ],
+            },
+            {
+                **self.config,
+                "entities": [
+                    {
+                        "name": "app.Note",
+                        "rust": "scoped::note::Entity",
+                        "python": "Note",
+                        "scopes": ["scoped::CompanyId<T>"],
+                    }
+                ],
+            },
+            {
+                **self.config,
+                "graphs": [
+                    {
+                        "name": "app.G",
+                        "rust": "g",
+                        "python": "G",
+                        "scoped": "yes",
+                    }
+                ],
+            },
+        ):
+            with self.subTest(broken=broken), self.assertRaises(CodegenError):
+                validate(broken, self.base)

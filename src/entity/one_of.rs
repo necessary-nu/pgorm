@@ -142,27 +142,34 @@ pub trait OneOf: Sized + Send + Sync + 'static {
     /// its errors are this one's; a key its target table does not hold is
     /// [`OneOfShape::absent`]'s [`Error::Query`].
     ///
-    /// A target is read with no context, so an enum with a scoped target is
-    /// refused with [`ScopeError::NotHeld`](crate::ScopeError::NotHeld)
-    /// before anything is sent, whichever targets `models` reference;
-    /// [`load_for`](Self::load_for) reads it under one.
+    /// Each target is read with no context, so every target must implement
+    /// [`ScopedIn<NoContext>`](crate::ScopedIn) (checked through
+    /// [`OneOfScopedIn`]); an enum with a scoped target does not compile here,
+    /// and [`load_for`](Self::load_for) reads it under a context holding every
+    /// target's scopes.
     // [spec:pgorm:def:disjoint.one-of+4]
+    // [spec:pgorm:req:scope.compile+1]
     async fn load<C>(
         models: &[<Self::Entity as Entity>::Model],
         db: &C,
     ) -> Result<Vec<Self::Model>, Error>
     where
+        Self: OneOfScopedIn<NoContext>,
         C: Connection,
     {
         Self::load_under(&NoContext, models, db).await
     }
 
-    /// [`load`](Self::load) under the context `cx`: each target's read is
-    /// held to its table's scopes under `cx`, so a reference to a row outside
-    /// them is [`OneOfShape::absent`]'s error, and a target `cx` does not hold
-    /// the scopes of is refused before anything is sent, whether a row
-    /// references it or not.
+    /// [`load`](Self::load) under the context `cx`: every target must
+    /// implement [`ScopedIn<Cx>`](crate::ScopedIn) (checked through
+    /// [`OneOfScopedIn`]), and each target's read is held to its table's
+    /// scopes under `cx`, so a reference to a row outside them is
+    /// [`OneOfShape::absent`]'s error. A hand-written context whose
+    /// [`ScopeContext::held`] does not hold what its `Provides` claim is
+    /// still refused before anything is sent, whether a row references that
+    /// target or not.
     // [spec:pgorm:def:disjoint.one-of+4]
+    // [spec:pgorm:req:scope.compile+1]
     // [spec:pgorm:sem:scope.read]
     async fn load_for<Cx, C>(
         cx: &Cx,
@@ -170,6 +177,7 @@ pub trait OneOf: Sized + Send + Sync + 'static {
         db: &C,
     ) -> Result<Vec<Self::Model>, Error>
     where
+        Self: OneOfScopedIn<Cx>,
         Cx: ScopeContext + Sync,
         C: Connection,
     {
@@ -224,6 +232,14 @@ pub trait OneOf: Sized + Send + Sync + 'static {
             .collect()
     }
 }
+
+/// A [`OneOf`] enum every target of which may be read under the context `Cx`:
+/// `#[derive(OneOf)]` implements it bounded by
+/// [`ScopedIn<Cx>`](crate::ScopedIn) for each target entity, so [`OneOf::load`]
+/// (under [`NoContext`]) and [`OneOf::load_for`] (under `Cx`) hold every target
+/// to its scopes at compile time.
+// [spec:pgorm:req:scope.compile+1]
+pub trait OneOfScopedIn<Cx: ScopeContext + ?Sized>: OneOf {}
 
 /// What [`OneOf::visit_targets`] calls for each variant naming a target.
 // [spec:pgorm:def:disjoint.one-of+4]

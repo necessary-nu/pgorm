@@ -23,9 +23,9 @@ use super::join::join_condition;
 use crate::entity::KindedBy;
 use crate::executor::BoundaryCast;
 use crate::{
-    ColumnPairs, Cursor, Disjoint, DisjointColumn, DisjointShape, DisjointTable, Error, Iterable,
-    KindModel, QueryFilter, QueryOrder, RelationDef, RelationType, ScopeError, Select,
-    SelectUndecoded, Statement, result_column_name,
+    ColumnPairs, Cursor, Disjoint, DisjointColumn, DisjointShape, DisjointTable, DynScopeContext,
+    Error, Iterable, KindModel, QueryFilter, QueryOrder, RelationDef, RelationType, ScopeError,
+    Select, SelectUndecoded, Statement, result_column_name,
 };
 
 /// A read of a disjoint entity `D`: each base row with its kind's row, decoded
@@ -108,21 +108,27 @@ impl<D: Disjoint> Clone for SelectDisjoint<D> {
 pub(crate) const BASE_SOURCE: usize = 0;
 
 impl<D: Disjoint> SelectDisjoint<D> {
-    /// Re-root a select of the base as a disjoint read: its `FROM` and
-    /// `WHERE` kept, its projection regenerated — the base's columns under
-    /// `s0_`, then each kind with a table joined and projected under the next
-    /// prefix, in declaration order.
+    /// Re-root a select of the base as a disjoint read under `cx`: its `FROM`
+    /// and `WHERE` kept, its projection regenerated — the base's columns under
+    /// `s0_`, then each kind with a table joined (with any kind-table scopes
+    /// enforced under `cx`) and projected under the next prefix, in
+    /// declaration order.
     // [spec:pgorm:sem:disjoint.read+2]
-    pub(crate) fn of<Act: ?Sized>(select: Select<D::Base, Act>) -> Self {
+    // [spec:pgorm:sem:scope.read]
+    pub(crate) fn of_under<Act: ?Sized>(
+        select: Select<D::Base, Act>,
+        cx: &dyn DynScopeContext,
+    ) -> Self {
         let shape = DisjointShape::of::<D>();
         let mut query = select.query;
+        let mut refused = select.refused;
         query.clear_selects();
-        shape.project(&mut query, &|_| KindRows::Table);
+        shape.project_under(&mut query, &|_| KindRows::Table, Some(cx), &mut refused);
         shape.carry_key_bounds(&mut query);
         Self {
             query,
             shape,
-            refused: select.refused,
+            refused,
             marker: PhantomData,
         }
     }
@@ -375,6 +381,23 @@ impl DisjointShape {
     // [spec:pgorm:sem:disjoint.read+2]
     // [spec:pgorm:sem:disjoint.write+2]
     pub(crate) fn project(&self, query: &mut SelectStatement, rows: &dyn Fn(usize) -> KindRows) {
+        let mut ignored = None;
+        self.project_under(query, rows, None, &mut ignored);
+    }
+
+    /// [`project`](Self::project) enforcing each kind table's scopes under
+    /// `cx` when present: ANDed into that kind's `LEFT JOIN` `ON` and, for a
+    /// kinded entity, into `WHERE` as `(base.kind <> kind OR kind_scope)` so
+    /// out-of-scope kind rows are excluded rather than joined as NULL.
+    // [spec:pgorm:sem:disjoint.read+2]
+    // [spec:pgorm:sem:scope.read]
+    pub(crate) fn project_under(
+        &self,
+        query: &mut SelectStatement,
+        rows: &dyn Fn(usize) -> KindRows,
+        cx: Option<&dyn DynScopeContext>,
+        refused: &mut Option<ScopeError>,
+    ) {
         project_table(query, &self.base, self.base.qualifier(), BASE_SOURCE);
         let mut sources = BASE_SOURCE;
         for (index, kind) in self.kinds.iter().enumerate() {
@@ -396,7 +419,31 @@ impl DisjointShape {
                 // row with every row.
                 KindRows::Table | KindRows::Written => {
                     if let Some(relation) = self.key_relation(table, from.clone()) {
-                        query.join(JoinType::LeftJoin, from, join_condition(relation));
+                        let mut on = join_condition(relation);
+                        if matches!(rows, KindRows::Table)
+                            && let (Some(cx), Some(scopes)) = (cx, table.scopes)
+                        {
+                            match scopes.condition(cx, Name::clone(&qualifier)) {
+                                Ok(Some(cond)) => {
+                                    on = Condition::all().add(on).add(cond.clone());
+                                    if let Some(kinded) = &self.kinded {
+                                        let guard = Condition::any()
+                                            .add(self.kind_compare(
+                                                kinded,
+                                                BinOper::NotEqual,
+                                                kind.value.clone(),
+                                            ))
+                                            .add(cond);
+                                        query.cond_where(guard);
+                                    }
+                                }
+                                Ok(None) => {}
+                                Err(err) => {
+                                    refused.get_or_insert(err);
+                                }
+                            }
+                        }
+                        query.join(JoinType::LeftJoin, from, on);
                     }
                 }
             }

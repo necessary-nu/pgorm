@@ -77,8 +77,28 @@ fn entity_schemas_match_the_golden_file() {
             generated::<scoped::company::Entity>(),
         ),
         (
+            "app.ScopedDoc".to_owned(),
+            generated::<scoped::doc::Entity>(),
+        ),
+        (
+            "app.ScopedItem".to_owned(),
+            generated::<scoped::item::Entity>(),
+        ),
+        (
+            "app.ScopedLink".to_owned(),
+            generated::<scoped::link::Entity>(),
+        ),
+        (
+            "app.ScopedMessage".to_owned(),
+            generated::<scoped::message::Entity>(),
+        ),
+        (
             "app.ScopedNote".to_owned(),
             generated::<scoped::note::Entity>(),
+        ),
+        (
+            "app.ScopedPin".to_owned(),
+            generated::<scoped::pin::Entity>(),
         ),
         (
             "app.TenantNote".to_owned(),

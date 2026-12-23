@@ -58,7 +58,35 @@ note_tags = Note.has_many(Tag, from_="id", to="note_id")
 tag_note = Tag.belongs_to(Note, from_="note_id", to="id")
 note_company = Note.belongs_to(Company, from_="company_id", to="id")
 labelled = Note.has_many(Tag, from_="id", to="note_id", on_condition=lambda note, tag: tag.col("label") != "")
-Pin = p.Model("pin", {"id": p.Column("i64", primary_key=True), "note_id": p.Column("i64", nullable=True)})
+Pin = p.Model(
+    "pin",
+    {"id": p.Column("i64", primary_key=True), "note_id": p.Column("i64", nullable=True)},
+    schema=SCHEMA,
+)
+Pinned = p.OneOf("pinned", Pin, {"note": ("note_id", Note)}, optional=True)
+
+EntryKind = p.TypeName("entry_kind", schema=SCHEMA)
+Item = p.Model(
+    "item",
+    {
+        "id": p.Column("i64", primary_key=True),
+        "company_id": p.Column("i64", scope=CompanyId),
+        "kind": p.Column(EntryKind, values=("doc", "link", "blank")),
+        "title": p.Column("text"),
+    },
+    schema=SCHEMA,
+)
+Doc = p.Model(
+    "doc",
+    {"id": p.Column("i64", primary_key=True), "body": p.Column("text")},
+    schema=SCHEMA,
+)
+Link = p.Model(
+    "link",
+    {"id": p.Column("i64", primary_key=True), "url": p.Column("text")},
+    schema=SCHEMA,
+)
+Entry = p.Disjoint("entry", Item, {"doc": Doc, "link": Link, "blank": None}, schema_name=SCHEMA)
 
 ADA = Member(CompanyId(1), UserId(10))
 ADMIN = CompanyAdmin(CompanyId(1), p.Every(UserId))
@@ -78,6 +106,7 @@ DDL = [
         author_id int8 NOT NULL, body text NOT NULL
     )""",
     f"CREATE TABLE {SCHEMA}.tag (id int8 PRIMARY KEY, note_id int8 NOT NULL, label text NOT NULL)",
+    f"CREATE TABLE {SCHEMA}.pin (id int8 PRIMARY KEY, note_id int8 REFERENCES {SCHEMA}.note)",
 ]
 
 
@@ -195,9 +224,19 @@ class Construction(unittest.TestCase):
                 "author": p.Column("i64", scope=UserId),
                 "editor": p.Column("i64", scope=UserId),
             })
-        with self.assertRaises(p.ConstructionError) as raised:
-            p.OneOf("pinned", Pin, {"note": ("note_id", Note)})
-        self.assertIn("is scoped by CompanyId, UserId", str(raised.exception))
+        self.assertEqual(Pinned.scopes, ("CompanyId", "UserId"))
+        self.assertEqual(Entry.scopes, ("CompanyId",))
+        for build in (
+            lambda: Entry.find(),
+            lambda: Entry.find_by_key({"id": 1}),
+            lambda: Entry.insert({"id": 1, "title": "x"}, "blank"),
+            lambda: Entry.update({"id": 1, "title": "x"}, "blank"),
+            lambda: Entry.change_kind({"id": 1}, "blank"),
+            lambda: Entry.find_for(UserId(1)),
+            lambda: Entry.update_for(CompanyId(1), {"id": 1, "company_id": 2}, "blank"),
+        ):
+            with self.assertRaises(p.ConstructionError):
+                build()
 
     # [spec:pgorm:req:bindings.scopes/test]    joins, graph slots and hops, and a relation's finds AND the joined table's scopes into its ON
     def test_joins_hold_the_joined_tables_scopes(self):
@@ -283,6 +322,8 @@ class Live(unittest.IsolatedAsyncioTestCase):
         self.pool = p.Pool(os.environ["PGORM_TEST_DSN"], max_size=2)
         for statement in DDL:
             await self.pool.execute(p.RawSQL(statement))
+        for ddl in p.schema.create_disjoint(Entry):
+            await self.pool.execute(ddl)
         for identity, name in ((1, "Acme"), (2, "Globex")):
             await Company.insert_for(CompanyId(identity), {"name": name}).execute(self.pool)
         for company, author, body in ((1, 10, "Ada's plan"), (1, 11, "Bo's draft"), (2, 20, "Cy's memo")):
@@ -335,6 +376,64 @@ class Live(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(p.ConstructionError):
             await Note.active({"body": "x"}).insert(self.pool)
         self.assertEqual(self.bodies(await Note.find_for(ADMIN).all(self.pool)), ["Ada's plan", "Ada's second", "again"])
+
+    async def test_compound_disjoint_and_one_of_models(self):
+        # OneOf over scoped targets refuses unscoped load and missing scope even on empty list.
+        with self.assertRaises(p.ConstructionError):
+            await Pinned.load(self.pool, [])
+        with self.assertRaises(p.ConstructionError):
+            await Pinned.load_for(CompanyId(1), self.pool, [])
+        await Pin.insert_many([
+            {"id": 1, "note_id": 1},
+            {"id": 2, "note_id": 2},
+            {"id": 3, "note_id": None},
+        ]).execute(self.pool)
+        pins = await Pin.find().order_by(Pin.col("id").asc()).all(self.pool)
+        loaded_ada = await Pinned.load_for(ADA, self.pool, [pins[0], pins[2]])
+        self.assertEqual(loaded_ada[0][0], "note")
+        self.assertEqual(loaded_ada[0][1]["body"], "Ada's plan")
+        self.assertIsNone(loaded_ada[1])
+        with self.assertRaises(p.DecodeError):
+            await Pinned.load_for(ADA, self.pool, [pins[1]])
+        loaded_admin = await Pinned.load_for(ADMIN, self.pool, pins)
+        self.assertEqual(
+            [None if item is None else item[1]["body"] for item in loaded_admin],
+            ["Ada's plan", "Bo's draft", None],
+        )
+
+        # Declared Disjoint over scoped base holds reads, inserts, updates and change_kind.
+        written1 = await Entry.insert_for(
+            CompanyId(1), {"id": 10, "title": "Acme Doc"}, "doc", {"body": "hello"}
+        ).returning_model(self.pool)
+        self.assertEqual(written1[0]["company_id"], 1)
+        self.assertEqual(written1[1], "doc")
+        self.assertEqual(written1[2]["body"], "hello")
+        with self.assertRaises(p.ConstructionError):
+            Entry.insert_for(CompanyId(1), {"id": 11, "company_id": 2, "title": "Wrong"}, "blank")
+        with self.assertRaises(p.ConstructionError):
+            Entry.insert_for(p.Every(CompanyId), {"id": 12, "title": "Unset"}, "blank")
+        await Entry.insert_for(CompanyId(2), {"id": 20, "title": "Globex Blank"}, "blank").returning_model(self.pool)
+
+        c1_rows = await Entry.find_for(CompanyId(1)).all(self.pool)
+        self.assertEqual([row[0]["id"] for row in c1_rows], [10])
+        with self.assertRaises(p.DecodeError):
+            await Entry.find_by_key_for(CompanyId(2), {"id": 10}).one(self.pool)
+        all_rows = await Entry.find_for(p.Every(CompanyId)).all(self.pool)
+        self.assertEqual(sorted(row[0]["id"] for row in all_rows), [10, 20])
+
+        with self.assertRaises(p.DecodeError):
+            await Entry.update_for(CompanyId(2), {"id": 10, "title": "Hacked"}, "doc").returning_model(self.pool)
+        updated = await Entry.update_for(
+            CompanyId(1), {"id": 10, "title": "Acme Doc v2"}, "doc", {"body": "updated"}
+        ).returning_model(self.pool)
+        self.assertEqual((updated[0]["title"], updated[2]["body"]), ("Acme Doc v2", "updated"))
+
+        with self.assertRaises(p.DecodeError):
+            await Entry.change_kind_for(CompanyId(2), {"id": 10}, "link", {"url": "https://x"}).returning_model(self.pool)
+        changed = await Entry.change_kind_for(
+            CompanyId(1), {"id": 10}, "link", {"url": "https://acme.example"}
+        ).returning_model(self.pool)
+        self.assertEqual((changed[1], changed[2]["url"]), ("link", "https://acme.example"))
 
 
 if __name__ == "__main__":

@@ -1,8 +1,9 @@
 """Type-check this consumer against the installed generated application stubs."""
 
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import assert_type
-from pgorm import Connection, Interval
+from pgorm import Connection, Interval, Scope, ScopeContext
 from pgorm import OneOfEntity
 from pgorm.pipeline import SourceSelection
 from pgorm.app import (
@@ -25,6 +26,11 @@ from pgorm.app import (
     IntervalSpanModel,
     NoteModel,
     RequiredNotes,
+    ScopedCompany,
+    ScopedCompanyModel,
+    ScopedCompanyNotes,
+    ScopedNote,
+    ScopedNoteModel,
     StockLine,
     StockLineActive,
     StockLineModel,
@@ -88,3 +94,23 @@ async def consumer(connection: Connection) -> None:
     assert_type(AccountWithNote, SourceSelection)
     row: AccountWithNoteRow = (None, None)
     assert_type(row[1], NoteModel | None)
+    class CompanyId(Scope[int]):
+        pass
+
+    class UserId(Scope[int]):
+        pass
+
+    @dataclass(frozen=True)
+    class Request(ScopeContext):
+        company: CompanyId
+        user: UserId
+
+    cx = Request(CompanyId(1), UserId(10))
+    assert_type(
+        await ScopedCompany.find_for(cx).all(connection), list[ScopedCompanyModel]
+    )
+    assert_type(await ScopedNote.find_for(cx).all(connection), list[ScopedNoteModel])
+    assert_type(
+        await ScopedCompanyNotes.find_for(cx, aliases=["n"]).all(connection),
+        list[tuple[ScopedCompanyModel, ScopedNoteModel | None]],
+    )

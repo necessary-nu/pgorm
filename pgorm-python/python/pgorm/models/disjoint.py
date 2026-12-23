@@ -11,10 +11,11 @@ base's record, the kind's value, and the kind's record or ``None``.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Generic, Literal, TypeVar, cast, overload
 
 from .. import _native as p
+from ..scopes import Context
 from .disjoint_query import DisjointWrite, _Disjoint
 from .model import Model, ModelLike, unwrap_model
 from .record import ModelRecord
@@ -51,18 +52,19 @@ def _model(value: object, what: str) -> Model:
     if resolved is None:
         raise TypeError(f"{what} is a Model")
     value = resolved
-    # [spec:pgorm:req:python.scopes]    a declaration whose reads take no context is over unscoped models
-    if value.scopes:
-        raise p.ConstructionError(
-            f"{what}, {value.table.name}, is scoped by {', '.join(value.scopes)}, and a declared "
-            "disjoint enum or one-of reference reads it under no context: declare it over "
-            "unscoped models"
-        )
     if value.table.alias is not None:
         raise p.ConstructionError(
             f"{what} reads its table by its name: a disjoint read names each table bare"
         )
     return value
+
+
+def _scope_specs(model: Model) -> list[tuple[str, str, str]]:
+    return [
+        (field, model._sql(field), col.scope.__name__)
+        for field, col in model.columns.items()
+        if col.scope is not None
+    ]
 
 
 def _pairs(model: Model, values: Mapping[str, Any] | None) -> list[tuple[str, p.Value]] | None:
@@ -104,11 +106,12 @@ class Disjoint(_Disjoint[ModelRow], Generic[W]):
     read-only, and beside which ``kind``, ``enum_name`` and ``schema_name``
     are refused."""
 
-    __slots__ = ("base", "kinds", "kind_field")
+    __slots__ = ("base", "kinds", "kind_field", "_scope_converters")
 
     base: Model
     kinds: Mapping[str, Model | None]
     kind_field: str | None
+    _scope_converters: dict[str, Callable[[Any], p.Value]]
 
     @overload
     def __init__(
@@ -180,12 +183,24 @@ class Disjoint(_Disjoint[ModelRow], Generic[W]):
                 kind,
                 p.TypeName(f"{name}_kind" if enum_name is None else enum_name, schema=schema_name),
             )
+        base_specs = _scope_specs(base)
+        kind_specs = [None if model is None else _scope_specs(model) for model in held.values()]
+        converters: dict[str, Callable[[Any], p.Value]] = {}
+        for model in [base, *(m for m in held.values() if m is not None)]:
+            for col in model.columns.values():
+                if col.scope is not None and col.scope.__name__ not in converters:
+                    converters[col.scope.__name__] = col._value
         object.__setattr__(self, "_native", p._disjoint_model(
-            name, (base.table.name, base._described()), kinded, described,
+            name,
+            (base.table.name, base._described()),
+            kinded,
+            described,
+            (base_specs, kind_specs),
         ))
         object.__setattr__(self, "base", base)
         object.__setattr__(self, "kinds", held)
         object.__setattr__(self, "kind_field", None if unkinded else kind)
+        object.__setattr__(self, "_scope_converters", converters)
 
     def __setattr__(self, name: str, value: object) -> None:
         raise AttributeError("a disjoint model never changes")
@@ -240,6 +255,21 @@ class Disjoint(_Disjoint[ModelRow], Generic[W]):
             self, self._native.insert(_pairs(self.base, base), kind, self._row_values(kind, values))
         )
 
+    def insert_for(
+        self: Disjoint[Literal["kinded"]],
+        cx: Context,
+        base: Mapping[str, Any],
+        kind: str,
+        values: Mapping[str, Any] | None = None,
+    ) -> DisjointWrite[ModelRow]:
+        """Insert a value of the kind ``kind`` held to ``cx``'s scopes."""
+        return DisjointWrite(
+            self,
+            self._native.insert(
+                _pairs(self.base, base), kind, self._row_values(kind, values), self._context(cx)
+            ),
+        )
+
     def update(
         self: Disjoint[Literal["kinded"]],
         base: Mapping[str, Any],
@@ -253,6 +283,21 @@ class Disjoint(_Disjoint[ModelRow], Generic[W]):
             self, self._native.update(_pairs(self.base, base), kind, self._row_values(kind, values))
         )
 
+    def update_for(
+        self: Disjoint[Literal["kinded"]],
+        cx: Context,
+        base: Mapping[str, Any],
+        kind: str,
+        values: Mapping[str, Any] | None = None,
+    ) -> DisjointWrite[ModelRow]:
+        """Update a value of the kind ``kind`` held to ``cx``'s scopes."""
+        return DisjointWrite(
+            self,
+            self._native.update(
+                _pairs(self.base, base), kind, self._row_values(kind, values), self._context(cx)
+            ),
+        )
+
     def change_kind(
         self: Disjoint[Literal["kinded"]],
         key: Mapping[str, Any],
@@ -263,6 +308,22 @@ class Disjoint(_Disjoint[ModelRow], Generic[W]):
         new kind's table, where it has one, from ``values``."""
         return DisjointWrite(
             self, self._native.change_kind(self._key(key), kind, self._row_values(kind, values))
+        )
+
+    def change_kind_for(
+        self: Disjoint[Literal["kinded"]],
+        cx: Context,
+        key: Mapping[str, Any],
+        kind: str,
+        values: Mapping[str, Any] | None = None,
+    ) -> DisjointWrite[ModelRow]:
+        """Change the kind of the row of ``key`` to ``kind``, held to ``cx``'s
+        scopes."""
+        return DisjointWrite(
+            self,
+            self._native.change_kind(
+                self._key(key), kind, self._row_values(kind, values), self._context(cx)
+            ),
         )
 
     def __repr__(self) -> str:
@@ -315,6 +376,18 @@ class DisjointEntity(_Disjoint[ER], Generic[W, ER]):
         ``ActiveModel`` and, for a kind with a table, its entity's."""
         return DisjointWrite(self, self._native.insert(_active(base), kind, _active(active)))
 
+    def insert_for(
+        self: DisjointEntity[Literal["kinded"], ER],
+        cx: Context,
+        base: p.ActiveModel,
+        kind: str,
+        active: p.ActiveModel | None = None,
+    ) -> DisjointWrite[ER]:
+        """Insert a value of the kind ``kind`` held to ``cx``'s scopes."""
+        return DisjointWrite(
+            self, self._native.insert(_active(base), kind, _active(active), self._context(cx))
+        )
+
     def update(
         self: DisjointEntity[Literal["kinded"], ER],
         base: p.ActiveModel,
@@ -323,6 +396,18 @@ class DisjointEntity(_Disjoint[ER], Generic[W, ER]):
     ) -> DisjointWrite[ER]:
         """Update a value of the kind ``kind``, as ``Disjoint.update`` does."""
         return DisjointWrite(self, self._native.update(_active(base), kind, _active(active)))
+
+    def update_for(
+        self: DisjointEntity[Literal["kinded"], ER],
+        cx: Context,
+        base: p.ActiveModel,
+        kind: str,
+        active: p.ActiveModel | None = None,
+    ) -> DisjointWrite[ER]:
+        """Update a value of the kind ``kind`` held to ``cx``'s scopes."""
+        return DisjointWrite(
+            self, self._native.update(_active(base), kind, _active(active), self._context(cx))
+        )
 
     def change_kind(
         self: DisjointEntity[Literal["kinded"], ER],
@@ -333,6 +418,18 @@ class DisjointEntity(_Disjoint[ER], Generic[W, ER]):
         """Change the kind of the row of ``key``, as ``Disjoint.change_kind``
         does."""
         return DisjointWrite(self, self._native.change_kind(self._key(key), kind, _active(active)))
+
+    def change_kind_for(
+        self: DisjointEntity[Literal["kinded"], ER],
+        cx: Context,
+        key: Mapping[str, Any],
+        kind: str,
+        active: p.ActiveModel | None = None,
+    ) -> DisjointWrite[ER]:
+        """Change the kind of the row of ``key`` held to ``cx``'s scopes."""
+        return DisjointWrite(
+            self, self._native.change_kind(self._key(key), kind, _active(active), self._context(cx))
+        )
 
     def __repr__(self) -> str:
         return f"DisjointEntity({self.name!r})"

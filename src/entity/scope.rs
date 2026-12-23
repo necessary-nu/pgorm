@@ -10,8 +10,8 @@ use crate::personal::gate::{EntityGate, PurposeCheck, gate_condition_of, scope_p
 use crate::pipeline::{Binder, Expr as PipelineExpr};
 use crate::{Column, Entity, EntityName, Value};
 use pgorm_query::{
-    AliasName, Condition, ConditionalStatement, FromItem, IntoFromItem, Name, NamedTable,
-    TableName, TableSample,
+    AliasName, Condition, ConditionalStatement, ConflictAction, FromItem, InsertStatement,
+    IntoFromItem, Name, NamedTable, OnConflict, TableName, TableSample,
 };
 use std::any::{Any, TypeId};
 use std::fmt;
@@ -784,6 +784,29 @@ fn not_held<E: EntityName>(scope: &'static str) -> ScopeError {
 }
 
 /// The condition `cx`'s scopes and personal-data gates put on a row of `E`
+/// written under `qualifier`, or the refusal of a context that does not hold
+/// one of them.
+// [spec:pgorm:sem:scope.write]
+// [spec:pgorm:sem:scope.from-using]
+// [spec:pgorm:req:personal.gated]
+pub(crate) fn scope_condition_as<E: Entity>(
+    cx: &dyn DynScopeContext,
+    qualifier: Name,
+) -> Result<Option<Condition>, ScopeError> {
+    let scope_cond = match E::scopes() {
+        Some(scopes) => scopes.condition(cx, Name::clone(&qualifier))?,
+        None => None,
+    };
+    let gate_cond = crate::personal::gate::gate_condition::<E>(cx, qualifier)?;
+    Ok(match (scope_cond, gate_cond) {
+        (Some(s), Some(g)) => Some(Condition::all().add(s).add(g)),
+        (Some(s), None) => Some(s),
+        (None, Some(g)) => Some(g),
+        (None, None) => None,
+    })
+}
+
+/// The condition `cx`'s scopes and personal-data gates put on a row of `E`
 /// written under `E`'s own name, or the refusal of a context that does not
 /// hold one of them.
 // [spec:pgorm:sem:scope.write]
@@ -791,18 +814,37 @@ fn not_held<E: EntityName>(scope: &'static str) -> ScopeError {
 pub(crate) fn scope_condition<E: Entity>(
     cx: &dyn DynScopeContext,
 ) -> Result<Option<Condition>, ScopeError> {
-    let table = Name::new(E::default());
-    let scope_cond = match E::scopes() {
-        Some(scopes) => scopes.condition(cx, Name::clone(&table))?,
-        None => None,
+    scope_condition_as::<E>(cx, Name::new(E::default()))
+}
+
+/// AND `cx`'s scopes and gates on a row of `E` written under `qualifier` into
+/// `statement`'s `WHERE`, record `E`'s disallowed personal columns into
+/// `purpose`, or hold the refusal in `refused` where none is held yet.
+// [spec:pgorm:sem:scope.write]
+// [spec:pgorm:sem:scope.from-using]
+// [spec:pgorm:req:personal.gated]
+// [spec:pgorm:req:personal.purpose]
+pub(crate) fn hold_statement_as<E: Entity>(
+    cx: &dyn DynScopeContext,
+    qualifier: Name,
+    statement: &mut impl ConditionalStatement,
+    refused: &mut Option<ScopeError>,
+    purpose: &mut PurposeCheck,
+) {
+    let alias = {
+        let q = qualifier.to_string();
+        (q != E::default().table_name()).then_some(q)
     };
-    let gate_cond = crate::personal::gate::gate_condition::<E>(cx, table)?;
-    Ok(match (scope_cond, gate_cond) {
-        (Some(s), Some(g)) => Some(Condition::all().add(s).add(g)),
-        (Some(s), None) => Some(s),
-        (None, Some(g)) => Some(g),
-        (None, None) => None,
-    })
+    purpose.record_entity::<E>(cx, alias);
+    match scope_condition_as::<E>(cx, qualifier) {
+        Ok(Some(condition)) => {
+            statement.cond_where(condition);
+        }
+        Ok(None) => {}
+        Err(refusal) => {
+            refused.get_or_insert(refusal);
+        }
+    }
 }
 
 /// AND `cx`'s scopes and gates on a row of `E` written under `E`'s own name
@@ -818,14 +860,56 @@ pub(crate) fn hold_statement<E: Entity>(
     refused: &mut Option<ScopeError>,
     purpose: &mut PurposeCheck,
 ) {
-    purpose.record_entity::<E>(cx, None);
+    hold_statement_as::<E>(cx, Name::new(E::default()), statement, refused, purpose);
+}
+
+/// AND `scope` into the `WHERE` of any `DO UPDATE` action on `oc`, leaving
+/// `DO NOTHING` untouched.
+pub(crate) fn apply_scope_to_on_conflict(oc: &mut OnConflict, scope: Condition) {
+    if let OnConflict::Targeted {
+        action: ConflictAction::Update { filter, .. },
+        ..
+    } = oc
+    {
+        *filter = Some(match filter.take() {
+            Some(existing) => Condition::all().add(existing).add(scope),
+            None => scope,
+        });
+    }
+}
+
+/// Record `cx`'s scope and gate condition for any `ON CONFLICT .. DO UPDATE`
+/// attached to `query`, applying it immediately if an `on_conflict` clause is
+/// already present.
+pub(crate) fn record_insert_scope<E: Entity>(
+    cx: &dyn DynScopeContext,
+    scope_filter: &mut Option<Condition>,
+    query: &mut InsertStatement,
+    refused: &mut Option<ScopeError>,
+) {
     match scope_condition::<E>(cx) {
-        Ok(Some(condition)) => {
-            statement.cond_where(condition);
+        Ok(Some(cond)) => {
+            let added = match scope_filter.as_ref() {
+                Some(existing) if existing == &cond => None,
+                Some(existing) => {
+                    *scope_filter = Some(Condition::all().add(existing.clone()).add(cond.clone()));
+                    Some(cond)
+                }
+                None => {
+                    *scope_filter = Some(cond.clone());
+                    Some(cond)
+                }
+            };
+            if let Some(cond) = added
+                && let Some(mut oc) = query.get_on_conflict().cloned()
+            {
+                apply_scope_to_on_conflict(&mut oc, cond);
+                query.on_conflict(oc);
+            }
         }
         Ok(None) => {}
-        Err(refusal) => {
-            refused.get_or_insert(refusal);
+        Err(err) => {
+            refused.get_or_insert(err);
         }
     }
 }

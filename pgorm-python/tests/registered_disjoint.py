@@ -47,7 +47,7 @@ class RegisteredDisjoint(unittest.IsolatedAsyncioTestCase):
 
     # [spec:pgorm:req:bindings.disjoint+2/test]    a registered disjoint enum is listed, described under the declared keys and reported in the capability manifest beside its base and kind entities; a name the module does not register is refused
     async def test_registration_describes_the_enum(self):
-        self.assertEqual(p.disjoint_entities(), ["app.Listings", "app.Shipments"])
+        self.assertEqual(p.disjoint_entities(), ["app.Listings", "app.ScopedEntries", "app.Shipments"])
         description = self.shipments.describe()
         self.assertEqual(
             description,
@@ -192,7 +192,7 @@ class RegisteredDisjoint(unittest.IsolatedAsyncioTestCase):
 
     # [spec:pgorm:req:bindings.one-of+1/test]    a registered one-of enum is listed and described beside its entities, writes the CHECK Schema::create_one_of writes, sets a reference on its entity's ActiveModel, reads it back as a tagged key named by its variant, and loads each target as the target entity's model, a name the module does not register refused
     async def test_registered_one_of_reads_sets_and_loads(self):
-        self.assertEqual(p.one_of_entities(), ["app.Labelled"])
+        self.assertEqual(p.one_of_entities(), ["app.Labelled", "app.ScopedPinned"])
         labelled = p.one_of_entity("app.Labelled")
         self.assertEqual(
             labelled.describe(),
