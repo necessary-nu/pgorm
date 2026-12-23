@@ -6,7 +6,7 @@ from ._statements import Select
 from ._from_items import FromItem
 
 JsonType: TypeAlias = DataType | BuiltinType
-JsonValueType: TypeAlias = DataType | Literal["char", "varchar", "text", "smallint", "integer", "bigint", "real", "double", "numeric", "boolean", "date", "time", "timestamp", "timestamptz", "interval", "bytea", "bit", "varbit", "money", "uuid", "vector", "cidr", "inet", "macaddr", "ltree"]
+JsonValueType: TypeAlias = DataType | Literal["char", "varchar", "text", "smallint", "integer", "bigint", "real", "double", "numeric", "boolean", "date", "time", "timestamp", "timestamptz", "interval", "bytea", "bit", "varbit", "money", "json", "jsonb", "uuid", "vector", "cidr", "inet", "macaddr", "ltree"]
 JsonShaping: TypeAlias = Literal["with_wrapper", "with_conditional_wrapper", "omit_quotes"]
 Predicate: TypeAlias = Expr | Condition
 

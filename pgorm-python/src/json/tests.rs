@@ -128,6 +128,18 @@ fn query_functions_match_the_rust_builders() -> PyResult<()> {
                     .into(),
             ),
             (
+                "p.json_value(p.col('doc'), '$.size', returning='jsonb')",
+                Func::json_value(doc(), "$.size")
+                    .returning(JsonValueType::JsonBinary)
+                    .into(),
+            ),
+            (
+                "p.json_value(p.col('doc'), '$.size', returning='json')",
+                Func::json_value(doc(), "$.size")
+                    .returning(JsonValueType::Json)
+                    .into(),
+            ),
+            (
                 "p.json_query(p.col('doc'), '$.tags[*]', shaping='with_wrapper', \
                  on_empty=p.JsonQueryBehavior.EmptyArray, on_error=p.JsonQueryBehavior.EmptyObject)",
                 Func::json_query(doc(), "$.tags[*]")
@@ -273,14 +285,6 @@ fn unrepresentable_choices_are_refused() -> PyResult<()> {
     Python::attach(|py| {
         let globals = module(py)?;
         for (source, message) in [
-            (
-                "p.json_value(p.col('doc'), '$.a', returning='jsonb')",
-                "bug #19695",
-            ),
-            (
-                "p.json_value(p.col('doc'), '$.a', returning='json')",
-                "bug #19695",
-            ),
             (
                 "p.json_arrayagg(p.col('id'), order_by=[p.col('id').asc(nulls=p.Nulls.Last)])",
                 "NULLS FIRST or NULLS LAST",

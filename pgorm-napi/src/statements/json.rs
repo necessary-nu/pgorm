@@ -261,11 +261,7 @@ fn json_value(cx: &mut FunctionContext) -> NeonResult<Node> {
     }
     if let Some(column) = returning(cx, 3)? {
         let Ok(scalar) = JsonValueType::try_from(column) else {
-            return refuse(
-                cx,
-                "JSON_VALUE cannot return json or jsonb, which were left out for PostgreSQL 18's \
-                 bug #19695; use jsonQuery",
-            );
+            return refuse(cx, "JSON_VALUE cannot return that type");
         };
         json = json.returning(scalar);
     }

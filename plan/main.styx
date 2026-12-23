@@ -13210,6 +13210,13 @@ children (
                         kind @note
                         text "pg19-only (2026-11-23): 19 is now the floor and the only target, and pgorm-test-19 runs the official postgres:19.0-bookworm image, which carries the #19695 fix. tests/sql_json_tests.rs json_value_returning_jsonb_after_a_null now holds 19's per-row answer alone. sql.ast.expr.sql-json+3 and JsonValueType's rustdoc say the two variants were left out for 18's bug and \"can return\". Nothing gates restoring them now: no 18.7 floor question, and no feature."
                     }
+
+                    {
+                        at 2026-12-23T21:31:47.314182Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
                 )
             }
 
