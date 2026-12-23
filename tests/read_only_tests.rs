@@ -657,3 +657,199 @@ async fn read_only_pool_hooks_only_read() -> Result<(), Error> {
     ctx.delete().await;
     Ok(())
 }
+
+#[pgorm_macros::test]
+async fn read_only_downgrade_is_idempotent() -> Result<(), Error> {
+    use pgorm::{HookError, ReadOnly, ReadOnlyHook};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    struct DowngradeOutcome {
+        from_view: Result<u64, Error>,
+        from_ro_conn: Result<u64, Error>,
+        from_unchecked: Result<u64, Error>,
+        from_ro_tx: Result<u64, Error>,
+        from_hook: u64,
+        from_instrumented_conn: Result<u64, Error>,
+        from_instrumented_tx: Result<u64, Error>,
+        from_generic: Result<u64, Error>,
+    }
+
+    async fn count_via_generic<C: Connection>(db: &C) -> Result<u64, Error> {
+        let view = db.read_only();
+        cake::Entity::find().count(&view).await
+    }
+
+    async fn produce(ctx: &TestContext) -> DowngradeOutcome {
+        let db = match ctx.db.get().await {
+            Ok(db) => db,
+            Err(err) => {
+                let msg = err.to_string();
+                return DowngradeOutcome {
+                    from_view: Err(Error::Custom(msg.clone())),
+                    from_ro_conn: Err(Error::Custom(msg.clone())),
+                    from_unchecked: Err(Error::Custom(msg.clone())),
+                    from_ro_tx: Err(Error::Custom(msg.clone())),
+                    from_hook: 0,
+                    from_instrumented_conn: Err(Error::Custom(msg.clone())),
+                    from_instrumented_tx: Err(Error::Custom(msg.clone())),
+                    from_generic: Err(Error::Custom(msg)),
+                };
+            }
+        };
+
+        let first_view: ReadOnly<'_, pgorm::DatabaseConnection> = db.read_only();
+        let same_view: ReadOnly<'_, pgorm::DatabaseConnection> = first_view.read_only();
+        let from_view = cake::Entity::find().count(&same_view).await;
+
+        let hook_count = Arc::new(AtomicU64::new(0));
+        let hook_count_c = Arc::clone(&hook_count);
+        let ro_pool = match connect_read_only_with_builder(ctx.config(), move |builder| {
+            builder
+                .max_size(1)
+                .post_create(ReadOnlyHook::async_fn(move |hook_db, _| {
+                    let hook_count_c = Arc::clone(&hook_count_c);
+                    Box::pin(async move {
+                        let fail = |e: Error| HookError::message(e.to_string());
+                        let view = hook_db.read_only();
+                        let count = cake::Entity::find().count(&view).await.map_err(fail)?;
+                        hook_count_c.store(count, Ordering::SeqCst);
+                        Ok(())
+                    })
+                }))
+        }) {
+            Ok(pool) => pool,
+            Err(err) => {
+                let msg = err.to_string();
+                return DowngradeOutcome {
+                    from_view,
+                    from_ro_conn: Err(Error::Custom(msg.clone())),
+                    from_unchecked: Err(Error::Custom(msg.clone())),
+                    from_ro_tx: Err(Error::Custom(msg.clone())),
+                    from_hook: 0,
+                    from_instrumented_conn: Err(Error::Custom(msg.clone())),
+                    from_instrumented_tx: Err(Error::Custom(msg.clone())),
+                    from_generic: Err(Error::Custom(msg)),
+                };
+            }
+        };
+
+        let mut ro = match ro_pool.get().await {
+            Ok(ro) => ro,
+            Err(err) => {
+                let msg = err.to_string();
+                return DowngradeOutcome {
+                    from_view,
+                    from_ro_conn: Err(Error::Custom(msg.clone())),
+                    from_unchecked: Err(Error::Custom(msg.clone())),
+                    from_ro_tx: Err(Error::Custom(msg.clone())),
+                    from_hook: hook_count.load(Ordering::SeqCst),
+                    from_instrumented_conn: Err(Error::Custom(msg.clone())),
+                    from_instrumented_tx: Err(Error::Custom(msg.clone())),
+                    from_generic: Err(Error::Custom(msg)),
+                };
+            }
+        };
+
+        let from_ro_conn = cake::Entity::find().count(&ro.read_only()).await;
+        let from_unchecked = cake::Entity::find()
+            .count(&ro.unchecked().read_only())
+            .await;
+        let from_ro_tx = ro
+            .read_only_transaction(None, async |tx| {
+                let view = tx.read_only();
+                cake::Entity::find().count(&view).await
+            })
+            .await
+            .map_err(|e| Error::Custom(e.to_string()));
+        let from_generic = count_via_generic(&ro).await;
+
+        drop(ro);
+        drop(ro_pool);
+
+        let inst_pool = match connect_read_only(ctx.config()) {
+            Ok(pool) => InstrumentedPool::new(pool, Events::default()),
+            Err(err) => {
+                let msg = err.to_string();
+                return DowngradeOutcome {
+                    from_view,
+                    from_ro_conn,
+                    from_unchecked,
+                    from_ro_tx,
+                    from_hook: hook_count.load(Ordering::SeqCst),
+                    from_instrumented_conn: Err(Error::Custom(msg.clone())),
+                    from_instrumented_tx: Err(Error::Custom(msg)),
+                    from_generic,
+                };
+            }
+        };
+        let (from_instrumented_conn, from_instrumented_tx) = match inst_pool.get().await {
+            Ok(mut inst_ro) => {
+                let c1 = cake::Entity::find().count(&inst_ro.read_only()).await;
+                let c2 = inst_ro
+                    .read_only_transaction(None, async |tx| {
+                        let view = tx.read_only();
+                        cake::Entity::find().count(&view).await
+                    })
+                    .await
+                    .map_err(|e| Error::Custom(e.to_string()));
+                (c1, c2)
+            }
+            Err(err) => {
+                let msg = err.to_string();
+                (Err(Error::Custom(msg.clone())), Err(Error::Custom(msg)))
+            }
+        };
+        drop(inst_pool);
+        drop(db);
+
+        DowngradeOutcome {
+            from_view,
+            from_ro_conn,
+            from_unchecked,
+            from_ro_tx,
+            from_hook: hook_count.load(Ordering::SeqCst),
+            from_instrumented_conn,
+            from_instrumented_tx,
+            from_generic,
+        }
+    }
+
+    fn verify(
+        DowngradeOutcome {
+            from_view,
+            from_ro_conn,
+            from_unchecked,
+            from_ro_tx,
+            from_hook,
+            from_instrumented_conn,
+            from_instrumented_tx,
+            from_generic,
+        }: DowngradeOutcome,
+    ) -> Result<(), Error> {
+        let counts = [
+            ("view", from_view?),
+            ("ro_conn", from_ro_conn?),
+            ("unchecked", from_unchecked?),
+            ("ro_tx", from_ro_tx?),
+            ("hook", from_hook),
+            ("instrumented_conn", from_instrumented_conn?),
+            ("instrumented_tx", from_instrumented_tx?),
+            ("generic", from_generic?),
+        ];
+        for (label, count) in counts {
+            if count != 2 {
+                return Err(Error::Custom(format!(
+                    "{label}: expected 2 cakes, got {count}"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    let ctx = context("read_only_double_downgrade").await?;
+    let outcome = produce(&ctx).await;
+    verify(outcome)?;
+
+    ctx.delete().await;
+    Ok(())
+}

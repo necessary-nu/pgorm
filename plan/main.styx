@@ -22870,6 +22870,22 @@ children (
                 title "read_only() on a connection that already only reads is answered: either the same read-only view or a written diagnostic, never a bare E0599"
                 kind @fix
                 deps (read-only.rust)
+                sealed true
+                log (
+                    {
+                        at 2026-12-23T22:20:29.387708Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+
+                    {
+                        at 2026-12-23T23:14:04.288463Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
             }
         )
         log (

@@ -2146,6 +2146,7 @@ assertions (
     {id read-only.lock-clauses, kind @complete, author "brendan@necessary.nu", at 2026-12-23T20:39:34.140399Z}
     {id read-only.hook-connection, kind @complete, author "brendan@necessary.nu", at 2026-12-23T21:53:43.299781Z}
     {id read-only.migration-status, kind @complete, author "brendan@necessary.nu", at 2026-12-23T22:19:34.194315Z}
+    {id read-only.double-downgrade, kind @complete, author "brendan@necessary.nu", at 2026-12-23T23:14:04.288463Z}
 )
 
 impl_evidence (

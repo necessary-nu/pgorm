@@ -6,9 +6,9 @@ error[E0277]: `pgorm::ReadOnly<'_, pgorm::DatabaseConnection>` may only read, so
    |      |
    |      required by a bound introduced by this call
    |
-   = help: the trait `pgorm::ConnectionMut` is not implemented for `pgorm::ReadOnly<'_, pgorm::DatabaseConnection>`
+   = help: the trait `ConnectionMut` is not implemented for `pgorm::ReadOnly<'_, pgorm::DatabaseConnection>`
    = note: a `DatabaseConnection` or `DatabaseTransaction`, and the metrics wrappers around them, may write; a `ReadOnlyConnection`, a `ReadOnlyTransaction`, a connection's `read_only()`, and code generic over `Connection` may only read
-   = help: the following other types implement trait `pgorm::ConnectionMut`:
+   = help: the following other types implement trait `ConnectionMut`:
              &mut C
              &pgorm::DatabaseConnection
              DatabaseRef<'_, M>
@@ -37,9 +37,9 @@ error[E0277]: `pgorm::ReadOnly<'_, pgorm::DatabaseConnection>` may only read, so
 10 | |     .exec(&reader)
    | |__________________^ this writes, which needs a `ConnectionMut`
    |
-   = help: the trait `pgorm::ConnectionMut` is not implemented for `pgorm::ReadOnly<'_, pgorm::DatabaseConnection>`
+   = help: the trait `ConnectionMut` is not implemented for `pgorm::ReadOnly<'_, pgorm::DatabaseConnection>`
    = note: a `DatabaseConnection` or `DatabaseTransaction`, and the metrics wrappers around them, may write; a `ReadOnlyConnection`, a `ReadOnlyTransaction`, a connection's `read_only()`, and code generic over `Connection` may only read
-   = help: the following other types implement trait `pgorm::ConnectionMut`:
+   = help: the following other types implement trait `ConnectionMut`:
              &mut C
              &pgorm::DatabaseConnection
              DatabaseRef<'_, M>
@@ -64,9 +64,9 @@ error[E0277]: `pgorm::ReadOnly<'_, pgorm::DatabaseConnection>` may only read, so
 11 |     .await?;
    |      ^^^^^ this writes, which needs a `ConnectionMut`
    |
-   = help: the trait `pgorm::ConnectionMut` is not implemented for `pgorm::ReadOnly<'_, pgorm::DatabaseConnection>`
+   = help: the trait `ConnectionMut` is not implemented for `pgorm::ReadOnly<'_, pgorm::DatabaseConnection>`
    = note: a `DatabaseConnection` or `DatabaseTransaction`, and the metrics wrappers around them, may write; a `ReadOnlyConnection`, a `ReadOnlyTransaction`, a connection's `read_only()`, and code generic over `Connection` may only read
-   = help: the following other types implement trait `pgorm::ConnectionMut`:
+   = help: the following other types implement trait `ConnectionMut`:
              &mut C
              &pgorm::DatabaseConnection
              DatabaseRef<'_, M>

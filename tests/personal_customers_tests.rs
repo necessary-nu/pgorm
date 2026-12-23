@@ -4,8 +4,8 @@
 //! against a scratch PostgreSQL 19 database.
 
 use pgorm::{
-    ColumnPairs, ColumnTypeExt, Connection, ConnectionMut, DatabaseConnection, Error, Every,
-    NoContext, RelationDef, Schema, TableColumn, TableShape, Transact,
+    ColumnPairs, ColumnTypeExt, Connection, DatabaseConnection, Error, Every, NoContext,
+    RelationDef, Schema, TableColumn, TableShape, Transact,
     personal::{
         ActivityDef, CategoryDef, Customer, DisposalReport, Erase, FunctionSecurity, Gate, HoldDef,
         Inventory, LayerSource, Link, Period, PeriodEnd, PersonalError, ProcessorReport,

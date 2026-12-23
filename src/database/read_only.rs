@@ -477,17 +477,23 @@ impl ReadOnlyTransaction<'_> {
     }
 }
 
-/// A connection that may write, borrowed as one that may only read, from
-/// [`ConnectionMut::read_only`](crate::ConnectionMut::read_only). It runs
-/// every read, and no write and no text not known to read, by its type
-/// alone: the session is the connection's own, and nothing asks the server
-/// to refuse a write. Nothing turns it back into the connection it borrows.
+/// A connection borrowed as one that may only read, from
+/// [`Connection::read_only`](crate::Connection::read_only). It runs every
+/// read, and no write and no text not known to read, by its type alone: the
+/// session is the connection's own, and nothing asks the server to refuse a
+/// write. Nothing turns it back into the connection it borrows.
 // [spec:pgorm:req:read-only.downgrade]
 pub struct ReadOnly<'a, C>(&'a C);
 
 impl<'a, C> ReadOnly<'a, C> {
     pub(crate) fn new(connection: &'a C) -> Self {
         Self(connection)
+    }
+
+    /// Return this same read-only view without nesting another [`ReadOnly`]
+    /// wrapper around it.
+    pub fn read_only(&self) -> Self {
+        *self
     }
 }
 

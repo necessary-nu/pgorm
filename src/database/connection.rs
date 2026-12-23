@@ -489,6 +489,22 @@ pub trait Connection: Sync {
     {
         self.run_batch(sql).await
     }
+
+    /// This connection, borrowed as one that may only read: a
+    /// [`ReadOnly`] runs every read and no write, by its type alone. The
+    /// server is not asked; nothing turns it back into a connection that may
+    /// write.
+    ///
+    /// Available on every [`Connection`], including one that already only
+    /// reads, so downgrading a read-only handle or a generic `C: Connection`
+    /// returns a read-only view rather than failing to resolve.
+    // [spec:pgorm:req:read-only.downgrade]
+    fn read_only(&self) -> ReadOnly<'_, Self>
+    where
+        Self: Sized,
+    {
+        ReadOnly::new(self)
+    }
 }
 
 /// A [`Connection`] that may change the database: inserts, updates and
@@ -514,18 +530,6 @@ pub trait ConnectionMut: Connection {
     /// that may write implements it with.
     #[doc(hidden)]
     async fn run_batch(&self, sql: &str) -> Result<(), Error>;
-
-    /// This connection, borrowed as one that may only read: a
-    /// [`ReadOnly`] runs every read and no write, by its type alone. The
-    /// server is not asked; nothing turns it back into a connection that may
-    /// write.
-    // [spec:pgorm:req:read-only.downgrade]
-    fn read_only(&self) -> ReadOnly<'_, Self>
-    where
-        Self: Sized,
-    {
-        ReadOnly::new(self)
-    }
 }
 
 /// A transaction closure is given its handle as `&mut`: `&mut
