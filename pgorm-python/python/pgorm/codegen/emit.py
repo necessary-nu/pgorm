@@ -333,7 +333,7 @@ def emit(project: str | PathLike[str]) -> Path:
         raise CodegenError(
             "project must contain a scaffolded application.json"
         ) from error
-    raw_keys = {"schema_version", "module", "entity_crate", *FAMILIES}
+    raw_keys = {"schema_version", "module", "entity_crate", "scopes", *FAMILIES}
     if not isinstance(description, dict) or set(description) - raw_keys - {
         "entity_package",
         "compatibility",

@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from typing import Any, Generic, TypeVar
 
 from .. import _native as native_types
-from .raw import RawQueryView
+from .queries import QueryView as QueryView
 from .versions import (
     InsertManyView,
     InsertView,
@@ -102,6 +102,15 @@ class ActiveView(Generic[M]):
     async def delete(self, connection) -> int:
         return await self._active.delete(connection)
 
+    async def insert_for(self, cx, connection) -> M:
+        return self._model_class(await self._active.insert_for(cx, connection))
+
+    async def update_for(self, cx, connection) -> M:
+        return self._model_class(await self._active.update_for(cx, connection))
+
+    async def delete_for(self, cx, connection) -> int:
+        return await self._active.delete_for(cx, connection)
+
 
 class EntityView(Generic[M, A]):
     __slots__ = ("_entity", "_model_class", "_active_class")
@@ -115,6 +124,10 @@ class EntityView(Generic[M, A]):
     def name(self) -> str:
         return self._entity.name
 
+    @property
+    def scopes(self) -> list[str]:
+        return self._entity.scopes
+
     def describe(self):
         return self._entity.describe()
 
@@ -127,84 +140,38 @@ class EntityView(Generic[M, A]):
     def find(self) -> "QueryView[M]":
         return QueryView(self._entity.find(), self._model_class)
 
+    def find_for(self, cx) -> "QueryView[M]":
+        return QueryView(self._entity.find_for(cx), self._model_class)
+
     def active(self) -> A:
         return self._active_class(self._entity.active())
 
     def update(self, active) -> "UpdateView[M]":
         return UpdateView(self._entity.update(_native_active(active)), self._model_class)
 
+    def update_for(self, cx, active) -> "UpdateView[M]":
+        return UpdateView(self._entity.update_for(cx, _native_active(active)), self._model_class)
+
     def update_many(self) -> "UpdateManyView[M]":
         return UpdateManyView(self._entity.update_many(), self._model_class)
 
+    def update_many_for(self, cx) -> "UpdateManyView[M]":
+        return UpdateManyView(self._entity.update_many_for(cx), self._model_class)
+
     def insert(self, active) -> "InsertView[M]":
         return InsertView(self._entity.insert(_native_active(active)), self._model_class)
+
+    def insert_for(self, cx, active) -> "InsertView[M]":
+        return InsertView(self._entity.insert_for(cx, _native_active(active)), self._model_class)
 
     def insert_many(self, actives) -> "InsertManyView[M]":
         native = [_native_active(active) for active in actives]
         return InsertManyView(self._entity.insert_many(native), self._model_class)
 
+    def insert_many_for(self, cx, actives) -> "InsertManyView[M]":
+        native = [_native_active(active) for active in actives]
+        return InsertManyView(self._entity.insert_many_for(cx, native), self._model_class)
+
 
 def _native_active(active):
     return active.native if isinstance(active, ActiveView) else active
-
-
-class QueryView(Generic[M]):
-    __slots__ = ("_query", "_model_class")
-
-    def __init__(self, query: native_types.EntityQuery, model: type[M]):
-        if query.entity_name != model._entity_name:
-            raise TypeError(f"the query is {query.entity_name}'s, not {model._entity_name}'s")
-        self._query, self._model_class = query, model
-
-    def where(self, predicate) -> "QueryView[M]":
-        return QueryView(self._query.where(predicate), self._model_class)
-
-    def order_by(self, *ordering) -> "QueryView[M]":
-        return QueryView(self._query.order_by(*ordering), self._model_class)
-
-    def limit(self, value=None) -> "QueryView[M]":
-        return QueryView(self._query.limit(value), self._model_class)
-
-    def offset(self, value=None) -> "QueryView[M]":
-        return QueryView(self._query.offset(value), self._model_class)
-
-    def inspect(self, *, terminal="all"):
-        return self._query.inspect(terminal=terminal)
-
-    async def all(self, connection) -> list[M]:
-        return [self._model_class(row) for row in await self._query.all(connection)]
-
-    async def one(self, connection) -> M:
-        return self._model_class(await self._query.one(connection))
-
-    async def optional(self, connection) -> M | None:
-        row = await self._query.optional(connection)
-        return None if row is None else self._model_class(row)
-
-    def from_raw_sql(self, statement) -> "RawQueryView[M]":
-        return RawQueryView(self._query.from_raw_sql(statement), self._model_class)
-
-    def join(self, relation, *, kind=native_types.Join.Inner) -> "QueryView[M]":
-        return QueryView(self._query.join(relation, kind=kind), self._model_class)
-
-    def select(self, *columns):
-        return self._query.select(*columns)
-
-    async def count(self, connection) -> int:
-        return await self._query.count(connection)
-
-    async def stream(self, connection):
-        return (await self._query.stream(connection))._decoding(self._model_class)
-
-    def paginate(self, page_size):
-        from .reads import PaginatorView
-
-        return PaginatorView(self._query.paginate(page_size), self._model_class)
-
-    def cursor(self, *columns):
-        from .reads import CursorView
-
-        return CursorView(self._query.cursor(*columns), self._model_class)
-
-    def __bool__(self) -> bool:
-        return bool(self._query)

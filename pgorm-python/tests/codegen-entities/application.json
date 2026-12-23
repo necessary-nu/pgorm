@@ -13,7 +13,9 @@
     {"name": "app.Offer", "rust": "courier::offer::Entity", "python": "Offer"},
     {"name": "app.Auction", "rust": "courier::auction::Entity", "python": "Auction"},
     {"name": "app.Sale", "rust": "courier::sale::Entity", "python": "Sale"},
-    {"name": "app.Label", "rust": "courier::label::Entity", "python": "Label"}
+    {"name": "app.Label", "rust": "courier::label::Entity", "python": "Label"},
+    {"name": "app.ScopedCompany", "rust": "scoped::company::Entity", "python": "ScopedCompany", "scopes": ["scoped::CompanyId"]},
+    {"name": "app.ScopedNote", "rust": "scoped::note::Entity", "python": "ScopedNote", "scopes": ["scoped::CompanyId", "scoped::UserId"]}
   ],
   "one_ofs": [
     {"name": "app.LabelTarget", "rust": "courier::label::Target", "python": "LabelTarget"}
@@ -28,6 +30,7 @@
   "graphs": [
     {"name": "app.AccountOnly", "rust": "account_only", "python": "AccountOnly"},
     {"name": "app.AccountNotes", "rust": "optional", "python": "AccountNotes"},
-    {"name": "app.RequiredNotes", "rust": "required", "python": "RequiredNotes"}
+    {"name": "app.RequiredNotes", "rust": "required", "python": "RequiredNotes"},
+    {"name": "app.ScopedCompanyNotes", "rust": "scoped_company_notes", "python": "ScopedCompanyNotes", "scoped": true}
   ]
 }

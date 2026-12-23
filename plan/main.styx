@@ -22486,12 +22486,20 @@ children (
                 title "Registered graphs, source tuples, disjoint and one-of enums over scoped entities, and declared disjoint and one-of models over scoped models, are held to their scopes in both bindings rather than refused"
                 kind @feat
                 deps (scopes.napi)
+                sealed true
                 log (
                     {
                         at 2026-12-23T17:01:27.443123Z
                         author "brendan@necessary.nu"
                         kind @status
                         text "Todo → Doing (nplan start)"
+                    }
+
+                    {
+                        at 2026-12-23T19:03:47.24368Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
                     }
                 )
             }
@@ -22524,6 +22532,14 @@ children (
                 title "pgorm-codegen's registrations register a scoped entity with scoped::<E>() and its scopes with scope::<S>(), so a generated registration of a scoped entity compiles"
                 kind @fix
                 deps (scopes.napi)
+                log (
+                    {
+                        at 2026-12-23T19:03:39.372582Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {

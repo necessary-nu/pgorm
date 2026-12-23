@@ -103,6 +103,7 @@ def validate(data: object, base: str | PathLike[str]) -> dict[str, Any]:
         "schema_version",
         "module",
         "entity_crate",
+        "scopes",
         "entities",
         "graphs",
         "disjoints",
@@ -150,6 +151,10 @@ def validate(data: object, base: str | PathLike[str]) -> dict[str, Any]:
         "Literal",
         "Never",
     }
+    top_scopes = data.get("scopes", [])
+    if not isinstance(top_scopes, list):
+        raise CodegenError("scopes must be a list of Rust scope paths")
+    result["scopes"] = [rust_path(item) for item in top_scopes]
     entity_types: set[str] = set()
     # [spec:pgorm:req:bindings.codegen-disjoint]
     # [spec:pgorm:req:bindings.codegen-coverage]
@@ -162,8 +167,10 @@ def validate(data: object, base: str | PathLike[str]) -> dict[str, Any]:
         normalized = []
         for entry in entries:
             allowed = (
-                {"name", "rust", "python", "fields"}
+                {"name", "rust", "python", "fields", "scopes"}
                 if family == "entities"
+                else {"name", "rust", "python", "scoped"}
+                if family == "graphs"
                 else {"name", "rust", "python"}
             )
             if not isinstance(entry, dict) or set(entry) - allowed:
@@ -217,6 +224,18 @@ def validate(data: object, base: str | PathLike[str]) -> dict[str, Any]:
                     key: identifier(value, "field alias")
                     for key, value in fields.items()
                 }
+                entity_scopes = entry.get("scopes", [])
+                if not isinstance(entity_scopes, list):
+                    raise CodegenError(
+                        "entity scopes must be a list of Rust scope paths"
+                    )
+                current["scopes"] = [rust_path(item) for item in entity_scopes]
+            elif family == "graphs":
+                scoped_graph = entry.get("scoped", False)
+                if not isinstance(scoped_graph, bool):
+                    raise CodegenError("a graph's scoped flag must be a boolean")
+                if scoped_graph:
+                    current["scoped"] = True
             normalized.append(current)
         result[family] = normalized
         if family == "entities":

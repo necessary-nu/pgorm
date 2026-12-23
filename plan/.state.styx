@@ -2138,7 +2138,8 @@ assertions (
     {id window-frame-bounds, kind @complete, author "brendan@necessary.nu", at 2026-09-15T17:28:37.183269Z}
     {id scopes.bindings-registry-names, kind @complete, author "brendan@necessary.nu", at 2026-12-23T16:52:16.145566Z}
     {id scopes.bindings-written, kind @complete, author "brendan@necessary.nu", at 2026-12-23T17:01:27.002263Z}
-    {id scopes.bindings-compound, kind @doing, author "brendan@necessary.nu", at 2026-12-23T17:01:27.443123Z}
+    {id scopes.bindings-compound, kind @complete, author "brendan@necessary.nu", at 2026-12-23T19:03:47.24368Z}
+    {id scopes.codegen-registrations, kind @doing, author "brendan@necessary.nu", at 2026-12-23T19:03:39.372582Z}
 )
 
 impl_evidence (

@@ -89,6 +89,21 @@ function crate(description, source) {
     "",
   ].join("\n");
   const at = (/** @type {string} */ path) => `entities::${path}`;
+  /** @type {string[]} */
+  const scopePaths = [];
+  /** @type {Set<string>} */
+  const seenScopes = new Set();
+  for (
+    const path of [
+      ...(description.scopes ?? []),
+      ...description.entities.flatMap((entry) => entry.scopes ?? []),
+    ]
+  ) {
+    if (!seenScopes.has(path)) {
+      seenScopes.add(path);
+      scopePaths.push(path);
+    }
+  }
   const lines = [
     `//! The native module of \`${description.module}\`, written by pgorm-napi's codegen:`,
     "//! the binding's API and the application's registrations, in one library.",
@@ -99,11 +114,16 @@ function crate(description, source) {
     "",
     "fn registry() -> Result<Registry, RegistrationError> {",
     "    let mut registry = Registry::default();",
-    ...description.entities.map((entry) => `    registry.entity::<${at(entry.rust)}>(${JSON.stringify(entry.name)})?;`),
+    ...scopePaths.map((path) => `    registry.scope::<${at(path)}>()?;`),
+    ...description.entities.map((entry) =>
+      `    registry.${entry.scopes && entry.scopes.length > 0 ? "scoped" : "entity"}::<${at(entry.rust)}>(${JSON.stringify(entry.name)})?;`
+    ),
     ...description.disjoints.map((entry) => `    registry.disjoint::<${at(entry.rust)}>(${JSON.stringify(entry.name)})?;`),
     // [spec:pgorm:req:bindings.codegen-coverage]
     ...description.oneOfs.map((entry) => `    registry.one_of::<${at(entry.rust)}>(${JSON.stringify(entry.name)})?;`),
-    ...description.graphs.map((entry) => `    registry.graph(${JSON.stringify(entry.name)}, ${at(entry.rust)})?;`),
+    ...description.graphs.map((entry) =>
+      `    registry.${entry.scoped ? "graph_for" : "graph"}(${JSON.stringify(entry.name)}, ${at(entry.rust)})?;`
+    ),
     ...description.sources.map((entry) =>
       `    registry.sources::<(${entry.rust.map(at).join(", ")},)>(${JSON.stringify(entry.name)})?;`
     ),
