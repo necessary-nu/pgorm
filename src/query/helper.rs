@@ -34,6 +34,11 @@ pub trait QuerySelect: Sized {
     /// terminal operations live.
     type Projected: QuerySelect<Projected = Self::Projected>;
 
+    /// The state this builder moves to once a row-locking clause
+    /// (`FOR UPDATE`, `FOR NO KEY UPDATE`, `FOR SHARE`, or `FOR KEY SHARE`)
+    /// is added, restricting execution to a [`ConnectionMut`](crate::ConnectionMut).
+    type Locked: QuerySelect<Locked = Self::Locked>;
+
     /// Add the select SQL statement
     fn query(&mut self) -> &mut SelectStatement;
 
@@ -67,6 +72,11 @@ pub trait QuerySelect: Sized {
     /// been written into the statement.
     #[doc(hidden)]
     fn into_projected(self) -> Self::Projected;
+
+    /// Move to [`QuerySelect::Locked`] once a row-locking clause has been
+    /// written into the statement.
+    #[doc(hidden)]
+    fn into_locked(self) -> Self::Locked;
 
     /// Add a select column
     /// ```
@@ -618,29 +628,29 @@ pub trait QuerySelect: Sized {
     }
 
     /// Select lock
-    fn lock(mut self, lock_type: LockType) -> Self {
+    fn lock(mut self, lock_type: LockType) -> Self::Locked {
         self.query().lock(lock_type);
-        self
+        self.into_locked()
     }
 
     /// Select lock shared
-    fn lock_shared(mut self) -> Self {
+    fn lock_shared(mut self) -> Self::Locked {
         self.query().lock_shared();
-        self
+        self.into_locked()
     }
 
     /// Select lock exclusive
-    fn lock_exclusive(mut self) -> Self {
+    fn lock_exclusive(mut self) -> Self::Locked {
         self.query().lock_exclusive();
-        self
+        self.into_locked()
     }
 
     /// Row locking with behavior (if supported).
     ///
     /// See [`SelectStatement::lock_with_behavior`](pgorm_query::SelectStatement::lock_with_behavior).
-    fn lock_with_behavior(mut self, r#type: LockType, behavior: LockBehavior) -> Self {
+    fn lock_with_behavior(mut self, r#type: LockType, behavior: LockBehavior) -> Self::Locked {
         self.query().lock_with_behavior(r#type, behavior);
-        self
+        self.into_locked()
     }
 
     /// Add an expression to the select expression list.

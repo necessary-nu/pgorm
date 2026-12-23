@@ -114,6 +114,7 @@ where
             refused: self.refused,
             masked_columns: crate::redacted::masked_columns::<E>(),
             purpose: self.purpose,
+            lock: PhantomData,
         }
     }
 

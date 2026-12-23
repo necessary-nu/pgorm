@@ -10,7 +10,7 @@ use pgorm_query::{
 };
 
 // [spec:pgorm:sem:query.build.join+5]
-impl<E, Act: ?Sized> Select<E, Act>
+impl<E, Act: ?Sized, L> Select<E, Act, L>
 where
     E: Entity,
 {

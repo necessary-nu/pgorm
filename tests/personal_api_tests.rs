@@ -8,7 +8,7 @@
 //! over an export and an erasure.
 
 use pgorm::{
-    Connection, ConnectionMut, DatabaseConnection, Error, Every, Schema, Transact,
+    Connection, DatabaseConnection, Error, Every, Schema, Transact,
     personal::{
         ErasureReport, FunctionSecurity, Gap, Inventory, LayerSource, Period, PeriodEnd,
         PersonalError, PseudonymKey, ReportOfErasure, ReportOfExport, SubjectExport, SubjectValue,

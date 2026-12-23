@@ -1993,6 +1993,11 @@ assertions (
     {id range-arrays-and-overlap, kind @complete, author "brendan@necessary.nu", at 2026-10-07T11:09:47.153279Z}
     {id raw-identifier-casts, kind @complete, author "brendan@necessary.nu", at 2026-09-08T13:14:34.249448Z}
     {id raw-pagination-placeholder-lexing, kind @complete, author "brendan@necessary.nu", at 2026-09-06T12:29:03.688424Z}
+    {id read-only.binding-native-refusal, kind @complete, author "brendan@necessary.nu", at 2026-12-23T20:55:46.25769Z}
+    {id read-only.double-downgrade, kind @complete, author "brendan@necessary.nu", at 2026-12-23T23:14:04.288463Z}
+    {id read-only.hook-connection, kind @complete, author "brendan@necessary.nu", at 2026-12-23T21:53:43.299781Z}
+    {id read-only.lock-clauses, kind @complete, author "brendan@necessary.nu", at 2026-12-23T20:39:34.140399Z}
+    {id read-only.migration-status, kind @complete, author "brendan@necessary.nu", at 2026-12-23T22:19:34.194315Z}
     {id read-only.napi, kind @doing, author "brendan@necessary.nu", at 2026-12-23T19:29:45.956175Z}
     {id read-only.python, kind @doing, author "brendan@necessary.nu", at 2026-12-23T19:29:44.077055Z}
     {id redact.napi, kind @doing, author "brendan@necessary.nu", at 2026-12-23T20:26:44.896644Z}
@@ -2149,7 +2154,6 @@ assertions (
     {id view-check-dedup, kind @complete, author "brendan@necessary.nu", at 2026-10-19T13:16:21.425085Z}
     {id view-check-rule-callers, kind @complete, author "brendan@necessary.nu", at 2026-11-01T14:08:08.366707Z}
     {id window-frame-bounds, kind @complete, author "brendan@necessary.nu", at 2026-09-15T17:28:37.183269Z}
-    {id read-only.binding-native-refusal, kind @complete, author "brendan@necessary.nu", at 2026-12-23T20:55:46.25769Z}
 )
 
 impl_evidence (

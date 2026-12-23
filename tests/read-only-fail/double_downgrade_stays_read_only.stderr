@@ -1,0 +1,81 @@
+error[E0277]: `pgorm::ReadOnly<'_, pgorm::DatabaseConnection>` may only read, so it cannot run this write
+  --> tests/read-only-fail/double_downgrade_stays_read_only.rs:10:13
+   |
+10 |     .insert(&view)
+   |      ------ ^^^^^ this writes, which needs a `ConnectionMut`
+   |      |
+   |      required by a bound introduced by this call
+   |
+   = help: the trait `ConnectionMut` is not implemented for `pgorm::ReadOnly<'_, pgorm::DatabaseConnection>`
+   = note: a `DatabaseConnection` or `DatabaseTransaction`, and the metrics wrappers around them, may write; a `ReadOnlyConnection`, a `ReadOnlyTransaction`, a connection's `read_only()`, and code generic over `Connection` may only read
+   = help: the following other types implement trait `ConnectionMut`:
+             &mut C
+             &pgorm::DatabaseConnection
+             DatabaseRef<'_, M>
+             DatabaseTransaction<'_>
+             HookConnection<'_>
+             pgorm::DatabaseConnection
+             pgorm::metric::InstrumentedConnection<M, C>
+             pgorm::metric::InstrumentedTransaction<'_, M, T>
+note: required by a bound in `pgorm::ActiveModel::insert`
+  --> src/entity/active_model.rs
+   |
+   | pub trait ActiveModel: Clone + Debug {
+...
+   |     async fn insert<'a, C>(self, db: &'a C) -> Result<<Self::Entity as Entity>::Model, Error>
+...
+   |         C: ConnectionMut,
+   |            ^^^^^^^^^^^^^ required by this bound in `ActiveModel::insert`
+
+error[E0277]: `pgorm::ReadOnly<'_, pgorm::ReadOnlyConnection>` may only read, so it cannot run this write
+  --> tests/read-only-fail/double_downgrade_stays_read_only.rs:21:13
+   |
+21 |     .insert(&view)
+   |      ------ ^^^^^ this writes, which needs a `ConnectionMut`
+   |      |
+   |      required by a bound introduced by this call
+   |
+   = help: the trait `ConnectionMut` is not implemented for `pgorm::ReadOnly<'_, pgorm::ReadOnlyConnection>`
+   = note: a `DatabaseConnection` or `DatabaseTransaction`, and the metrics wrappers around them, may write; a `ReadOnlyConnection`, a `ReadOnlyTransaction`, a connection's `read_only()`, and code generic over `Connection` may only read
+   = help: the following other types implement trait `ConnectionMut`:
+             &mut C
+             &pgorm::DatabaseConnection
+             DatabaseRef<'_, M>
+             DatabaseTransaction<'_>
+             HookConnection<'_>
+             pgorm::DatabaseConnection
+             pgorm::metric::InstrumentedConnection<M, C>
+             pgorm::metric::InstrumentedTransaction<'_, M, T>
+note: required by a bound in `pgorm::ActiveModel::insert`
+  --> src/entity/active_model.rs
+   |
+   | pub trait ActiveModel: Clone + Debug {
+...
+   |     async fn insert<'a, C>(self, db: &'a C) -> Result<<Self::Entity as Entity>::Model, Error>
+...
+   |         C: ConnectionMut,
+   |            ^^^^^^^^^^^^^ required by this bound in `ActiveModel::insert`
+
+error[E0277]: `pgorm::ReadOnly<'_, Unchecked<'_, pgorm::ReadOnlyConnection>>` may only read, and this SQL text is not known to read
+  --> tests/read-only-fail/double_downgrade_stays_read_only.rs:28:10
+   |
+28 |     view.execute("SELECT 1", &[]).await?;
+   |          ^^^^^^^ text written at run time, or a `sql!` statement that may write
+   |
+   = help: the trait `RunsOn<pgorm::ReadOnly<'_, Unchecked<'_, pgorm::ReadOnlyConnection>>>` is not implemented for `pgorm::Writes`
+   = note: `sql!` checks a literal as the crate compiles; a statement it finds only reads (a SELECT, VALUES, TABLE, SHOW, or EXPLAIN without ANALYZE, with no data-modifying WITH and no row lock) runs on any `Connection`
+   = note: other text runs on a `ConnectionMut`, a connection that may write, or through a read-only connection's `unchecked()`, whose server refuses a write
+help: the trait `RunsOn<C>` is implemented for `pgorm::Reads`
+  --> src/database/connection.rs
+   |
+   | impl<C: ?Sized + Connection> RunsOn<C> for Reads {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `execute`
+  --> src/database/connection.rs
+   |
+   | pub trait Connection: Sync {
+...
+   |     async fn execute<T>(&self, statement: &T, params: &[&(dyn ToSql + Sync)]) -> Result<u64, Error>
+...
+   |         T::Kind: RunsOn<Self>;
+   |                  ^^^^^^^^^^^^ required by this bound in `Connection::execute`
