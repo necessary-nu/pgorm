@@ -313,3 +313,8 @@ async def invalid(connection: p.Connection) -> None:
     _bad_add = p.Redacted("sk_secret").expose() + 1  # expected-error: operator
     p.Column("text", redacted="yes")  # expected-error: arg-type
     p.redacted()  # expected-error: operator
+    # Immutable columns: invalid flag types and non-callable marker
+    p.Column("text", immutable="yes")  # expected-error: arg-type
+    p.immutable()  # expected-error: operator
+    p.column(immutable="yes")  # expected-error: arg-type
+    p.key(immutable="yes")  # expected-error: arg-type

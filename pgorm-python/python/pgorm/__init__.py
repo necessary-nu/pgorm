@@ -182,7 +182,7 @@ from .metrics import (
 )
 from .results import Record, Field, RowStream, Query, ReadQuery
 from .models import (
-    Column, column, key, redacted, ModelColumn, Model, ModelActive, ModelRecord, ModelQuery, ModelRows, ModelInsert,
+    Column, column, key, redacted, immutable, ModelColumn, Model, ModelActive, ModelRecord, ModelQuery, ModelRows, ModelInsert,
     ModelInsertMany, ModelUpdate,
     ModelDelete, ModelTryInsert, ModelTryInsertMany, ModelTryRow, ModelTryRows, TryInsertResult,
     Relation, Related, Linked, Graph,
@@ -284,6 +284,7 @@ __all__ = [
     "column",
     "key",
     "redacted",
+    "immutable",
     "ModelColumn",
     "Model",
     "Scope",

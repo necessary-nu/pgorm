@@ -22657,6 +22657,14 @@ children (
                 id immutable.python
                 title "A Python model's Column(immutable=True) refuses the statements that would change it, as Rust's does"
                 deps (immutable.rust)
+                log (
+                    {
+                        at 2026-12-23T20:42:25.762369Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {

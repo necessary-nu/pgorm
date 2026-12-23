@@ -130,6 +130,15 @@ pub(crate) fn column_of(column: &Bound<'_, PyAny>) -> PyResult<(String, ColumnDe
     } else {
         def
     };
+    let def = if optional_item(described, "immutable")?
+        .map(|v| v.extract::<bool>())
+        .transpose()?
+        .unwrap_or(false)
+    {
+        def.immutable()
+    } else {
+        def
+    };
     let unstated = item(described, "default")?.extract::<bool>()?;
     Ok((name, def, unstated))
 }

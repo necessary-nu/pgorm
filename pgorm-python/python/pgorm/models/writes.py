@@ -149,6 +149,10 @@ class _Insert(_Write[p.Insert | None]):
             )
         if self.model._scopes is not None:
             self.model._scopes.upsert(action)
+        if self.model._immutable_columns:
+            p._check_immutable_upsert(
+                self.model.table.name, list(self.model._immutable_columns), action
+            )
         statement = None if self.statement is None else self.statement.on_conflict(action)
         return replace(self, statement=statement, conflict=action)
 
@@ -390,6 +394,10 @@ def assignments(
         field = model.col(name).field_name
         if model.columns[field].generated == "always":
             raise p.ConstructionError(f"{field} is generated always: the server writes it")
+        if not insert and model.columns[field].immutable:
+            raise p.ConstructionError(
+                f"`{model.table.name}`.`{model._sql(field)}` is written when its row is inserted and never changed"
+            )
     # [spec:pgorm:req:python.scopes]    a scope column is written by its insert alone
     if not insert and model._scopes is not None:
         model._scopes.immutable([model.col(name).field_name for name in values])

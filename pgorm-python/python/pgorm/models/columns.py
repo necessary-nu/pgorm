@@ -141,6 +141,7 @@ class Column[S: Scope[Any] = Never]:
     retain_from: bool = False
     personal_label: str | None = None
     redacted: bool = False
+    immutable: bool = False
     _null: p.Value = field(init=False, repr=False, compare=False)
     # The kind, type name, created type and element type of `_null`, which a
     # value of the column's kind has.
@@ -161,6 +162,7 @@ class Column[S: Scope[Any] = Never]:
             "without_overlaps",
             "retain_from",
             "redacted",
+            "immutable",
         ):
             _flag(getattr(self, option), option)
         if self.primary_key and self.nullable:
@@ -228,6 +230,10 @@ class Column[S: Scope[Any] = Never]:
                     "a generated column is generated always: no write sets it"
                 )
             object.__setattr__(self, "generated", "always")
+        if self.immutable and (computed or self.generated == "always"):
+            raise p.ConstructionError(
+                "a generated column is written by the server, not marked immutable"
+            )
         # PostgreSQL holds a column to one fill: a default, an identity, a
         # generation expression or the serial family (42601).
         fills = [
@@ -362,6 +368,7 @@ class Column[S: Scope[Any] = Never]:
             "retain_from": self.retain_from,
             "personal_label": self.personal_label,
             "redacted": self.redacted,
+            "immutable": self.immutable,
         }
 
     def _accepts(self, value: p.Value) -> bool:

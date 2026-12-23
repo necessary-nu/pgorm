@@ -89,6 +89,18 @@ class _Redacted:
 redacted = _Redacted()
 
 
+class _Immutable:
+    """Marker for ``Annotated[T, pgorm.immutable]`` on class-form models."""
+
+    __slots__ = ()
+
+    def __repr__(self) -> str:
+        return "pgorm.immutable"
+
+
+immutable = _Immutable()
+
+
 @dataclass(frozen=True, slots=True)
 class _FieldSpec:
     """Column options declared through ``pgorm.column(...)`` or ``pgorm.key(...)``
@@ -128,6 +140,7 @@ class _FieldSpec:
     retain_from: bool = False
     personal_label: str | None = None
     redacted: bool = False
+    immutable: bool = False
 
 
 def _resolve_column_name(name: str | None, column_name: str | None) -> str | None:
@@ -177,6 +190,7 @@ def column(
     retain_from: bool = False,
     personal_label: str | None = None,
     redacted: bool = False,
+    immutable: bool = False,
 ) -> Any:
     """Declare column options for a field on a ``pgorm.Model`` subclass,
     usable either in ``Annotated[T, pgorm.column(...)]`` or as
@@ -201,6 +215,8 @@ def column(
         raise TypeError("a column's retain_from is a bool")
     if type(redacted) is not bool:
         raise TypeError("a column's redacted is a bool")
+    if type(immutable) is not bool:
+        raise TypeError("a column's immutable is a bool")
     resolved_name = _resolve_column_name(name, column)
     return _FieldSpec(
         kind=kind,
@@ -236,6 +252,7 @@ def column(
         retain_from=retain_from,
         personal_label=personal_label,
         redacted=redacted,
+        immutable=immutable,
     )
 
 
@@ -261,10 +278,13 @@ def key(
     encode: Callable[[Any], Any] | None = None,
     scope: type[Scope[Any]] | None = None,
     subject: type[Subject[Any]] | None = None,
+    immutable: bool = False,
 ) -> Any:
     """Declare a primary-key field on a ``pgorm.Model`` subclass, usable
     either in ``Annotated[int, pgorm.key(auto_increment=True)]`` or as
     ``id: int = pgorm.key(auto_increment=True)``."""
+    if type(immutable) is not bool:
+        raise TypeError("a column's immutable is a bool")
     return _FieldSpec(
         kind=kind,
         name=_resolve_column_name(name, column),
@@ -286,6 +306,7 @@ def key(
         encode=encode,
         scope=scope,
         subject=subject,
+        immutable=immutable,
     )
 
 
@@ -469,6 +490,7 @@ def _merge_specs(field_name: str, specs: list[_FieldSpec]) -> _FieldSpec:
         "without_overlaps",
         "retain_from",
         "redacted",
+        "immutable",
     )
     for flag in bool_or_fields:
         merged[flag] = any(getattr(spec, flag) for spec in specs)
@@ -729,6 +751,7 @@ def build_class_model(
         of_metas: list[ColumnLink] = []
         annotated_retain_from = False
         annotated_redacted = False
+        annotated_immutable = False
         for meta in metadata:
             if isinstance(meta, _FieldSpec):
                 specs.append(meta)
@@ -742,6 +765,8 @@ def build_class_model(
                 annotated_retain_from = True
             elif isinstance(meta, _Redacted):
                 annotated_redacted = True
+            elif isinstance(meta, _Immutable):
+                annotated_immutable = True
             elif isinstance(meta, ColumnLink):
                 raise p.ConstructionError(
                     f"field {field_name!r} on {cls.__name__} places a column link directly in "
@@ -835,6 +860,7 @@ def build_class_model(
         of_link: str | ColumnLink | None = of_metas[0] if of_metas else spec.of
         retain_from_flag = spec.retain_from or annotated_retain_from
         redacted_flag = spec.redacted or annotated_redacted or inferred_redacted
+        immutable_flag = spec.immutable or annotated_immutable
 
         default_value = None if spec.default_value is _UNSET else spec.default_value
         if has_py_default:
@@ -875,6 +901,7 @@ def build_class_model(
             retain_from=retain_from_flag,
             personal_label=spec.personal_label,
             redacted=redacted_flag,
+            immutable=immutable_flag,
         )
         columns[field_name] = col_decl
         fields_order.append(field_name)

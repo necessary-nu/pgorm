@@ -154,6 +154,7 @@ from ._query_types import (
 )
 from ._models import (
     _model_result_names as _model_result_names, _model_count as _model_count,
+    _check_immutable_upsert as _check_immutable_upsert,
     _ScopeContext as _ScopeContext, _ModelScopes as _ModelScopes,
 )
 from ._expressions import (

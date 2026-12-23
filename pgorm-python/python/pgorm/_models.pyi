@@ -8,6 +8,9 @@ from ._native import Value
 
 def _model_result_names(prefix: str, columns: list[str]) -> list[str]: ...
 def _model_count(select: Select) -> Select: ...
+def _check_immutable_upsert(
+    table: str, columns: list[str], action: Conflict | ConflictUpdate
+) -> None: ...
 
 class _ScopeContext:
     def __init__(

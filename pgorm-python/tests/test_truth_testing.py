@@ -69,7 +69,7 @@ EXEMPT = {
     p.Entity, p.EntityGraph, p.EntityRelation, Model, Column, _native._ModelColumnCasts, Relation,
     Related, Linked, pl.SourceSelection, pl.Binder,
     model.UniqueKey, model._DeclaredKey, model._ModelMeta, class_models._ModelProp,
-    class_models._ModelMethod, class_models._FieldSpec, class_models._Redacted, active.ModelHooks, p.PartialModel, p.FromExpr, p.Skip,
+    class_models._ModelMethod, class_models._FieldSpec, class_models._Redacted, class_models._Immutable, active.ModelHooks, p.PartialModel, p.FromExpr, p.Skip,
     views.EntityView, graph_views.GraphView, FieldType,
     # The layout the codegen writes source with, and the unkinded set
     # models_from_sql reads, a TypedDict whose instances are dicts: build-time
