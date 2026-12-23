@@ -14,7 +14,7 @@ import { lowerLink, SubjectLink } from "./personal-links.js";
 import { handleOf } from "./personal-masking.js";
 import { Scope } from "./scopes.js";
 import { Select } from "./select.js";
-import { CreatedMultirange, CreatedRange, TypeName, Value } from "./values.js";
+import { CreatedMultirange, CreatedRange, Redacted, TRUSTED as VALUE_TRUSTED, TypeName, Value } from "./values.js";
 
 /** Marks a column made by `column()`. */
 const DECLARED = Symbol("pgorm-napi column");
@@ -24,7 +24,7 @@ const OPTIONS = new Set([
   "columnType", "defaultValue", "defaultExpr", "generatedStored", "generatedVirtual",
   "autoIncrement", "indexed", "comment", "withoutOverlaps",
   "selectAs", "saveAs", "selectWith", "saveWith", "saveArrayWith", "decode", "encode", "scope",
-  "subject", "personal", "classified", "of", "retainFrom", "personalLabel",
+  "subject", "personal", "classified", "of", "retainFrom", "personalLabel", "redacted",
 ]);
 
 /**
@@ -291,6 +291,8 @@ export class Column {
     }
     /** @readonly @type {string | null} */
     this.personalLabel = declared.personalLabel ?? null;
+    /** @readonly */
+    this.redacted = flag(declared.redacted, "redacted");
     checkDdl(this);
     this.#key = native.modelKindKey(kind, this.array);
     /** @readonly @type {Value | null} */
@@ -426,6 +428,7 @@ export function describedColumn(name, column, field = name, fieldToSql = new Map
     of: lowerLink(column.of, fieldToSql, viaModels),
     retainFrom: column.retainFrom,
     personalLabel: column.personalLabel,
+    redacted: column.redacted,
   };
 }
 
@@ -575,20 +578,29 @@ export function comparedColumn(column, expr) {
  * @param {unknown} value
  */
 export function readValue(column, value) {
-  if (column.decode === null || value === null) return value;
-  try {
-    return column.decode(value);
-  } catch (error) {
-    if (error instanceof DecodeError) throw error;
-    throw new DecodeError(`the column's decode refused ${JSON.stringify(value)}: ${error}`);
+  if (value === null) return value;
+  let decoded = value;
+  if (column.decode !== null) {
+    try {
+      decoded = column.decode(value);
+    } catch (error) {
+      if (error instanceof DecodeError) throw error;
+      const shown = column.redacted ? "<redacted>" : JSON.stringify(value);
+      throw new DecodeError(`the column's decode refused ${shown}: ${error}`);
+    }
   }
+  if (column.redacted) {
+    return decoded instanceof Redacted ? decoded : new Redacted(decoded);
+  }
+  return decoded;
 }
 
 /**
  * What `input` becomes, written to `column` or compared with it: an
  * expression as written; a `Value` of the column's own kind; `null` as the
  * column's typed NULL where it is nullable; anything else converted to the
- * column's kind, exactly or not at all.
+ * column's kind, exactly or not at all. Redacted inputs and values bound
+ * against redacted columns are marked `Value::Redacted` so errors scrub them.
  *
  * @param {Column} column
  * @param {string} field
@@ -597,6 +609,13 @@ export function readValue(column, value) {
  */
 export function columnValue(column, field, input) {
   if (input instanceof Expr) return input;
+  let shouldRedact = column.redacted;
+  if (input instanceof Redacted) {
+    shouldRedact = true;
+    input = input.expose();
+  }
+  /** @param {Value} val */
+  const finish = (val) => (shouldRedact && !val.isNull ? new Value(native.valueRedact(operandArg(val)), VALUE_TRUSTED) : val);
   if (column.encode !== null && !(input instanceof Value) && input !== undefined && input !== null) {
     input = column.encode(input);
   }
@@ -607,7 +626,7 @@ export function columnValue(column, field, input) {
       throw new ConstructionError(`${field} is ${keyOf(column)}, and the Value given is ${key}`);
     }
     if (input.isNull && !column.nullable) throw new ConstructionError(`${field} is not nullable`);
-    return input;
+    return finish(input);
   }
   if (input === null) {
     if (!column.nullable) throw new ConstructionError(`${field} is not nullable`);
@@ -617,16 +636,17 @@ export function columnValue(column, field, input) {
     const items = column.array && Array.isArray(input) ? input : [input];
     for (const item of items) {
       if (item !== null && !column.values.includes(/** @type {string} */ (item))) {
-        throw new ConstructionError(`${JSON.stringify(item)} is not one of ${field}'s values`);
+        const shown = shouldRedact ? "<redacted>" : JSON.stringify(item);
+        throw new ConstructionError(`${shown} is not one of ${field}'s values`);
       }
     }
   }
   const kind = /** @type {any} */ (column.kind);
   if (column.array) {
     if (!Array.isArray(input)) throw new ConstructionError(`${field} is an array column`);
-    return Value.array(kind, input);
+    return finish(Value.array(kind, input));
   }
-  return kind === "json" ? Value.json(/** @type {any} */ (input)) : new Value(input, kind);
+  return finish(kind === "json" ? Value.json(/** @type {any} */ (input)) : new Value(input, kind));
 }
 
 /**

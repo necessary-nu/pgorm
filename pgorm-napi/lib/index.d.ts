@@ -266,6 +266,7 @@ export type PlainValue =
   | Temporal.Instant
   | Range
   | Multirange
+  | Redacted
   | JsonValue
   | readonly PlainValue[];
 
@@ -281,6 +282,7 @@ export type PlainValue =
  */
 export type Param =
   | Value
+  | Redacted<Param>
   | null
   | boolean
   | number
@@ -432,6 +434,26 @@ export declare class Multirange<T = PlainValue> implements Iterable<Range<T>> {
   readonly length: number;
   [Symbol.iterator](): Iterator<Range<T>>;
   toString(): string;
+}
+
+/**
+ * A sensitive value wrapped so logs, console inspection and JSON serialization
+ * cannot leak it: `toString()`, `util.inspect` and `Deno.inspect` produce
+ * `"<redacted>"`, `JSON.stringify` throws a {@link ConstructionError}, and the
+ * inner value is read only through {@link expose}. Binding a `Redacted` value
+ * as a query parameter scrubs it from PostgreSQL errors and metrics hooks.
+ */
+export declare class Redacted<T = PlainValue> {
+  #private;
+  constructor(value: T);
+  /** Read the wrapped value explicitly. */
+  expose(): T;
+  /** Whether `other` is a `Redacted` holding an equal value. */
+  equals(other: unknown): boolean;
+  /** Always `"<redacted>"`. */
+  toString(): string;
+  /** Always throws a {@link ConstructionError} so `JSON.stringify` cannot leak it. */
+  toJSON(): never;
 }
 
 // [spec:pgorm:req:bindings.value-tags+1]

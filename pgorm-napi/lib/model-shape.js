@@ -54,7 +54,7 @@ import { native } from "./operations.js";
  * @property {boolean} noPersonalData Whether the model declares `noPersonalData: true`.
  * @property {boolean} gated Whether the model declares `gated: true`.
  * @property {{ key: string, described: object }[]} belongsTo Registered belongsTo foreign keys for inventory & via gating.
- * @property {readonly [string, "personal" | "classified"][]} masks Masked SQL columns for error scrubbing.
+ * @property {readonly [string, "personal" | "classified" | "redacted"][]} masks Masked SQL columns for error scrubbing.
  * @property {{ cached: unknown, built: boolean }} gateCache Lazily built native `ModelGateHandle`.
  */
 
@@ -401,14 +401,14 @@ export function checkStatementPurpose(tables, statement) {
 }
 
 /**
- * Collect masked `[sqlColumn, "personal" | "classified"]` pairs across `shapes`
- * for PostgreSQL error scrubbing.
+ * Collect masked `[sqlColumn, "personal" | "classified" | "redacted"]` pairs
+ * across `shapes` for PostgreSQL error scrubbing.
  *
  * @param {readonly Shape[]} shapes
- * @returns {[string, "personal" | "classified"][]}
+ * @returns {[string, "personal" | "classified" | "redacted"][]}
  */
 export function masksOf(shapes) {
-  /** @type {[string, "personal" | "classified"][]} */
+  /** @type {[string, "personal" | "classified" | "redacted"][]} */
   const out = [];
   for (const shape of shapes) {
     for (const pair of shape.masks) out.push(pair);

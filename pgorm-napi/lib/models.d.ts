@@ -25,6 +25,7 @@ import type {
   Queryable,
   Range,
   ReadOnlyQueryable,
+  Redacted,
   RowStream,
   SelectorRaw,
   ScalarKind,
@@ -199,6 +200,12 @@ export interface ColumnOptions {
   readonly retainFrom?: boolean;
   /** Custom label for this personal or classified field in exports and reports. */
   readonly personalLabel?: string;
+  /**
+   * Whether the column holds a redacted secret: decoded rows wrap non-null
+   * values in {@link Redacted}, and writes scrub values from PostgreSQL
+   * errors and metrics hooks.
+   */
+  readonly redacted?: boolean;
 }
 
 declare const declared: unique symbol;
@@ -241,6 +248,7 @@ export declare class Column<K extends ColumnKind = ColumnKind, O extends ColumnO
   readonly of: SubjectLinkInput | null;
   readonly retainFrom: boolean;
   readonly personalLabel: string | null;
+  readonly redacted: boolean;
   /** The options the column was declared with, as the types know them. */
   readonly [declared]?: O;
 }
@@ -333,6 +341,20 @@ export declare function retainFrom<K extends ColumnKind, O extends ColumnOptions
   options?: Extra,
 ): Column<K, O & NoInfer<Extra> & { readonly retainFrom: true }>;
 
+/**
+ * Mark a bare column kind or an existing {@link Column} as redacted
+ * (`redacted: true`), so decoded rows wrap non-null values in {@link Redacted}
+ * and writes scrub values from PostgreSQL errors and metrics.
+ */
+export declare function redacted<const K extends ColumnKind, const O extends ColumnOptions = {}>(
+  kind: K,
+  options?: O,
+): Column<K, NoInfer<O> & { readonly redacted: true }>;
+export declare function redacted<K extends ColumnKind, O extends ColumnOptions, const Extra extends ColumnOptions = {}>(
+  column: Column<K, O>,
+  options?: Extra,
+): Column<K, O & NoInfer<Extra> & { readonly redacted: true }>;
+
 type Labels<O> = O extends { readonly values: readonly (infer L extends string)[] } ? L : string;
 
 /** What one value of a column of kind `K`, declared with `O`, reads as, before arrays and NULL. */
@@ -354,9 +376,15 @@ type Decoded<T, O> = O extends { readonly decode: (value: any) => infer D } ? D 
 /** What a field declared with an `encode` is written as: what the function takes. */
 type Encoded<T, O> = O extends { readonly encode: (value: infer E) => any } ? E : T;
 
+/** What a field declared with `redacted: true` reads as: wrapped in {@link Redacted}. */
+type RedactedOut<T, O> = O extends { readonly redacted: true } ? Redacted<T> : T;
+
+/** What a field declared with `redacted: true` accepts: either the plain input or a {@link Redacted} wrapper. */
+type RedactedIn<T, O> = O extends { readonly redacted: true } ? T | Redacted<T> : T;
+
 /** What a column's field reads as in a record. */
 export type FieldValue<C> = C extends Column<infer K, infer O>
-  ? Nulled<Decoded<Arrayed<KindValue<K, O>, O>, O>, O>
+  ? Nulled<RedactedOut<Decoded<Arrayed<KindValue<K, O>, O>, O>, O>, O>
   : never;
 
 /**
@@ -365,7 +393,7 @@ export type FieldValue<C> = C extends Column<infer K, infer O>
  * it stands.
  */
 export type FieldInput<C> = C extends Column<infer K, infer O>
-  ? Nulled<Encoded<Arrayed<KindInput<K, O>, O>, O>, O> | Value | Expr
+  ? Nulled<RedactedIn<Encoded<Arrayed<KindInput<K, O>, O>, O>, O>, O> | Value | Expr
   : never;
 
 /**
@@ -375,7 +403,7 @@ export type FieldInput<C> = C extends Column<infer K, infer O>
  * expression. Never `null`, which `isNull()` tests.
  */
 export type FieldOperand<C> = C extends Column<infer K, infer O>
-  ? Exclude<Encoded<Arrayed<KindInput<K, O>, O>, O>, null> | Value | Expr
+  ? Exclude<RedactedIn<Encoded<Arrayed<KindInput<K, O>, O>, O>, O>, null> | Value | Expr
   : never;
 
 /** A model's columns by field. */

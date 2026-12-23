@@ -22712,6 +22712,14 @@ children (
                 id redact.napi
                 title "A JavaScript model's redacted column decodes to Redacted, masked in inspect and refused by JSON.stringify"
                 deps (redact.rust)
+                log (
+                    {
+                        at 2026-12-23T20:26:44.896644Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
         )
         log (

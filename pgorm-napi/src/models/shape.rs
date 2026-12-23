@@ -322,6 +322,12 @@ fn column_of_inner<'cx>(
     }
     let def = filled(cx, column, def)?;
     let def = apply_personal(cx, column, &name, def, via_targets)?;
+    let redacted = property(cx, column, "redacted")?;
+    let def = if !missing(cx, redacted) && flag(cx, redacted)? {
+        def.redacted()
+    } else {
+        def
+    };
     let default = property(cx, column, "default")?;
     let unstated = flag(cx, default)?;
     Ok((name, def, unstated))

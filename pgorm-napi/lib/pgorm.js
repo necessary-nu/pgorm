@@ -142,7 +142,7 @@ export {
   windowFunction,
 } from "./windows.js";
 export { Column, column, ModelColumn } from "./model-columns.js";
-export { key, nullable, numeric, retainFrom, scoped, varchar } from "./model-helpers.js";
+export { key, nullable, numeric, redacted, retainFrom, scoped, varchar } from "./model-helpers.js";
 export { Model, model } from "./models.js";
 export { ModelQuery } from "./model-queries.js";
 export {
@@ -268,6 +268,7 @@ export {
   Interval,
   Multirange,
   Range,
+  Redacted,
   TypeName,
   Uuid,
   Value,
