@@ -14,6 +14,7 @@ import { decodeAll, decodeCount, decodeOne, decodeOptional, decodeStream } from 
 const RAW = { exhaustive: false };
 import { shapeOf } from "./model-shape.js";
 import { native } from "./operations.js";
+import { registerVerify } from "./queryable.js";
 import { Held } from "./raw-sql.js";
 
 /** Marks a construction the module made. */
@@ -29,7 +30,11 @@ const MADE = Symbol("pgorm-napi raw selector");
  */
 function rebound(statement, [sql, order, added]) {
   const values = statement.values;
-  return new Held(sql, order.map((position) => position < values.length ? values[position] : added[position - values.length]));
+  return new Held(
+    sql,
+    order.map((position) => position < values.length ? values[position] : added[position - values.length]),
+    statement.reads,
+  );
 }
 
 /**
@@ -240,3 +245,5 @@ export async function verify(run, statement, model, options) {
     }
   }
 }
+
+registerVerify(verify);

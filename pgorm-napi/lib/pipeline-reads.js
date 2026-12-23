@@ -7,7 +7,7 @@
 // [spec:pgorm:req:bindings.pipeline-models+1]
 
 import { arg, trusted, TRUSTED } from "./builder.js";
-import { Queryable } from "./connections.js";
+import { ReadOnlyQueryable } from "./connections.js";
 import { runStatement } from "./runs.js";
 import { ConstructionError, DecodeError } from "./errors.js";
 import { readAs } from "./model-columns.js";
@@ -21,7 +21,7 @@ import { native } from "./operations.js";
  * @param {unknown} db
  */
 function runner(db) {
-  if (!(db instanceof Queryable)) throw new TypeError("a pipeline runs on a Pool, a Connection or a Transaction");
+  if (!(db instanceof ReadOnlyQueryable)) throw new TypeError("a pipeline runs on a Pool, a Connection or a Transaction");
   return db;
 }
 

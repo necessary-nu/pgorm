@@ -251,7 +251,7 @@ impl<C: Clone> Rows<C> {
         one: bool,
         write: InsertWrite,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let target = Executor::extract(py, connection)?;
+        let target = Executor::extract_writable(py, connection)?;
         let entity = self.entity.clone();
         let tried = matches!(write, InsertWrite::Try(..));
         let insertion = Insertion {

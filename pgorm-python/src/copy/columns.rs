@@ -114,7 +114,11 @@ pub(crate) fn copy_columns<'py>(
     statement: &Bound<'_, PyAny>,
     out: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let target = Target::extract(py, target)?;
+    let target = if out {
+        Target::extract(py, target)?
+    } else {
+        Target::extract_writable(py, target)?
+    };
     let statement = if out {
         Described::To(
             statement
@@ -136,7 +140,7 @@ pub(crate) fn copy_columns<'py>(
     };
     future_into_py(py, async move {
         let columns = match target {
-            Target::Connection(state) => {
+            Target::Connection(state, _) => {
                 let mut operation = Operation::begin(state.clone()).py()?;
                 let described = tokio::select! {
                     _ = state.closed.cancelled() => return Err(LifecycleError::new_err("the connection is closed")),
@@ -146,7 +150,7 @@ pub(crate) fn copy_columns<'py>(
                 operation.restore();
                 described.map_err(|error| database_error(error, &state.pool.secrets))?
             }
-            Target::Transaction(state) => {
+            Target::Transaction(state, _) => {
                 crate::transactions::describe_in(&state, statement).await?
             }
             Target::Hook(_) => {

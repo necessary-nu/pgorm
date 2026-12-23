@@ -141,6 +141,31 @@ export function statementArgs(statement, params, options) {
 }
 
 /**
+ * Refuse any statement that is not known to only read (writes, row-locking
+ * SELECTs, modifying CTEs, write/unclassified SQL templates, or raw SQL
+ * strings) before sending SQL to PostgreSQL.
+ *
+ * @param {unknown} statement
+ */
+export function assertReadStatement(statement) {
+  if (statement instanceof Held) {
+    if (statement.reads !== true) {
+      throw new TypeError("a read-only connection refuses write or unclassified SQL statements");
+    }
+    return;
+  }
+  if (statement instanceof Handle) {
+    if (!native.statementIsReadOnly(handleOf(statement))) {
+      throw new TypeError("a read-only connection refuses statements that write or lock rows");
+    }
+    return;
+  }
+  throw new TypeError(
+    "a read-only connection runs only statements known to read: use a Select, a Pipeline, or a read-only sql`` template",
+  );
+}
+
+/**
  * How a builder module makes an expression from its native half without
  * importing the class that defines it, which extends theirs: the expressions
  * module registers the maker as it loads.

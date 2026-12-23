@@ -16,10 +16,11 @@ from typing import Protocol, Self
 
 from . import _native
 from ._native import PgormError, QueryContext, QueryFingerprint
-from .runtime import Pool
+from .runtime import Pool, ReadOnlyPool
 
 __all__ = [
     "InstrumentedPool",
+    "InstrumentedReadOnlyPool",
     "LoggingMetrics",
     "MetricsCollector",
     "NoOpMetrics",
@@ -241,3 +242,30 @@ class InstrumentedPool[M: MetricsCollector](Pool):
 
     def __repr__(self) -> str:
         return f"InstrumentedPool(closed={self.closed})"
+
+
+class InstrumentedReadOnlyPool[M: MetricsCollector](ReadOnlyPool):
+    """``pool``, a ``ReadOnlyPool``, reporting to ``metrics`` what runs
+    through it while remaining statically and dynamically read-only."""
+
+    def __init__(self, pool: ReadOnlyPool, metrics: M) -> None:
+        if not isinstance(pool, ReadOnlyPool):
+            raise TypeError("an InstrumentedReadOnlyPool wraps a ReadOnlyPool")
+        self._native = pool._native.instrumented(_hooks(metrics), _dispatch)
+        self._inner = pool
+        self._metrics = metrics
+
+    @property
+    def inner(self) -> ReadOnlyPool:
+        return self._inner
+
+    @property
+    def metrics(self) -> M:
+        return self._metrics
+
+    async def __aenter__(self) -> Self:
+        await super().__aenter__()
+        return self
+
+    def __repr__(self) -> str:
+        return f"InstrumentedReadOnlyPool(closed={self.closed})"

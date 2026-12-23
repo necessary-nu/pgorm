@@ -69,11 +69,13 @@ fn prql(text: &Bound<'_, PyAny>, values: Option<&Bound<'_, PyAny>>) -> PyResult<
     if let Ok(text) = text.cast::<PyString>() {
         let compiled = sql_check::compile_prql(text.to_str()?)
             .map_err(|rejection| ConstructionError::new_err(rejection.to_string()))?;
+        let effect = sql_check::classify_sql(compiled.sql())
+            .map_err(|rejection| ConstructionError::new_err(rejection.to_string()))?;
         let statement = RawSQL::new(compiled.sql().to_owned(), values)?;
         compiled
             .check_arity(statement.values.0.len())
             .map_err(|rejection| ConstructionError::new_err(rejection.to_string()))?;
-        return Ok(statement);
+        return RawSQL::from_checked(statement.template, statement.values.0, effect);
     }
     if raw_templates::is_template(text)? {
         if values.is_some() {
@@ -119,7 +121,7 @@ fn batch_execute<'py>(
     if script.contains('\0') {
         return Err(ConstructionError::new_err("SQL text cannot contain NUL"));
     }
-    let executor = Executor::extract(py, db)?;
+    let executor = Executor::extract_writable(py, db)?;
     future_into_py(py, async move {
         match executor.run(Work::Batch(script)).await? {
             Output::Finished => Ok(()),

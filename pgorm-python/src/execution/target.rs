@@ -14,14 +14,15 @@ use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
 pub(crate) enum Target {
-    Connection(Arc<ConnectionState>),
-    Transaction(Arc<State>),
+    Connection(Arc<ConnectionState>, bool),
+    Transaction(Arc<State>, bool),
     /// A pool hook's connection, which only `HookConnection`'s own
     /// statements reach: `held` never finds one.
     Hook(Arc<crate::hooks::HookState>),
 }
 
-/// The native handle behind a Python `Pool`, `Connection` or `Transaction`.
+/// The native handle behind a Python `Pool`, `Connection`, `Transaction`, or
+/// their read-only counterparts.
 fn native<'py>(value: &Bound<'py, PyAny>) -> Bound<'py, PyAny> {
     value.getattr("_native").unwrap_or_else(|_| value.clone())
 }
@@ -33,12 +34,29 @@ impl Target {
         })
     }
 
+    pub(crate) fn extract_writable(py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let target = Self::extract(py, value)?;
+        if target.is_read_only() {
+            return Err(PyTypeError::new_err(
+                "write operations require a writable Connection or Transaction",
+            ));
+        }
+        Ok(target)
+    }
+
+    pub(crate) fn is_read_only(&self) -> bool {
+        match self {
+            Self::Connection(_, read_only) | Self::Transaction(_, read_only) => *read_only,
+            Self::Hook(_) => false,
+        }
+    }
+
     /// The connection or transaction `native` is, checked usable from here.
     fn held(py: Python<'_>, native: &Bound<'_, PyAny>) -> PyResult<Option<Self>> {
         let target = if let Ok(connection) = native.extract::<PyRef<'_, NativeConnection>>() {
-            Self::Connection(connection.state.clone())
+            Self::Connection(connection.state.clone(), connection.read_only)
         } else if let Ok(transaction) = native.extract::<PyRef<'_, NativeTransaction>>() {
-            Self::Transaction(transaction.state.clone())
+            Self::Transaction(transaction.state.clone(), transaction.read_only)
         } else {
             return Ok(None);
         };
@@ -48,20 +66,20 @@ impl Target {
 
     pub(crate) fn check(&self, py: Python<'_>) -> PyResult<()> {
         match self {
-            Self::Connection(state) => {
+            Self::Connection(state, _) => {
                 state.pool.check_owner(py)?;
                 state.ensure_open().py()
             }
-            Self::Transaction(state) => state.check_owner(py),
+            Self::Transaction(state, _) => state.check_owner(py),
             Self::Hook(state) => state.check(py),
         }
     }
 
     pub(crate) async fn run(self, work: Work) -> PyResult<Output> {
         match self {
-            Self::Transaction(state) => crate::transactions::run(&state, work).await,
+            Self::Transaction(state, _) => crate::transactions::run(&state, work).await,
             Self::Hook(state) => state.run(work).await,
-            Self::Connection(state) => {
+            Self::Connection(state, _) => {
                 let operation = Operation::begin(state.clone()).py()?;
                 let pool = state.pool.clone();
                 ConnectionState::run(operation, &CancellationToken::new(), async |db| {
@@ -77,8 +95,8 @@ impl Target {
 /// Where an operation on a registration runs: on a connection a pool lends it
 /// alone, or on the connection or transaction its caller holds.
 pub(crate) enum Executor {
-    /// A pool, and its pgorm wrapper when it is instrumented.
-    Pool(Arc<PoolState>, Option<InstrumentedPool<Metrics>>),
+    /// A pool, its pgorm wrapper when it is instrumented, and whether it is read-only.
+    Pool(Arc<PoolState>, Option<InstrumentedPool<Metrics>>, bool),
     Held(Target),
 }
 
@@ -87,7 +105,7 @@ impl Executor {
     pub(crate) fn extract(py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<Self> {
         let native = native(value);
         if let Ok(pool) = native.extract::<PyRef<'_, NativePool>>() {
-            let executor = Self::Pool(pool.state.clone(), pool.metered.clone());
+            let executor = Self::Pool(pool.state.clone(), pool.metered.clone(), pool.read_only);
             executor.check(py)?;
             return Ok(executor);
         }
@@ -98,10 +116,27 @@ impl Executor {
         })
     }
 
+    pub(crate) fn extract_writable(py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let executor = Self::extract(py, value)?;
+        if executor.is_read_only() {
+            return Err(PyTypeError::new_err(
+                "write operations require a writable Pool, Connection or Transaction",
+            ));
+        }
+        Ok(executor)
+    }
+
+    pub(crate) fn is_read_only(&self) -> bool {
+        match self {
+            Self::Pool(_, _, read_only) => *read_only,
+            Self::Held(target) => target.is_read_only(),
+        }
+    }
+
     /// Whether what this runs on is still usable from here.
     pub(crate) fn check(&self, py: Python<'_>) -> PyResult<()> {
         match self {
-            Self::Pool(pool, _) => {
+            Self::Pool(pool, _, _) => {
                 pool.check_owner(py)?;
                 pool.ensure_open().py()
             }
@@ -114,8 +149,8 @@ impl Executor {
     pub(crate) async fn run(self, work: Work) -> PyResult<Output> {
         match self {
             Self::Held(target) => target.run(work).await,
-            Self::Pool(pool, metered) => {
-                Target::Connection(pool.lend(metered.as_ref()).await.py()?)
+            Self::Pool(pool, metered, read_only) => {
+                Target::Connection(pool.lend(metered.as_ref()).await.py()?, read_only)
                     .run(work)
                     .await
             }

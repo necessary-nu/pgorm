@@ -7,6 +7,7 @@ mod interval;
 mod json;
 mod key;
 mod ranges;
+mod redacted;
 mod snapshot;
 mod temporal;
 mod types;
@@ -26,6 +27,7 @@ pub use created::{PyCreatedMultirange, PyCreatedRange};
 pub use interval::PyInterval;
 pub(crate) use json::parse as parse_json;
 pub(crate) use ranges::kind_names as range_kind_names;
+pub use redacted::PyRedacted;
 pub use types::PyTypeName;
 pub(crate) use types::{Tag, TagPy, TypeName, unrepresented};
 
@@ -74,7 +76,7 @@ impl PyValue {
     /// Convert through the same checked path used by the public Value getter.
     /// A created range's text is read back as the range it spells.
     pub(crate) fn to_python(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        match (&self.tag, &self.inner) {
+        match (&self.tag, self.inner.unmasked()) {
             (Tag::Created(kind), Value::String(Some(text))) => kind.read(py, text),
             (Tag::Array(element), Value::Array(_, Some(items)))
                 if matches!(element.as_ref(), Tag::Created(_)) =>
@@ -100,7 +102,7 @@ impl PyValue {
     /// is decoded on the runtime, and its values made into Python ones only
     /// as Python reads them.
     pub(crate) fn representable(&self) -> PyResult<()> {
-        match (&self.tag, &self.inner) {
+        match (&self.tag, self.inner.unmasked()) {
             (Tag::Created(kind), Value::String(Some(text))) => kind.representable(text),
             (Tag::Array(element), Value::Array(_, Some(items))) => match element.as_ref() {
                 Tag::Created(kind) => items.iter().try_for_each(|item| match item {
@@ -214,6 +216,15 @@ impl PyValue {
     /// `data` read as a value of `tag`'s kind, as `Value(data, kind)` reads
     /// it.
     pub(crate) fn convert(data: &Bound<'_, PyAny>, tag: Tag) -> PyResult<Self> {
+        if let Ok(redacted) = data.cast::<PyRedacted>() {
+            let py = data.py();
+            let inner = redacted.get().inner.bind(py);
+            let mut converted = Self::convert(inner, tag)?;
+            if !converted.inner.is_null() {
+                converted.inner = Value::redacted(converted.inner);
+            }
+            return Ok(converted);
+        }
         if let Ok(value) = data.extract::<PyRef<'_, Self>>() {
             if value.tag != tag {
                 return Err(ConstructionError::new_err(
@@ -239,6 +250,14 @@ impl PyValue {
     #[new]
     #[pyo3(signature = (value, kind=None))]
     fn new(value: &Bound<'_, PyAny>, kind: Option<&Bound<'_, PyAny>>) -> PyResult<Self> {
+        if let Ok(redacted) = value.cast::<PyRedacted>() {
+            let inner = redacted.get().inner.bind(value.py());
+            let mut converted = Self::new(inner, kind)?;
+            if !converted.inner.is_null() {
+                converted.inner = Value::redacted(converted.inner);
+            }
+            return Ok(converted);
+        }
         if kind.is_none()
             && let Ok(existing) = value.extract::<PyRef<'_, Self>>()
         {
@@ -293,6 +312,21 @@ impl PyValue {
         self.inner.is_null()
     }
 
+    #[getter]
+    fn is_redacted(&self) -> bool {
+        self.inner.is_redacted()
+    }
+
+    fn _as_redacted(&self) -> Self {
+        if self.inner.is_null() {
+            return self.clone();
+        }
+        Self {
+            inner: Value::redacted(self.inner.clone()),
+            tag: self.tag.clone(),
+        }
+    }
+
     /// The type an enum or a created range is named by, an array's being
     /// its element's.
     // [spec:pgorm:req:bindings.value-tags+1]
@@ -331,7 +365,7 @@ impl PyValue {
 
     /// Obtain independently owned, tagged array elements (None for an SQL NULL array).
     fn items(&self, py: Python<'_>) -> PyResult<Option<Py<PyList>>> {
-        match (&self.tag, &self.inner) {
+        match (&self.tag, self.inner.unmasked()) {
             (Tag::Array(tag), Value::Array(_, values)) => values
                 .as_ref()
                 .map(|values| {
@@ -408,6 +442,7 @@ fn construction_error(error: PyErr) -> PyErr {
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyValue>()?;
+    module.add_class::<PyRedacted>()?;
     module.add_class::<PyTypeName>()?;
     module.add_class::<PyRange>()?;
     module.add_class::<PyMultirange>()?;

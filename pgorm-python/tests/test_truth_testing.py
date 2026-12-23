@@ -8,7 +8,7 @@ import pgorm as p
 from pgorm import (
     _native, app as app_mod, ccpa as ccpa_mod, copy_rows, gdpr as gdpr_mod,
     personal as personal_mod, personal_decl, pipeline as pl, pool_options,
-    raw_methods, schema as s,
+    raw_methods, read_only_views, schema as s,
 )
 from pgorm.personal import (
     inventory as personal_inv,
@@ -17,7 +17,7 @@ from pgorm.personal import (
     views as personal_views,
 )
 from pgorm.schema import changes
-from pgorm._registered import disjoints as disjoint_views, entities as views, graphs as graph_views, reads as read_views, versions as version_views
+from pgorm._registered import disjoints as disjoint_views, entities as views, graphs as graph_views, raw as raw_views, reads as read_views, versions as version_views
 from pgorm.codegen import models as codegen_models, source
 from pgorm.codegen.types import FieldType
 from pgorm.models import (
@@ -31,7 +31,7 @@ EXEMPT = {
     # Values: data compared with ==, which answers a Python bool, so `and`,
     # `or` and `if` over them stay ordinary Python. A multirange is false when
     # it holds no range, as any container is.
-    p.Value, p.Range, p.Multirange, p.CreatedRange, p.CreatedMultirange, p.Interval,
+    p.Value, p.Redacted, p.Range, p.Multirange, p.CreatedRange, p.CreatedMultirange, p.Interval,
     p.TypeName,
     # Rows, models and their write state, and what a write answers: data read
     # after SQL ran. A record or a model is a mapping, false with no fields.
@@ -43,13 +43,16 @@ EXEMPT = {
     # them and under the streams: live resources, not SQL, and true as any
     # open resource is. The streams themselves refuse, since a stream's truth
     # would say nothing of whether rows remain.
-    p.Pool, p.InstrumentedPool, p.Connection, p.Transaction, p.MultiPool, p.HookConnection,
-    raw_methods.RawStatements,
+    p.Pool, p.ReadOnlyPool, p.InstrumentedPool, p.InstrumentedReadOnlyPool,
+    p.Connection, p.ReadOnlyConnection, p.Transaction, p.ReadOnlyTransaction,
+    p.MultiPool, p.HookConnection,
+    raw_methods.RawStatements, raw_methods.ReadRawStatements,
+    read_only_views._PoolReadOnlyMixin, read_only_views._ConnectionReadOnlyMixin,
     _native._Pool, _native._Connection, _native._Transaction, _native._Retrying, _native._Stream,
     _native._HookConnection, _native._PoolShape, pool_options.PoolShape,
     # A COPY's columns and the binary format's two sides: declarations and
     # codecs, not SQL. The row sink refuses, as the streams do.
-    p.CopyColumn, p.CopyRowEncoder, p.CopyRowDecoder, p.CopyRowSink, copy_rows.RowCopies,
+    p.CopyColumn, p.CopyRowEncoder, p.CopyRowDecoder, p.CopyRowSink, copy_rows.RowCopies, copy_rows.ReadRowCopies,
     _native._CopyIn, _native._CopyOut, _native._Listener, _native._Disjoint,
     _native._DisjointChange, _native._RowDecoder, _native._EntityPages, _native._MetricsAnswer,
     _native._Migrations,
@@ -66,7 +69,7 @@ EXEMPT = {
     p.Entity, p.EntityGraph, p.EntityRelation, Model, Column, _native._ModelColumnCasts, Relation,
     Related, Linked, pl.SourceSelection, pl.Binder,
     model.UniqueKey, model._DeclaredKey, model._ModelMeta, class_models._ModelProp,
-    class_models._ModelMethod, class_models._FieldSpec, active.ModelHooks, p.PartialModel, p.FromExpr, p.Skip,
+    class_models._ModelMethod, class_models._FieldSpec, class_models._Redacted, class_models._Immutable, active.ModelHooks, p.PartialModel, p.FromExpr, p.Skip,
     views.EntityView, graph_views.GraphView, FieldType,
     # The layout the codegen writes source with, and the unkinded set
     # models_from_sql reads, a TypedDict whose instances are dicts: build-time
@@ -156,7 +159,7 @@ BUILT_ELSEWHERE = {
     version_views.UpdateView, version_views.UpdateManyView, version_views._InsertView,
     version_views.InsertView, version_views.InsertManyView, version_views._TryInsertView,
     version_views.TryInsertView, version_views.TryInsertManyView, p.Notification, p.Listener, p.RowStream,
-    p.CopyOutStream, p.CopyRowStream, p.EntityRawQuery, views.RawQueryView,
+    p.CopyOutStream, p.CopyRowStream, p.EntityRawQuery, raw_views.RawQueryView,
 }
 
 # Bases the model writes share and no program builds: every write refuses

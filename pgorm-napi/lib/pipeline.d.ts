@@ -18,7 +18,7 @@
 import type { Builder, BindValue, Compiled, Expr } from "./expressions.d.ts";
 import type { Table } from "./select.d.ts";
 import type { Entity, EntityColumn, EntityRecord, SourceRegistrations } from "./entities.d.ts";
-import type { OperationOptions, Queryable, QueryOptions, RowFor, TypeName } from "./index.d.ts";
+import type { OperationOptions, QueryOptions, ReadOnlyQueryable, RowFor, TypeName } from "./index.d.ts";
 import type { Columns, FieldOf, FieldOperand, Model, Row, RowOf, ScopesOf } from "./models.d.ts";
 import type { ScopeContext } from "./scopes.d.ts";
 
@@ -233,11 +233,11 @@ export declare class Pipeline extends Builder {
   /** The SQL and values a terminal sends, `one` and `optional` with the `take 1` Rust appends. */
   inspect(terminal?: "all" | "one" | "optional"): Compiled;
   /** Every row, by `Pipeline::all`. */
-  all<O extends QueryOptions = QueryOptions>(db: Queryable, options?: O): Promise<RowFor<O>[]>;
+  all<O extends QueryOptions = QueryOptions>(db: ReadOnlyQueryable, options?: O): Promise<RowFor<O>[]>;
   /** The first row, by `Pipeline::one`, which appends `take 1`; none is a `DecodeError`. */
-  one<O extends QueryOptions = QueryOptions>(db: Queryable, options?: O): Promise<RowFor<O>>;
+  one<O extends QueryOptions = QueryOptions>(db: ReadOnlyQueryable, options?: O): Promise<RowFor<O>>;
   /** The first row, or `null`, by `Pipeline::one_opt`, which appends `take 1`. */
-  optional<O extends QueryOptions = QueryOptions>(db: Queryable, options?: O): Promise<RowFor<O> | null>;
+  optional<O extends QueryOptions = QueryOptions>(db: ReadOnlyQueryable, options?: O): Promise<RowFor<O> | null>;
   /** Rows the predicate holds for: a `WHERE`, or a `HAVING` after an aggregate. */
   filter(predicate: PipelineOperand): Pipeline;
   filterWith(fn: BinderScalar): Pipeline;
@@ -302,10 +302,10 @@ export declare class Pipeline extends Builder {
 export declare class PipelineSelector<R> {
   private constructor();
   inspect(terminal?: "all" | "one" | "optional"): Compiled;
-  all(db: Queryable, options?: OperationOptions): Promise<R[]>;
+  all(db: ReadOnlyQueryable, options?: OperationOptions): Promise<R[]>;
   /** Exactly one row; none is a `DecodeError`. */
-  one(db: Queryable, options?: OperationOptions): Promise<R>;
-  optional(db: Queryable, options?: OperationOptions): Promise<R | null>;
+  one(db: ReadOnlyQueryable, options?: OperationOptions): Promise<R>;
+  optional(db: ReadOnlyQueryable, options?: OperationOptions): Promise<R | null>;
 }
 
 /** The names `sources` takes: any string, until a generated module lists them. */
@@ -339,10 +339,10 @@ export declare class SourceSelection<Row extends readonly unknown[] = (EntityRec
 export declare class SelectedSources<Row extends readonly unknown[] = (EntityRecord | null)[]> {
   private constructor();
   inspect(terminal?: "all" | "one" | "optional"): Compiled;
-  all(db: Queryable, options?: OperationOptions): Promise<Row[]>;
+  all(db: ReadOnlyQueryable, options?: OperationOptions): Promise<Row[]>;
   /** Exactly one row; none is a `DecodeError`. */
-  one(db: Queryable, options?: OperationOptions): Promise<Row>;
-  optional(db: Queryable, options?: OperationOptions): Promise<Row | null>;
+  one(db: ReadOnlyQueryable, options?: OperationOptions): Promise<Row>;
+  optional(db: ReadOnlyQueryable, options?: OperationOptions): Promise<Row | null>;
 }
 
 /** A pipeline reading `source`; a pipeline source is embedded whole, its bound values with it. */

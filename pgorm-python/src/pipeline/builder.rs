@@ -67,7 +67,7 @@ impl PyPipeline {
         if let Some(purpose) = &self.purpose {
             check_statement_sql(purpose, &sql).py()?;
         }
-        Ok(Compiled::new(sql, values))
+        Ok(Compiled::new(sql, values).with_read_only(true))
     }
 
     /// `Pipeline::all`, `one` or `one_opt`: the latter two compile with the

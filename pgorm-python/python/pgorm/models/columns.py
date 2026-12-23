@@ -140,6 +140,8 @@ class Column[S: Scope[Any] = Never]:
     of: str | ColumnLink | None = None
     retain_from: bool = False
     personal_label: str | None = None
+    redacted: bool = False
+    immutable: bool = False
     _null: p.Value = field(init=False, repr=False, compare=False)
     # The kind, type name, created type and element type of `_null`, which a
     # value of the column's kind has.
@@ -159,6 +161,8 @@ class Column[S: Scope[Any] = Never]:
             "indexed",
             "without_overlaps",
             "retain_from",
+            "redacted",
+            "immutable",
         ):
             _flag(getattr(self, option), option)
         if self.primary_key and self.nullable:
@@ -226,6 +230,10 @@ class Column[S: Scope[Any] = Never]:
                     "a generated column is generated always: no write sets it"
                 )
             object.__setattr__(self, "generated", "always")
+        if self.immutable and (computed or self.generated == "always"):
+            raise p.ConstructionError(
+                "a generated column is written by the server, not marked immutable"
+            )
         # PostgreSQL holds a column to one fill: a default, an identity, a
         # generation expression or the serial family (42601).
         fills = [
@@ -272,6 +280,12 @@ class Column[S: Scope[Any] = Never]:
             (null.kind, null.type_name, null.created_type, null.element_type),
         )
         self._check_ddl()
+        if isinstance(self.default_value, p.Redacted) or (
+            self.redacted and self.default_value is not None
+        ):
+            raise p.ConstructionError(
+                "a redacted value cannot appear in a column default"
+            )
         default = (
             None if self.default_value is None else self._value(self.default_value)
         )
@@ -353,6 +367,8 @@ class Column[S: Scope[Any] = Never]:
             "of": None if self._link is None else self._link._native,
             "retain_from": self.retain_from,
             "personal_label": self.personal_label,
+            "redacted": self.redacted,
+            "immutable": self.immutable,
         }
 
     def _accepts(self, value: p.Value) -> bool:
@@ -405,6 +421,9 @@ class Column[S: Scope[Any] = Never]:
         column's ``encode`` first, where it has one and ``data`` is no
         ``Value``."""
         kind = self.kind
+        was_redacted = isinstance(data, p.Redacted)
+        if was_redacted:
+            data = data.expose()
         if isinstance(data, Scope):
             if self.scope is not None and type(data) is self.scope:
                 data = data.value
@@ -431,7 +450,10 @@ class Column[S: Scope[Any] = Never]:
             result = p.Value.array(kind, data)
         else:
             result = p.Value(data, kind)
-        return self._validate(result)
+        validated = self._validate(result)
+        if (self.redacted or was_redacted) and not validated.is_null:
+            return validated._as_redacted()
+        return validated
 
     @property
     def _read_as_text(self) -> bool:

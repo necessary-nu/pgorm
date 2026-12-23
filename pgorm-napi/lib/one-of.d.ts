@@ -10,7 +10,7 @@
 // [spec:pgorm:req:bindings.one-of+1]
 
 import type { ActiveModel, EntityRecord } from "./entities.d.ts";
-import type { Queryable } from "./index.d.ts";
+import type { ReadOnlyQueryable } from "./index.d.ts";
 import type { ColumnsOf, FieldOf, Model, RowOf, ScopesOf, UpdateOf } from "./models.d.ts";
 import type { AlterTable } from "./schema.d.ts";
 import type { Holding, ScopeContext } from "./scopes.d.ts";
@@ -63,13 +63,13 @@ export declare class OneOf<M extends Model<any> = Model<any>, T extends OneOfTar
   load(
     this: [OneOfScopes<T>] extends [never] ? OneOf<M, T>
       : { readonly "scoped by": OneOfScopes<T>; readonly "a load starts from": "loadFor(cx, db, records)" },
-    db: Queryable,
+    db: ReadOnlyQueryable,
     records: readonly RowOf<M>[],
   ): Promise<(OneOfLoaded<T> | null)[]>;
   /** `load` held to `cx`'s scopes across every target. */
   loadFor<const Cx extends ScopeContext>(
     cx: Cx & Holding<OneOfScopes<T>, Cx>,
-    db: Queryable,
+    db: ReadOnlyQueryable,
     records: readonly RowOf<M>[],
   ): Promise<(OneOfLoaded<T> | null)[]>;
 }
@@ -89,9 +89,9 @@ export declare class OneOfEntity {
   /** `active` with its reference set: the target's column to `key`, every other to null. */
   set(active: ActiveModel, value: string | null, key?: unknown): ActiveModel;
   /** Each record's target record, tagged, in order, or `null` for a record referencing none. */
-  load(db: Queryable, records: readonly EntityRecord[]): Promise<([string, EntityRecord] | null)[]>;
+  load(db: ReadOnlyQueryable, records: readonly EntityRecord[]): Promise<([string, EntityRecord] | null)[]>;
   /** `load` held to `cx`'s scopes across every target. */
-  loadFor(cx: ScopeContext, db: Queryable, records: readonly EntityRecord[]): Promise<([string, EntityRecord] | null)[]>;
+  loadFor(cx: ScopeContext, db: ReadOnlyQueryable, records: readonly EntityRecord[]): Promise<([string, EntityRecord] | null)[]>;
 }
 
 /**

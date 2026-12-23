@@ -14,7 +14,7 @@ from . import _native
 if TYPE_CHECKING:
     from .models.model import Model, ModelLike
     from .models.record import ModelRecord
-    from .runtime import Connection
+    from .runtime import Connection, ReadOnlyConnection
 
 CopySource: TypeAlias = Buffer | Iterable[Buffer] | AsyncIterable[Buffer]
 """What ``copy_in`` reads: bytes-like data, or a sync or async iterable of it."""
@@ -126,7 +126,7 @@ class CopyOutStream:
     discards the connection. Use ``async with`` when reading might stop early.
     """
 
-    def __init__(self, native: _native._CopyOut, connection: Connection | None) -> None:
+    def __init__(self, native: _native._CopyOut, connection: Connection | ReadOnlyConnection | None) -> None:
         if not isinstance(native, _native._CopyOut):
             raise TypeError("copy streams must be opened by a pool, connection or transaction")
         self._native = native
@@ -256,7 +256,7 @@ class CopyRowStream:
     stop early.
     """
 
-    def __init__(self, native: _native._CopyOut, connection: Connection | None) -> None:
+    def __init__(self, native: _native._CopyOut, connection: Connection | ReadOnlyConnection | None) -> None:
         if not isinstance(native, _native._CopyOut):
             raise TypeError("copy streams must be opened by a pool, connection or transaction")
         self._native = native

@@ -15,6 +15,7 @@ use crate::values::read;
 
 pub(super) fn export(cx: &mut ModuleContext) -> NeonResult<()> {
     cx.export_function("poolNew", pool_new)?;
+    cx.export_function("poolNewReadOnly", pool_new_read_only)?;
     cx.export_function("poolsNew", pools_new)?;
     cx.export_function("poolTag", pool_tag)?;
     cx.export_function("poolStatus", pool_status)?;
@@ -37,6 +38,28 @@ fn pool_new(mut cx: FunctionContext) -> JsResult<JsBox<PoolHandle>> {
         None => None,
     };
     let built = match shared.build(tag, shape) {
+        Ok(built) => built,
+        Err(failure) => {
+            let error = failure.into_js(&mut cx)?;
+            return cx.throw(error);
+        }
+    };
+    Ok(cx.boxed(PoolHandle(Lender::new(built))))
+}
+
+/// `poolNewReadOnly(dsn, options)`: a read-only pool whose sessions enforce
+/// `default_transaction_read_only=on` on PostgreSQL and open read-only on
+/// native Turso.
+fn pool_new_read_only(mut cx: FunctionContext) -> JsResult<JsBox<PoolHandle>> {
+    let dsn = cx.argument::<JsValue>(0)?;
+    let options = cx.argument::<JsObject>(1)?;
+    let shared = Shared::read(&mut cx, dsn, options)?;
+    let shape = config::shape(&mut cx, options)?;
+    let tag = match config::option(&mut cx, options, "tag")? {
+        Some(tag) => Some(read::text(&mut cx, tag, "tag")?),
+        None => None,
+    };
+    let built = match shared.build_read_only(tag, shape) {
         Ok(built) => built,
         Err(failure) => {
             let error = failure.into_js(&mut cx)?;

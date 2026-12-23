@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from .model import Model, ModelLike
     from .clauses import Joined, Recipe
     from .queries import ModelQuery
-    from .record import Database, ModelRecord
+    from .record import ModelRecord, ReadDatabase
 
 KINDS = ("belongs_to", "has_one", "has_many")
 
@@ -214,7 +214,7 @@ class Relation:
 
     async def load(
         self,
-        db: Database,
+        db: ReadDatabase,
         rows: Sequence[Mapping[str, Any]],
         query: ModelQuery | None = None,
     ) -> list[Any]:
@@ -319,7 +319,7 @@ class Related:
 
     async def load(
         self,
-        db: Database,
+        db: ReadDatabase,
         rows: Sequence[Mapping[str, Any]],
         query: ModelQuery | None = None,
     ) -> list[list[ModelRecord]]:
@@ -639,7 +639,7 @@ def _loader(
 
 
 async def _load(
-    db: Database,
+    db: ReadDatabase,
     rows: Sequence[Mapping[str, Any]],
     first: Relation,
     hops: tuple[Relation, ...],

@@ -16,7 +16,8 @@ import { pump } from "./copy-feed.js";
 import { CopyRowStream, pumpRows, rowSource } from "./copy-rows.js";
 import { CopyRowSink } from "./copy-sink.js";
 import { LifecycleError } from "./errors.js";
-import { abortable, LATE, native, queryOptions, TRUSTED as HANDLE } from "./operations.js";
+import { abortable, COPY, LATE, native, queryOptions, TRUSTED as HANDLE } from "./operations.js";
+import { registerCopy } from "./queryable.js";
 
 /**
  * @typedef {"text" | "csv" | "binary"} CopyFormat
@@ -234,208 +235,156 @@ export function copySource(source) {
   );
 }
 
-/** The COPY opener a pool, a connection and a transaction each implement, keyed privately. */
-export const COPY = Symbol("copy");
+export { COPY };
 
 /**
- * What a pool, a connection and a transaction run COPY through. Each opens a
- * COPY in the addon with its `[COPY]` method, which resolves once the server
- * accepts the statement and holds what it runs on — a pool's connection of
- * its own, or the connection or transaction itself, which refuses other work
- * — until the COPY ends; or, for `"columns"`, describes the COPY's columns
- * and starts nothing.
+ * Run a `COPY … TO STDOUT` on `runner`.
+ *
+ * @param {any} runner
+ * @param {unknown} statement
+ * @param {unknown} [options]
+ * @returns {Promise<CopyOutStream>}
  */
-export class CopyRunner {
-  /**
-   * @param {"in" | "out" | "columns"} _direction
-   * @param {unknown} _copy
-   * @param {unknown} _token
-   * @param {boolean} _rows
-   * @returns {Promise<unknown>}
-   */
-  [COPY](_direction, _copy, _token, _rows) {
-    return Promise.reject(new TypeError("COPY runs on a Pool, a Connection or a Transaction"));
+export async function runCopyOut(runner, statement, options = {}) {
+  if (!(statement instanceof CopyTo)) {
+    throw new TypeError("copyOut runs a COPY TO STDOUT, from copyTo(source, format)");
   }
+  const { signal } = queryOptions(options);
+  const handle = await abortable(
+    signal,
+    (token) => runner[COPY]("out", arg(statement), token, false),
+    (opened) => closeCopyOut(runner, opened),
+  );
+  return new CopyOutStream(handle, runner, signal, HANDLE);
+}
 
-  /**
-   * Release what an operation that finished after its abort holds: nothing
-   * here, a transaction ending itself.
-   *
-   * @returns {Promise<void>}
-   */
-  async [LATE]() {}
-
-  /**
-   * Run a `COPY … FROM STDIN`, writing the bytes `source` yields — a
-   * `Uint8Array`, or an iterable or async iterable of them — and resolve with
-   * the rows it wrote. The source is checked before anything is sent, and
-   * pulled only once the server has accepted the statement, and then only as
-   * the COPY takes its data.
-   *
-   * @param {unknown} statement
-   * @param {unknown} source
-   * @param {unknown} [options]
-   * @returns {Promise<number>}
-   */
-  async copyIn(statement, source, options = {}) {
-    if (!(statement instanceof CopyFrom)) {
-      throw new TypeError("copyIn runs a COPY FROM STDIN, from copyFrom(table, format)");
-    }
-    const { signal } = queryOptions(options);
-    const open = copySource(source);
-    return await abortable(signal, async (token) => {
-      const handle = await this[COPY]("in", arg(statement), token, false);
-      return await pump(handle, open, signal);
-    }, () => this[LATE]());
+/**
+ * Describe a `COPY … TO STDOUT`'s columns on `runner`.
+ *
+ * @param {any} runner
+ * @param {unknown} statement
+ * @param {unknown} [options]
+ * @returns {Promise<readonly import("./copy-columns.js").CopyColumn[]>}
+ */
+export async function runCopyOutColumns(runner, statement, options = {}) {
+  if (!(statement instanceof CopyTo)) {
+    throw new TypeError("copyOutColumns describes a COPY TO STDOUT, from copyTo(source, format)");
   }
+  return await describeCopy(runner, statement, options);
+}
 
-  /**
-   * Run a `COPY … TO STDOUT` and resolve, once the server accepts it, with
-   * its data as a stream of chunks, which holds what the COPY runs on until
-   * it ends or closes.
-   *
-   * @param {unknown} statement
-   * @param {unknown} [options]
-   * @returns {Promise<CopyOutStream>}
-   */
-  async copyOut(statement, options = {}) {
-    if (!(statement instanceof CopyTo)) {
-      throw new TypeError("copyOut runs a COPY TO STDOUT, from copyTo(source, format)");
-    }
-    const { signal } = queryOptions(options);
-    const handle = await abortable(
-      signal,
-      (token) => this[COPY]("out", arg(statement), token, false),
-      (opened) => closeCopyOut(this, opened),
-    );
-    return new CopyOutStream(handle, this, signal, HANDLE);
+/**
+ * Run a binary `COPY … TO STDOUT` on `runner`.
+ *
+ * @param {any} runner
+ * @param {unknown} statement
+ * @param {unknown} [options]
+ * @returns {Promise<CopyRowStream>}
+ */
+export async function runCopyOutRows(runner, statement, options = {}) {
+  if (!(statement instanceof CopyTo) || statement.format !== "binary") {
+    throw new TypeError('copyOutRows runs a binary COPY TO STDOUT, from copyTo(source, "binary")');
   }
+  const { signal } = queryOptions(options);
+  const handle = await abortable(
+    signal,
+    (token) => runner[COPY]("out", arg(statement), token, true),
+    (opened) => closeCopyOut(runner, opened),
+  );
+  return new CopyRowStream(handle, runner, signal, HANDLE);
+}
 
-  /**
-   * The columns a `COPY … FROM STDIN` in any format takes, in order, as the
-   * server describes them, without starting it: each a `CopyColumn` with its
-   * name and type. A table or column that does not exist is the server's
-   * `DatabaseError`, which leaves the connection or transaction as a failed
-   * statement does.
-   *
-   * @param {unknown} statement
-   * @param {unknown} [options]
-   * @returns {Promise<readonly import("./copy-columns.js").CopyColumn[]>}
-   */
-  async copyInColumns(statement, options = {}) {
-    if (!(statement instanceof CopyFrom)) {
-      throw new TypeError("copyInColumns describes a COPY FROM STDIN, from copyFrom(table, format)");
-    }
-    return await this.#described(statement, options);
+/**
+ * @param {any} runner
+ * @param {CopyFrom | CopyTo} statement
+ * @param {unknown} options
+ */
+async function describeCopy(runner, statement, options) {
+  const { signal } = queryOptions(options);
+  const handles = await abortable(
+    signal,
+    (token) => runner[COPY]("columns", arg(statement), token, false),
+    () => runner[LATE](),
+  );
+  return describedColumns(/** @type {unknown[]} */ (handles));
+}
+
+/**
+ * Run a `COPY … FROM STDIN` on a writable `runner`.
+ *
+ * @param {any} runner
+ * @param {unknown} statement
+ * @param {unknown} source
+ * @param {unknown} [options]
+ * @returns {Promise<number>}
+ */
+export async function runCopyIn(runner, statement, source, options = {}) {
+  if (!(statement instanceof CopyFrom)) {
+    throw new TypeError("copyIn runs a COPY FROM STDIN, from copyFrom(table, format)");
   }
+  const { signal } = queryOptions(options);
+  const open = copySource(source);
+  return await abortable(signal, async (token) => {
+    const handle = await runner[COPY]("in", arg(statement), token, false);
+    return await pump(handle, open, signal);
+  }, () => runner[LATE]());
+}
 
-  /**
-   * The columns a `COPY … TO STDOUT` in any format gives, in order, as the
-   * server describes them, without starting it.
-   *
-   * @param {unknown} statement
-   * @param {unknown} [options]
-   * @returns {Promise<readonly import("./copy-columns.js").CopyColumn[]>}
-   */
-  async copyOutColumns(statement, options = {}) {
-    if (!(statement instanceof CopyTo)) {
-      throw new TypeError("copyOutColumns describes a COPY TO STDOUT, from copyTo(source, format)");
-    }
-    return await this.#described(statement, options);
+/**
+ * Describe a `COPY … FROM STDIN`'s columns on a writable `runner`.
+ *
+ * @param {any} runner
+ * @param {unknown} statement
+ * @param {unknown} [options]
+ * @returns {Promise<readonly import("./copy-columns.js").CopyColumn[]>}
+ */
+export async function runCopyInColumns(runner, statement, options = {}) {
+  if (!(statement instanceof CopyFrom)) {
+    throw new TypeError("copyInColumns describes a COPY FROM STDIN, from copyFrom(table, format)");
   }
+  return await describeCopy(runner, statement, options);
+}
 
-  /**
-   * @param {CopyFrom | CopyTo} statement
-   * @param {unknown} options
-   */
-  async #described(statement, options) {
-    const { signal } = queryOptions(options);
-    const handles = await abortable(
-      signal,
-      (token) => this[COPY]("columns", arg(statement), token, false),
-      () => this[LATE](),
-    );
-    return describedColumns(/** @type {unknown[]} */ (handles));
+/**
+ * Run a binary `COPY … FROM STDIN` of rows (or open a `CopyRowSink`) on a
+ * writable `runner`.
+ *
+ * @param {any} runner
+ * @param {unknown} statement
+ * @param {unknown} [rows]
+ * @param {unknown} [options]
+ * @returns {Promise<number | CopyRowSink>}
+ */
+export async function runCopyInRows(runner, statement, rows, options = {}) {
+  if (!(statement instanceof CopyFrom) || statement.format !== "binary") {
+    throw new TypeError('copyInRows runs a binary COPY FROM STDIN, from copyFrom(table, "binary")');
   }
-
-  /**
-   * Run a binary `COPY … FROM STDIN` whose rows are arrays of values, one for
-   * each of the columns the server describes for it, and resolve with the
-   * rows it wrote. Each value is read as a parameter is, and written against
-   * its column's type as a parameter is bound. A row of another width, or a
-   * value its column's type does not take, is a `ConstructionError` that
-   * abandons the COPY, as a source that throws does. With no rows, resolve
-   * once the server accepts the COPY with a `CopyRowSink` that takes them a
-   * row at a time.
-   *
-   * @param {unknown} statement
-   * @param {unknown} [rows]
-   * @param {unknown} [options]
-   * @returns {Promise<number | CopyRowSink>}
-   */
-  async copyInRows(statement, rows, options = {}) {
-    if (!(statement instanceof CopyFrom) || statement.format !== "binary") {
-      throw new TypeError('copyInRows runs a binary COPY FROM STDIN, from copyFrom(table, "binary")');
-    }
-    const { signal } = queryOptions(options);
-    if (rows === undefined) return await this.#sink(statement, signal);
-    const open = rowSource(rows);
-    return await abortable(signal, async (token) => {
-      const handle = await this[COPY]("in", arg(statement), token, true);
-      return await pumpRows(handle, open, signal);
-    }, () => this[LATE]());
-  }
-
-  /**
-   * A COPY of rows the program writes through a sink, the signal's token
-   * held for the COPY's whole length as `copyInRows` holds it for its rows'.
-   *
-   * @param {CopyFrom} statement
-   * @param {AbortSignal | undefined} signal
-   */
-  async #sink(statement, signal) {
+  const { signal } = queryOptions(options);
+  if (rows === undefined) {
     /** @type {unknown} */
     let held;
     const handle = await abortable(
       signal,
       (token) => {
         held = token;
-        return this[COPY]("in", arg(statement), token, true);
+        return runner[COPY]("in", arg(statement), token, true);
       },
-      (opened) => abandonCopyIn(this, opened),
+      (opened) => abandonCopyIn(runner, opened),
     );
-    return new CopyRowSink(handle, this, signal, held, HANDLE);
+    return new CopyRowSink(handle, runner, signal, held, HANDLE);
   }
-
-  /**
-   * Run a binary `COPY … TO STDOUT` and resolve, once the server accepts it,
-   * with its rows as a stream of arrays of values, each field decoded by the
-   * type the server describes for its column, as a result column of that
-   * type is.
-   *
-   * @param {unknown} statement
-   * @param {unknown} [options]
-   * @returns {Promise<CopyRowStream>}
-   */
-  async copyOutRows(statement, options = {}) {
-    if (!(statement instanceof CopyTo) || statement.format !== "binary") {
-      throw new TypeError('copyOutRows runs a binary COPY TO STDOUT, from copyTo(source, "binary")');
-    }
-    const { signal } = queryOptions(options);
-    const handle = await abortable(
-      signal,
-      (token) => this[COPY]("out", arg(statement), token, true),
-      (opened) => closeCopyOut(this, opened),
-    );
-    return new CopyRowStream(handle, this, signal, HANDLE);
-  }
+  const open = rowSource(rows);
+  return await abortable(signal, async (token) => {
+    const handle = await runner[COPY]("in", arg(statement), token, true);
+    return await pumpRows(handle, open, signal);
+  }, () => runner[LATE]());
 }
 
 /**
  * Abandon a COPY FROM that opened after its abort, writing nothing, and
  * release what `runner` ran it on.
  *
- * @param {CopyRunner} runner
+ * @param {any} runner
  * @param {unknown} handle
  */
 async function abandonCopyIn(runner, handle) {
@@ -447,13 +396,22 @@ async function abandonCopyIn(runner, handle) {
  * Close a COPY TO that opened after its abort, discarding the data it holds,
  * and release what `runner` ran it on.
  *
- * @param {CopyRunner} runner
+ * @param {any} runner
  * @param {unknown} handle
  */
 async function closeCopyOut(runner, handle) {
   await native.copyOutClose(handle);
   await runner[LATE]();
 }
+
+registerCopy({
+  copyIn: runCopyIn,
+  copyInColumns: runCopyInColumns,
+  copyInRows: runCopyInRows,
+  copyOut: runCopyOut,
+  copyOutColumns: runCopyOutColumns,
+  copyOutRows: runCopyOutRows,
+});
 
 /**
  * A COPY TO's data as an async iterator of `Uint8Array` chunks, one per pull,

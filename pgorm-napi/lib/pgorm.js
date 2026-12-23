@@ -28,7 +28,8 @@ native.setErrorFactory(makeError);
 install(native, gather, finish);
 installConnections(native);
 
-export { connect, Connection, Pool, Queryable, Transaction } from "./connections.js";
+export { connect, Connection, Pool, Queryable, ReadOnlyQueryable, Transaction } from "./connections.js";
+export { connectReadOnly, ReadOnlyConnection, ReadOnlyPool, ReadOnlyTransaction } from "./read-only.js";
 /** Optional native features included in the loaded addon. */
 // [spec:pgorm:req:turso.javascript+1]
 export const features = Object.freeze([...native.features]);
@@ -36,7 +37,14 @@ export { HookConnection } from "./hooks.js";
 export { MultiPool } from "./multi-pool.js";
 export { RowStream } from "./streams.js";
 export { connectListener, Listener } from "./listen.js";
-export { InstrumentedPool, LoggingMetrics, NoOpMetrics, QueryContext, QueryFingerprint } from "./metrics.js";
+export {
+  InstrumentedPool,
+  InstrumentedReadOnlyPool,
+  LoggingMetrics,
+  NoOpMetrics,
+  QueryContext,
+  QueryFingerprint,
+} from "./metrics.js";
 export { CopyFrom, copyFrom, CopyOutStream, CopyTo, copyTo } from "./copy.js";
 export { CopyColumn, CopyRowDecoder, CopyRowEncoder } from "./copy-columns.js";
 export { CopyRowStream } from "./copy-rows.js";
@@ -134,7 +142,7 @@ export {
   windowFunction,
 } from "./windows.js";
 export { Column, column, ModelColumn } from "./model-columns.js";
-export { key, nullable, numeric, retainFrom, scoped, varchar } from "./model-helpers.js";
+export { immutable, key, nullable, numeric, redacted, retainFrom, scoped, varchar } from "./model-helpers.js";
 export { Model, model } from "./models.js";
 export { ModelQuery } from "./model-queries.js";
 export {
@@ -260,6 +268,7 @@ export {
   Interval,
   Multirange,
   Range,
+  Redacted,
   TypeName,
   Uuid,
   Value,

@@ -23,6 +23,7 @@ pub(crate) fn export(cx: &mut ModuleContext) -> NeonResult<()> {
     cx.export_function("valueGet", value_get)?;
     cx.export_function("valueItems", value_items)?;
     cx.export_function("valueEquals", value_equals)?;
+    cx.export_function("valueRedact", value_redact)?;
     cx.export_function("decimalText", decimal_text)?;
     cx.export_function("uuidText", uuid_text)?;
     Ok(())
@@ -201,13 +202,24 @@ fn value_items(mut cx: FunctionContext) -> JsResult<JsValue> {
         return cx.throw_type_error("items() needs an array value");
     };
     let element = element.as_ref().clone();
-    let items: Option<Vec<Tagged>> = match &value.datum {
+    let (datum, redacted) = match &value.datum {
+        pgorm::pgorm_query::Value::Redacted(_, inner) => (inner.as_ref(), true),
+        other => (other, false),
+    };
+    let items: Option<Vec<Tagged>> = match datum {
         pgorm::pgorm_query::Value::Array(_, items) => items.as_ref().map(|items| {
             items
                 .iter()
-                .map(|item| Tagged {
-                    datum: item.clone(),
-                    tag: element.clone(),
+                .map(|item| {
+                    let item_datum = if redacted && !item.is_null() {
+                        pgorm::pgorm_query::Value::redacted(item.clone())
+                    } else {
+                        item.clone()
+                    };
+                    Tagged {
+                        datum: item_datum,
+                        tag: element.clone(),
+                    }
                 })
                 .collect()
         }),
@@ -231,6 +243,16 @@ fn value_equals(mut cx: FunctionContext) -> JsResult<JsBoolean> {
     let right = tagged(&mut cx, 1)?;
     let equal = **left == **right;
     Ok(cx.boolean(equal))
+}
+
+/// `valueRedact(value)`: wrap a non-NULL tagged value in `Value::Redacted`
+/// so PostgreSQL errors and metrics hooks scrub its inner value.
+fn value_redact(mut cx: FunctionContext) -> JsResult<JsBox<Tagged>> {
+    let mut value = (*tagged(&mut cx, 0)?).clone();
+    if !value.is_null() {
+        value.datum = pgorm::pgorm_query::Value::redacted(value.datum);
+    }
+    Ok(cx.boxed(value))
 }
 
 /// `decimalText(text)`: the canonical text of an exact decimal, or a

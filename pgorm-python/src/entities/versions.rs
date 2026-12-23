@@ -163,7 +163,7 @@ fn run<'py>(
     answer: Answer,
     cx: Arc<Scoping>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let target = Executor::extract(py, connection)?;
+    let target = Executor::extract_writable(py, connection)?;
     future_into_py(py, async move {
         let work = Work::Versions(entity, Box::new(write), cx);
         let Output::Versions(rows) = target.run(work).await? else {

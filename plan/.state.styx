@@ -1729,6 +1729,8 @@ assertions (
     {id ident-oracle-load-flake, kind @complete, author "brendan@necessary.nu", at 2026-10-25T23:04:46.93252Z}
     {id identifier-bypass-surfaces, kind @complete, author "brendan@necessary.nu", at 2026-09-24T23:28:56.9273Z}
     {id identity-arity-collapse, kind @complete, author "brendan@necessary.nu", at 2026-09-07T11:24:33.746636Z}
+    {id immutable.napi, kind @doing, author "brendan@necessary.nu", at 2026-12-23T20:44:55.191482Z}
+    {id immutable.python, kind @doing, author "brendan@necessary.nu", at 2026-12-23T20:42:25.762369Z}
     {id in-subquery-enum-shapes, kind @complete, author "brendan@necessary.nu", at 2026-10-19T13:22:25.129436Z}
     {id infra.prepared-api, kind @complete, author "brendan@necessary.nu", at 2026-09-03T20:25:06.421353Z}
     {id infra.python-native-unit, kind @complete, author "brendan@necessary.nu", at 2026-11-05T09:43:26.942694Z}
@@ -1991,6 +1993,10 @@ assertions (
     {id range-arrays-and-overlap, kind @complete, author "brendan@necessary.nu", at 2026-10-07T11:09:47.153279Z}
     {id raw-identifier-casts, kind @complete, author "brendan@necessary.nu", at 2026-09-08T13:14:34.249448Z}
     {id raw-pagination-placeholder-lexing, kind @complete, author "brendan@necessary.nu", at 2026-09-06T12:29:03.688424Z}
+    {id read-only.napi, kind @doing, author "brendan@necessary.nu", at 2026-12-23T19:29:45.956175Z}
+    {id read-only.python, kind @doing, author "brendan@necessary.nu", at 2026-12-23T19:29:44.077055Z}
+    {id redact.napi, kind @doing, author "brendan@necessary.nu", at 2026-12-23T20:26:44.896644Z}
+    {id redact.python, kind @doing, author "brendan@necessary.nu", at 2026-12-23T20:35:16.991568Z}
     {id redact.rust, kind @complete, author "brendan@necessary.nu", at 2026-12-21T17:41:15.738056Z}
     {id relation-def-rev, kind @complete, author "brendan@necessary.nu", at 2026-09-07T14:13:12.176232Z}
     {id repair.cursor-tosql, kind @complete, author "brendan@necessary.nu", at 2026-09-01T21:16:54.2968Z}
@@ -2143,6 +2149,7 @@ assertions (
     {id view-check-dedup, kind @complete, author "brendan@necessary.nu", at 2026-10-19T13:16:21.425085Z}
     {id view-check-rule-callers, kind @complete, author "brendan@necessary.nu", at 2026-11-01T14:08:08.366707Z}
     {id window-frame-bounds, kind @complete, author "brendan@necessary.nu", at 2026-09-15T17:28:37.183269Z}
+    {id read-only.binding-native-refusal, kind @complete, author "brendan@necessary.nu", at 2026-12-23T20:55:46.25769Z}
 )
 
 impl_evidence (

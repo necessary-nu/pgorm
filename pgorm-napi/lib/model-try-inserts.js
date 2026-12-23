@@ -7,6 +7,7 @@
 
 import { DecodeError } from "./errors.js";
 import { attempt } from "./model-writes.js";
+import { requireWritable } from "./runs.js";
 
 /** Marks a construction from within the module. */
 const MADE = Symbol("pgorm-napi model try-insert");
@@ -105,6 +106,7 @@ class Trying {
    * @param {{ signal?: AbortSignal }} [options]
    */
   async execute(db, options) {
+    requireWritable(db);
     const { empty, conflict } = attempt(this.#insert);
     if (empty) return EMPTY;
     const count = await this.#insert.execute(db, options);
@@ -194,6 +196,7 @@ export class ModelTryRow {
    * @param {{ signal?: AbortSignal }} [options]
    */
   async one(db, options) {
+    requireWritable(db);
     const { rows, empty: none, conflict } = this.#returning;
     if (none) return EMPTY;
     const record = await rows.optional(db, options);
@@ -230,6 +233,7 @@ export class ModelTryRows {
    * @param {{ signal?: AbortSignal }} [options]
    */
   async all(db, options) {
+    requireWritable(db);
     const { rows, empty: none, conflict } = this.#returning;
     if (none) return EMPTY;
     const records = await rows.all(db, options);

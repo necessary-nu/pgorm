@@ -60,6 +60,9 @@ export const RUN = Symbol("run");
 /** The job runner each database class implements, keyed privately. */
 export const JOB = Symbol("job");
 
+/** The COPY opener each database class implements, keyed privately. */
+export const COPY = Symbol("copy");
+
 /**
  * Run `start` with a native abort token that `signal` fires, rejecting with
  * the signal's reason once it has: an aborted operation's outcome is unknown,
@@ -200,9 +203,10 @@ export function queryOptions(options) {
  * [spec:pgorm:req:napi.transactions+5]
  *
  * @template T
+ * @template Tx
  * @param {unknown} handle
- * @param {import("./connections.js").Transaction} transaction
- * @param {(transaction: import("./connections.js").Transaction) => Promise<T>} use
+ * @param {Tx} transaction
+ * @param {(transaction: Tx) => Promise<T>} use
  * @returns {Promise<T>}
  */
 export async function scoped(handle, transaction, use) {

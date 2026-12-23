@@ -28,6 +28,17 @@ pub(crate) fn plain<'cx>(
     tagged: &Tagged,
 ) -> JsResult<'cx, JsValue> {
     match (&tagged.tag, &tagged.datum) {
+        (tag, Value::Redacted(_, inner)) => {
+            let inner_js = plain(
+                cx,
+                codec,
+                &Tagged {
+                    tag: tag.clone(),
+                    datum: inner.as_ref().clone(),
+                },
+            )?;
+            codec.make(cx, ("redacted", inner_js))
+        }
         (Tag::Created(kind), Value::String(Some(text))) => {
             let Some(ranges) = kind.codec().and_then(|codec| codec.ranges(text)) else {
                 return undecodable(cx, format!("{text:?} is no value of {}", kind.name.name));
@@ -207,6 +218,10 @@ pub(crate) fn value<'cx>(
                 cx,
                 ("interval", interval.months, interval.days, microseconds),
             )?
+        }
+        Value::Redacted(_, inner) => {
+            let inner_js = self::value(cx, codec, inner)?;
+            codec.make(cx, ("redacted", inner_js))?
         }
         _ => return throw(cx, super::unrepresented()),
     })

@@ -1,5 +1,5 @@
 // [spec:pgorm:req:bindings.metrics+2]
-import type { PgormError, Pool } from "./index.d.ts";
+import type { PgormError, Pool, ReadOnlyPool } from "./index.d.ts";
 
 /**
  * What an {@link InstrumentedPool} reports to: Rust's seven hooks, each a
@@ -98,6 +98,18 @@ export declare class InstrumentedPool<M extends MetricsCollector = MetricsCollec
   constructor(pool: Pool, metrics: M);
   /** The pool this one wraps, whose work is not reported. */
   readonly inner: Pool;
+  /** The collector this pool reports to. */
+  readonly metrics: M;
+}
+
+/**
+ * A {@link ReadOnlyPool}, reporting to `metrics` what runs through it while
+ * staying strictly read-only.
+ */
+export declare class InstrumentedReadOnlyPool<M extends MetricsCollector = MetricsCollector> extends ReadOnlyPool {
+  constructor(pool: ReadOnlyPool, metrics: M);
+  /** The read-only pool this one wraps, whose work is not reported. */
+  readonly inner: ReadOnlyPool;
   /** The collector this pool reports to. */
   readonly metrics: M;
 }

@@ -16,14 +16,15 @@
 // [spec:pgorm:req:bindings.multi-pool]
 
 import { statementArgs } from "./builder.js";
-import { verify } from "./raw.js";
-import { COPY, CopyRunner } from "./copy.js";
 import { ConstructionError } from "./errors.js";
-import { Listener, LISTENER, listenerOptions, notifyJob } from "./listen.js";
-import { abortable, JOB, knownOptions, LATE, native, queryOptions, records, release, RUN, scoped, signalOf, TRUSTED } from "./operations.js";
+import { Listener, LISTENER, listenerOptions } from "./listen.js";
+import { abortable, COPY, JOB, knownOptions, LATE, native, queryOptions, release, RUN, scoped, signalOf, TRUSTED } from "./operations.js";
+import { Queryable, ReadOnlyQueryable } from "./queryable.js";
 import { retried } from "./retry.js";
 import { hooked } from "./hooks.js";
 import { RowStream } from "./streams.js";
+
+export { Queryable, ReadOnlyQueryable };
 
 /** The options every pool built from one connection string shares, as `SharedPoolOptions` declares them. */
 export const SHARED_POOL_OPTIONS = [
@@ -52,158 +53,7 @@ export const POOL_SHAPE_OPTIONS = [
 ];
 
 /** The options a pool takes, as `PoolOptions` declares them. */
-const POOL_OPTIONS = [...SHARED_POOL_OPTIONS, ...POOL_SHAPE_OPTIONS, "tag"];
-
-
-/**
- * What a pool, a connection and a transaction run statements through: bound
- * SQL, its result decoded to rows. Every method that does I/O is an async
- * function, so an argument the addon refuses synchronously rejects its
- * promise rather than throwing at the call site. COPY's `copyIn` and
- * `copyOut` come from {@link CopyRunner}, each class opening a COPY in the
- * addon on what it holds.
- * [spec:pgorm:req:napi.promises]
- */
-export class Queryable extends CopyRunner {
-  /**
-   * @param {"execute" | "all" | "one" | "optional"} _terminal
-   * @param {unknown} _sql
-   * @param {readonly unknown[]} _params
-   * @param {boolean} _tagged
-   * @param {unknown} _token
-   * @param {readonly [string, string][]} [_masks]
-   * @returns {Promise<any>}
-   */
-  [RUN](_terminal, _sql, _params, _tagged, _token, _masks) {
-    return Promise.reject(new TypeError("Queryable is implemented by Pool, Connection and Transaction"));
-  }
-
-  /**
-   * @param {unknown} _job
-   * @param {unknown} _token
-   * @returns {Promise<any>}
-   */
-  [JOB](_job, _token) {
-    return Promise.reject(new TypeError("Queryable is implemented by Pool, Connection and Transaction"));
-  }
-
-  /**
-   * @param {"all" | "one" | "optional"} terminal
-   * @param {unknown} statement
-   * @param {unknown} params
-   * @param {unknown} options
-   * @returns {Promise<Record<string, unknown>[]>}
-   */
-  async #rows(terminal, statement, params, options) {
-    const [sql, values, rest] = statementArgs(statement, params, options);
-    const { tagged, signal } = queryOptions(rest);
-    const [names, columns, , count] = await abortable(
-      signal,
-      (token) => this[RUN](terminal, sql, values, tagged, token),
-      () => this[LATE](),
-    );
-    return records(names, columns, count);
-  }
-
-  /**
-   * Run a statement — SQL text and its parameters, or a statement a builder
-   * made and its options — and resolve with the number of rows it affected.
-   *
-   * @param {unknown} statement
-   * @param {unknown} [params]
-   * @param {unknown} [options]
-   * @returns {Promise<number>}
-   */
-  async execute(statement, params, options) {
-    const [sql, values, rest] = statementArgs(statement, params, options);
-    const { signal } = queryOptions(rest);
-    return await abortable(signal, (token) => this[RUN]("execute", sql, values, false, token), () => this[LATE]());
-  }
-
-  /**
-   * Every row.
-   *
-   * @param {unknown} statement
-   * @param {unknown} [params]
-   * @param {unknown} [options]
-   */
-  async query(statement, params, options) {
-    return await this.#rows("all", statement, params, options);
-  }
-
-  /**
-   * Exactly one row; any other count is a `DecodeError`.
-   *
-   * @param {unknown} statement
-   * @param {unknown} [params]
-   * @param {unknown} [options]
-   */
-  async one(statement, params, options) {
-    return (await this.#rows("one", statement, params, options))[0];
-  }
-
-  /**
-   * At most one row, or `null`; more is a `DecodeError`.
-   *
-   * @param {unknown} statement
-   * @param {unknown} [params]
-   * @param {unknown} [options]
-   */
-  async optional(statement, params, options) {
-    return (await this.#rows("optional", statement, params, options))[0] ?? null;
-  }
-
-  /**
-   * Run `script`, statements separated by `;` with no parameters, as Rust's
-   * `batch_execute` does: sent as it is through the simple-query protocol,
-   * nothing prepared. It is for DDL and fixed scripts, never for values a
-   * user supplied.
-   * [spec:pgorm:req:bindings.batch-execute+1]
-   *
-   * @param {string} script
-   * @param {{ signal?: AbortSignal }} [options]
-   * @returns {Promise<void>}
-   */
-  async batchExecute(script, options = {}) {
-    const job = native.batchExecuteJob(script);
-    const { signal } = queryOptions(options);
-    await abortable(signal, (token) => this[JOB](job, token), () => this[LATE]());
-  }
-
-  /**
-   * Check `model` against the result the server describes for `statement`,
-   * SQL text, without running it, as Rust's `verify` does:
-   * every field's column returned, of a type the field's kind reads, or a
-   * `DecodeError` naming the field.
-   *
-   * @param {unknown} statement
-   * @param {unknown} model
-   * @param {{ signal?: AbortSignal }} [options]
-   * @returns {Promise<void>}
-   */
-  async verify(statement, model, options = {}) {
-    await verify((job, rest) => {
-      const { signal } = queryOptions(rest);
-      return abortable(signal, (token) => this[JOB](job, token), () => this[LATE]());
-    }, statement, model, options);
-  }
-
-  /**
-   * Send `payload` on `channel` through `SELECT pg_notify($1, $2)`, both
-   * bound. In a transaction it is delivered when the transaction commits, and
-   * never if it rolls back.
-   *
-   * @param {string} channel
-   * @param {string} payload
-   * @param {{ signal?: AbortSignal }} [options]
-   * @returns {Promise<void>}
-   */
-  async notify(channel, payload, options = {}) {
-    const job = notifyJob(channel, payload);
-    const { signal } = queryOptions(options);
-    await abortable(signal, (token) => this[JOB](job, token), () => this[LATE]());
-  }
-}
+export const POOL_OPTIONS = [...SHARED_POOL_OPTIONS, ...POOL_SHAPE_OPTIONS, "tag"];
 
 /**
  * The native handle of a connection, which a read the addon builds runs on.
@@ -221,19 +71,40 @@ export let connectionHandle;
 export let poolHandle;
 
 /**
+ * Read-only constructors registered by `read-only.js` so `Pool`, `Connection`
+ * and `Transaction` can downgrade without a circular module import.
+ *
+ * @type {{
+ *   pool: (handle: unknown) => import("./read-only.js").ReadOnlyPool,
+ *   connection: (handle: unknown) => import("./read-only.js").ReadOnlyConnection,
+ *   transaction: (handle: unknown, parent: any) => import("./read-only.js").ReadOnlyTransaction,
+ *   poolHandle: (pool: import("./read-only.js").ReadOnlyPool) => unknown,
+ * }}
+ */
+let readOnlyFactories;
+
+/**
+ * @param {typeof readOnlyFactories} factories
+ */
+export function registerReadOnly(factories) {
+  readOnlyFactories = factories;
+}
+
+/**
  * A stream `open` opens on a connection `pool` lends it alone, and the
  * stream's release of that connection once it has let it go. The pull that
  * reports the end has put the connection back in its slot, so its release
  * waits on nothing.
  * [spec:pgorm:req:bindings.streams+3]
  *
- * @param {Pool} pool
+ * @param {Pool | import("./read-only.js").ReadOnlyPool} pool
  * @param {unknown} token
  * @param {(lent: unknown) => Promise<unknown>} open
  * @returns {Promise<[unknown, () => Promise<void> | undefined]>}
  */
 export async function lentStream(pool, token, open) {
-  const lent = await native.poolAcquire(poolHandle(pool), token);
+  const handle = pool instanceof Pool ? poolHandle(pool) : readOnlyFactories.poolHandle(pool);
+  const lent = await native.poolAcquire(handle, token);
   try {
     return [await open(lent), () => release(lent)];
   } catch (error) {
@@ -414,6 +285,11 @@ export class Pool extends Queryable {
     return new Listener(handle, LISTENER);
   }
 
+  /** @returns {import("./read-only.js").ReadOnlyPool} */
+  readOnly() {
+    return readOnlyFactories.pool(this.#native);
+  }
+
   /**
    * Refuse new work, cancel what runs, and resolve once every connection is
    * released.
@@ -585,6 +461,11 @@ export class Connection extends Queryable {
     return await abortable(signal, (token) => native.connectionPing(this.#native, token));
   }
 
+  /** @returns {import("./read-only.js").ReadOnlyConnection} */
+  readOnly() {
+    return readOnlyFactories.connection(this.#native);
+  }
+
   /**
    * Return the connection to its pool — or, if a transaction or stream still
    * holds it, end that and discard it — and resolve once it is released, an
@@ -742,6 +623,11 @@ export class Transaction extends Queryable {
       rest,
       TRUSTED,
     );
+  }
+
+  /** @returns {import("./read-only.js").ReadOnlyTransaction} */
+  readOnly() {
+    return readOnlyFactories.transaction(this.#native, this.#parent);
   }
 
   /**

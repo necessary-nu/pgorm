@@ -249,6 +249,9 @@ class Model[S: Scope[Any] = Any](metaclass=_ModelMeta):
     _masked_columns: ClassVar[_ModelProp[tuple[tuple[str, str], ...]]] = _ModelProp(
         "_masked_columns", "__masked_columns"
     )
+    _immutable_columns: ClassVar[_ModelProp[tuple[str, ...]]] = _ModelProp(
+        "_immutable_columns", "__immutable_columns"
+    )
     _selections: ClassVar[_ModelProp[dict[tuple[str, ...], tuple[str, ...]]]] = (
         _ModelProp("_selections", "__selections")
     )
@@ -369,7 +372,9 @@ class Model[S: Scope[Any] = Any](metaclass=_ModelMeta):
                     if target not in via_models:
                         via_models.append(target)
             mask = (
-                "personal"
+                "redacted"
+                if col_decl.redacted
+                else "personal"
                 if col_decl.personal is not None
                 else "classified"
                 if col_decl.classified is not None
@@ -381,6 +386,15 @@ class Model[S: Scope[Any] = Any](metaclass=_ModelMeta):
         object.__setattr__(self, "__belongs_to", [])
         object.__setattr__(self, "__gate_cache", [])
         object.__setattr__(self, "__masked_columns", tuple(masked))
+        object.__setattr__(
+            self,
+            "__immutable_columns",
+            tuple(
+                cast(str, col_decl.name)
+                for col_decl in declarations.values()
+                if col_decl.immutable
+            ),
+        )
         object.__setattr__(self, "_class", None)
         p._model_table(self._described(), bool(via_models))
 

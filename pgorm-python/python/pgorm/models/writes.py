@@ -19,7 +19,7 @@ from ..scopes import Context, held
 from . import casts
 from .clauses import predicate_of
 from .queries import ModelRows, written
-from .record import Database, ModelRecord, Source, _executable, decode_all, decode_single
+from .record import Database, ModelRecord, Source, _executable, decode_all, decode_single, require_writable
 
 if TYPE_CHECKING:
     from .columns import Column
@@ -95,6 +95,7 @@ class _Write[S: p.Insert | p.Update | p.Delete | None]:
 
     async def execute(self, db: Database) -> int:
         """How many rows the write wrote."""
+        require_writable(db)
         if self.statement is None:
             return 0
         return await db.execute(_executable(self.statement, self.model._masked_columns))
@@ -148,6 +149,10 @@ class _Insert(_Write[p.Insert | None]):
             )
         if self.model._scopes is not None:
             self.model._scopes.upsert(action)
+        if self.model._immutable_columns:
+            p._check_immutable_upsert(
+                self.model.table.name, list(self.model._immutable_columns), action
+            )
         statement = None if self.statement is None else self.statement.on_conflict(action)
         return replace(self, statement=statement, conflict=action)
 
@@ -232,6 +237,7 @@ class ModelInsert(_Insert):
     ) -> p.Upserted.Inserted[ModelRecord] | p.Upserted.Updated[ModelRecord] | None:
         """What the insert did with its row, as ``exec_returning_upsert``
         says, or None where its conflict clause wrote nothing."""
+        require_writable(db)
         statement, sources = self._upserts()
         pair = await decode_single(db, written(statement), sources, optional=True)
         return None if pair is None else upserted(pair)
@@ -273,6 +279,7 @@ class ModelInsertMany(_Insert):
         """What the insert did with each row it wrote, as
         ``exec_returning_upserts`` says; a row its conflict clause held back
         is left out, and a batch of none sends nothing."""
+        require_writable(db)
         statement, sources = self._upserts()
         if statement is None:
             return []
@@ -318,11 +325,13 @@ class ModelUpdate(_Guarded[p.Update]):
     async def returning_change(self, db: Database) -> p.Change[ModelRecord]:
         """The one row the update wrote, before and after; any other count
         is a ``DecodeError``."""
+        require_writable(db)
         statement, sources = self._changes()
         return change(await decode_single(db, statement, sources, optional=False))
 
     async def returning_changes(self, db: Database) -> list[p.Change[ModelRecord]]:
         """Every row the update wrote, before and after."""
+        require_writable(db)
         statement, sources = self._changes()
         return [change(pair) for pair in await decode_all(db, statement, sources)]
 
@@ -385,6 +394,10 @@ def assignments(
         field = model.col(name).field_name
         if model.columns[field].generated == "always":
             raise p.ConstructionError(f"{field} is generated always: the server writes it")
+        if not insert and model.columns[field].immutable:
+            raise p.ConstructionError(
+                f"`{model.table.name}`.`{model._sql(field)}` is written when its row is inserted and never changed"
+            )
     # [spec:pgorm:req:python.scopes]    a scope column is written by its insert alone
     if not insert and model._scopes is not None:
         model._scopes.immutable([model.col(name).field_name for name in values])

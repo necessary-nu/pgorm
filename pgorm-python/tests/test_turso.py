@@ -3,6 +3,8 @@
 import asyncio
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -155,6 +157,76 @@ class NativeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await anext(stream))["x"], 1)
         await stream.aclose()
         self.assertTrue(await asyncio.wait_for(self.pool.ping(), 3))
+
+    # [spec:pgorm:req:read-only.turso/test]
+    async def test_read_only_and_tx_refusal_metrics(self):
+        # :memory: cannot be opened read-only
+        with self.assertRaises(p.PgormError):
+            p.ReadOnlyPool(":memory:")
+
+        # Read-only transaction modes on native Turso are refused and, with
+        # metrics enabled, report a "begin" query error without recording begin.
+        class Recorder(p.NoOpMetrics):
+            def __init__(self) -> None:
+                self.events: list[tuple[object, ...]] = []
+
+            def record_query_error(self, query, duration, error):
+                self.events.append(("query_error", query.operation, type(error)))
+
+            def record_transaction_begin(self, duration):
+                self.events.append(("begin",))
+
+        recorder = Recorder()
+        metered = p.InstrumentedPool(self.pool, recorder)
+        for open_tx in (
+            lambda: metered.transaction(mode="read_only"),
+            lambda: metered.read_only_transaction(),
+            lambda: metered.snapshot(),
+        ):
+            recorder.events.clear()
+            entered = False
+            with self.assertRaises(p.PgormError):
+                async with open_tx():
+                    entered = True
+            self.assertFalse(entered)
+            self.assertEqual(
+                [e for e in recorder.events if e[0] == "begin"],
+                [],
+            )
+            begin_errors = [e for e in recorder.events if e[0] == "query_error" and e[1] == "begin"]
+            self.assertEqual(len(begin_errors), 1)
+
+        # ReadOnlyPool on a persisted native file reads cleanly and refuses writes;
+        # opening the same path read-only while this process holds it read-write is refused.
+        with tempfile.TemporaryDirectory() as directory:
+            rw_path = Path(directory) / "rw_native.db"
+            rw = await p.connect(rw_path)
+            try:
+                await rw.batch_execute("CREATE TABLE ro_items(id bigint PRIMARY KEY, name text); INSERT INTO ro_items VALUES (1, 'ok')")
+                with self.assertRaises(p.PgormError):
+                    await p.connect_read_only(rw_path)
+            finally:
+                await rw.close()
+            ro_path = Path(directory) / "ro_native.db"
+            seed = (
+                "import asyncio, sys, pgorm as p\n"
+                "async def main():\n"
+                "    pool = await p.connect(sys.argv[1])\n"
+                "    try:\n"
+                "        await pool.batch_execute(\"CREATE TABLE ro_items(id bigint PRIMARY KEY, name text); INSERT INTO ro_items VALUES (1, 'ok')\")\n"
+                "    finally:\n"
+                "        await pool.close()\n"
+                "asyncio.run(main())\n"
+            )
+            subprocess.run([sys.executable, "-I", "-c", seed, str(ro_path)], check=True)
+            ro = await p.connect_read_only(ro_path)
+            try:
+                row = await ro.one(p.sql(t"SELECT id, name FROM ro_items WHERE id = {1}"))
+                self.assertEqual((row["id"], row["name"]), (1, "ok"))
+                with self.assertRaises(TypeError):
+                    await ro.query(p.RawSQL("INSERT INTO ro_items VALUES (2, 'no')"))
+            finally:
+                await ro.close()
 
 
 if __name__ == "__main__":

@@ -183,3 +183,35 @@ export function retainFrom(kindOrColumn, options = {}) {
   }
   return column(kindOrColumn, { ...opts, retainFrom: true });
 }
+
+/**
+ * Mark a bare column kind or an existing `Column` as redacted
+ * (`redacted: true`), decoding non-null values to {@link Redacted}.
+ *
+ * @param {unknown} kindOrColumn
+ * @param {unknown} [options]
+ */
+export function redacted(kindOrColumn, options = {}) {
+  const opts = checkOptions(options);
+  if (opts.redacted === false) throw new ConstructionError("redacted() marks a column as redacted");
+  if (kindOrColumn instanceof Column) {
+    return cloneColumn(kindOrColumn, { ...opts, redacted: true });
+  }
+  return column(kindOrColumn, { ...opts, redacted: true });
+}
+
+/**
+ * Mark a bare column kind or an existing `Column` as immutable
+ * (`immutable: true`), written on insert and refused on update or upsert.
+ *
+ * @param {unknown} kindOrColumn
+ * @param {unknown} [options]
+ */
+export function immutable(kindOrColumn, options = {}) {
+  const opts = checkOptions(options);
+  if (opts.immutable === false) throw new ConstructionError("immutable() marks a column as immutable");
+  if (kindOrColumn instanceof Column) {
+    return cloneColumn(kindOrColumn, { ...opts, immutable: true });
+  }
+  return column(kindOrColumn, { ...opts, immutable: true });
+}

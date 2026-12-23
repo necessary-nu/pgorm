@@ -199,22 +199,30 @@ pub(crate) fn tagged<'cx>(
     if data.is_a::<JsNull, _>(cx) {
         return Ok(Tagged::null(tag.clone()));
     }
-    if let Some(description) = describe(cx, codec, data)?
-        && description.tag == "value"
-    {
-        let value = description.field(cx, 0);
-        let value = boxed(cx, value)?;
-        if value.tag != *tag {
-            return refuse(
-                cx,
-                format!(
-                    "a {} value is not a value of kind {}",
-                    value.tag.name(),
-                    tag.name()
-                ),
-            );
+    if let Some(description) = describe(cx, codec, data)? {
+        if description.tag == "redacted" {
+            let inner = description.field(cx, 0);
+            let mut result = tagged(cx, codec, inner, tag)?;
+            if !result.is_null() {
+                result.datum = Value::redacted(result.datum);
+            }
+            return Ok(result);
         }
-        return Ok(value);
+        if description.tag == "value" {
+            let value = description.field(cx, 0);
+            let value = boxed(cx, value)?;
+            if value.tag != *tag {
+                return refuse(
+                    cx,
+                    format!(
+                        "a {} value is not a value of kind {}",
+                        value.tag.name(),
+                        tag.name()
+                    ),
+                );
+            }
+            return Ok(value);
+        }
     }
     let datum = match tag {
         Tag::Scalar(kind) => scalar(cx, codec, data, kind)?,
@@ -806,6 +814,16 @@ fn infer_described<'cx>(
         );
     };
     let value = match description.tag.as_str() {
+        "redacted" => {
+            let inner = description.field(cx, 0);
+            let Some(mut result) = infer(cx, codec, inner)? else {
+                return Ok(None);
+            };
+            if !result.is_null() {
+                result.datum = Value::redacted(result.datum);
+            }
+            return Ok(Some(result));
+        }
         "value" => {
             let value = description.field(cx, 0);
             return boxed(cx, value).map(Some);

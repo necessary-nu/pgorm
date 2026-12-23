@@ -180,6 +180,7 @@ type Build = fn(&mut FunctionContext) -> NeonResult<Node>;
 
 pub(crate) fn export(cx: &mut ModuleContext) -> NeonResult<()> {
     cx.export_function("statementInspect", inspect)?;
+    cx.export_function("statementIsReadOnly", is_read_only)?;
     for exports in [
         expr::EXPORTS,
         select::EXPORTS,
@@ -304,4 +305,33 @@ fn inspect(mut cx: FunctionContext) -> JsResult<JsArray> {
     pair.set(&mut cx, 0, sql)?;
     pair.set(&mut cx, 1, list)?;
     Ok(pair)
+}
+
+/// `statementIsReadOnly(node)`: whether a built statement node is known to
+/// only read (a `SELECT` or `Pipeline` with no row-locking clause or
+/// data-modifying `WITH`).
+fn is_read_only(mut cx: FunctionContext) -> JsResult<JsBoolean> {
+    let node = cx.argument::<JsBox<Node>>(0)?;
+    match &**node {
+        Node::Select(select) => {
+            if let Err(error) = select.check_clauses() {
+                return refuse(&mut cx, error.to_string());
+            }
+            let (sql, _) = select.build();
+            let reads = matches!(
+                pgorm::sql_check::classify_sql(&sql),
+                Ok(pgorm::sql_check::Effect::Reads)
+            );
+            Ok(cx.boolean(reads))
+        }
+        Node::Pipeline(part) => {
+            let (sql, _) = pipeline::compile(&mut cx, part)?;
+            let reads = matches!(
+                pgorm::sql_check::classify_sql(&sql),
+                Ok(pgorm::sql_check::Effect::Reads)
+            );
+            Ok(cx.boolean(reads))
+        }
+        _ => Ok(cx.boolean(false)),
+    }
 }

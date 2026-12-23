@@ -41,6 +41,8 @@ pub(crate) fn mode(mode: &str, isolation: Option<&str>) -> PyResult<TransactionM
 #[pyclass(name = "_Transaction", module = "pgorm._native", frozen)]
 pub(crate) struct NativeTransaction {
     pub(crate) state: Arc<State>,
+    pub(crate) read_only: bool,
+    pub(crate) owned: bool,
 }
 
 impl fmt::Debug for NativeTransaction {
@@ -53,6 +55,16 @@ impl fmt::Debug for NativeTransaction {
 
 #[pymethods]
 impl NativeTransaction {
+    /// A non-owning read-only view of this transaction: dropping it never
+    /// abandons the underlying transaction.
+    fn as_read_only(&self) -> Self {
+        Self {
+            state: self.state.clone(),
+            read_only: true,
+            owned: false,
+        }
+    }
+
     fn abort<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         self.state.connection().pool.check_owner(py)?;
         self.state.abort();
@@ -88,10 +100,13 @@ impl NativeTransaction {
     fn begin<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         self.state.check_owner(py)?;
         let state = self.state.clone();
+        let read_only = self.read_only;
         future_into_py(py, async move {
             let lock = state.lock().py()?;
             Ok(Self {
                 state: state.begin(lock, &CancellationToken::new()).await.py()?,
+                read_only,
+                owned: true,
             })
         })
     }
@@ -134,7 +149,12 @@ impl NativeTransaction {
         py: Python<'py>,
         query: &Bound<'_, PyAny>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        results::execute(py, Target::Transaction(self.state.clone()), query)
+        if self.read_only {
+            return Err(PyTypeError::new_err(
+                "read-only transaction cannot execute write statements",
+            ));
+        }
+        results::execute(py, Target::Transaction(self.state.clone(), false), query)
     }
 
     fn fetch<'py>(
@@ -145,7 +165,7 @@ impl NativeTransaction {
     ) -> PyResult<Bound<'py, PyAny>> {
         results::fetch(
             py,
-            Executor::Held(Target::Transaction(self.state.clone())),
+            Executor::Held(Target::Transaction(self.state.clone(), self.read_only)),
             query,
             mode,
         )
@@ -163,7 +183,7 @@ impl NativeTransaction {
     ) -> PyResult<Bound<'py, PyAny>> {
         results::open(
             py,
-            results::Source::Transaction(self.state.clone()),
+            results::Source::Transaction(self.state.clone(), self.read_only),
             query,
             results::row_decoder(decoder)?,
         )
@@ -175,9 +195,14 @@ impl NativeTransaction {
         channel: &Bound<'_, PyAny>,
         payload: &Bound<'_, PyAny>,
     ) -> PyResult<Bound<'py, PyAny>> {
+        if self.read_only {
+            return Err(PyTypeError::new_err(
+                "read-only transaction cannot send notifications",
+            ));
+        }
         crate::listen::notify(
             py,
-            Target::Transaction(self.state.clone()),
+            Target::Transaction(self.state.clone(), false),
             channel,
             payload,
         )
@@ -186,7 +211,9 @@ impl NativeTransaction {
 
 impl Drop for NativeTransaction {
     fn drop(&mut self) {
-        self.state.abandon();
+        if self.owned {
+            self.state.abandon();
+        }
     }
 }
 
@@ -195,6 +222,7 @@ impl Drop for NativeTransaction {
 #[pyclass(name = "_Retrying", module = "pgorm._native", frozen)]
 pub(crate) struct NativeRetrying {
     pub(crate) inner: Arc<Retrying<Loop>>,
+    pub(crate) read_only: bool,
 }
 
 impl fmt::Debug for NativeRetrying {
@@ -209,9 +237,12 @@ impl NativeRetrying {
     fn attempt<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         self.inner.connection().pool.check_owner(py)?;
         let inner = self.inner.clone();
+        let read_only = self.read_only;
         future_into_py(py, async move {
             Ok(NativeTransaction {
                 state: inner.attempt(&CancellationToken::new()).await.py()?,
+                read_only,
+                owned: true,
             })
         })
     }
