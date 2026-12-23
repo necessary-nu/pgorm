@@ -1,7 +1,7 @@
 use crate::personal::{PurposeAllowed, gate::PurposeCheck};
 use crate::{
-    Connection, DecodeRow, Entity, FromQueryResult, RunsOn, ScopeError, Select, SelectModel,
-    Selector, SelectorRaw,
+    Connection, DecodeRow, Entity, FromQueryResult, LockRunsOn, RunsOn, ScopeError, Select,
+    SelectModel, Selector, SelectorRaw,
     database::{Kinded, ScrubbedSql},
     error::*,
 };
@@ -343,9 +343,10 @@ where
     }
 }
 
-impl<'db, C, S> Paginate<'db, C> for Selector<S>
+impl<'db, C, S, L> Paginate<'db, C> for Selector<S, L>
 where
     C: Connection,
+    L: LockRunsOn<C>,
     S: DecodeRow + Send + Sync + 'db,
 {
     type Selector = S;
@@ -607,9 +608,10 @@ fn parser_message(error: &pgsql_syntax::Error) -> String {
     }
 }
 
-impl<'db, C, M, E, Act: ?Sized> Paginate<'db, C> for Select<E, Act>
+impl<'db, C, M, E, Act: ?Sized, L> Paginate<'db, C> for Select<E, Act, L>
 where
     C: Connection,
+    L: LockRunsOn<C>,
     E: Entity<Model = M> + PurposeAllowed<Act>,
     M: FromQueryResult + Sized + Send + Sync + 'db,
 {

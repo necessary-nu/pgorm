@@ -1,0 +1,285 @@
+error[E0277]: `Unchecked<'_, pgorm::ReadOnlyConnection>` may only read, so it cannot run this write
+ --> tests/read-only-fail/lock_clauses_on_unchecked_and_cursor.rs:8:14
+  |
+8 |         .all(&db.unchecked())
+  |          --- ^^^^^^^^^^^^^^^ this writes, which needs a `ConnectionMut`
+  |          |
+  |          required by a bound introduced by this call
+  |
+  = help: the trait `ConnectionMut` is not implemented for `Unchecked<'_, pgorm::ReadOnlyConnection>`
+  = note: a `DatabaseConnection` or `DatabaseTransaction`, and the metrics wrappers around them, may write; a `ReadOnlyConnection`, a `ReadOnlyTransaction`, a connection's `read_only()`, and code generic over `Connection` may only read
+  = help: the following other types implement trait `ConnectionMut`:
+            &DatabaseConnection
+            &mut C
+            DatabaseConnection
+            DatabaseRef<'_, M>
+            DatabaseTransaction<'_>
+            HookConnection<'_>
+            pgorm::metric::InstrumentedConnection<M, C>
+            pgorm::metric::InstrumentedTransaction<'_, M, T>
+  = note: required for `Locked` to implement `LockRunsOn<Unchecked<'_, pgorm::ReadOnlyConnection>>`
+note: required by a bound in `pgorm::executor::select::<impl pgorm::Select<E, Act, L>>::all`
+ --> src/executor/select.rs
+  |
+  | impl<E, Act: ?Sized, L> Select<E, Act, L>
+...
+  |     pub async fn all<C>(self, db: &C) -> Result<Vec<E::Model>, Error>
+...
+  |         L: LockRunsOn<C>,
+  |            ^^^^^^^^^^^^^ required by this bound in `pgorm::executor::select::<impl Select<E, Act, L>>::all`
+
+error[E0277]: `Unchecked<'_, pgorm::ReadOnlyConnection>` may only read, so it cannot run this write
+ --> tests/read-only-fail/lock_clauses_on_unchecked_and_cursor.rs:6:5
+  |
+6 | /     cake::Entity::find()
+7 | |         .lock_exclusive()
+8 | |         .all(&db.unchecked())
+  | |_____________________________^ this writes, which needs a `ConnectionMut`
+  |
+  = help: the trait `ConnectionMut` is not implemented for `Unchecked<'_, pgorm::ReadOnlyConnection>`
+  = note: a `DatabaseConnection` or `DatabaseTransaction`, and the metrics wrappers around them, may write; a `ReadOnlyConnection`, a `ReadOnlyTransaction`, a connection's `read_only()`, and code generic over `Connection` may only read
+  = help: the following other types implement trait `ConnectionMut`:
+            &DatabaseConnection
+            &mut C
+            DatabaseConnection
+            DatabaseRef<'_, M>
+            DatabaseTransaction<'_>
+            HookConnection<'_>
+            pgorm::metric::InstrumentedConnection<M, C>
+            pgorm::metric::InstrumentedTransaction<'_, M, T>
+  = note: required for `Locked` to implement `LockRunsOn<Unchecked<'_, pgorm::ReadOnlyConnection>>`
+note: required by a bound in `pgorm::executor::select::<impl pgorm::Select<E, Act, L>>::all`
+ --> src/executor/select.rs
+  |
+  | impl<E, Act: ?Sized, L> Select<E, Act, L>
+...
+  |     pub async fn all<C>(self, db: &C) -> Result<Vec<E::Model>, Error>
+...
+  |         L: LockRunsOn<C>,
+  |            ^^^^^^^^^^^^^ required by this bound in `pgorm::executor::select::<impl Select<E, Act, L>>::all`
+
+error[E0277]: `Unchecked<'_, pgorm::ReadOnlyConnection>` may only read, so it cannot run this write
+ --> tests/read-only-fail/lock_clauses_on_unchecked_and_cursor.rs:9:10
+  |
+9 |         .await?;
+  |          ^^^^^ this writes, which needs a `ConnectionMut`
+  |
+  = help: the trait `ConnectionMut` is not implemented for `Unchecked<'_, pgorm::ReadOnlyConnection>`
+  = note: a `DatabaseConnection` or `DatabaseTransaction`, and the metrics wrappers around them, may write; a `ReadOnlyConnection`, a `ReadOnlyTransaction`, a connection's `read_only()`, and code generic over `Connection` may only read
+  = help: the following other types implement trait `ConnectionMut`:
+            &DatabaseConnection
+            &mut C
+            DatabaseConnection
+            DatabaseRef<'_, M>
+            DatabaseTransaction<'_>
+            HookConnection<'_>
+            pgorm::metric::InstrumentedConnection<M, C>
+            pgorm::metric::InstrumentedTransaction<'_, M, T>
+  = note: required for `Locked` to implement `LockRunsOn<Unchecked<'_, pgorm::ReadOnlyConnection>>`
+note: required by a bound in `pgorm::executor::select::<impl pgorm::Select<E, Act, L>>::all`
+ --> src/executor/select.rs
+  |
+  | impl<E, Act: ?Sized, L> Select<E, Act, L>
+...
+  |     pub async fn all<C>(self, db: &C) -> Result<Vec<E::Model>, Error>
+...
+  |         L: LockRunsOn<C>,
+  |            ^^^^^^^^^^^^^ required by this bound in `pgorm::executor::select::<impl Select<E, Act, L>>::all`
+
+error[E0277]: `pgorm::ReadOnlyConnection` may only read, so it cannot run this write
+  --> tests/read-only-fail/lock_clauses_on_unchecked_and_cursor.rs:18:14
+   |
+18 |         .all(db)
+   |          --- ^^ this writes, which needs a `ConnectionMut`
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = help: the trait `ConnectionMut` is not implemented for `pgorm::ReadOnlyConnection`
+   = note: a `DatabaseConnection` or `DatabaseTransaction`, and the metrics wrappers around them, may write; a `ReadOnlyConnection`, a `ReadOnlyTransaction`, a connection's `read_only()`, and code generic over `Connection` may only read
+   = help: the following other types implement trait `ConnectionMut`:
+             &DatabaseConnection
+             &mut C
+             DatabaseConnection
+             DatabaseRef<'_, M>
+             DatabaseTransaction<'_>
+             HookConnection<'_>
+             pgorm::metric::InstrumentedConnection<M, C>
+             pgorm::metric::InstrumentedTransaction<'_, M, T>
+   = note: required for `Locked` to implement `LockRunsOn<pgorm::ReadOnlyConnection>`
+note: required by a bound in `Selector::<S, L>::all`
+  --> src/executor/select.rs
+   |
+   | impl<S, L> Selector<S, L>
+...
+   |     pub async fn all<C>(self, db: &C) -> Result<Vec<S::Item>, Error>
+...
+   |         L: LockRunsOn<C>,
+   |            ^^^^^^^^^^^^^ required by this bound in `Selector::<S, L>::all`
+
+error[E0277]: `pgorm::ReadOnlyConnection` may only read, so it cannot run this write
+  --> tests/read-only-fail/lock_clauses_on_unchecked_and_cursor.rs:14:5
+   |
+14 | /     cake::Entity::find()
+15 | |         .select(cake::Column::Name)
+16 | |         .lock_shared()
+17 | |         .into_tuple::<(String,)>()
+18 | |         .all(db)
+   | |________________^ this writes, which needs a `ConnectionMut`
+   |
+   = help: the trait `ConnectionMut` is not implemented for `pgorm::ReadOnlyConnection`
+   = note: a `DatabaseConnection` or `DatabaseTransaction`, and the metrics wrappers around them, may write; a `ReadOnlyConnection`, a `ReadOnlyTransaction`, a connection's `read_only()`, and code generic over `Connection` may only read
+   = help: the following other types implement trait `ConnectionMut`:
+             &DatabaseConnection
+             &mut C
+             DatabaseConnection
+             DatabaseRef<'_, M>
+             DatabaseTransaction<'_>
+             HookConnection<'_>
+             pgorm::metric::InstrumentedConnection<M, C>
+             pgorm::metric::InstrumentedTransaction<'_, M, T>
+   = note: required for `Locked` to implement `LockRunsOn<pgorm::ReadOnlyConnection>`
+note: required by a bound in `Selector::<S, L>::all`
+  --> src/executor/select.rs
+   |
+   | impl<S, L> Selector<S, L>
+...
+   |     pub async fn all<C>(self, db: &C) -> Result<Vec<S::Item>, Error>
+...
+   |         L: LockRunsOn<C>,
+   |            ^^^^^^^^^^^^^ required by this bound in `Selector::<S, L>::all`
+
+error[E0277]: `pgorm::ReadOnlyConnection` may only read, so it cannot run this write
+  --> tests/read-only-fail/lock_clauses_on_unchecked_and_cursor.rs:19:10
+   |
+19 |         .await?;
+   |          ^^^^^ this writes, which needs a `ConnectionMut`
+   |
+   = help: the trait `ConnectionMut` is not implemented for `pgorm::ReadOnlyConnection`
+   = note: a `DatabaseConnection` or `DatabaseTransaction`, and the metrics wrappers around them, may write; a `ReadOnlyConnection`, a `ReadOnlyTransaction`, a connection's `read_only()`, and code generic over `Connection` may only read
+   = help: the following other types implement trait `ConnectionMut`:
+             &DatabaseConnection
+             &mut C
+             DatabaseConnection
+             DatabaseRef<'_, M>
+             DatabaseTransaction<'_>
+             HookConnection<'_>
+             pgorm::metric::InstrumentedConnection<M, C>
+             pgorm::metric::InstrumentedTransaction<'_, M, T>
+   = note: required for `Locked` to implement `LockRunsOn<pgorm::ReadOnlyConnection>`
+note: required by a bound in `Selector::<S, L>::all`
+  --> src/executor/select.rs
+   |
+   | impl<S, L> Selector<S, L>
+...
+   |     pub async fn all<C>(self, db: &C) -> Result<Vec<S::Item>, Error>
+...
+   |         L: LockRunsOn<C>,
+   |            ^^^^^^^^^^^^^ required by this bound in `Selector::<S, L>::all`
+
+error[E0277]: `pgorm::ReadOnlyConnection` may only read, so it cannot run this write
+  --> tests/read-only-fail/lock_clauses_on_unchecked_and_cursor.rs:27:16
+   |
+27 |     cursor.all(db).await?;
+   |            --- ^^ this writes, which needs a `ConnectionMut`
+   |            |
+   |            required by a bound introduced by this call
+   |
+   = help: the trait `ConnectionMut` is not implemented for `pgorm::ReadOnlyConnection`
+   = note: a `DatabaseConnection` or `DatabaseTransaction`, and the metrics wrappers around them, may write; a `ReadOnlyConnection`, a `ReadOnlyTransaction`, a connection's `read_only()`, and code generic over `Connection` may only read
+   = help: the following other types implement trait `ConnectionMut`:
+             &DatabaseConnection
+             &mut C
+             DatabaseConnection
+             DatabaseRef<'_, M>
+             DatabaseTransaction<'_>
+             HookConnection<'_>
+             pgorm::metric::InstrumentedConnection<M, C>
+             pgorm::metric::InstrumentedTransaction<'_, M, T>
+   = note: required for `Locked` to implement `LockRunsOn<pgorm::ReadOnlyConnection>`
+note: required by a bound in `pgorm::Cursor::<S, K, L>::all`
+  --> src/executor/cursor.rs
+   |
+   | impl<S, K, L> Cursor<S, K, L>
+...
+   |     pub async fn all<C>(&mut self, db: &C) -> Result<Vec<S::Item>, Error>
+...
+   |         L: LockRunsOn<C>,
+   |            ^^^^^^^^^^^^^ required by this bound in `Cursor::<S, K, L>::all`
+
+error[E0277]: `pgorm::ReadOnlyConnection` may only read, so it cannot run this write
+  --> tests/read-only-fail/lock_clauses_on_unchecked_and_cursor.rs:27:5
+   |
+27 |     cursor.all(db).await?;
+   |     ^^^^^^^^^^^^^^ this writes, which needs a `ConnectionMut`
+   |
+   = help: the trait `ConnectionMut` is not implemented for `pgorm::ReadOnlyConnection`
+   = note: a `DatabaseConnection` or `DatabaseTransaction`, and the metrics wrappers around them, may write; a `ReadOnlyConnection`, a `ReadOnlyTransaction`, a connection's `read_only()`, and code generic over `Connection` may only read
+   = help: the following other types implement trait `ConnectionMut`:
+             &DatabaseConnection
+             &mut C
+             DatabaseConnection
+             DatabaseRef<'_, M>
+             DatabaseTransaction<'_>
+             HookConnection<'_>
+             pgorm::metric::InstrumentedConnection<M, C>
+             pgorm::metric::InstrumentedTransaction<'_, M, T>
+   = note: required for `Locked` to implement `LockRunsOn<pgorm::ReadOnlyConnection>`
+note: required by a bound in `pgorm::Cursor::<S, K, L>::all`
+  --> src/executor/cursor.rs
+   |
+   | impl<S, K, L> Cursor<S, K, L>
+...
+   |     pub async fn all<C>(&mut self, db: &C) -> Result<Vec<S::Item>, Error>
+...
+   |         L: LockRunsOn<C>,
+   |            ^^^^^^^^^^^^^ required by this bound in `Cursor::<S, K, L>::all`
+
+error[E0277]: `pgorm::ReadOnlyConnection` may only read, so it cannot run this write
+  --> tests/read-only-fail/lock_clauses_on_unchecked_and_cursor.rs:27:20
+   |
+27 |     cursor.all(db).await?;
+   |                    ^^^^^ this writes, which needs a `ConnectionMut`
+   |
+   = help: the trait `ConnectionMut` is not implemented for `pgorm::ReadOnlyConnection`
+   = note: a `DatabaseConnection` or `DatabaseTransaction`, and the metrics wrappers around them, may write; a `ReadOnlyConnection`, a `ReadOnlyTransaction`, a connection's `read_only()`, and code generic over `Connection` may only read
+   = help: the following other types implement trait `ConnectionMut`:
+             &DatabaseConnection
+             &mut C
+             DatabaseConnection
+             DatabaseRef<'_, M>
+             DatabaseTransaction<'_>
+             HookConnection<'_>
+             pgorm::metric::InstrumentedConnection<M, C>
+             pgorm::metric::InstrumentedTransaction<'_, M, T>
+   = note: required for `Locked` to implement `LockRunsOn<pgorm::ReadOnlyConnection>`
+note: required by a bound in `pgorm::Cursor::<S, K, L>::all`
+  --> src/executor/cursor.rs
+   |
+   | impl<S, K, L> Cursor<S, K, L>
+...
+   |     pub async fn all<C>(&mut self, db: &C) -> Result<Vec<S::Item>, Error>
+...
+   |         L: LockRunsOn<C>,
+   |            ^^^^^^^^^^^^^ required by this bound in `Cursor::<S, K, L>::all`
+
+error[E0277]: `pgorm::ReadOnlyConnection` may only read, so it cannot run this write
+  --> tests/read-only-fail/lock_clauses_on_unchecked_and_cursor.rs:32:49
+   |
+32 |     cake::Entity::find().lock_exclusive().count(db).await?;
+   |                                           ----- ^^ this writes, which needs a `ConnectionMut`
+   |                                           |
+   |                                           required by a bound introduced by this call
+   |
+   = help: the trait `ConnectionMut` is not implemented for `pgorm::ReadOnlyConnection`
+   = note: a `DatabaseConnection` or `DatabaseTransaction`, and the metrics wrappers around them, may write; a `ReadOnlyConnection`, a `ReadOnlyTransaction`, a connection's `read_only()`, and code generic over `Connection` may only read
+   = help: the following other types implement trait `ConnectionMut`:
+             &DatabaseConnection
+             &mut C
+             DatabaseConnection
+             DatabaseRef<'_, M>
+             DatabaseTransaction<'_>
+             HookConnection<'_>
+             pgorm::metric::InstrumentedConnection<M, C>
+             pgorm::metric::InstrumentedTransaction<'_, M, T>
+   = note: required for `Locked` to implement `LockRunsOn<pgorm::ReadOnlyConnection>`
+   = note: required for `pgorm::Select<pgorm::tests_cfg::cake::Entity, pgorm::personal::NoActivity, Locked>` to implement `pgorm::Paginate<'_, pgorm::ReadOnlyConnection>`

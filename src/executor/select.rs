@@ -1,7 +1,7 @@
 use crate::personal::{PartialModelPurpose, PurposeAllowed, gate::PurposeCheck};
 use crate::{
-    Connection, Entity, FromQueryResult, PartialModel, QueryResult, Reads, RunsOn, ScopeError,
-    Select, SelectProjected, SqlText, Statement, TryGetableMany, Writes,
+    Connection, Entity, FromQueryResult, LockRunsOn, PartialModel, QueryResult, RunsOn, ScopeError,
+    Select, SelectProjected, SqlText, Statement, TryGetableMany, Unlocked, Writes,
     database::{Kinded, ScrubbedSql},
     error::*,
 };
@@ -80,8 +80,7 @@ pub(crate) fn refuse_tie_limit(query: &SelectStatement, reader: &str) -> Result<
 /// );
 /// ```
 // [spec:pgorm:def:exec.crud+3]
-#[derive(Clone, Debug)]
-pub struct Selector<S>
+pub struct Selector<S, L = Unlocked>
 where
     S: DecodeRow,
 {
@@ -96,6 +95,32 @@ where
     /// Purpose-limitation checks collected from every entity under an activity
     /// in this statement, run before the SQL is sent.
     pub(crate) purpose: PurposeCheck,
+    pub(crate) lock: PhantomData<fn() -> L>,
+}
+
+impl<S: DecodeRow + Clone, L> Clone for Selector<S, L> {
+    fn clone(&self) -> Self {
+        Self {
+            query: self.query.clone(),
+            selector: self.selector.clone(),
+            refused: self.refused.clone(),
+            masked_columns: self.masked_columns.clone(),
+            purpose: self.purpose.clone(),
+            lock: PhantomData,
+        }
+    }
+}
+
+impl<S: DecodeRow + std::fmt::Debug, L> std::fmt::Debug for Selector<S, L> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Selector")
+            .field("query", &self.query)
+            .field("selector", &self.selector)
+            .field("refused", &self.refused)
+            .field("masked_columns", &self.masked_columns)
+            .field("purpose", &self.purpose)
+            .finish()
+    }
 }
 
 /// Performs a raw `SELECT` operation on a model.
@@ -215,7 +240,7 @@ where
     }
 }
 
-impl<E, Act: ?Sized> Select<E, Act>
+impl<E, Act: ?Sized, L> Select<E, Act, L>
 where
     E: Entity,
 {
@@ -237,7 +262,7 @@ where
 
     /// Return a [Selector] from `Self` that wraps a [SelectModel]
     // [spec:pgorm:req:personal.purpose]
-    pub fn into_model<M>(self) -> Selector<SelectModel<M>>
+    pub fn into_model<M>(self) -> Selector<SelectModel<M>, L>
     where
         M: FromQueryResult,
         E: PurposeAllowed<Act>,
@@ -248,6 +273,7 @@ where
             refused: self.refused,
             masked_columns: crate::redacted::masked_columns::<E>(),
             purpose: self.purpose,
+            lock: PhantomData,
         }
     }
 
@@ -317,7 +343,7 @@ where
     /// # }
     /// ```
     // [spec:pgorm:req:personal.purpose]
-    pub fn into_partial_model<M>(self) -> Selector<SelectModel<M>>
+    pub fn into_partial_model<M>(self) -> Selector<SelectModel<M>, L>
     where
         M: PartialModel + PartialModelPurpose<Act>,
     {
@@ -399,14 +425,22 @@ where
     /// # }
     /// # }
     /// ```
-    pub fn into_values<T, C>(self) -> Selector<SelectGetableValue<T, C>>
+    pub fn into_values<T, C>(self) -> Selector<SelectGetableValue<T, C>, L>
     where
         T: TryGetableMany,
         C: strum::IntoEnumIterator + pgorm_query::SqlName,
     {
-        Selector::<SelectGetableValue<T, C>>::with_columns(self.query)
-            .holding(self.refused)
-            .with_purpose(self.purpose)
+        Selector {
+            query: self.query,
+            selector: SelectGetableValue {
+                columns: PhantomData,
+                model: PhantomData,
+            },
+            refused: self.refused,
+            masked_columns: Vec::new(),
+            purpose: self.purpose,
+            lock: PhantomData,
+        }
     }
 
     /// Decode selected columns into a value or tuple by ordinal position.
@@ -450,13 +484,18 @@ where
     ///     r#"SELECT "cake"."name", "cake"."id" FROM "cake" GROUP BY "cake"."name""#
     /// );
     /// ```
-    pub fn into_tuple<T>(self) -> Selector<SelectGetableTuple<T>>
+    pub fn into_tuple<T>(self) -> Selector<SelectGetableTuple<T>, L>
     where
         T: TryGetableMany,
     {
-        Selector::<SelectGetableTuple<T>>::into_tuple(self.query)
-            .holding(self.refused)
-            .with_purpose(self.purpose)
+        Selector {
+            query: self.query,
+            selector: SelectGetableTuple { model: PhantomData },
+            refused: self.refused,
+            masked_columns: Vec::new(),
+            purpose: self.purpose,
+            lock: PhantomData,
+        }
     }
 
     /// Get one Model from the SELECT query
@@ -464,6 +503,7 @@ where
     pub async fn one<C>(self, db: &C) -> Result<E::Model, Error>
     where
         C: Connection,
+        L: LockRunsOn<C>,
         E: PurposeAllowed<Act>,
     {
         self.into_model().one(db).await
@@ -474,6 +514,7 @@ where
     pub async fn one_opt<C>(self, db: &C) -> Result<Option<E::Model>, Error>
     where
         C: Connection,
+        L: LockRunsOn<C>,
         E: PurposeAllowed<Act>,
     {
         self.into_model().one_opt(db).await
@@ -484,6 +525,7 @@ where
     pub async fn all<C>(self, db: &C) -> Result<Vec<E::Model>, Error>
     where
         C: Connection,
+        L: LockRunsOn<C>,
         E: PurposeAllowed<Act>,
     {
         self.into_model().all(db).await
@@ -498,6 +540,7 @@ where
     ) -> Result<PinBoxSendStream<'b, Result<E::Model, Error>>, Error>
     where
         C: Connection,
+        L: LockRunsOn<C>,
         E: PurposeAllowed<Act>,
         E::Model: 'b,
     {
@@ -513,6 +556,7 @@ where
     ) -> Result<PinBoxSendStream<'b, Result<M, Error>>, Error>
     where
         C: Connection,
+        L: LockRunsOn<C>,
         M: PartialModel + PartialModelPurpose<Act> + 'b,
     {
         self.into_partial_model::<M>().stream(db).await
@@ -520,7 +564,7 @@ where
 }
 
 // [spec:pgorm:sem:query.build.modifiers+12]
-impl<E, Act: ?Sized> SelectProjected<E, Act>
+impl<E, Act: ?Sized, L> SelectProjected<E, Act, L>
 where
     E: Entity,
 {
@@ -549,7 +593,7 @@ where
     /// # }
     /// # }
     /// ```
-    pub fn into_model<M>(self) -> Selector<SelectModel<M>>
+    pub fn into_model<M>(self) -> Selector<SelectModel<M>, L>
     where
         M: FromQueryResult,
     {
@@ -559,30 +603,44 @@ where
             refused: self.refused,
             masked_columns: crate::redacted::masked_columns::<E>(),
             purpose: self.purpose,
+            lock: PhantomData,
         }
     }
 
     /// Decode the custom projection into a value or tuple named by a column
     /// enum. See [`Select::into_values`].
-    pub fn into_values<T, C>(self) -> Selector<SelectGetableValue<T, C>>
+    pub fn into_values<T, C>(self) -> Selector<SelectGetableValue<T, C>, L>
     where
         T: TryGetableMany,
         C: strum::IntoEnumIterator + pgorm_query::SqlName,
     {
-        Selector::<SelectGetableValue<T, C>>::with_columns(self.query)
-            .holding(self.refused)
-            .with_purpose(self.purpose)
+        Selector {
+            query: self.query,
+            selector: SelectGetableValue {
+                columns: PhantomData,
+                model: PhantomData,
+            },
+            refused: self.refused,
+            masked_columns: Vec::new(),
+            purpose: self.purpose,
+            lock: PhantomData,
+        }
     }
 
     /// Decode the custom projection into a value or tuple by ordinal
     /// position. See [`Select::into_tuple`].
-    pub fn into_tuple<T>(self) -> Selector<SelectGetableTuple<T>>
+    pub fn into_tuple<T>(self) -> Selector<SelectGetableTuple<T>, L>
     where
         T: TryGetableMany,
     {
-        Selector::<SelectGetableTuple<T>>::into_tuple(self.query)
-            .holding(self.refused)
-            .with_purpose(self.purpose)
+        Selector {
+            query: self.query,
+            selector: SelectGetableTuple { model: PhantomData },
+            refused: self.refused,
+            masked_columns: Vec::new(),
+            purpose: self.purpose,
+            lock: PhantomData,
+        }
     }
 
     /// Replace the projection with the one the partial model declares.
@@ -591,7 +649,7 @@ where
     /// [`Select::into_partial_model`]; the projection built so far is
     /// discarded, while filters, joins and ordering are kept.
     // [spec:pgorm:req:personal.purpose]
-    pub fn into_partial_model<M>(self) -> Selector<SelectModel<M>>
+    pub fn into_partial_model<M>(self) -> Selector<SelectModel<M>, L>
     where
         M: PartialModel + PartialModelPurpose<Act>,
     {
@@ -600,7 +658,7 @@ where
 }
 
 // [spec:pgorm:def:exec.crud+3]
-impl<S> Statement for Selector<S>
+impl<S, L> Statement for Selector<S, L>
 where
     S: DecodeRow,
 {
@@ -666,6 +724,7 @@ where
             refused: None,
             masked_columns: Vec::new(),
             purpose: PurposeCheck::none(),
+            lock: PhantomData,
         }
     }
 }
@@ -684,6 +743,7 @@ where
             refused: None,
             masked_columns: Vec::new(),
             purpose: PurposeCheck::none(),
+            lock: PhantomData,
         }
     }
 }
@@ -706,29 +766,18 @@ where
             refused: None,
             masked_columns: Vec::new(),
             purpose: PurposeCheck::none(),
+            lock: PhantomData,
         }
     }
 }
 
-impl<S> Selector<S>
+impl<S, L> Selector<S, L>
 where
     S: DecodeRow,
 {
-    /// The selector holding `refused` until it would run.
-    pub(crate) fn holding(mut self, refused: Option<ScopeError>) -> Self {
-        self.refused = refused;
-        self
-    }
-
-    /// Carry the statement's purpose-limitation checks into this selector.
-    pub(crate) fn with_purpose(mut self, purpose: PurposeCheck) -> Self {
-        self.purpose = purpose;
-        self
-    }
-
     // [spec:pgorm:req:scope.refusals+1]
     // [spec:pgorm:req:personal.purpose]
-    fn into_selector_raw(self) -> Result<SelectorRaw<S, Reads>, Error> {
+    fn into_selector_raw<K>(self) -> Result<SelectorRaw<S, K>, Error> {
         if let Some(refused) = self.refused {
             return Err(Error::Scope(refused));
         }
@@ -754,9 +803,10 @@ where
     pub async fn one<C>(mut self, db: &C) -> Result<S::Item, Error>
     where
         C: Connection,
+        L: LockRunsOn<C>,
     {
         self.query.narrow_limit_to_one();
-        self.into_selector_raw()?.one(db).await
+        self.into_selector_raw::<L::SqlKind>()?.one(db).await
     }
 
     /// Get an item from the Select query, or `None` when it returns no rows.
@@ -765,17 +815,19 @@ where
     pub async fn one_opt<C>(mut self, db: &C) -> Result<Option<S::Item>, Error>
     where
         C: Connection,
+        L: LockRunsOn<C>,
     {
         self.query.narrow_limit_to_one();
-        self.into_selector_raw()?.one_opt(db).await
+        self.into_selector_raw::<L::SqlKind>()?.one_opt(db).await
     }
 
     /// Get all items from the Select query
     pub async fn all<C>(self, db: &C) -> Result<Vec<S::Item>, Error>
     where
         C: Connection,
+        L: LockRunsOn<C>,
     {
-        self.into_selector_raw()?.all(db).await
+        self.into_selector_raw::<L::SqlKind>()?.all(db).await
     }
 
     /// Stream the results of the Select operation
@@ -786,9 +838,10 @@ where
     ) -> Result<PinBoxSendStream<'b, Result<S::Item, Error>>, Error>
     where
         C: Connection,
+        L: LockRunsOn<C>,
         S: 'b,
     {
-        self.into_selector_raw()?.stream(db).await
+        self.into_selector_raw::<L::SqlKind>()?.stream(db).await
     }
 }
 

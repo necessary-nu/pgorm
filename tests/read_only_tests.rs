@@ -105,11 +105,11 @@ async fn read_only_pool_reads_and_server_refuses_writes() -> Result<(), Error> {
         "cannot execute INSERT in a read-only transaction"
     );
 
-    let locked = cake::Entity::find()
-        .lock_exclusive()
-        .all(&ro)
+    let locked = ro
+        .unchecked()
+        .query_all("SELECT id FROM cake FOR UPDATE", &[])
         .await
-        .expect_err("a row lock is refused");
+        .expect_err("a row lock sent through unchecked is refused by the server");
     assert!(locked.read_only_refusal().is_some(), "{locked}");
 
     let text = format!("INSERT INTO cake (id, name) VALUES ({}, 'Lime')", 4);
@@ -418,4 +418,79 @@ fn read_only_memory_target_is_refused_early() {
         driver.to_string(),
         "native Turso does not support a read-only `:memory:` database"
     );
+}
+
+#[pgorm_macros::test]
+async fn locking_selects_run_on_a_writable_connection() -> Result<(), Error> {
+    use pgorm::pgorm_query::{LockBehavior, LockType};
+    use std::num::NonZeroU64;
+
+    let ctx = context("locking_selects").await?;
+    let mut db = ctx.db.get().await?;
+
+    db.transaction(async |tx| {
+        let for_update = cake::Entity::find()
+            .order_by_asc(cake::Column::Id)
+            .lock_exclusive()
+            .all(tx)
+            .await?;
+        assert_eq!(for_update.len(), 2);
+
+        let for_no_key_update = cake::Entity::find()
+            .filter(cake::Column::Id.eq(1))
+            .lock(LockType::NoKeyUpdate)
+            .one(tx)
+            .await?;
+        assert_eq!(for_no_key_update.name, "Chocolate");
+
+        let for_share = cake::Entity::find()
+            .order_by_asc(cake::Column::Id)
+            .lock_shared()
+            .all(tx)
+            .await?;
+        assert_eq!(for_share.len(), 2);
+
+        let for_key_share = cake::Entity::find()
+            .filter(cake::Column::Id.eq(2))
+            .lock(LockType::KeyShare)
+            .one_opt(tx)
+            .await?;
+        assert_eq!(for_key_share.map(|c| c.name), Some("Lemon".to_owned()));
+
+        let skip_locked: Vec<(i32, String)> = cake::Entity::find()
+            .select([cake::Column::Id, cake::Column::Name])
+            .order_by_asc(cake::Column::Id)
+            .lock_with_behavior(LockType::Update, LockBehavior::SkipLocked)
+            .into_tuple()
+            .all(tx)
+            .await?;
+        assert_eq!(skip_locked.len(), 2);
+
+        let paged = cake::Entity::find()
+            .order_by_asc(cake::Column::Id)
+            .lock_shared()
+            .paginate(tx, NonZeroU64::new(1).expect("one"))
+            .fetch_page(0)
+            .await?;
+        assert_eq!(paged.len(), 1);
+
+        let mut cursor = cake::Entity::find()
+            .lock(LockType::KeyShare)
+            .cursor_by(cake::Column::Id);
+        let cursor_rows = cursor.first(2).all(tx).await?;
+        assert_eq!(cursor_rows.len(), 2);
+
+        let mut cursor_locked_after = cake::Entity::find()
+            .cursor_by(cake::Column::Id)
+            .lock_shared();
+        let cursor_rows2 = cursor_locked_after.first(2).all(tx).await?;
+        assert_eq!(cursor_rows2.len(), 2);
+
+        Ok::<_, Error>(())
+    })
+    .await?;
+
+    drop(db);
+    ctx.delete().await;
+    Ok(())
 }

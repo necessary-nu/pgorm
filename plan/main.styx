@@ -22794,6 +22794,22 @@ children (
                 title "A SELECT that locks its rows (FOR UPDATE, FOR NO KEY UPDATE, FOR SHARE, FOR KEY SHARE) runs only on a ConnectionMut: refused by the types on a read-only connection, not by the server's 25006"
                 kind @feat
                 deps (read-only.rust)
+                sealed true
+                log (
+                    {
+                        at 2026-12-23T19:29:42.087065Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
+
+                    {
+                        at 2026-12-23T20:39:34.140399Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
             }
 
             {

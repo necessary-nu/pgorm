@@ -22,9 +22,9 @@ use pgorm::tests_cfg::{
 };
 use pgorm::{
     ActiveValue, Column, Condition, Delete, DeleteMany, DeleteOne, Entity, Error, Insert,
-    IntoActiveModel, Iterable, JoinType, Linked, ManyRows, Model, OneRow, Order, QueryFilter,
-    QueryOrder, QuerySelect, Related, Relation, Select, Statement, StaticName, TryInsert, Update,
-    UpdateMany, UpdateOne,
+    IntoActiveModel, Iterable, JoinType, Linked, Locked, ManyRows, Model, OneRow, Order,
+    QueryFilter, QueryOrder, QuerySelect, Related, Relation, Select, Statement, StaticName,
+    TryInsert, Update, UpdateMany, UpdateOne,
 };
 use pretty_assertions::assert_eq;
 
@@ -708,7 +708,7 @@ fn grouping_distinct_and_locking_clauses() {
         r#"SELECT DISTINCT ON ("cake"."name") "cake"."id", "cake"."name" FROM "cake""#
     );
 
-    let locked = |query: Select<cake::Entity>| query.as_query().to_string();
+    let locked = |query: Select<cake::Entity, _, Locked>| query.as_query().to_string();
     assert!(locked(cake::Entity::find().lock_shared()).ends_with("FOR SHARE"));
     assert!(locked(cake::Entity::find().lock_exclusive()).ends_with("FOR UPDATE"));
     assert!(

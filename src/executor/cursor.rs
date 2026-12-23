@@ -6,9 +6,9 @@ use crate::personal::{PurposeAllowed, gate::PurposeCheck};
 use crate::query::graph::{Tiebreak, Tiebreaks, qualified_pk_tiebreaks};
 use crate::{
     Column, Connection, DecodeRow, DisjointShape, Entity, Error, FromQueryResult, IntoBoundary,
-    IntoKey, Key, KeyOf, PartialModel, QueryOrder, QuerySelect, ScopeError, Select, SelectGraph,
-    SelectModel, SelectProjected, Slot, SlotAt, Slots, Unsliced, database::Kinded,
-    error::query_err,
+    IntoKey, Key, KeyOf, LockRunsOn, Locked, PartialModel, QueryOrder, QuerySelect, ScopeError,
+    Select, SelectGraph, SelectModel, SelectProjected, Slot, SlotAt, Slots, Unlocked, Unsliced,
+    database::Kinded, error::query_err,
 };
 use pgorm_driver::types::{IsNull, Kind, ToSql, Type, to_sql_checked};
 use pgorm_query::{
@@ -126,7 +126,7 @@ impl BoundaryCast {
 /// Cursor pagination
 // [spec:pgorm:def:exec.cursor+6]
 #[derive(Debug, Clone)]
-pub struct Cursor<S, K = ValueTuple> {
+pub struct Cursor<S, K = ValueTuple, L = Unlocked> {
     query: SelectStatement,
     table: Name,
     order_columns: Key,
@@ -146,31 +146,21 @@ pub struct Cursor<S, K = ValueTuple> {
     /// When this cursor reads a disjoint entity, its shape is retained so
     /// keyset bounds are carried onto each kind table's `LEFT JOIN ... ON`.
     disjoint: Option<DisjointShape>,
-    phantom: PhantomData<(S, K)>,
+    phantom: PhantomData<(S, K, L)>,
 }
 
-impl<S, K> Cursor<S, K> {
-    /// The cursor holding `refused` until it would run.
-    pub(crate) fn holding(mut self, refused: Option<ScopeError>) -> Self {
-        self.refused = refused;
-        self
-    }
-
-    /// Carry the statement's purpose-limitation checks into this cursor.
-    pub(crate) fn with_purpose(mut self, purpose: PurposeCheck) -> Self {
-        self.purpose = purpose;
-        self
-    }
-
-    /// Attach a disjoint entity's shape so keyset bounds on base key columns
-    /// are carried onto each kind table's `LEFT JOIN ... ON`.
-    pub(crate) fn with_disjoint_shape(mut self, shape: DisjointShape) -> Self {
-        self.disjoint = Some(shape);
-        self
-    }
-
+impl<S, K> Cursor<S, K, Unlocked> {
     /// Create a new cursor
     pub fn new<C>(query: SelectStatement, table: Name, order_columns: C) -> Self
+    where
+        C: IntoKey<ValueType = K>,
+    {
+        Self::new_in(query, table, order_columns)
+    }
+}
+
+impl<S, K, L> Cursor<S, K, L> {
+    fn new_in<C>(query: SelectStatement, table: Name, order_columns: C) -> Self
     where
         C: IntoKey<ValueType = K>,
     {
@@ -190,6 +180,25 @@ impl<S, K> Cursor<S, K> {
             phantom: PhantomData,
             secondary_order_by: Default::default(),
         }
+    }
+
+    /// The cursor holding `refused` until it would run.
+    pub(crate) fn holding(mut self, refused: Option<ScopeError>) -> Self {
+        self.refused = refused;
+        self
+    }
+
+    /// Carry the statement's purpose-limitation checks into this cursor.
+    pub(crate) fn with_purpose(mut self, purpose: PurposeCheck) -> Self {
+        self.purpose = purpose;
+        self
+    }
+
+    /// Attach a disjoint entity's shape so keyset bounds on base key columns
+    /// are carried onto each kind table's `LEFT JOIN ... ON`.
+    pub(crate) fn with_disjoint_shape(mut self, shape: DisjointShape) -> Self {
+        self.disjoint = Some(shape);
+        self
     }
 
     /// Capture the order columns' [`save_as`](Column::save_as) casts from
@@ -584,7 +593,7 @@ impl<S, K> Cursor<S, K> {
     }
 
     /// Construct a [Cursor] that fetch any custom struct
-    pub fn into_model<M>(self) -> Cursor<SelectModel<M>, K>
+    pub fn into_model<M>(self) -> Cursor<SelectModel<M>, K, L>
     where
         M: FromQueryResult,
     {
@@ -608,7 +617,7 @@ impl<S, K> Cursor<S, K> {
 
     /// Return a [`Cursor`] from `Self` that wraps a [`SelectModel`] decoding a
     /// [`PartialModel`] type
-    pub fn into_partial_model<M>(mut self) -> Cursor<SelectModel<M>, K>
+    pub fn into_partial_model<M>(mut self) -> Cursor<SelectModel<M>, K, L>
     where
         M: PartialModel,
     {
@@ -694,7 +703,7 @@ impl<S, K> Cursor<S, K> {
     }
 }
 
-impl<S, K> Cursor<S, K>
+impl<S, K, L> Cursor<S, K, L>
 where
     S: DecodeRow,
 {
@@ -703,6 +712,7 @@ where
     pub async fn all<C>(&mut self, db: &C) -> Result<Vec<S::Item>, Error>
     where
         C: Connection,
+        L: LockRunsOn<C>,
     {
         let (stmt, values) = self.compose()?.build();
         let values = values.into_iter().map(ValueHolder).collect::<Vec<_>>();
@@ -716,7 +726,9 @@ where
             .map(|x| x as _)
             .collect::<Vec<&(dyn ToSql + Sync)>>();
 
-        let rows = db.query_all(&Kinded::read(&scrubbed), &values).await?;
+        let rows = db
+            .query_all(&Kinded::<_, L::SqlKind>::new(&scrubbed), &values)
+            .await?;
         let mut buffer = Vec::with_capacity(rows.len());
         for row in rows.into_iter() {
             buffer.push(S::from_raw_query_result(QueryResult { row })?);
@@ -728,9 +740,10 @@ where
     }
 }
 
-impl<S, K> QuerySelect for Cursor<S, K> {
+impl<S, K, L> QuerySelect for Cursor<S, K, L> {
     type QueryStatement = SelectStatement;
     type Projected = Self;
+    type Locked = Cursor<S, K, Locked>;
 
     fn query(&mut self) -> &mut SelectStatement {
         &mut self.query
@@ -738,6 +751,25 @@ impl<S, K> QuerySelect for Cursor<S, K> {
 
     fn into_projected(self) -> Self::Projected {
         self
+    }
+
+    fn into_locked(self) -> Self::Locked {
+        Cursor {
+            query: self.query,
+            table: self.table,
+            order_columns: self.order_columns,
+            boundary_casts: self.boundary_casts,
+            secondary_order_by: self.secondary_order_by,
+            window: self.window,
+            before: self.before,
+            after: self.after,
+            sort_asc: self.sort_asc,
+            is_result_reversed: self.is_result_reversed,
+            refused: self.refused,
+            purpose: self.purpose,
+            disjoint: self.disjoint,
+            phantom: PhantomData,
+        }
     }
 
     fn refuse(&mut self, refusal: ScopeError) {
@@ -749,7 +781,7 @@ impl<S, K> QuerySelect for Cursor<S, K> {
     }
 }
 
-impl<S, K> QueryOrder for Cursor<S, K> {
+impl<S, K, L> QueryOrder for Cursor<S, K, L> {
     type QueryStatement = SelectStatement;
 
     fn query(&mut self) -> &mut SelectStatement {
@@ -764,7 +796,7 @@ pub trait CursorSource {
     type Selector: DecodeRow + Send + Sync;
 }
 
-impl<E, M, Act: ?Sized> CursorSource for Select<E, Act>
+impl<E, M, Act: ?Sized, L> CursorSource for Select<E, Act, L>
 where
     E: Entity<Model = M>,
     M: FromQueryResult + Sized + Send + Sync,
@@ -772,7 +804,7 @@ where
     type Selector = SelectModel<M>;
 }
 
-impl<E, M, Act: ?Sized> Select<E, Act>
+impl<E, M, Act: ?Sized, L> Select<E, Act, L>
 where
     E: Entity<Model = M>,
     M: FromQueryResult + Sized + Send + Sync,
@@ -808,12 +840,12 @@ where
     /// ```
     // [spec:pgorm:sem:exec.cursor.keyset+8/test]
     // [spec:pgorm:req:personal.purpose]
-    pub fn cursor_by<C>(self, order_columns: C) -> Cursor<SelectModel<M>, C::ValueType>
+    pub fn cursor_by<C>(self, order_columns: C) -> Cursor<SelectModel<M>, C::ValueType, L>
     where
         C: IntoKey,
         E: PurposeAllowed<Act>,
     {
-        Cursor::new(self.query, Name::new(E::default()), order_columns)
+        Cursor::new_in(self.query, Name::new(E::default()), order_columns)
             .with_boundary_casts::<E::Column>()
             .holding(self.refused)
             .with_purpose(self.purpose)
@@ -973,7 +1005,7 @@ where
 }
 
 // [spec:pgorm:sem:query.build.modifiers+12]
-impl<E, Act: ?Sized> SelectProjected<E, Act>
+impl<E, Act: ?Sized, L> SelectProjected<E, Act, L>
 where
     E: Entity,
 {
@@ -981,11 +1013,11 @@ where
     /// projection is the caller's, not `E::Model`'s, so
     /// [`Cursor::into_model`] or [`Cursor::into_partial_model`] has to name
     /// one before the cursor can be fetched.
-    pub fn cursor_by<C>(self, order_columns: C) -> Cursor<SelectUndecoded, C::ValueType>
+    pub fn cursor_by<C>(self, order_columns: C) -> Cursor<SelectUndecoded, C::ValueType, L>
     where
         C: IntoKey,
     {
-        Cursor::new(self.query, Name::new(E::default()), order_columns)
+        Cursor::new_in(self.query, Name::new(E::default()), order_columns)
             .with_boundary_casts::<E::Column>()
             .holding(self.refused)
             .with_purpose(self.purpose)
