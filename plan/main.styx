@@ -22817,6 +22817,22 @@ children (
                 title "A migrator's status and get_* reads, which write nothing since migration-status-reads, take a Connection, so a read-only connection answers a readiness check"
                 kind @feat
                 deps (read-only.rust)
+                sealed true
+                log (
+                    {
+                        at 2026-12-23T22:10:14.210209Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+
+                    {
+                        at 2026-12-23T22:19:34.194315Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
             }
 
             {

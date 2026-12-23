@@ -10,8 +10,8 @@ use pgorm::pgorm_query::{
     ColumnDef, Expr, IntoName, Order, Query, Schema, SelectStatement, SqlName, Table, TableName,
 };
 use pgorm::{
-    ActiveModel, Connection, ConnectionMut, DatabasePool, DatabaseTransaction, Error,
-    FromQueryResult, Insert, Iterable, Name, Transact, TransactionError, set,
+    ActiveModel, Connection, ConnectionMut, DatabasePool, DatabaseTransaction, DecodeSelect, Error,
+    Insert, Iterable, Name, Transact, TransactionError, set, sql,
 };
 
 /// The name of the ledger's nullable digest column, as PostgreSQL stores it.
@@ -217,7 +217,7 @@ pub trait Migrator: Send + Sync {
     // [spec:pgorm:req:migration.read-only+1]    a read locates the ledger, never creates it
     async fn get_migration_models(
         &self,
-        db: &(impl ConnectionMut),
+        db: &(impl Connection),
     ) -> Result<Vec<ledger::Model>, Error> {
         let Some(ledger) = ReadableLedger::locate(db, LedgerTable::of(self)).await? else {
             return Ok(Vec::new());
@@ -241,10 +241,7 @@ pub trait Migrator: Send + Sync {
                 );
         }
 
-        let (stmt, values) = stmt.build();
-        ledger::Model::find_by_statement(&stmt, values)
-            .all(db)
-            .await
+        stmt.into_model::<ledger::Model>().all(db).await
     }
 
     /// Get list of migrations with status
@@ -254,7 +251,7 @@ pub trait Migrator: Send + Sync {
     // [spec:pgorm:req:migration.unknown-applied+1]    refused or warned of as `unknown_migrations()` says
     async fn get_migration_with_status(
         &self,
-        db: &(impl ConnectionMut),
+        db: &(impl Connection),
     ) -> Result<Vec<MigrationWithStatus>, Error> {
         let reading = Reading::of(self, db).await?;
         reading.refuse(self.unknown_migrations())?;
@@ -271,7 +268,7 @@ pub trait Migrator: Send + Sync {
     // [spec:pgorm:req:migration.read-only+1]
     async fn get_pending_migrations(
         &self,
-        db: &(impl ConnectionMut),
+        db: &(impl Connection),
     ) -> Result<Vec<MigrationWithStatus>, Error> {
         Ok(self
             .get_migration_with_status(db)
@@ -287,7 +284,7 @@ pub trait Migrator: Send + Sync {
     // [spec:pgorm:req:migration.read-only+1]
     async fn get_applied_migrations(
         &self,
-        db: &(impl ConnectionMut),
+        db: &(impl Connection),
     ) -> Result<Vec<MigrationWithStatus>, Error> {
         Ok(self
             .get_migration_with_status(db)
@@ -422,7 +419,7 @@ pub trait Migrator: Send + Sync {
     /// no DDL privileges at all.
     // [spec:pgorm:req:migration.read-only+1]
     // [spec:pgorm:req:migration.unknown-applied+1]    the listing warns of each unknown migration once
-    async fn status(&self, db: &(impl ConnectionMut)) -> Result<(), Error> {
+    async fn status(&self, db: &(impl Connection)) -> Result<(), Error> {
         info!("Checking migration status");
 
         let reading = Reading::of(self, db).await?;
@@ -553,10 +550,7 @@ struct Reading {
 }
 
 impl Reading {
-    async fn of<M: Migrator + ?Sized>(
-        migrator: &M,
-        db: &impl ConnectionMut,
-    ) -> Result<Self, Error> {
+    async fn of<M: Migrator + ?Sized>(migrator: &M, db: &impl Connection) -> Result<Self, Error> {
         let mut migrations = migrator.get_migration_files()?;
         let mut applied: HashMap<String, Option<String>> = migrator
             .get_migration_models(db)
@@ -699,15 +693,17 @@ async fn create_ledger_schema(db: &impl ConnectionMut, ledger: &LedgerTable) -> 
 // [spec:pgorm:req:migration.checksum+2]    the catalogue is what says the column exists
 // [spec:pgorm:req:migration.read-only+1]    the column is looked for in the ledger's own schema
 async fn has_checksum_column(
-    db: &impl ConnectionMut,
+    db: &impl Connection,
     schema: Option<&str>,
     table: &str,
 ) -> Result<bool, Error> {
     Ok(db
         .query_one(
-            "SELECT EXISTS (SELECT 1 FROM information_schema.columns \
-             WHERE table_schema = coalesce($1, current_schema()) \
-             AND table_name = $2 AND column_name = $3)",
+            sql!(
+                "SELECT EXISTS (SELECT 1 FROM information_schema.columns \
+                 WHERE table_schema = coalesce($1, current_schema()) \
+                 AND table_name = $2 AND column_name = $3)"
+            ),
             &[&schema, &table, &CHECKSUM_COLUMN],
         )
         .await?
@@ -750,7 +746,7 @@ impl ReadableLedger {
     // [spec:pgorm:req:migration.read-only+1]
     // [spec:pgorm:req:migration.ledger-upgrade+2]    an unadopted ledger is read, not renamed
     async fn locate(
-        db: &impl ConnectionMut,
+        db: &impl Connection,
         configured: LedgerTable,
     ) -> Result<Option<ReadableLedger>, Error> {
         let schema = configured.schema_text();
@@ -768,8 +764,10 @@ impl ReadableLedger {
         // from — resolves to `NULL` and so never matches.
         let row = db
             .query_one(
-                "SELECT to_regclass(concat_ws('.', quote_ident($1), quote_ident($2))) IS NOT NULL, \
-                 to_regclass(quote_ident($3)) IS NOT NULL",
+                sql!(
+                    "SELECT to_regclass(concat_ws('.', quote_ident($1), quote_ident($2))) IS NOT NULL, \
+                     to_regclass(quote_ident($3)) IS NOT NULL"
+                ),
                 &[&schema, &name, &legacy],
             )
             .await?;

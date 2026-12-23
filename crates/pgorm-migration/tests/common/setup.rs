@@ -1,5 +1,6 @@
 use pgorm_migration::pgorm::{
-    Connection, DatabasePool, Error, ManagerConfig, NoTls, STATEMENT_CACHE_CHANNEL, types::ToSql,
+    Connection, DatabasePool, Error, ManagerConfig, NoTls, ReadOnlyPool, STATEMENT_CACHE_CHANNEL,
+    connect_read_only, types::ToSql,
 };
 
 use pgorm_test_support::{config, create_database, drop_database, scoped_name};
@@ -65,6 +66,11 @@ impl TestContext {
             |builder| builder.max_size(1),
         )
         .expect("a one-connection pool builds")
+    }
+
+    /// A read-only pool against this database, for verifying read-only checks.
+    pub fn read_only_pool(&self) -> ReadOnlyPool {
+        connect_read_only(config(&self.base_url, &self.db_name)).expect("a read-only pool builds")
     }
 
     /// A pool against this database whose sessions act as `role`, which the
