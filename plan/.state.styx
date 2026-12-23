@@ -2139,7 +2139,7 @@ assertions (
     {id scopes.bindings-registry-names, kind @complete, author "brendan@necessary.nu", at 2026-12-23T16:52:16.145566Z}
     {id scopes.bindings-written, kind @complete, author "brendan@necessary.nu", at 2026-12-23T17:01:27.002263Z}
     {id scopes.bindings-compound, kind @complete, author "brendan@necessary.nu", at 2026-12-23T19:03:47.24368Z}
-    {id scopes.codegen-registrations, kind @doing, author "brendan@necessary.nu", at 2026-12-23T19:03:39.372582Z}
+    {id scopes.codegen-registrations, kind @complete, author "brendan@necessary.nu", at 2026-12-23T19:17:35.947144Z}
 )
 
 impl_evidence (

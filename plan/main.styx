@@ -22532,12 +22532,20 @@ children (
                 title "pgorm-codegen's registrations register a scoped entity with scoped::<E>() and its scopes with scope::<S>(), so a generated registration of a scoped entity compiles"
                 kind @fix
                 deps (scopes.napi)
+                sealed true
                 log (
                     {
                         at 2026-12-23T19:03:39.372582Z
                         author "brendan@necessary.nu"
                         kind @status
                         text "Todo → Doing (nplan start)"
+                    }
+
+                    {
+                        at 2026-12-23T19:17:35.947144Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
                     }
                 )
             }
