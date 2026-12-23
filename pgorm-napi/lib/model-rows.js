@@ -9,6 +9,7 @@
 import { ConstructionError, DecodeError } from "./errors.js";
 import { col } from "./expressions.js";
 import { decodeAll, decodeOne, decodeOptional } from "./model-decode.js";
+import { requireWritable } from "./runs.js";
 import { fieldOf, projected } from "./model-shape.js";
 import { native } from "./operations.js";
 
@@ -115,6 +116,7 @@ export class ModelRows {
    * @param {{ signal?: AbortSignal }} [options]
    */
   async all(db, options) {
+    requireWritable(db);
     if (this.#statement === null) return [];
     return await decodeAll(db, this.#statement, this.#sources, options);
   }
@@ -124,6 +126,7 @@ export class ModelRows {
    * @param {{ signal?: AbortSignal }} [options]
    */
   async one(db, options) {
+    requireWritable(db);
     if (this.#statement === null) throw new DecodeError("expected exactly one row, and the insert wrote none");
     return await decodeOne(db, this.#statement, this.#sources, options);
   }
@@ -133,6 +136,7 @@ export class ModelRows {
    * @param {{ signal?: AbortSignal }} [options]
    */
   async optional(db, options) {
+    requireWritable(db);
     if (this.#statement === null) return null;
     return await decodeOptional(db, this.#statement, this.#sources, options);
   }

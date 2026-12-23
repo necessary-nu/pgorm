@@ -22787,6 +22787,14 @@ children (
                 id read-only.napi
                 title "JavaScript's ReadOnlyPool refuses writes, typed so TypeScript rejects a write given one and throwing TypeError at run time"
                 deps (read-only.rust)
+                log (
+                    {
+                        at 2026-12-23T19:29:45.956175Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
+                )
             }
 
             {

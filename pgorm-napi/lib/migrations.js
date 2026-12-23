@@ -10,7 +10,7 @@
 import { fileURLToPath } from "node:url";
 
 import { Pool, poolHandle, Transaction } from "./connections.js";
-import { runJob } from "./runs.js";
+import { runJob, runWriteJob } from "./runs.js";
 import { knownOptions, native, TRUSTED } from "./operations.js";
 
 /**
@@ -168,13 +168,13 @@ export class Migrations {
    * @returns {Promise<void>}
    */
   async install(db, options) {
-    await runJob(db, native.migrationsJob(this.#handle, true), options);
+    await runWriteJob(db, native.migrationsJob(this.#handle, true), options);
   }
 
   /**
    * Every migration with its status, and the warnings the read gave.
    *
-   * @param {import("./index.d.ts").Queryable} db
+   * @param {import("./index.d.ts").ReadOnlyQueryable} db
    * @param {import("./index.d.ts").OperationOptions} [options]
    * @returns {Promise<[import("./index.d.ts").MigrationWithStatus[], string[]]>}
    */
@@ -190,7 +190,7 @@ export class Migrations {
   /**
    * Every migration with its status, read from the ledger and nothing else.
    *
-   * @param {import("./index.d.ts").Queryable} db
+   * @param {import("./index.d.ts").ReadOnlyQueryable} db
    * @param {import("./index.d.ts").OperationOptions} [options]
    * @returns {Promise<import("./index.d.ts").MigrationWithStatus[]>}
    */
@@ -203,7 +203,7 @@ export class Migrations {
   /**
    * The migrations the ledger does not record, in order.
    *
-   * @param {import("./index.d.ts").Queryable} db
+   * @param {import("./index.d.ts").ReadOnlyQueryable} db
    * @param {import("./index.d.ts").OperationOptions} [options]
    * @returns {Promise<import("./index.d.ts").MigrationWithStatus[]>}
    */
@@ -214,7 +214,7 @@ export class Migrations {
   /**
    * The migrations the ledger records, in order.
    *
-   * @param {import("./index.d.ts").Queryable} db
+   * @param {import("./index.d.ts").ReadOnlyQueryable} db
    * @param {import("./index.d.ts").OperationOptions} [options]
    * @returns {Promise<import("./index.d.ts").MigrationWithStatus[]>}
    */
@@ -228,7 +228,7 @@ export class Migrations {
    * migration the migrator does not know with `logger.warn`, or with
    * `logger.info` when it has no `warn`.
    *
-   * @param {import("./index.d.ts").Queryable} db
+   * @param {import("./index.d.ts").ReadOnlyQueryable} db
    * @param {{ logger?: import("./index.d.ts").MigrationLogger, signal?: AbortSignal }} [options]
    * @returns {Promise<void>}
    */

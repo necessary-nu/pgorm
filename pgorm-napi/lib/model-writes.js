@@ -8,7 +8,7 @@
 // [spec:pgorm:req:bindings.model-writes+3]
 
 import { arg } from "./builder.js";
-import { runStatement } from "./runs.js";
+import { requireWritable, runWriteStatement } from "./runs.js";
 import { ConstructionError, DecodeError } from "./errors.js";
 import { columnValue, omissible, saved } from "./model-columns.js";
 import { decodeAll, decodeOne, decodeOptional } from "./model-decode.js";
@@ -208,9 +208,10 @@ class Inserting {
    * @param {{ signal?: AbortSignal }} [options]
    */
   async execute(db, options) {
+    requireWritable(db);
     const { shape, statement } = this.#state;
     if (statement === null) return 0;
-    return await runStatement(db, "execute", statement, options, masksOf([shape]));
+    return await runWriteStatement(db, "execute", statement, options, masksOf([shape]));
   }
 }
 
@@ -286,6 +287,7 @@ export class ModelInsert extends Inserting {
    * @param {{ signal?: AbortSignal }} [options]
    */
   async returningUpsert(db, options) {
+    requireWritable(db);
     const { statement, sources } = upserts(this);
     const pair = await decodeOptional(db, written(statement), sources, options);
     return pair === null ? null : upserted(pair);
@@ -330,6 +332,7 @@ export class ModelInsertMany extends Inserting {
    * @param {{ signal?: AbortSignal }} [options]
    */
   async returningUpserts(db, options) {
+    requireWritable(db);
     const { statement, sources } = upserts(this);
     if (statement === null) return [];
     return (await decodeAll(db, statement, sources, options)).map(upserted);
@@ -444,7 +447,7 @@ export class ModelUpdate {
    * @param {{ signal?: AbortSignal }} [options]
    */
   async execute(db, options) {
-    return await runStatement(db, "execute", this.#statement, options, masksOf([this.#shape]));
+    return await runWriteStatement(db, "execute", this.#statement, options, masksOf([this.#shape]));
   }
 
   #versions() {
@@ -461,6 +464,7 @@ export class ModelUpdate {
    * @param {{ signal?: AbortSignal }} [options]
    */
   async returningChange(db, options) {
+    requireWritable(db);
     const { statement, sources } = this.#versions();
     return change(await decodeOne(db, statement, sources, options));
   }
@@ -472,6 +476,7 @@ export class ModelUpdate {
    * @param {{ signal?: AbortSignal }} [options]
    */
   async returningChanges(db, options) {
+    requireWritable(db);
     const { statement, sources } = this.#versions();
     return (await decodeAll(db, statement, sources, options)).map(change);
   }
@@ -549,7 +554,7 @@ export class ModelDelete {
    * @param {{ signal?: AbortSignal }} [options]
    */
   async execute(db, options) {
-    return await runStatement(db, "execute", this.#statement, options, masksOf([this.#shape]));
+    return await runWriteStatement(db, "execute", this.#statement, options, masksOf([this.#shape]));
   }
 }
 

@@ -53,13 +53,15 @@ export type Source = Table | FromItem;
 
 export type Projection = Expr | Aliased | Windowed;
 
-/** A `SELECT`; every method returns a new statement. */
-export declare class Select extends Builder {
+/** A `SELECT`; every method returns a new statement. `Locked` is `true` once `.lock(...)` is applied. */
+export declare class Select<Locked extends boolean = boolean> extends Builder {
   private constructor();
+  /** Carries `Locked` for TypeScript assignability checks between locked and unlocked `Select`s. */
+  private readonly _locked?: Locked;
   /** The projection replaced by at least one item. */
-  select(first: Projection, ...rest: Projection[]): Select;
+  select(first: Projection, ...rest: Projection[]): Select<Locked>;
   /** One more FROM item, comma-joined. */
-  from(item: Source): Select;
+  from(item: Source): Select<Locked>;
   /**
    * A join on `on`. `lateral` lets a subquery read the columns of the items
    * before it.
@@ -68,25 +70,25 @@ export declare class Select extends Builder {
     item: Source,
     on: Predicate,
     options?: { readonly kind?: "inner" | "left" | "right" | "full"; readonly lateral?: boolean },
-  ): Select;
-  crossJoin(item: Source): Select;
+  ): Select<Locked>;
+  crossJoin(item: Source): Select<Locked>;
   /** A predicate ANDed to the WHERE clause. */
-  where(predicate: Predicate): Select;
+  where(predicate: Predicate): Select<Locked>;
   /** Items added to the GROUP BY list in order: expressions and grouping elements. */
-  groupBy(...items: (Expr | GroupingElement)[]): Select;
+  groupBy(...items: (Expr | GroupingElement)[]): Select<Locked>;
   /**
    * `GROUP BY DISTINCT`: a grouping set the list reaches more than once —
    * `ROLLUP (a, b)` beside `ROLLUP (a)` reaches `(a)` three ways — grouped
    * once.
    */
-  groupByDistinct(): Select;
-  having(predicate: Predicate): Select;
-  orderBy(...orderings: OrderBy[]): Select;
+  groupByDistinct(): Select<Locked>;
+  having(predicate: Predicate): Select<Locked>;
+  orderBy(...orderings: OrderBy[]): Select<Locked>;
   /**
    * LIMIT, or none with `null`: a non-negative integer within PostgreSQL's
    * `bigint`. It replaces a tie limit, and `null` removes either.
    */
-  limit(count: number | bigint | null): Select;
+  limit(count: number | bigint | null): Select<Locked>;
   /**
    * `FETCH FIRST count ROWS WITH TIES` in LIMIT's place: the first `count`
    * rows and every row tied with the last on the ORDER BY. Inspecting or
@@ -94,11 +96,11 @@ export declare class Select extends Builder {
    * ORDER BY or locks SKIP LOCKED, which PostgreSQL's grammar refuses; the
    * order may be given after the limit.
    */
-  limitWithTies(count: number | bigint): Select;
-  offset(count: number | bigint | null): Select;
-  distinct(): Select;
+  limitWithTies(count: number | bigint): Select<Locked>;
+  offset(count: number | bigint | null): Select<Locked>;
+  distinct(): Select<Locked>;
   /** `DISTINCT ON (..)` the columns, replacing `distinct()`; an expression that is no column is a `ConstructionError`. */
-  distinctOn(...columns: [Expr, ...Expr[]]): Select;
+  distinctOn(...columns: [Expr, ...Expr[]]): Select<Locked>;
   /**
    * `UNION`, with `other` as a parenthesised arm. A chain of set operations
    * combines in call order: each takes everything before it as its left
@@ -106,37 +108,37 @@ export declare class Select extends Builder {
    * union parenthesised because PostgreSQL binds `INTERSECT` tighter. The
    * receiver's ORDER BY and limits order and bound the combined rows.
    */
-  union(other: Select): Select;
+  union<L extends boolean>(other: Select<L>): Select<Locked extends true ? true : L>;
   /** `UNION ALL`, combining in call order as {@link Select.union} does. */
-  unionAll(other: Select): Select;
+  unionAll<L extends boolean>(other: Select<L>): Select<Locked extends true ? true : L>;
   /** `INTERSECT`, combining in call order as {@link Select.union} does. */
-  intersect(other: Select): Select;
+  intersect<L extends boolean>(other: Select<L>): Select<Locked extends true ? true : L>;
   /** `INTERSECT ALL`, combining in call order as {@link Select.union} does. */
-  intersectAll(other: Select): Select;
+  intersectAll<L extends boolean>(other: Select<L>): Select<Locked extends true ? true : L>;
   /** `EXCEPT`, combining in call order as {@link Select.union} does. */
-  except(other: Select): Select;
+  except<L extends boolean>(other: Select<L>): Select<Locked extends true ? true : L>;
   /** `EXCEPT ALL`, combining in call order as {@link Select.union} does. */
-  exceptAll(other: Select): Select;
+  exceptAll<L extends boolean>(other: Select<L>): Select<Locked extends true ? true : L>;
   /** Lock the rows read: `FOR UPDATE` and the weaker strengths, `OF` some items, without waiting. */
   lock(
     strength: "update" | "noKeyUpdate" | "share" | "keyShare",
     options?: { readonly of?: readonly Source[]; readonly wait?: "nowait" | "skipLocked" },
-  ): Select;
+  ): Select<true>;
   /** The statement's WITH clause, replacing any it had. */
-  with(clause: With): Select;
+  with(clause: With): Select<Locked>;
   /**
    * An entry appended to the WINDOW clause, which `over(name)` reads: a
    * `Window`, or an `ExtendedWindow` built on an entry appended before it.
    * A clause PostgreSQL refuses is refused when the statement is inspected,
    * run or read into another.
    */
-  window(name: string, window: Window | ExtendedWindow): Select;
+  window(name: string, window: Window | ExtendedWindow): Select<Locked>;
   /** This query as a FROM item, `(SELECT ..) AS "alias"`. */
   as(alias: string): FromItem;
 }
 
 /** `SELECT items`, or `SELECT *` when there are none. */
-export declare function select(...items: Projection[]): Select;
+export declare function select(...items: Projection[]): Select<false>;
 
 /**
  * An item of a GROUP BY list beyond a bare expression. Each stands for a list

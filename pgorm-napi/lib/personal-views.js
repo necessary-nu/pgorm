@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { native } from "./operations.js";
 import { Activity, SubjectValue } from "./personal-declarations.js";
 import { handleOf, maskSubjectReport, withToString } from "./personal-masking.js";
-import { runJob } from "./runs.js";
+import { runWriteJob } from "./runs.js";
 import { heldOf } from "./scopes.js";
 
 /** Construction token shared with `personal.js`. */
@@ -82,7 +82,7 @@ export class KeyedInventory {
    */
   async erase(db, subject, options) {
     const job = native.personalInventoryEraseJob(this.#inv, null, subjectValueHandle(subject), this.#key);
-    return maskSubjectReport(await runJob(db, job, options));
+    return maskSubjectReport(await runWriteJob(db, job, options));
   }
 
   /**
@@ -93,7 +93,7 @@ export class KeyedInventory {
    */
   async eraseFor(db, cx, subject, options) {
     const job = native.personalInventoryEraseJob(this.#inv, heldOf(cx), subjectValueHandle(subject), this.#key);
-    return maskSubjectReport(await runJob(db, job, options));
+    return maskSubjectReport(await runWriteJob(db, job, options));
   }
 
   /**
@@ -103,7 +103,7 @@ export class KeyedInventory {
    */
   async sweep(db, batch, options) {
     const job = native.personalInventorySweepJob(this.#inv, null, batch, this.#key);
-    return Object.freeze(await runJob(db, job, options));
+    return Object.freeze(await runWriteJob(db, job, options));
   }
 
   /**
@@ -114,7 +114,7 @@ export class KeyedInventory {
    */
   async sweepFor(db, cx, batch, options) {
     const job = native.personalInventorySweepJob(this.#inv, heldOf(cx), batch, this.#key);
-    return Object.freeze(await runJob(db, job, options));
+    return Object.freeze(await runWriteJob(db, job, options));
   }
 
   /**
@@ -124,7 +124,7 @@ export class KeyedInventory {
    */
   async disposeScope(db, cx, options) {
     const job = native.personalInventoryDisposeScopeJob(this.#inv, heldOf(cx), this.#key);
-    return Object.freeze(await runJob(db, job, options));
+    return Object.freeze(await runWriteJob(db, job, options));
   }
 }
 
@@ -169,7 +169,7 @@ export class ChoiceInventory {
       this.#statement,
       this.#by,
     );
-    return maskSubjectReport(await runJob(db, job, options));
+    return maskSubjectReport(await runWriteJob(db, job, options));
   }
 
   /** @param {unknown} db @param {unknown} subject @param {unknown} activity @param {{ signal?: AbortSignal }} [options] */

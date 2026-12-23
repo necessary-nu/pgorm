@@ -5,7 +5,7 @@
  * @module
  */
 
-import type { OperationOptions, Pool, Queryable, Transaction } from "./index.d.ts";
+import type { OperationOptions, Pool, Queryable, ReadOnlyQueryable, Transaction } from "./index.d.ts";
 
 // [spec:pgorm:req:bindings.migrations+1]
 /**
@@ -112,18 +112,18 @@ export declare class Migrations {
    * `ConstructionError`, and so is a ledger row with no migration unless
    * the migrator warns of one, writing the warning with `console.warn`.
    */
-  getMigrationWithStatus(db: Queryable, options?: OperationOptions): Promise<MigrationWithStatus[]>;
+  getMigrationWithStatus(db: ReadOnlyQueryable, options?: OperationOptions): Promise<MigrationWithStatus[]>;
   /** The migrations the ledger does not record, in order. */
-  getPendingMigrations(db: Queryable, options?: OperationOptions): Promise<MigrationWithStatus[]>;
+  getPendingMigrations(db: ReadOnlyQueryable, options?: OperationOptions): Promise<MigrationWithStatus[]>;
   /** The migrations the ledger records, in order. */
-  getAppliedMigrations(db: Queryable, options?: OperationOptions): Promise<MigrationWithStatus[]>;
+  getAppliedMigrations(db: ReadOnlyQueryable, options?: OperationOptions): Promise<MigrationWithStatus[]>;
   /**
    * Log each migration's name and status with `logger.info`, `console`
    * unless given, and then each warning of a migration the migrator does
    * not know with `logger.warn`, or `logger.info` when it has no `warn`.
    */
   status(
-    db: Queryable,
+    db: ReadOnlyQueryable,
     options?: { readonly logger?: MigrationLogger; readonly signal?: AbortSignal },
   ): Promise<void>;
 }

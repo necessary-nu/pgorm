@@ -12,7 +12,21 @@ import type { Compiled, ComparisonOperand, Expr, Operand, OrderBy, Predicate } f
 import type { Conflict, ConflictUpdate } from "./writes.d.ts";
 import type { Change, TryInsertResult, Upserted } from "./models.d.ts";
 import type { ScopeContext } from "./scopes.d.ts";
-import type { Connection, Multirange, OperationOptions, PlainValue, Pool, Queryable, Range, Row, RowStream, Value } from "./index.d.ts";
+import type {
+  Connection,
+  Multirange,
+  OperationOptions,
+  PlainValue,
+  Pool,
+  Queryable,
+  Range,
+  ReadOnlyConnection,
+  ReadOnlyPool,
+  ReadOnlyQueryable,
+  Row,
+  RowStream,
+  Value,
+} from "./index.d.ts";
 
 /** A registered entity's record when no generated module types it: its values by SQL column name. */
 export type EntityRecord = { readonly [column: string]: PlainValue };
@@ -226,11 +240,11 @@ export declare class EntityQuery<R = EntityRecord> {
   /** The SQL and values a terminal sends, `one` and `optional` with the limit Rust narrows to one row, `count` the paginator's count. */
   inspect(terminal?: "all" | "one" | "optional" | "count"): Compiled;
   /** Every row, by `Select::all`. */
-  all(db: Queryable, options?: OperationOptions): Promise<R[]>;
+  all(db: ReadOnlyQueryable, options?: OperationOptions): Promise<R[]>;
   /** The first row, by `Select::one`; none is a {@link DecodeError}. */
-  one(db: Queryable, options?: OperationOptions): Promise<R>;
+  one(db: ReadOnlyQueryable, options?: OperationOptions): Promise<R>;
   /** The first row, or `null`, by `Select::one_opt`. */
-  optional(db: Queryable, options?: OperationOptions): Promise<R | null>;
+  optional(db: ReadOnlyQueryable, options?: OperationOptions): Promise<R | null>;
   /** The relation's far end joined, by `QuerySelect::join`; the rows stay this entity's records. */
   join(relation: EntityRelation, options?: { readonly kind?: "inner" | "left" | "right" | "full" }): EntityQuery<R>;
   /** `QuerySelect::join_for`: the relation's far end joined under `cx`, its scopes ANDed into the join's `ON`. */
@@ -238,12 +252,12 @@ export declare class EntityQuery<R = EntityRecord> {
   /** The query projected onto `columns`, by `select_only` and `columns`, read as plain records. */
   select(...columns: string[]): EntitySelection;
   /** How many rows the query reads, its limit, offset and ordering aside, by `pgorm::Paginate::count`. */
-  count(db: Queryable, options?: OperationOptions): Promise<number>;
+  count(db: ReadOnlyQueryable, options?: OperationOptions): Promise<number>;
   paginate(pageSize: number): EntityPaginator<R>;
   /** A keyset cursor ordered by `columns`, by `Select::cursor_by`. */
   cursor(...columns: string[]): EntityCursor<R>;
   /** The records one per pull, as `Select::stream` decodes each row. */
-  stream(db: Pool | Connection, options?: OperationOptions): RowStream<R>;
+  stream(db: Pool | Connection | ReadOnlyPool | ReadOnlyConnection, options?: OperationOptions): RowStream<R>;
 }
 
 /** A relation a registered entity's `Relation` enum declares, by its variant's name. */
@@ -258,23 +272,23 @@ export declare class EntitySelection {
   private constructor();
   readonly columns: readonly string[];
   inspect(terminal?: "all" | "one" | "optional"): Compiled;
-  all(db: Queryable, options?: OperationOptions): Promise<Row[]>;
+  all(db: ReadOnlyQueryable, options?: OperationOptions): Promise<Row[]>;
   /** The first row of the selection narrowed to one; none is a {@link DecodeError}. */
-  one(db: Queryable, options?: OperationOptions): Promise<Row>;
-  optional(db: Queryable, options?: OperationOptions): Promise<Row | null>;
-  stream(db: Pool | Connection, options?: OperationOptions): RowStream;
+  one(db: ReadOnlyQueryable, options?: OperationOptions): Promise<Row>;
+  optional(db: ReadOnlyQueryable, options?: OperationOptions): Promise<Row | null>;
+  stream(db: Pool | Connection | ReadOnlyPool | ReadOnlyConnection, options?: OperationOptions): RowStream;
 }
 
 /** A registered read's pages, Rust's `Paginator`, holding no database and no current page. */
 export declare class EntityPaginator<R = EntityRecord> {
   private constructor();
   /** Page `page`, numbered from zero, by `Paginator::fetch_page`. */
-  fetchPage(db: Queryable, page: number, options?: OperationOptions): Promise<R[]>;
-  numItems(db: Queryable, options?: OperationOptions): Promise<number>;
-  numPages(db: Queryable, options?: OperationOptions): Promise<number>;
-  numItemsAndPages(db: Queryable, options?: OperationOptions): Promise<{ readonly items: number; readonly pages: number }>;
+  fetchPage(db: ReadOnlyQueryable, page: number, options?: OperationOptions): Promise<R[]>;
+  numItems(db: ReadOnlyQueryable, options?: OperationOptions): Promise<number>;
+  numPages(db: ReadOnlyQueryable, options?: OperationOptions): Promise<number>;
+  numItemsAndPages(db: ReadOnlyQueryable, options?: OperationOptions): Promise<{ readonly items: number; readonly pages: number }>;
   /** Each page in turn from the first, ending at the first empty one. */
-  pages(db: Queryable, options?: OperationOptions): AsyncGenerator<R[], void, undefined>;
+  pages(db: ReadOnlyQueryable, options?: OperationOptions): AsyncGenerator<R[], void, undefined>;
   /** The statement reading page `page`, or with `"count"` the one counting the rows. */
   inspect(page: number | "count"): Compiled;
 }
@@ -291,7 +305,7 @@ export declare class EntityCursor<R = EntityRecord> {
   desc(): this;
   /** The statement `all` sends, `Cursor::statement`. */
   inspect(): Compiled;
-  all(db: Queryable, options?: OperationOptions): Promise<R[]>;
+  all(db: ReadOnlyQueryable, options?: OperationOptions): Promise<R[]>;
 }
 
 /** An ActiveModel column's state, and its value unless it is `notSet`. */
@@ -473,21 +487,21 @@ export declare class EntityGraphQuery<Row = EntityRecord | (EntityRecord | null)
   /** A column of decoded source `source` — 0 the root, i the i-th slot — qualified as the query names it. */
   col(source: number, column: string): Expr;
   inspect(terminal?: "all" | "optional" | "count"): Compiled;
-  all(db: Queryable, options?: OperationOptions): Promise<Row[]>;
+  all(db: ReadOnlyQueryable, options?: OperationOptions): Promise<Row[]>;
   /** The first row or `null`: no row, apart from a row whose optional slot is absent. */
-  optional(db: Queryable, options?: OperationOptions): Promise<Row | null>;
+  optional(db: ReadOnlyQueryable, options?: OperationOptions): Promise<Row | null>;
   /** A keyset cursor ordered by root columns, every source's primary key after them. */
   cursor(...columns: string[]): EntityGraphCursor<Row>;
   /** A keyset cursor ordered by columns of decoded source `source`, the first slot 1, by `cursor_by_on`. */
   cursorOn(source: number, ...columns: string[]): EntityGraphCursor<Row>;
   /** How many rows the graph reads, by `pgorm::Paginate::count`. */
-  count(db: Queryable, options?: OperationOptions): Promise<number>;
+  count(db: ReadOnlyQueryable, options?: OperationOptions): Promise<number>;
   /** Pages whose boundaries fall between rows of the join, not between roots. */
   paginate(pageSize: number): EntityPaginator<Row>;
   /** Each root with its one `Opt` slot's records, by `all_grouped`; any other shape is refused. */
-  allGrouped(db: Queryable, options?: OperationOptions): Promise<[EntityRecord, EntityRecord[]][]>;
+  allGrouped(db: ReadOnlyQueryable, options?: OperationOptions): Promise<[EntityRecord, EntityRecord[]][]>;
   /** The rows one per pull, as `SelectGraph::stream` decodes each. */
-  stream(db: Pool | Connection, options?: OperationOptions): RowStream<Row>;
+  stream(db: Pool | Connection | ReadOnlyPool | ReadOnlyConnection, options?: OperationOptions): RowStream<Row>;
 }
 
 /** A keyset cursor over a registered graph. Every method returns a new cursor. */

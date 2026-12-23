@@ -7,7 +7,7 @@
 
 import { arg } from "./builder.js";
 import { Condition } from "./conditions.js";
-import { runJob } from "./runs.js";
+import { requireWritable, runWriteJob } from "./runs.js";
 import { predicateOf, recordOf } from "./entities.js";
 import { ConstructionError } from "./errors.js";
 import { Expr } from "./expressions.js";
@@ -65,7 +65,7 @@ export class EntityUpdate {
    * @param {{ signal?: AbortSignal }} [options]
    */
   async returningChange(db, options) {
-    const outcome = await runJob(db, native.entityChangeJob(this.#entity, this.#active, this.#scoping), options);
+    const outcome = await runWriteJob(db, native.entityChangeJob(this.#entity, this.#active, this.#scoping), options);
     const [[old, now]] = versionsOf(this.#name, outcome);
     return Object.freeze({ old, new: now });
   }
@@ -140,12 +140,13 @@ export class EntityUpdateMany {
    * @param {{ signal?: AbortSignal }} [options]
    */
   async returningChanges(db, options) {
+    requireWritable(db);
     if (this.#predicate === null) {
       throw new ConstructionError("an update of many rows needs where(..) or allRows() before it runs");
     }
     const assignments = this.#assignments.map(([column, value]) => [column, arg(value)]);
     const predicate = this.#predicate === ALL_ROWS ? Condition.all() : this.#predicate;
     const job = native.entityChangesJob(this.#entity, assignments, arg(predicate), this.#scoping);
-    return versionsOf(this.#name, await runJob(db, job, options)).map(([old, now]) => Object.freeze({ old, new: now }));
+    return versionsOf(this.#name, await runWriteJob(db, job, options)).map(([old, now]) => Object.freeze({ old, new: now }));
   }
 }

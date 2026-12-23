@@ -13,13 +13,19 @@ import {
   column,
   connect,
   ConnectionError,
+  connectReadOnly,
   ConstructionError,
   copyFrom,
   copyTo,
   DatabaseError,
   features,
+  InstrumentedPool,
   model,
+  NoOpMetrics,
+  type PgormError,
   Pool,
+  QueryContext,
+  ReadOnlyPool,
   UniqueViolationError,
   Value,
 } from "@necessary/pgorm";
@@ -297,4 +303,29 @@ test("native refusals retain errors and permit reuse", { skip: !native }, async 
     return true;
   });
   assert.equal((await pool.one("SELECT id FROM native_errors")).id, 1);
+});
+
+// [spec:pgorm:req:turso.javascript+1/test]
+test("native read-only transaction mode refusal reports metrics begin error", { skip: !native }, async () => {
+  assert.throws(() => new ReadOnlyPool(":memory:"), ConnectionError);
+  await assert.rejects(connectReadOnly(":memory:"), ConnectionError);
+
+  await using pool = await connect(":memory:", { maxSize: 1 });
+  const events: [string, ...unknown[]][] = [];
+  class BeginRecorder extends NoOpMetrics {
+    override recordQueryError(query: QueryContext, _duration: number, error: PgormError) {
+      events.push(["error", query.operation, query.sql, error.constructor.name]);
+    }
+    override recordTransactionBegin() {
+      events.push(["begin"]);
+    }
+  }
+  const metered = new InstrumentedPool(pool, new BeginRecorder());
+  await assert.rejects(pool.transaction(async () => {}, { mode: "readOnly" }), unsupported("transaction"));
+  await assert.rejects(metered.transaction(async () => {}, { mode: "readOnly" }), unsupported("transaction"));
+  assert.ok(
+    events.some((e) => e[0] === "error" && e[1] === "begin" && e[2] === null && e[3] === "ConnectionError"),
+    `expected begin error in metrics, got ${JSON.stringify(events)}`,
+  );
+  assert.equal(events.some((e) => e[0] === "begin"), false);
 });

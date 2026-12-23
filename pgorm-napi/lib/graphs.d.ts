@@ -9,7 +9,7 @@
 
 import type { Compiled, OrderBy, Predicate } from "./expressions.d.ts";
 import type { Select } from "./select.d.ts";
-import type { Connection, OperationOptions, Pool, Queryable, RowStream } from "./index.d.ts";
+import type { Connection, OperationOptions, Pool, ReadOnlyQueryable, RowStream } from "./index.d.ts";
 import type { ColumnOf, Columns, ColumnsOf, FieldOf, FieldOperand, Model, Related, Relation, RowOf } from "./models.d.ts";
 
 /** What a cursor's boundary gives for each of its order fields `F` of columns `C`. */
@@ -105,11 +105,11 @@ export declare class Graph<S extends readonly Model<any>[], I extends readonly u
   /** The SQL and values it runs, or the ones `count` or `allGrouped` runs, which a sliced graph refuses. */
   inspect(terminal?: "count" | "allGrouped"): Compiled;
   /** How many rows it reads. */
-  count(this: Graph<S, I, false>, db: Queryable, options?: OperationOptions): Promise<number>;
-  all(db: Queryable, options?: OperationOptions): Promise<GraphItem<I>[]>;
-  one(db: Queryable, options?: OperationOptions): Promise<GraphItem<I>>;
-  optional(db: Queryable, options?: OperationOptions): Promise<GraphItem<I> | null>;
-  stream(db: Queryable, options?: OperationOptions): RowStream<GraphItem<I>>;
+  count(this: Graph<S, I, false>, db: ReadOnlyQueryable, options?: OperationOptions): Promise<number>;
+  all(db: ReadOnlyQueryable, options?: OperationOptions): Promise<GraphItem<I>[]>;
+  one(db: ReadOnlyQueryable, options?: OperationOptions): Promise<GraphItem<I>>;
+  optional(db: ReadOnlyQueryable, options?: OperationOptions): Promise<GraphItem<I> | null>;
+  stream(db: ReadOnlyQueryable, options?: OperationOptions): RowStream<GraphItem<I>>;
   /**
    * Each root with the records its one slot holds for it, the root's
    * primary key ordered behind the graph's ordering and the rows grouped by
@@ -117,7 +117,7 @@ export declare class Graph<S extends readonly Model<any>[], I extends readonly u
    */
   allGrouped(
     this: Graph<S, I, false>,
-    db: Queryable,
+    db: ReadOnlyQueryable,
     options?: OperationOptions,
   ): Promise<I extends readonly [infer R, infer T] ? [R, Exclude<T, null>[]][] : never>;
   /**
@@ -145,7 +145,11 @@ export declare class Graph<S extends readonly Model<any>[], I extends readonly u
  * A keyset cursor over a model query's or a graph's rows `R`, its order
  * fields' boundary values `K`. Every method returns a new cursor.
  */
-export declare class Cursor<R, K extends readonly unknown[] = readonly unknown[]> {
+export declare class Cursor<
+  R,
+  K extends readonly unknown[] = readonly unknown[],
+  DB extends ReadOnlyQueryable = ReadOnlyQueryable,
+> {
   private constructor();
   /**
    * The cursor ordered by `field` of `model` after its key and the entries
@@ -153,28 +157,28 @@ export declare class Cursor<R, K extends readonly unknown[] = readonly unknown[]
    * named as the query names it. `after` and `before` still take the key
    * alone; `afterWith` and `beforeWith` take the whole ordering.
    */
-  addSecondaryOrderBy<M extends Model<any>>(model: M, field: FieldOf<ColumnsOf<M>>): Cursor<R, K>;
+  addSecondaryOrderBy<M extends Model<any>>(model: M, field: FieldOf<ColumnsOf<M>>): Cursor<R, K, DB>;
   /** Rows past the one whose order-field values these are. */
-  after(...values: K): Cursor<R, K>;
+  after(...values: K): Cursor<R, K, DB>;
   /** Rows short of the one whose order-field values these are. */
-  before(...values: K): Cursor<R, K>;
+  before(...values: K): Cursor<R, K, DB>;
   /**
    * Rows past the one whose whole key this is — the order fields, then each
    * tiebreak — so a page that ended inside a run of equal order values
    * resumes inside it.
    */
-  afterWith(...values: readonly unknown[]): Cursor<R, K>;
-  beforeWith(...values: readonly unknown[]): Cursor<R, K>;
+  afterWith(...values: readonly unknown[]): Cursor<R, K, DB>;
+  beforeWith(...values: readonly unknown[]): Cursor<R, K, DB>;
   /** The first `rows` rows in the cursor's order, replacing any window. */
-  first(rows: number): Cursor<R, K>;
+  first(rows: number): Cursor<R, K, DB>;
   /** The last `rows` rows in the cursor's order, read backwards and returned forwards. */
-  last(rows: number): Cursor<R, K>;
-  asc(): Cursor<R, K>;
-  desc(): Cursor<R, K>;
+  last(rows: number): Cursor<R, K, DB>;
+  asc(): Cursor<R, K, DB>;
+  desc(): Cursor<R, K, DB>;
   /** The SELECT it runs: its order replacing the query's, its window and boundaries applied. */
   readonly statement: Select;
   inspect(): Compiled;
-  all(db: Queryable, options?: OperationOptions): Promise<R[]>;
+  all(db: DB, options?: OperationOptions): Promise<R[]>;
 }
 
 /**
@@ -182,18 +186,18 @@ export declare class Cursor<R, K extends readonly unknown[] = readonly unknown[]
  * numbered from 0: each a limit and offset over the query, which should be
  * ordered for its pages to be stable.
  */
-export declare class Paginator<R> {
+export declare class Paginator<R, DB extends ReadOnlyQueryable = ReadOnlyQueryable> {
   private constructor();
   readonly pageSize: number;
   /** The SQL and values reading page `page`, or with `"count"` the ones counting its rows. */
   inspect(page: number | "count"): Compiled;
-  fetchPage(db: Queryable, page: number, options?: OperationOptions): Promise<R[]>;
+  fetchPage(db: DB, page: number, options?: OperationOptions): Promise<R[]>;
   /** How many rows the pages hold, counted as pgorm's paginator counts. */
-  numItems(db: Queryable, options?: OperationOptions): Promise<number>;
-  numPages(db: Queryable, options?: OperationOptions): Promise<number>;
-  numItemsAndPages(db: Queryable, options?: OperationOptions): Promise<{ readonly items: number; readonly pages: number }>;
+  numItems(db: DB, options?: OperationOptions): Promise<number>;
+  numPages(db: DB, options?: OperationOptions): Promise<number>;
+  numItemsAndPages(db: DB, options?: OperationOptions): Promise<{ readonly items: number; readonly pages: number }>;
   /** Each page in turn from the first, ending at the first empty one. */
-  pages(db: Queryable, options?: OperationOptions): AsyncGenerator<R[], void, undefined>;
+  pages(db: DB, options?: OperationOptions): AsyncGenerator<R[], void, undefined>;
 }
 
 // A declaration file with no `export {}` exports every declaration in it, so

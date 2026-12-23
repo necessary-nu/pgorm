@@ -607,6 +607,23 @@ export interface QueryOptions extends OperationOptions {
 /** The row a terminal gives for its options. */
 export type RowFor<O extends QueryOptions> = O extends { readonly tagged: true } ? TaggedRow : Row;
 
+/** How a read-only transaction opens; a savepoint inherits its transaction's. */
+export interface ReadOnlyTransactionOptions extends OperationOptions {
+  /**
+   * `"default"` inherits the session's; `"readOnly"` sets `READ ONLY`;
+   * `"deferrable"` is `SERIALIZABLE READ ONLY DEFERRABLE`.
+   */
+  readonly mode?: "default" | "readOnly" | "deferrable";
+  /** An isolation level, with `"readOnly"` only. */
+  readonly isolation?: "readUncommitted" | "readCommitted" | "repeatableRead" | "serializable" | null;
+}
+
+/** How a retrying read-only transaction opens, and how many times it runs again. */
+export interface ReadOnlyRetryOptions extends ReadOnlyTransactionOptions {
+  /** How many more times the transaction may run after its first attempt. */
+  readonly retries: number;
+}
+
 // [spec:pgorm:req:napi.transactions+5]
 /** How a transaction opens; a savepoint inherits its transaction's. */
 export interface TransactionOptions extends OperationOptions {
@@ -647,6 +664,9 @@ export interface SqlTemplate {
  * `inspect()` builds it, its values bound.
  */
 export type Statement = Select | Insert | Update | Delete | Merge | DDL | Pipeline | SqlTemplate;
+
+/** A statement a read-only pool, connection or transaction may run: an unlocked `Select`, a `Pipeline` or a `SqlTemplate`. */
+export type ReadStatement = Select<false> | Pipeline | SqlTemplate;
 
 // [spec:pgorm:req:bindings.sql-check+3]
 /**
@@ -693,27 +713,62 @@ export declare function prql(text: string, values?: readonly Param[]): SqlTempla
  * statement as a subquery, a {@link ConstructionError} unless it is one
  * row-returning `SELECT`, as Rust's `SelectorRaw::paginate` refuses one.
  */
-export declare class SelectorRaw<R> {
+export declare class SelectorRaw<R, ReadOnly extends boolean = true> {
   private constructor();
   inspect(): { readonly sql: string; readonly values: readonly Param[] };
-  all(db: Queryable, options?: OperationOptions): Promise<R[]>;
-  one(db: Queryable, options?: OperationOptions): Promise<R>;
-  optional(db: Queryable, options?: OperationOptions): Promise<R | null>;
-  stream(db: Queryable, options?: OperationOptions): RowStream<R>;
-  paginate(pageSize: number): Paginator<R>;
-  count(db: Queryable, options?: OperationOptions): Promise<number>;
+  all(db: ReadOnly extends true ? ReadOnlyQueryable : Queryable, options?: OperationOptions): Promise<R[]>;
+  one(db: ReadOnly extends true ? ReadOnlyQueryable : Queryable, options?: OperationOptions): Promise<R>;
+  optional(db: ReadOnly extends true ? ReadOnlyQueryable : Queryable, options?: OperationOptions): Promise<R | null>;
+  stream(db: ReadOnly extends true ? ReadOnlyQueryable : Queryable, options?: OperationOptions): RowStream<R>;
+  paginate(pageSize: number): Paginator<R, ReadOnly extends true ? ReadOnlyQueryable : Queryable>;
+  count(db: ReadOnly extends true ? ReadOnlyQueryable : Queryable, options?: OperationOptions): Promise<number>;
 }
 
 /** SQL text and its parameters, or a checked template, as a raw statement of plain rows, which pages and counts. */
-export declare function fromStatement(statement: SqlTemplate): SelectorRaw<Row>;
-export declare function fromStatement(sql: string, params?: readonly Param[]): SelectorRaw<Row>;
+export declare function fromStatement(statement: SqlTemplate): SelectorRaw<Row, true>;
+export declare function fromStatement(sql: string, params?: readonly Param[]): SelectorRaw<Row, false>;
 
 /**
- * What a pool, a connection and a transaction run bound SQL through: SQL text
- * and its parameters, or a {@link Statement} and its options. A parameter is
- * bound, never interpolated.
+ * What every pool, connection and transaction (read-only or writable) runs
+ * read statements and COPY TO through. Write terminals require {@link Queryable}.
  */
-export declare abstract class Queryable {
+export declare abstract class ReadOnlyQueryable {
+  /** Every row. */
+  query<O extends QueryOptions = QueryOptions>(statement: ReadStatement, options?: O): Promise<RowFor<O>[]>;
+  /** Exactly one row; any other count is a {@link DecodeError}. */
+  one<O extends QueryOptions = QueryOptions>(statement: ReadStatement, options?: O): Promise<RowFor<O>>;
+  /** At most one row, or `null`; more is a {@link DecodeError}. */
+  optional<O extends QueryOptions = QueryOptions>(statement: ReadStatement, options?: O): Promise<RowFor<O> | null>;
+  /**
+   * Run a `COPY … TO STDOUT` and resolve, once the server accepts it, with
+   * its data as a {@link CopyOutStream}, which holds the connection or
+   * transaction until it ends or closes; a pool's holds a connection of its
+   * own.
+   */
+  copyOut(statement: CopyTo, options?: OperationOptions): Promise<CopyOutStream>;
+  /** The columns a `COPY … TO STDOUT` in any format gives, in order, as the server describes them, without starting it. */
+  copyOutColumns(statement: CopyTo, options?: OperationOptions): Promise<readonly CopyColumn[]>;
+  /**
+   * Run a binary `COPY … TO STDOUT` and resolve, once the server accepts it,
+   * with its rows as a {@link CopyRowStream} of arrays of values, each field
+   * decoded by its column's type as a result column of that type is.
+   */
+  copyOutRows(statement: CopyTo<"binary">, options?: OperationOptions): Promise<CopyRowStream>;
+  // [spec:pgorm:req:bindings.verify]
+  /**
+   * Check `model` against the result the server describes for `statement`,
+   * without running it, as Rust's `verify` does: every field's column
+   * returned, of a type the field's kind reads, or a {@link DecodeError}
+   * naming the field. The statement's values are neither bound nor checked.
+   */
+  verify(sql: string | SqlTemplate, model: Model<any>, options?: OperationOptions): Promise<void>;
+}
+
+/**
+ * What a writable pool, connection and transaction run bound SQL through:
+ * reads, writes, raw SQL text, COPY IN/OUT, `batchExecute` and `notify`.
+ */
+export declare abstract class Queryable extends ReadOnlyQueryable {
   /** Run a statement and resolve with the number of rows it affected. */
   execute(statement: Statement, options?: OperationOptions): Promise<number>;
   execute(sql: string, params?: readonly Param[], options?: OperationOptions): Promise<number>;
@@ -743,13 +798,6 @@ export declare abstract class Queryable {
    * COPY takes a connection of its own.
    */
   copyIn(statement: CopyFrom, source: CopySource, options?: OperationOptions): Promise<number>;
-  /**
-   * Run a `COPY … TO STDOUT` and resolve, once the server accepts it, with
-   * its data as a {@link CopyOutStream}, which holds the connection or
-   * transaction until it ends or closes; a pool's holds a connection of its
-   * own.
-   */
-  copyOut(statement: CopyTo, options?: OperationOptions): Promise<CopyOutStream>;
   // [spec:pgorm:req:bindings.copy-rows+3]
   /**
    * Run a binary `COPY … FROM STDIN` whose rows are arrays of values, one for
@@ -776,14 +824,6 @@ export declare abstract class Queryable {
    * connection or transaction as a failed statement does.
    */
   copyInColumns(statement: CopyFrom, options?: OperationOptions): Promise<readonly CopyColumn[]>;
-  /** The columns a `COPY … TO STDOUT` in any format gives, in order, as the server describes them, without starting it. */
-  copyOutColumns(statement: CopyTo, options?: OperationOptions): Promise<readonly CopyColumn[]>;
-  /**
-   * Run a binary `COPY … TO STDOUT` and resolve, once the server accepts it,
-   * with its rows as a {@link CopyRowStream} of arrays of values, each field
-   * decoded by its column's type as a result column of that type is.
-   */
-  copyOutRows(statement: CopyTo<"binary">, options?: OperationOptions): Promise<CopyRowStream>;
   // [spec:pgorm:req:bindings.listen+3]
   /**
    * Send `payload` on `channel` through `SELECT pg_notify($1, $2)`, both
@@ -802,14 +842,6 @@ export declare abstract class Queryable {
    * user supplied.
    */
   batchExecute(script: string, options?: OperationOptions): Promise<void>;
-  // [spec:pgorm:req:bindings.verify]
-  /**
-   * Check `model` against the result the server describes for `statement`,
-   * without running it, as Rust's `verify` does: every field's column
-   * returned, of a type the field's kind reads, or a {@link DecodeError}
-   * naming the field. The statement's values are neither bound nor checked.
-   */
-  verify(sql: string | SqlTemplate, model: Model<any>, options?: OperationOptions): Promise<void>;
 }
 
 /**
@@ -850,6 +882,8 @@ export declare class Pool extends Queryable implements AsyncDisposable {
    * configuration and closed with the pool; it is not one the pool lends.
    */
   listener(options?: ListenerOptions): Promise<Listener>;
+  /** This pool downgraded to a {@link ReadOnlyPool}, which refuses writes. */
+  readOnly(): ReadOnlyPool;
   /** Refuse new work, cancel what runs, and resolve once every connection and listener is released. */
   close(): Promise<void>;
   [Symbol.asyncDispose](): Promise<void>;
@@ -894,6 +928,8 @@ export declare class Connection extends Queryable implements AsyncDisposable {
   stream<O extends QueryOptions = QueryOptions>(statement: Statement, options?: O): RowStream<RowFor<O>>;
   stream<O extends QueryOptions = QueryOptions>(sql: string, params?: readonly Param[], options?: O): RowStream<RowFor<O>>;
   ping(options?: OperationOptions): Promise<boolean>;
+  /** This connection downgraded to a {@link ReadOnlyConnection}, which refuses writes. */
+  readOnly(): ReadOnlyConnection;
   /** Return the connection to its pool, ending a transaction or stream that holds it; resolves once released. */
   close(): Promise<void>;
   // [spec:pgorm:req:bindings.connections+5]
@@ -990,6 +1026,73 @@ export declare class Transaction extends Queryable {
    */
   stream<O extends QueryOptions = QueryOptions>(statement: Statement, options?: O): RowStream<RowFor<O>>;
   stream<O extends QueryOptions = QueryOptions>(sql: string, params?: readonly Param[], options?: O): RowStream<RowFor<O>>;
+  /** This transaction downgraded to a {@link ReadOnlyTransaction}, which refuses writes. */
+  readOnly(): ReadOnlyTransaction;
+}
+
+/**
+ * A pool whose connections may only read: each PostgreSQL session opens with
+ * `default_transaction_read_only=on`, native Turso files open read-only (and
+ * `:memory:` is refused before opening anything), and writes are rejected
+ * statically by TypeScript and with `TypeError` at run time.
+ */
+export declare class ReadOnlyPool extends ReadOnlyQueryable implements AsyncDisposable {
+  #private;
+  constructor(dsn: string, options?: PoolOptions);
+  readonly closed: boolean;
+  readonly tag: string;
+  status(): PoolStatus;
+  clearStatementCaches(): void;
+  acquire(options?: OperationOptions): Promise<ReadOnlyConnection>;
+  connection<T>(use: (connection: ReadOnlyConnection) => Promise<T>, options?: OperationOptions): Promise<T>;
+  transaction<T>(
+    use: (transaction: ReadOnlyTransaction) => Promise<T>,
+    options?: ReadOnlyTransactionOptions,
+  ): Promise<T>;
+  transactionWithRetry<T>(
+    use: (transaction: ReadOnlyTransaction) => Promise<T>,
+    options: ReadOnlyRetryOptions,
+  ): Promise<T>;
+  stream<O extends QueryOptions = QueryOptions>(statement: ReadStatement, options?: O): RowStream<RowFor<O>>;
+  ping(options?: OperationOptions): Promise<boolean>;
+  readOnly(): ReadOnlyPool;
+  close(): Promise<void>;
+  [Symbol.asyncDispose](): Promise<void>;
+}
+
+/** A validated {@link ReadOnlyPool}. */
+export declare function connectReadOnly(dsn: string, options?: PoolOptions): Promise<ReadOnlyPool>;
+
+/** One read-only connection checked out of a {@link ReadOnlyPool} or downgraded from a {@link Connection}. */
+export declare class ReadOnlyConnection extends ReadOnlyQueryable implements AsyncDisposable {
+  #private;
+  private constructor();
+  readonly closed: boolean;
+  transaction<T>(
+    use: (transaction: ReadOnlyTransaction) => Promise<T>,
+    options?: ReadOnlyTransactionOptions,
+  ): Promise<T>;
+  transactionWithRetry<T>(
+    use: (transaction: ReadOnlyTransaction) => Promise<T>,
+    options: ReadOnlyRetryOptions,
+  ): Promise<T>;
+  stream<O extends QueryOptions = QueryOptions>(statement: ReadStatement, options?: O): RowStream<RowFor<O>>;
+  ping(options?: OperationOptions): Promise<boolean>;
+  readOnly(): ReadOnlyConnection;
+  close(): Promise<void>;
+  discard(): Promise<void>;
+  [Symbol.asyncDispose](): Promise<void>;
+}
+
+/** A read-only transaction or savepoint. */
+export declare class ReadOnlyTransaction extends ReadOnlyQueryable {
+  #private;
+  private constructor();
+  readonly closed: boolean;
+  readonly parent: Connection | Transaction | ReadOnlyConnection | ReadOnlyTransaction | null;
+  transaction<T>(use: (transaction: ReadOnlyTransaction) => Promise<T>, options?: OperationOptions): Promise<T>;
+  stream<O extends QueryOptions = QueryOptions>(statement: ReadStatement, options?: O): RowStream<RowFor<O>>;
+  readOnly(): ReadOnlyTransaction;
 }
 
 // [spec:pgorm:req:bindings.streams+3]
