@@ -471,6 +471,12 @@ fn impl_disjoint(input: &DeriveInput, container: &Container, kinds: &[Kind]) -> 
         .unkinded
         .is_none()
         .then(|| impl_kinded(ident, kinds, &variants, &patterns));
+    let kind_scope_bounds = kinds.iter().filter_map(|kind| {
+        let payload = kind.payload.as_ref()?;
+        Some(quote_spanned! {payload.span()=>
+            <#payload as pgorm::Model>::Entity: pgorm::ScopedIn<Cx>,
+        })
+    });
     quote! {
         #[automatically_derived]
         impl pgorm::Disjoint for #ident {
@@ -499,6 +505,13 @@ fn impl_disjoint(input: &DeriveInput, container: &Container, kinds: &[Kind]) -> 
                 }
             }
         }
+
+        #[automatically_derived]
+        impl<Cx: pgorm::ScopeContext + ?Sized> pgorm::DisjointScopedIn<Cx> for #ident
+        where
+            #base: pgorm::ScopedIn<Cx>,
+            #( #kind_scope_bounds )*
+        {}
 
         #( #kind_models )*
 

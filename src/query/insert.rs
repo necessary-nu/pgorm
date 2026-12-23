@@ -1,11 +1,11 @@
-use crate::entity::entity_table;
+use crate::entity::{apply_scope_to_on_conflict, entity_table, record_insert_scope};
 use crate::personal::{NoActivity, gate::PurposeCheck};
 use crate::{
     ActiveModel, ActiveValue, Column, DynScopeContext, Entity, Error, IntoActiveModel, Iterable,
     NoContext, RuntimeError, ScopeContext, ScopeError, ScopedIn, Statement, StaticName,
 };
 use core::marker::PhantomData;
-use pgorm_query::{Expr, InsertStatement, OnConflict, SimpleExpr};
+use pgorm_query::{Condition, Expr, InsertStatement, OnConflict, SimpleExpr};
 
 /// The column shape an [`Insert`] has recorded from the models added to it.
 ///
@@ -160,6 +160,10 @@ where
     /// with, held until the statement would run; that model's row was not
     /// taken.
     refused: Option<ScopeError>,
+    /// The scope and gate predicate for any `ON CONFLICT .. DO UPDATE` attached
+    /// to this insert, so an upsert cannot overwrite a row outside the
+    /// context's scopes.
+    scope_filter: Option<Condition>,
     /// Purpose-limitation checks collected from every entity under an activity
     /// in this insert, run before anything is sent.
     pub(crate) purpose: PurposeCheck,
@@ -383,6 +387,7 @@ where
                 .to_owned(),
             columns: InsertColumns::Unset,
             refused: None,
+            scope_filter: None,
             purpose: PurposeCheck::none(),
             model: PhantomData,
             rows: PhantomData,
@@ -397,6 +402,7 @@ where
             query: self.query,
             columns: self.columns,
             refused: self.refused,
+            scope_filter: self.scope_filter,
             purpose: self.purpose,
             model: PhantomData,
             rows: PhantomData,
@@ -502,6 +508,12 @@ where
         A::Entity: Entity<ActiveModel = A>,
     {
         self.purpose.record_entity::<A::Entity>(cx, None);
+        record_insert_scope::<A::Entity>(
+            cx,
+            &mut self.scope_filter,
+            &mut self.query,
+            &mut self.refused,
+        );
         let mut am = m.into_active_model();
         match <A::Entity as crate::EntityScopes>::fill_scopes(cx, &mut am) {
             Ok(()) => self.push(am),
@@ -579,6 +591,12 @@ where
     {
         let mut batch = self.into_shape::<ManyRows, Cx::Activity>();
         batch.purpose.record_entity::<A::Entity>(cx, None);
+        record_insert_scope::<A::Entity>(
+            cx,
+            &mut batch.scope_filter,
+            &mut batch.query,
+            &mut batch.refused,
+        );
         for model in models.into_iter() {
             batch = batch.push_under(cx, model);
         }
@@ -631,7 +649,11 @@ where
     where
         T: Into<OnConflict>,
     {
-        self.query.on_conflict(on_conflict);
+        let mut oc: OnConflict = on_conflict.into();
+        if let Some(scope) = &self.scope_filter {
+            apply_scope_to_on_conflict(&mut oc, scope.clone());
+        }
+        self.query.on_conflict(oc);
         self
     }
 
@@ -864,7 +886,7 @@ where
     where
         T: Into<OnConflict>,
     {
-        self.insert_struct.query.on_conflict(on_conflict);
+        self.insert_struct = self.insert_struct.on_conflict(on_conflict);
         self
     }
 

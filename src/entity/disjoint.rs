@@ -70,21 +70,23 @@ pub trait Disjoint: Sized + Send {
     // [spec:pgorm:sem:disjoint.read+2]
     fn find() -> SelectDisjoint<Self>
     where
+        Self: DisjointScopedIn<NoContext>,
         Self::Base: ScopedIn<NoContext>,
     {
-        SelectDisjoint::of(Self::Base::find())
+        SelectDisjoint::of_under(Self::Base::find(), &NoContext)
     }
 
-    /// [`find`](Self::find) under the context `cx`: the base's scopes in the
-    /// `WHERE`, which hold each kind's row, keyed by its base row, too.
+    /// [`find`](Self::find) under the context `cx`: the base's and every kind
+    /// table's scopes held under `cx`.
     // [spec:pgorm:sem:disjoint.read+2]
     // [spec:pgorm:sem:scope.read]
     fn find_for<Cx>(cx: &Cx) -> SelectDisjoint<Self>
     where
         Cx: ScopeContext,
+        Self: DisjointScopedIn<Cx>,
         Self::Base: ScopedIn<Cx>,
     {
-        SelectDisjoint::of(Self::Base::find_for(cx))
+        SelectDisjoint::of_under(Self::Base::find_for(cx), cx)
     }
 
     /// [`find`](Self::find) narrowed to the base row of one key, composite
@@ -94,9 +96,10 @@ pub trait Disjoint: Sized + Send {
     fn find_by_id<T>(key: T) -> SelectDisjoint<Self>
     where
         T: IntoPrimaryKey<<<Self::Base as Entity>::PrimaryKey as PrimaryKey>::ValueType>,
+        Self: DisjointScopedIn<NoContext>,
         Self::Base: ScopedIn<NoContext>,
     {
-        SelectDisjoint::of(Self::Base::find_by_id(key))
+        SelectDisjoint::of_under(Self::Base::find_by_id(key), &NoContext)
     }
 
     /// [`find_by_id`](Self::find_by_id) under the context `cx`, as
@@ -107,9 +110,10 @@ pub trait Disjoint: Sized + Send {
     where
         Cx: ScopeContext,
         T: IntoPrimaryKey<<<Self::Base as Entity>::PrimaryKey as PrimaryKey>::ValueType>,
+        Self: DisjointScopedIn<Cx>,
         Self::Base: ScopedIn<Cx>,
     {
-        SelectDisjoint::of(Self::Base::find_by_id_for(cx, key))
+        SelectDisjoint::of_under(Self::Base::find_by_id_for(cx, key), cx)
     }
 
     /// Insert a value: the base row from `base`, its kind column holding
@@ -151,7 +155,7 @@ pub trait Disjoint: Sized + Send {
         kind: <Self as KindedDisjoint>::ActiveModel,
     ) -> Result<WriteDisjoint<Self>, Error>
     where
-        Self: KindedDisjoint,
+        Self: KindedDisjoint + DisjointScopedIn<NoContext>,
         Self::Base: ScopedIn<NoContext>,
     {
         Self::insert_under(&NoContext, base, kind)
@@ -169,7 +173,7 @@ pub trait Disjoint: Sized + Send {
         kind: <Self as KindedDisjoint>::ActiveModel,
     ) -> Result<WriteDisjoint<Self>, Error>
     where
-        Self: KindedDisjoint,
+        Self: KindedDisjoint + DisjointScopedIn<Cx>,
         Cx: ScopeContext,
         Self::Base: ScopedIn<Cx>,
     {
@@ -220,17 +224,17 @@ pub trait Disjoint: Sized + Send {
         kind: <Self as KindedDisjoint>::ActiveModel,
     ) -> Result<WriteDisjoint<Self>, Error>
     where
-        Self: KindedDisjoint,
+        Self: KindedDisjoint + DisjointScopedIn<NoContext>,
         Self::Base: ScopedIn<NoContext>,
     {
         Self::update_under(&NoContext, base, kind)
     }
 
     /// [`update`](Self::update) under the context `cx`: the base row found by
-    /// its key and kind and `cx`'s scopes side by side, so a row outside them
-    /// is [`Error::RecordNotFound`]. A scope column is immutable, so either
-    /// row setting one is refused as [`Error::ImmutableColumn`], as any
-    /// immutable column is.
+    /// its key and kind and `cx`'s scopes side by side, and a scoped kind row
+    /// held to `cx`'s scopes, so a row outside them is [`Error::RecordNotFound`].
+    /// A scope column is immutable, so either row setting one is refused as
+    /// [`Error::ImmutableColumn`], as any immutable column is.
     // [spec:pgorm:sem:disjoint.write+2]
     // [spec:pgorm:sem:scope.write]
     fn update_for<Cx>(
@@ -239,7 +243,7 @@ pub trait Disjoint: Sized + Send {
         kind: <Self as KindedDisjoint>::ActiveModel,
     ) -> Result<WriteDisjoint<Self>, Error>
     where
-        Self: KindedDisjoint,
+        Self: KindedDisjoint + DisjointScopedIn<Cx>,
         Cx: ScopeContext,
         Self::Base: ScopedIn<Cx>,
     {
@@ -262,7 +266,7 @@ pub trait Disjoint: Sized + Send {
         let base = DisjointValues::of_active(&base)?;
         let row = kind.visit(KindValues { fills: None })?;
         shape
-            .update_under(&base, &current, row.as_ref(), scope)
+            .update_under(&base, &current, row.as_ref(), scope, Some(cx))
             .map(WriteDisjoint::of)
     }
 
@@ -287,7 +291,7 @@ pub trait Disjoint: Sized + Send {
         kind: <Self as KindedDisjoint>::ActiveModel,
     ) -> Result<WriteDisjoint<Self>, Error>
     where
-        Self: KindedDisjoint,
+        Self: KindedDisjoint + DisjointScopedIn<NoContext>,
         Self::Base: ScopedIn<NoContext>,
         T: IntoPrimaryKey<<<Self::Base as Entity>::PrimaryKey as PrimaryKey>::ValueType>,
     {
@@ -295,8 +299,9 @@ pub trait Disjoint: Sized + Send {
     }
 
     /// [`change_kind`](Self::change_kind) under the context `cx`: the base
-    /// row found by its key and `cx`'s scopes side by side, and a scoped new
-    /// kind's row filled from `cx`.
+    /// row found by its key and `cx`'s scopes side by side, any scoped
+    /// previous kind table held to `cx`'s scopes, and a scoped new kind's row
+    /// filled from `cx`.
     // [spec:pgorm:sem:disjoint.write+2]
     // [spec:pgorm:sem:scope.write]
     fn change_kind_for<Cx, T>(
@@ -305,7 +310,7 @@ pub trait Disjoint: Sized + Send {
         kind: <Self as KindedDisjoint>::ActiveModel,
     ) -> Result<WriteDisjoint<Self>, Error>
     where
-        Self: KindedDisjoint,
+        Self: KindedDisjoint + DisjointScopedIn<Cx>,
         Cx: ScopeContext,
         Self::Base: ScopedIn<Cx>,
         T: IntoPrimaryKey<<<Self::Base as Entity>::PrimaryKey as PrimaryKey>::ValueType>,
@@ -334,10 +339,16 @@ pub trait Disjoint: Sized + Send {
             .collect();
         let row = kind.visit(KindValues { fills: Some(cx) })?;
         shape
-            .change_kind_under(key, &new, row.as_ref(), scope)
+            .change_kind_under(key, &new, row.as_ref(), scope, Some(cx))
             .map(WriteDisjoint::of)
     }
 }
+
+/// A [`Disjoint`] enum whose base entity and every kind table's entity may be
+/// accessed under the context `Cx`: `#[derive(Disjoint)]` implements it
+/// bounded by [`ScopedIn<Cx>`] for the base and each kind with a table.
+// [spec:pgorm:req:scope.compile+1]
+pub trait DisjointScopedIn<Cx: ScopeContext + ?Sized>: Disjoint {}
 
 /// A kinded entity's kind column: the base's column holding each row's
 /// kind, and the kind type it holds.

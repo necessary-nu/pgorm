@@ -1,0 +1,110 @@
+error[E0277]: `asset::Entity` is scoped by `CompanyId`, which `NoContext` does not hold
+  --> tests/compile-fail/scope_disjoint_kind.rs:61:13
+   |
+61 |     let _ = Asset::find();
+   |             ^^^^^ `asset::Entity` needs a context holding `CompanyId`
+   |
+   = help: the trait `AssetScopes<asset::Entity>` is not implemented for `NoContext`
+   = note: a statement on `asset::Entity` uses a `_for` form, given a context holding its scopes first: `asset::Entity::find_for(&cx)`, `find_by_id_for`, `graph_for`, `delete_by_id_for`; `Insert::one_for`, `many_for`, `add_for`, `add_many_for` (and `TryInsert`'s); `Update::one_for`, `many_for`, `from_for`, `from_as_for`; `Delete::one_for`, `many_for`, `using_for`, `using_as_for`; `insert_for`, `update_for`, `delete_for`, `find_related_for`, `find_linked_for`; `left_join_for`, `right_join_for`, `inner_join_for`, `reverse_join_for`, `join_for`, `join_rev_for`, `join_as_for`, `join_as_rev_for`; `change_kind_for`, `load_for`, and `Pipeline::from_for`
+help: the trait `ScopedIn<Cx, Mode>` is conditionally implemented for `asset::Entity`
+  --> tests/compile-fail/scope_disjoint_kind.rs:13:43
+   |
+13 |     #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+   |                                           ^^^^^^ unsatisfied requirement introduced here: `NoContext: AssetScopes<asset::Entity>`
+note: required for `asset::Entity` to implement `ScopedIn<NoContext>`
+  --> tests/compile-fail/scope_disjoint_kind.rs:13:43
+   |
+13 |     #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+   |                                           ^^^^^^ type parameter would need to implement `ScopedIn<NoContext>`
+note: required by a bound in `pgorm::Disjoint::find`
+  --> $WORKSPACE/src/entity/disjoint.rs
+   |
+   | pub trait Disjoint: Sized + Send {
+...
+   |     fn find() -> SelectDisjoint<Self>
+...
+   |         Self::Base: ScopedIn<NoContext>,
+   |                     ^^^^^^^^^^^^^^^^^^^ required by this bound in `Disjoint::find`
+   = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `secret_doc::Entity` is scoped by `CompanyId` and `UserId`, which `NoContext` does not hold
+  --> tests/compile-fail/scope_disjoint_kind.rs:61:13
+   |
+61 |     let _ = Asset::find();
+   |             ^^^^^ `secret_doc::Entity` needs a context holding `CompanyId` and `UserId`
+   |
+   = help: the trait `SecretDocScopes<secret_doc::Entity>` is not implemented for `NoContext`
+   = note: a statement on `secret_doc::Entity` uses a `_for` form, given a context holding its scopes first: `secret_doc::Entity::find_for(&cx)`, `find_by_id_for`, `graph_for`, `delete_by_id_for`; `Insert::one_for`, `many_for`, `add_for`, `add_many_for` (and `TryInsert`'s); `Update::one_for`, `many_for`, `from_for`, `from_as_for`; `Delete::one_for`, `many_for`, `using_for`, `using_as_for`; `insert_for`, `update_for`, `delete_for`, `find_related_for`, `find_linked_for`; `left_join_for`, `right_join_for`, `inner_join_for`, `reverse_join_for`, `join_for`, `join_rev_for`, `join_as_for`, `join_as_rev_for`; `change_kind_for`, `load_for`, and `Pipeline::from_for`
+help: the trait `DisjointScopedIn<Cx>` is conditionally implemented for `Asset`
+  --> tests/compile-fail/scope_disjoint_kind.rs:53:39
+   |
+53 | #[derive(Clone, Debug, PartialEq, Eq, Disjoint)]
+   |                                       ^^^^^^^^ unsatisfied requirement introduced here: `asset::Entity: ScopedIn<NoContext>`
+...
+56 |     Secret(secret_doc::Model),
+   |            ---------- unsatisfied requirement introduced here: `<secret_doc::Model as pgorm::Model>::Entity: ScopedIn<NoContext>`
+note: required for `secret_doc::Entity` to implement `ScopedIn<NoContext>`
+  --> tests/compile-fail/scope_disjoint_kind.rs:31:43
+   |
+31 |     #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+   |                                           ^^^^^^ type parameter would need to implement `ScopedIn<NoContext>`
+note: required for `Asset` to implement `DisjointScopedIn<NoContext>`
+  --> tests/compile-fail/scope_disjoint_kind.rs:55:10
+   |
+55 | pub enum Asset {
+   |          ^^^^^
+56 |     Secret(secret_doc::Model),
+   |            ---------- unsatisfied trait bound
+note: required by a bound in `pgorm::Disjoint::find`
+  --> $WORKSPACE/src/entity/disjoint.rs
+   |
+   | pub trait Disjoint: Sized + Send {
+...
+   |     fn find() -> SelectDisjoint<Self>
+   |     where
+   |         Self: DisjointScopedIn<NoContext>,
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Disjoint::find`
+   = note: this error originates in the derive macro `Disjoint` which comes from the expansion of the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `secret_doc::Entity` is scoped by `CompanyId` and `UserId`, which `CompanyId` does not hold
+  --> tests/compile-fail/scope_disjoint_kind.rs:62:13
+   |
+62 |     let _ = Asset::find_for(&CompanyId(1));
+   |             ^^^^^ `secret_doc::Entity` needs a context holding `CompanyId` and `UserId`
+   |
+help: the trait `SecretDocScopes<secret_doc::Entity>` is not implemented for `CompanyId`
+  --> tests/compile-fail/scope_disjoint_kind.rs:4:1
+   |
+ 4 | pub struct CompanyId(pub i64);
+   | ^^^^^^^^^^^^^^^^^^^^
+   = note: a statement on `secret_doc::Entity` uses a `_for` form, given a context holding its scopes first: `secret_doc::Entity::find_for(&cx)`, `find_by_id_for`, `graph_for`, `delete_by_id_for`; `Insert::one_for`, `many_for`, `add_for`, `add_many_for` (and `TryInsert`'s); `Update::one_for`, `many_for`, `from_for`, `from_as_for`; `Delete::one_for`, `many_for`, `using_for`, `using_as_for`; `insert_for`, `update_for`, `delete_for`, `find_related_for`, `find_linked_for`; `left_join_for`, `right_join_for`, `inner_join_for`, `reverse_join_for`, `join_for`, `join_rev_for`, `join_as_for`, `join_as_rev_for`; `change_kind_for`, `load_for`, and `Pipeline::from_for`
+help: the trait `DisjointScopedIn<Cx>` is conditionally implemented for `Asset`
+  --> tests/compile-fail/scope_disjoint_kind.rs:53:39
+   |
+53 | #[derive(Clone, Debug, PartialEq, Eq, Disjoint)]
+   |                                       ^^^^^^^^
+...
+56 |     Secret(secret_doc::Model),
+   |            ---------- unsatisfied requirement introduced here: `<secret_doc::Model as pgorm::Model>::Entity: ScopedIn<CompanyId>`
+note: required for `secret_doc::Entity` to implement `ScopedIn<CompanyId>`
+  --> tests/compile-fail/scope_disjoint_kind.rs:31:43
+   |
+31 |     #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+   |                                           ^^^^^^ type parameter would need to implement `ScopedIn<CompanyId>`
+note: required for `Asset` to implement `DisjointScopedIn<CompanyId>`
+  --> tests/compile-fail/scope_disjoint_kind.rs:55:10
+   |
+55 | pub enum Asset {
+   |          ^^^^^
+56 |     Secret(secret_doc::Model),
+   |            ---------- unsatisfied trait bound
+note: required by a bound in `pgorm::Disjoint::find_for`
+  --> $WORKSPACE/src/entity/disjoint.rs
+   |
+   | pub trait Disjoint: Sized + Send {
+...
+   |     fn find_for<Cx>(cx: &Cx) -> SelectDisjoint<Self>
+...
+   |         Self: DisjointScopedIn<Cx>,
+   |               ^^^^^^^^^^^^^^^^^^^^ required by this bound in `Disjoint::find_for`
+   = note: this error originates in the derive macro `Disjoint` which comes from the expansion of the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)

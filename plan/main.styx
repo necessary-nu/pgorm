@@ -22511,12 +22511,20 @@ children (
                 title "The derive's per-entity scope diagnostic names every _for form a refused call has, from_for and using_for among them"
                 kind @fix
                 deps (scopes.from-using)
+                sealed true
                 log (
                     {
                         at 2026-12-23T17:51:36.898225Z
                         author "brendan@necessary.nu"
                         kind @status
                         text "Todo → Doing (nplan start)"
+                    }
+
+                    {
+                        at 2026-12-23T18:11:52.155721Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
                     }
                 )
             }

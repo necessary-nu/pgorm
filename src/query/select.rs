@@ -208,6 +208,14 @@ macro_rules! impl_query_select {
             fn purpose_mut(&mut self) -> Option<&mut PurposeCheck> {
                 Some(&mut self.purpose)
             }
+
+            fn take_refused(&mut self) -> Option<ScopeError> {
+                self.refused.take()
+            }
+
+            fn take_purpose(&mut self) -> Option<PurposeCheck> {
+                Some(core::mem::replace(&mut self.purpose, PurposeCheck::none()))
+            }
         }
     };
 }
