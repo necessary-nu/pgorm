@@ -1,4 +1,7 @@
-use pgorm::pgorm_query::{Values, inject_parameters};
+use pgorm::{
+    pgorm_query::{Value, Values, inject_parameters},
+    sql_check::Effect,
+};
 use pyo3::{
     exceptions::PyTypeError,
     prelude::*,
@@ -20,6 +23,31 @@ pub struct RawSQL {
     #[pyo3(get)]
     pub template: String,
     pub values: Values,
+    /// Grammar-level read/write classification when constructed from a checked
+    /// SQL or PRQL t-string template; `None` for unchecked `RawSQL("...")`.
+    effect: Option<Effect>,
+}
+
+impl RawSQL {
+    pub fn effect(&self) -> Option<Effect> {
+        self.effect
+    }
+
+    pub(crate) fn from_checked(
+        template: String,
+        values: Vec<Value>,
+        effect: Effect,
+    ) -> PyResult<Self> {
+        if template.contains('\0') {
+            return Err(ConstructionError::new_err("SQL text cannot contain NUL"));
+        }
+        pgorm_bindings::parameter_count(values.len()).py()?;
+        Ok(Self {
+            template,
+            values: Values(values),
+            effect: Some(effect),
+        })
+    }
 }
 
 #[pymethods]
@@ -50,6 +78,7 @@ impl RawSQL {
         Ok(Self {
             template,
             values: Values(values),
+            effect: None,
         })
     }
 

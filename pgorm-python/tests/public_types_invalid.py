@@ -264,3 +264,10 @@ async def invalid(connection: p.Connection) -> None:
     # [spec:pgorm:req:python.personal-data-classes/test]    pgorm.of() requires a column name or ColumnLink, and pgorm.retain_from is a marker, not callable
     p.of(123)  # expected-error: arg-type
     p.retain_from()  # expected-error: operator
+    # SQL and PRQL t-string templates: overloads distinguish str vs Template and reject extra values beside a Template
+    p.sql(t"SELECT {1}", [1])  # expected-error: call-overload
+    p.prql(t"from cake | filter id == {1}", [1])  # expected-error: call-overload
+    sql_as_str: str = p.sql(t"SELECT {1}")  # expected-error: assignment
+    sql_as_raw: p.RawSQL = p.sql("SELECT 1")  # expected-error: assignment
+    p.sql(b"SELECT 1")  # expected-error: call-overload
+    p.prql(b"from cake")  # expected-error: call-overload

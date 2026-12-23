@@ -176,12 +176,16 @@ function queryable(db) {
  * @param {unknown} [params]
  */
 export function fromStatement(sql, params) {
+  if (sql instanceof Held) {
+    if (params !== undefined) throw new TypeError("a SQL template binds its own values");
+    return new SelectorRaw(sql, null, MADE);
+  }
   return new SelectorRaw(new Held(sql, params ?? []), null, MADE);
 }
 
 /**
- * `statement`, SQL text, and its `params`, the rows decoded into `model`'s
- * records.
+ * `statement`, SQL text or a checked template, and its `params`, the rows
+ * decoded into `model`'s records.
  *
  * @param {object} model
  * @param {unknown} statement
@@ -189,6 +193,10 @@ export function fromStatement(sql, params) {
  */
 export function findByStatement(model, statement, params) {
   shapeOf(model);
+  if (statement instanceof Held) {
+    if (params !== undefined) throw new TypeError("a SQL template binds its own values");
+    return new SelectorRaw(statement, model, MADE);
+  }
   return new SelectorRaw(new Held(statement, params ?? []), model, MADE);
 }
 
@@ -205,7 +213,7 @@ export function findByStatement(model, statement, params) {
  * @param {unknown} options
  */
 export async function verify(run, statement, model, options) {
-  const sql = new Held(statement).sql;
+  const sql = statement instanceof Held ? statement.sql : new Held(statement).sql;
   const shape = shapeOf(model);
   /** @type {[string, string, string | null][]} */
   const described = await run(native.describeJob(sql), options ?? {});

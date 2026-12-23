@@ -284,8 +284,21 @@ function int64(value) {
  * sign, because a month has no fixed number of days nor a day of hours.
  */
 export class Interval {
-  /** @param {{ months?: number, days?: number, microseconds?: bigint | number }} [fields] */
-  constructor({ months = 0, days = 0, microseconds = 0n } = {}) {
+  /**
+   * @param {{ months?: number, days?: number, microseconds?: bigint | number }} [fields]
+   * @param {symbol} [trusted]
+   */
+  constructor({ months = 0, days = 0, microseconds = 0n } = {}, trusted) {
+    if (trusted === TRUSTED) {
+      /** @readonly */
+      this.months = months;
+      /** @readonly */
+      this.days = days;
+      /** @readonly */
+      this.microseconds = /** @type {bigint} */ (microseconds);
+      Object.freeze(this);
+      return;
+    }
     /** @readonly */
     this.months = int32(months, "months");
     /** @readonly */

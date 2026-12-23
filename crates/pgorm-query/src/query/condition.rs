@@ -256,6 +256,34 @@ impl Condition {
         self.conditions.len()
     }
 
+    /// Whether this condition is negated (`NOT (...)`).
+    pub fn is_negated(&self) -> bool {
+        self.negate
+    }
+
+    /// Whether this condition combines its terms with `AND` (`All`) or `OR` (`Any`).
+    pub fn condition_type(&self) -> &ConditionType {
+        &self.condition_type
+    }
+
+    /// The terms joined under [`condition_type`](Self::condition_type), in insertion order.
+    pub fn expressions(&self) -> &[ConditionExpression] {
+        &self.conditions
+    }
+
+    pub(crate) fn contains_conjunct(&self, target: &ConditionExpression) -> bool {
+        if self.negate || self.condition_type != ConditionType::All {
+            return false;
+        }
+        self.conditions.iter().any(|existing| {
+            existing == target
+                || matches!(
+                    existing,
+                    ConditionExpression::Condition(nested) if nested.contains_conjunct(target)
+                )
+        })
+    }
+
     // [spec:pgorm:sem:sql.ast.condition.flattening]
     pub(crate) fn to_simple_expr(&self) -> SimpleExpr {
         let mut inner_exprs = vec![];
@@ -532,6 +560,12 @@ impl ConditionHolder {
         Self {
             contents: Some(condition),
         }
+    }
+
+    pub(crate) fn contains_conjunct(&self, target: &ConditionExpression) -> bool {
+        self.contents
+            .as_ref()
+            .is_some_and(|cond| cond.contains_conjunct(target))
     }
 
     // [spec:pgorm:req:sql.ast.condition.holder+2]

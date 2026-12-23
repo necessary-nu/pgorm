@@ -11,6 +11,7 @@ use pyo3_async_runtimes::tokio::future_into_py;
 use crate::{
     errors::{ConstructionError, InternalError},
     execution::Executor,
+    raw_templates,
     results::{self, Field},
     statements::{PySelect, RawSQL},
     transactions::work::{Output, Work},
@@ -26,41 +27,65 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     Ok(())
 }
 
-/// `text`, held to PostgreSQL 19's grammar and returned
-/// unchanged, as Rust's `sql!` holds a literal while its crate compiles. A
-/// script is held to it statement by statement. What the grammar rejects
-/// raises `ConstructionError` with the parser's message and a caret where it
-/// stopped.
+/// Hold SQL text to PostgreSQL 19's grammar:
+/// - Given a `str`, check it statement by statement and return it unchanged,
+///   as Rust's `sql!` holds a literal while its crate compiles.
+/// - Given a Python 3.14 t-string (`string.templatelib.Template`), bind each
+///   `{..}` interpolation as the next `$N` parameter, check the static SQL
+///   once per distinct template, and return a `RawSQL`.
+///
+/// What the grammar rejects raises `ConstructionError` with the parser's
+/// message and a caret where it stopped.
 // [spec:pgorm:req:bindings.sql-check+3]
 #[pyfunction]
 fn sql<'py>(text: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    let checked = text
-        .cast::<PyString>()
-        .map_err(|_| PyTypeError::new_err("SQL text is a str"))?
-        .to_str()?;
-    sql_check::check_sql(checked)
-        .map_err(|rejection| ConstructionError::new_err(rejection.to_string()))?;
-    Ok(text.clone())
+    if let Ok(checked) = text.cast::<PyString>() {
+        sql_check::check_sql(checked.to_str()?)
+            .map_err(|rejection| ConstructionError::new_err(rejection.to_string()))?;
+        return Ok(text.clone());
+    }
+    if raw_templates::is_template(text)? {
+        let statement = raw_templates::sql_template(text)?;
+        return Ok(Py::new(text.py(), statement)?
+            .into_bound(text.py())
+            .into_any());
+    }
+    Err(PyTypeError::new_err(
+        "SQL text is a str or a t-string Template",
+    ))
 }
 
-/// `text`, PRQL, compiled to PostgreSQL SQL and held to the grammar, as a
-/// `RawSQL` binding `values` to its placeholders in order, as Rust's `prql!`
-/// expands. One value per distinct placeholder.
+/// Compile PRQL to PostgreSQL SQL and hold the SQL to the grammar, returning a
+/// `RawSQL`:
+/// - Given a `str` and optional `values`, compile and bind `values` to its
+///   placeholders in order, as Rust's `prql!` expands.
+/// - Given a Python 3.14 t-string (`string.templatelib.Template`), bind each
+///   `{..}` interpolation as the next `$N` parameter and compile once per
+///   distinct template. Passing `values` beside a t-string raises `TypeError`.
 // [spec:pgorm:req:bindings.prql-text]
 #[pyfunction]
 #[pyo3(signature = (text, values=None))]
 fn prql(text: &Bound<'_, PyAny>, values: Option<&Bound<'_, PyAny>>) -> PyResult<RawSQL> {
-    let text = text
-        .cast::<PyString>()
-        .map_err(|_| PyTypeError::new_err("PRQL text is a str"))?
-        .to_str()?;
-    let compiled = sql_check::compile_prql(text)
-        .map_err(|rejection| ConstructionError::new_err(rejection.to_string()))?;
-    let statement = RawSQL::new(compiled.sql().to_owned(), values)?;
-    compiled
-        .check_arity(statement.values.0.len())
-        .map_err(|rejection| ConstructionError::new_err(rejection.to_string()))?;
-    Ok(statement)
+    if let Ok(text) = text.cast::<PyString>() {
+        let compiled = sql_check::compile_prql(text.to_str()?)
+            .map_err(|rejection| ConstructionError::new_err(rejection.to_string()))?;
+        let statement = RawSQL::new(compiled.sql().to_owned(), values)?;
+        compiled
+            .check_arity(statement.values.0.len())
+            .map_err(|rejection| ConstructionError::new_err(rejection.to_string()))?;
+        return Ok(statement);
+    }
+    if raw_templates::is_template(text)? {
+        if values.is_some() {
+            return Err(PyTypeError::new_err(
+                "a PRQL t-string binds its own interpolations and takes no values argument",
+            ));
+        }
+        return raw_templates::prql_template(text);
+    }
+    Err(PyTypeError::new_err(
+        "PRQL text is a str or a t-string Template",
+    ))
 }
 
 /// `statement` as `SELECT * FROM (statement) AS "sub_statement"`, the select

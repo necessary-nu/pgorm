@@ -27,6 +27,7 @@ import type {
   RowStream,
   SelectorRaw,
   ScalarKind,
+  SqlTemplate,
   TypeName,
   Uuid,
   Value,
@@ -600,6 +601,7 @@ export declare class Model<C extends Columns = Columns> {
    * `FromQueryResult::find_by_statement` decodes them: each field read from
    * the column of its SQL name and held to its declared kind.
    */
+  findByStatement(statement: SqlTemplate): SelectorRaw<Row<C>>;
   findByStatement(sql: string, params?: readonly Param[]): SelectorRaw<Row<C>>;
   /**
    * An INSERT of one row. A field left out takes the table's default; a
