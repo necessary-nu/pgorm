@@ -625,14 +625,35 @@ export interface RetryOptions extends TransactionOptions {
   readonly retries: number;
 }
 
+declare const SQL_TEMPLATE: unique symbol;
+
+/**
+ * A checked SQL statement with its bound parameters, returned by a tagged
+ * template (``sql`…` `` or ``prql`…` ``), `sql(text, values)` or
+ * `prql(text, values)`. Every statement terminal accepts it directly, with its
+ * options second.
+ */
+export interface SqlTemplate {
+  readonly [SQL_TEMPLATE]: true;
+  readonly sql: string;
+  readonly values: readonly Param[];
+  readonly reads: boolean | null;
+  inspect(): { readonly sql: string; readonly values: readonly Param[] };
+}
+
 // [spec:pgorm:req:bindings.statements]
 /**
- * A statement a builder made, which a terminal runs as `inspect()` builds it,
- * its values bound.
+ * A statement a builder or SQL/PRQL template made, which a terminal runs as
+ * `inspect()` builds it, its values bound.
  */
-export type Statement = Select | Insert | Update | Delete | Merge | DDL | Pipeline;
+export type Statement = Select | Insert | Update | Delete | Merge | DDL | Pipeline | SqlTemplate;
 
 // [spec:pgorm:req:bindings.sql-check+3]
+/**
+ * Tagged template SQL held to PostgreSQL 19's grammar once per call site:
+ * each `${..}` becomes the next `$n` bound parameter, never interpolated.
+ */
+export declare function sql(strings: TemplateStringsArray, ...values: readonly Param[]): SqlTemplate;
 /**
  * `text`, held to PostgreSQL 19's grammar and returned
  * unchanged, as Rust's `sql!` holds a literal while its crate compiles; a
@@ -642,14 +663,25 @@ export type Statement = Select | Insert | Update | Delete | Merge | DDL | Pipeli
  * statements.
  */
 export declare function sql<T extends string>(text: T): T;
+/**
+ * `text`, held to PostgreSQL 19's grammar, paired with `values` as a branded
+ * statement that every terminal accepts directly.
+ */
+export declare function sql(text: string, values: readonly Param[]): SqlTemplate;
 
 // [spec:pgorm:req:bindings.prql-text]
 /**
+ * Tagged template PRQL compiled to PostgreSQL SQL and held to PostgreSQL 19's
+ * grammar once per call site: each `${..}` becomes the next `$n` bound
+ * parameter, never interpolated.
+ */
+export declare function prql(strings: TemplateStringsArray, ...values: readonly Param[]): SqlTemplate;
+/**
  * `text`, PRQL, compiled to PostgreSQL SQL held to the grammar, with `values`
  * for its placeholders in order, as Rust's `prql!` expands: one value per
- * distinct placeholder. The pair runs as SQL text and its array do.
+ * distinct placeholder. Runs directly on any terminal, or via `{ sql, values }`.
  */
-export declare function prql(text: string, values?: readonly Param[]): { readonly sql: string; readonly values: readonly Param[] };
+export declare function prql(text: string, values?: readonly Param[]): SqlTemplate;
 
 // [spec:pgorm:req:bindings.raw-models]
 /**
@@ -672,7 +704,8 @@ export declare class SelectorRaw<R> {
   count(db: Queryable, options?: OperationOptions): Promise<number>;
 }
 
-/** SQL text and its parameters as a raw statement of plain rows, which pages and counts. */
+/** SQL text and its parameters, or a checked template, as a raw statement of plain rows, which pages and counts. */
+export declare function fromStatement(statement: SqlTemplate): SelectorRaw<Row>;
 export declare function fromStatement(sql: string, params?: readonly Param[]): SelectorRaw<Row>;
 
 /**
@@ -776,7 +809,7 @@ export declare abstract class Queryable {
    * returned, of a type the field's kind reads, or a {@link DecodeError}
    * naming the field. The statement's values are neither bound nor checked.
    */
-  verify(sql: string, model: Model<any>, options?: OperationOptions): Promise<void>;
+  verify(sql: string | SqlTemplate, model: Model<any>, options?: OperationOptions): Promise<void>;
 }
 
 /**

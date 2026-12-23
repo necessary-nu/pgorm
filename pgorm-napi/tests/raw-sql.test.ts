@@ -14,6 +14,7 @@ import {
   ConstructionError,
   DatabaseError,
   DecodeError,
+  Decimal,
   func,
   GroupingElement,
   LifecycleError,
@@ -28,6 +29,7 @@ import {
   Table,
   tableFunction,
   template,
+  Uuid,
   type Transaction,
 } from "../lib/index.js";
 import { scratchDatabase } from "./support.ts";
@@ -98,6 +100,158 @@ test("sql holds text to the grammar and returns it unchanged", () => {
   );
   // @ts-expect-error: SQL text is a string
   assert.throws(() => sql(1), TypeError);
+});
+
+test("sql tagged templates bind parameters, guard injection, classify reads, and cache per call site", async () => {
+  await fresh();
+
+  const allRows = await pool().query(sql`SELECT id, name FROM raw_items ORDER BY id`);
+  assert.deepEqual(allRows.map((row) => row.name), ["one", "two", "three"]);
+
+  const uuid = new Uuid("550e8400-e29b-41d4-a716-446655440000");
+  const dec = new Decimal("2.50");
+  const flag = true;
+  const missing = null;
+  const tags = ["one", "three"];
+  const typed = sql`SELECT ${42}::int AS n, ${"hello"}::text AS s, ${flag}::bool AS b, ${missing}::text AS nil, ${dec}::numeric AS d, ${uuid}::uuid AS u, ${tags}::text[] AS arr`;
+  assert.equal(
+    typed.sql,
+    "SELECT $1::int AS n, $2::text AS s, $3::bool AS b, $4::text AS nil, $5::numeric AS d, $6::uuid AS u, $7::text[] AS arr",
+  );
+  assert.equal(typed.reads, true);
+  assert.equal(typed.values.length, 7);
+  assert.deepEqual(typed.inspect(), { sql: typed.sql, values: typed.values });
+  const typedRow = await pool().one(typed);
+  assert.equal(typedRow.n, 42);
+  assert.equal(typedRow.s, "hello");
+  assert.equal(typedRow.b, true);
+  assert.equal(typedRow.nil, null);
+  assert.equal(String(typedRow.d), "2.50");
+  assert.equal(String(typedRow.u), "550e8400-e29b-41d4-a716-446655440000");
+  assert.deepEqual(typedRow.arr, ["one", "three"]);
+
+  const inserted = sql`INSERT INTO raw_items (id, name, price) VALUES (${4}, ${"four"}, ${new Decimal("4.50")})`;
+  assert.equal(inserted.reads, false);
+  assert.equal(await pool().execute(inserted), 1);
+
+  const byPrice = (min: Decimal) => sql`SELECT id, name, price FROM raw_items WHERE price >= ${min} ORDER BY id`;
+  assert.equal(byPrice(new Decimal("2.50")).reads, true);
+  assert.deepEqual((await pool().query(byPrice(new Decimal("3.00")))).map((row) => row.name), ["three", "four"]);
+  const taggedRow = await pool().one(sql`SELECT id FROM raw_items WHERE id = ${4}`, { tagged: true });
+  assert.equal(taggedRow.id?.kind, "i32");
+  assert.equal(taggedRow.id?.value, 4);
+
+  const streamed: number[] = [];
+  for await (const row of pool().stream(byPrice(new Decimal("2.50")))) streamed.push(row.id as number);
+  assert.deepEqual(streamed, [2, 3, 4]);
+
+  assert.equal(await fromStatement(byPrice(new Decimal("2.50"))).count(pool()), 3);
+  const decoded = await Item.findByStatement(byPrice(new Decimal("3.50"))).all(pool());
+  assert.deepEqual(decoded.map((record) => record.label), ["three", "four"]);
+  await pool().verify(byPrice(new Decimal("1.00")), Item);
+
+  const runtimeSql = sql("SELECT name FROM raw_items WHERE id = $1", [2]);
+  assert.equal(runtimeSql.reads, true);
+  assert.equal((await pool().one(runtimeSql)).name, "two");
+  // @ts-expect-error: a SqlTemplate binds its own values
+  await assert.rejects(pool().query(byPrice(new Decimal("1.00")), [1]), TypeError);
+
+  const evil = "one'; DROP TABLE raw_items; --";
+  assert.equal(await pool().optional(sql`SELECT id FROM raw_items WHERE name = ${evil}`), null);
+  assert.equal((await pool().one(sql`SELECT count(*)::int AS n FROM raw_items`)).n, 4);
+
+  const callSite = (id: number) => sql`SELECT id, name FROM raw_items WHERE id = ${id}`;
+  const first = callSite(1);
+  const second = callSite(2);
+  assert.equal(first.sql, second.sql);
+  assert.deepEqual(first.values, [1]);
+  assert.deepEqual(second.values, [2]);
+
+  // A getter on index 0 proves repeat calls hit the WeakMap without re-reading pieces.
+  let pieceReads = 0;
+  const dynamicPieces = Object.assign(new Array<string>(2), { raw: ["SELECT ", "::int AS n"] });
+  Object.defineProperty(dynamicPieces, 0, {
+    enumerable: true,
+    get() {
+      pieceReads += 1;
+      return "SELECT ";
+    },
+  });
+  Object.defineProperty(dynamicPieces, 1, {
+    enumerable: true,
+    get() {
+      return "::int AS n";
+    },
+  });
+  const dyn1 = sql(dynamicPieces as unknown as TemplateStringsArray, 10);
+  const dyn2 = sql(dynamicPieces as unknown as TemplateStringsArray, 20);
+  const dyn3 = sql(dynamicPieces as unknown as TemplateStringsArray, 30);
+  assert.equal(pieceReads, 1);
+  assert.equal((await pool().one(dyn1)).n, 10);
+  assert.equal((await pool().one(dyn2)).n, 20);
+  assert.equal((await pool().one(dyn3)).n, 30);
+
+  assert.throws(() => sql`SELECT id FROM raw_items ORDER name`, ConstructionError);
+  assert.throws(() => sql`SELECT * FROM ${"raw_items"}`, ConstructionError);
+  assert.throws(() => sql`SELECT '${1}'`, ConstructionError);
+  assert.throws(() => sql`SELECT $1, ${1}`, ConstructionError);
+  assert.throws(() => sql`SELECT ${1}0`, ConstructionError);
+});
+
+test("prql tagged templates compile once per call site, bind parameters safely, and run directly", async () => {
+  await fresh();
+
+  const allPrql = prql`from raw_items | sort id | select {id, name}`;
+  assert.equal(allPrql.reads, true);
+  assert.deepEqual((await pool().query(allPrql)).map((row) => row.name), ["one", "two", "three"]);
+
+  const minPrice = new Decimal("1.50");
+  const maxPrice = new Decimal("3.50");
+  const excluded = "two";
+  const filtered = prql`from raw_items | filter price >= ${minPrice} && price <= ${maxPrice} && name != ${excluded} | sort id | select {id, name, price}`;
+  assert.equal(filtered.reads, true);
+  assert.deepEqual(filtered.values, [minPrice, maxPrice, excluded]);
+  const rows = await pool().query(filtered);
+  assert.deepEqual(rows.map((row) => row.name), ["one", "three"]);
+
+  const records = await Item.findByStatement(filtered).all(pool());
+  assert.deepEqual(records.map((record) => record.label), ["one", "three"]);
+  assert.equal(await fromStatement(filtered).count(pool()), 2);
+  await pool().verify(filtered, Item);
+  assert.deepEqual(
+    (await pool().query(prql("from raw_items | filter id == $1 | select {name}", [2]))).map((row) => row.name),
+    ["two"],
+  );
+
+  const evil = "one' OR 1=1; DROP TABLE raw_items; --";
+  assert.equal(await pool().optional(prql`from raw_items | filter name == ${evil} | select {id}`), null);
+  assert.equal((await pool().one(sql`SELECT count(*)::int AS n FROM raw_items`)).n, 3);
+
+  let prqlReads = 0;
+  const prqlPieces = Object.assign(new Array<string>(2), { raw: ["from raw_items | filter id == ", " | select {name}"] });
+  Object.defineProperty(prqlPieces, 0, {
+    enumerable: true,
+    get() {
+      prqlReads += 1;
+      return "from raw_items | filter id == ";
+    },
+  });
+  Object.defineProperty(prqlPieces, 1, {
+    enumerable: true,
+    get() {
+      return " | select {name}";
+    },
+  });
+  const p1 = prql(prqlPieces as unknown as TemplateStringsArray, 1);
+  const p2 = prql(prqlPieces as unknown as TemplateStringsArray, 2);
+  assert.equal(prqlReads, 1);
+  assert.equal((await pool().one(p1)).name, "one");
+  assert.equal((await pool().one(p2)).name, "two");
+
+  assert.throws(() => prql`from raw_items | take ${2}`, ConstructionError);
+  assert.throws(() => prql`from raw_items | filter name == '${"one"}'`, ConstructionError);
+  assert.throws(() => prql`from raw_items | filter id == $1 && name == ${"one"}`, ConstructionError);
+  assert.throws(() => prql`from raw_items | not_a_valid_transform`, ConstructionError);
 });
 
 // [spec:pgorm:req:bindings.prql-text/test]

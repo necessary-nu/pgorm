@@ -123,7 +123,13 @@ export function trusted(trusted, name, madeBy) {
  * @returns {[unknown, readonly unknown[], unknown]}
  */
 export function statementArgs(statement, params, options) {
-  if (statement instanceof Held) return [statement.sql, statement.values, params ?? {}];
+  if (statement instanceof Held) {
+    if (Array.isArray(params)) {
+      // [spec:pgorm:req:bindings.argument-errors+1]
+      throw new TypeError("a SQL template binds its own values: pass its options second");
+    }
+    return [statement.sql, statement.values, params ?? {}];
+  }
   if (statement instanceof Handle) {
     if (Array.isArray(params)) {
       // [spec:pgorm:req:bindings.argument-errors+1]

@@ -14933,6 +14933,22 @@ children (
                 id napi.temporal-columns
                 title "Date, time, timestamp, interval and array columns are built a column at a time, as napi.row-decode builds Decimal, Uuid and instants, not by a call into JavaScript per value"
                 kind @perf
+                sealed true
+                log (
+                    {
+                        at 2026-12-23T15:38:36.142368Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+
+                    {
+                        at 2026-12-23T15:45:56.608819Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
             }
 
             {
@@ -23596,6 +23612,22 @@ children (
             {
                 id sql-templates.napi
                 title "JavaScript's sql`..` and prql`..` tag templates: each ${..} a bound parameter, the text checked once per call site through its strings array"
+                sealed true
+                log (
+                    {
+                        at 2026-12-23T15:25:34.799455Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
+
+                    {
+                        at 2026-12-23T15:37:02.281083Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
             }
 
             {
