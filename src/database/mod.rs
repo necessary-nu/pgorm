@@ -24,7 +24,8 @@ pub use database_ref::DatabaseRef;
 pub use db_connection::*;
 pub use listen::{Listener, Notifications, connect_listener, notify};
 pub use read_only::{
-    ConnectionPool, ReadOnly, ReadOnlyConnection, ReadOnlyPool, ReadOnlyTransaction, Unchecked,
+    ConnectionPool, HookFuture, HookResult, ReadOnly, ReadOnlyConnection, ReadOnlyHook,
+    ReadOnlyHookConnection, ReadOnlyPool, ReadOnlyPoolBuilder, ReadOnlyTransaction, Unchecked,
     connect_read_only, connect_read_only_with, connect_read_only_with_builder,
 };
 pub use transaction::{Transact, TransactionError};
@@ -89,7 +90,8 @@ pub use pgorm_pool::{ManagerConfig, PoolBuilder, RecyclingMethod, StatementCache
 /// and the error [`Error::Pool`] carries, with what its variants hold.
 // [spec:pgorm:req:conn.driver-types+2]
 pub use pgorm_pool::{
-    Hook, HookError, PoolConfig, PoolError, QueueMode, Runtime, Status, TimeoutType, Timeouts,
+    Hook, HookError, Metrics, PoolConfig, PoolError, QueueMode, Runtime, Status, TimeoutType,
+    Timeouts,
 };
 
 /// The channel pgorm-migration's runner notifies once a batch that applied a

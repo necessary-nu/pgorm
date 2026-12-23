@@ -494,3 +494,166 @@ async fn locking_selects_run_on_a_writable_connection() -> Result<(), Error> {
     ctx.delete().await;
     Ok(())
 }
+
+#[pgorm_macros::test]
+async fn read_only_pool_hooks_only_read() -> Result<(), Error> {
+    use pgorm::{HookError, PoolConfig, QueueMode, ReadOnlyHook, Runtime, Timeouts};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct HookOutcome {
+        created: usize,
+        pre_recycled: usize,
+        post_recycled: usize,
+        first_count: Result<u64, Error>,
+        second_count: Result<u64, Error>,
+        with_count: Result<u64, Error>,
+        debug_text: String,
+    }
+
+    async fn produce(config: pgorm::Config) -> HookOutcome {
+        let created = Arc::new(AtomicUsize::new(0));
+        let pre_recycled = Arc::new(AtomicUsize::new(0));
+        let post_recycled = Arc::new(AtomicUsize::new(0));
+
+        let created_c = Arc::clone(&created);
+        let pre_c = Arc::clone(&pre_recycled);
+        let post_c = Arc::clone(&post_recycled);
+
+        let post_create = ReadOnlyHook::async_fn(move |db, _| {
+            let created_c = Arc::clone(&created_c);
+            Box::pin(async move {
+                let fail = |e: Error| HookError::message(e.to_string());
+                let count = cake::Entity::find().count(&db).await.map_err(fail)?;
+                if count != 2 {
+                    return Err(HookError::message(format!("expected 2 cakes, got {count}")));
+                }
+                let ro: String = db
+                    .query_one(sql!("SHOW default_transaction_read_only"), &[])
+                    .await
+                    .map_err(fail)?
+                    .get(0);
+                if ro != "on" {
+                    return Err(HookError::message(format!(
+                        "expected read-only on, got {ro}"
+                    )));
+                }
+                let refused = db
+                    .unchecked()
+                    .execute("DELETE FROM cake", &[])
+                    .await
+                    .expect_err("the server refuses a write in a read-only hook");
+                if refused.read_only_refusal().is_none() {
+                    return Err(HookError::message(format!("expected 25006, got {refused}")));
+                }
+                created_c.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            })
+        });
+        let debug_text = format!("{post_create:?}");
+
+        let pool = connect_read_only_with_builder(config.clone(), move |builder| {
+            builder
+                .config(PoolConfig::default())
+                .max_size(1)
+                .timeouts(Timeouts::default())
+                .wait_timeout(Some(Duration::from_secs(5)))
+                .create_timeout(Some(Duration::from_secs(5)))
+                .recycle_timeout(Some(Duration::from_secs(5)))
+                .queue_mode(QueueMode::Fifo)
+                .runtime(Runtime::Tokio1)
+                .post_create(post_create)
+                .pre_recycle(ReadOnlyHook::sync_fn(move |_db, _| {
+                    pre_c.fetch_add(1, Ordering::SeqCst);
+                    Ok(())
+                }))
+                .post_recycle(ReadOnlyHook::async_fn(move |db, _| {
+                    let post_c = Arc::clone(&post_c);
+                    Box::pin(async move {
+                        let fail = |e: Error| HookError::message(e.to_string());
+                        let _ = cake::Entity::find().count(&db).await.map_err(fail)?;
+                        post_c.fetch_add(1, Ordering::SeqCst);
+                        Ok(())
+                    })
+                }))
+        });
+
+        let (first_count, second_count) = match pool {
+            Ok(pool) => {
+                let first = match pool.get().await {
+                    Ok(ro) => cake::Entity::find().count(&ro).await,
+                    Err(err) => Err(err),
+                };
+                let second = match pool.get().await {
+                    Ok(ro) => cake::Entity::find().count(&ro).await,
+                    Err(err) => Err(err),
+                };
+                (first, second)
+            }
+            Err(err) => (
+                Err(Error::Custom(err.to_string())),
+                Err(Error::Custom(err.to_string())),
+            ),
+        };
+
+        let with_count = match connect_read_only_with(
+            config,
+            NoTls,
+            ManagerConfig::default(),
+            |b| b.max_size(1),
+        ) {
+            Ok(with_pool) => match with_pool.get().await {
+                Ok(ro) => cake::Entity::find().count(&ro).await,
+                Err(err) => Err(err),
+            },
+            Err(err) => Err(err),
+        };
+
+        HookOutcome {
+            created: created.load(Ordering::SeqCst),
+            pre_recycled: pre_recycled.load(Ordering::SeqCst),
+            post_recycled: post_recycled.load(Ordering::SeqCst),
+            first_count,
+            second_count,
+            with_count,
+            debug_text,
+        }
+    }
+
+    fn verify(
+        HookOutcome {
+            created,
+            pre_recycled,
+            post_recycled,
+            first_count,
+            second_count,
+            with_count,
+            debug_text,
+        }: HookOutcome,
+    ) -> Result<(), Error> {
+        if (created, pre_recycled, post_recycled) != (1, 1, 1) {
+            return Err(Error::Custom(format!(
+                "expected hook counts (1, 1, 1), got ({created}, {pre_recycled}, {post_recycled})"
+            )));
+        }
+        let counts = (first_count?, second_count?, with_count?);
+        if counts != (2, 2, 2) {
+            return Err(Error::Custom(format!(
+                "expected row counts (2, 2, 2), got {counts:?}"
+            )));
+        }
+        if !debug_text.starts_with("ReadOnlyHook(") {
+            return Err(Error::Custom(format!(
+                "unexpected debug text: {debug_text}"
+            )));
+        }
+        Ok(())
+    }
+
+    let ctx = context("read_only_hooks").await?;
+    let outcome = produce(ctx.config()).await;
+    verify(outcome)?;
+    assert_eq!(cakes(&ctx).await?, 2);
+
+    ctx.delete().await;
+    Ok(())
+}
