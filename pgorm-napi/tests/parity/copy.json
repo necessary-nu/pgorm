@@ -7,6 +7,14 @@
     "sql": "COPY \"ticket\" (\"id\", \"note\", \"label\") FROM STDIN WITH (FORMAT csv, HEADER match, QUOTE E'\\'', ESCAPE E'\\\\', FORCE_NOT_NULL (\"note\"), FORCE_NULL *, ON_ERROR ignore, LOG_VERBOSITY silent)",
     "values": []
   },
+  "from-header-lines": {
+    "sql": "COPY \"ticket\" (\"id\", \"note\") FROM STDIN WITH (FORMAT csv, HEADER 2)",
+    "values": []
+  },
+  "from-on-error-set-null": {
+    "sql": "COPY \"ticket\" (\"id\", \"note\") FROM STDIN WITH (FORMAT csv, ON_ERROR set_null, LOG_VERBOSITY verbose)",
+    "values": []
+  },
   "from-text-options": {
     "sql": "COPY \"app\".\"account\" (\"id\", \"name\", \"note\") FROM STDIN WITH (FORMAT text, DELIMITER '|', NULL 'NULL', DEFAULT '@default', HEADER true, ON_ERROR ignore, REJECT_LIMIT 10, ENCODING 'UTF8', LOG_VERBOSITY verbose) WHERE \"id\" > 3 AND \"name\" <> E'O\\'Brien'",
     "values": []
@@ -21,6 +29,14 @@
   },
   "to-select-csv": {
     "sql": "COPY (SELECT \"id\", \"name\" FROM \"app\".\"account\" WHERE \"name\" = E'O\\'Brien') TO STDOUT WITH (FORMAT csv, DELIMITER ';', NULL '-', HEADER true, QUOTE '\"', ESCAPE '\"', FORCE_QUOTE (\"name\"))",
+    "values": []
+  },
+  "to-select-json-array": {
+    "sql": "COPY (SELECT \"id\", \"name\" FROM \"app\".\"account\") TO STDOUT WITH (FORMAT json, FORCE_ARRAY true, ENCODING 'UTF8')",
+    "values": []
+  },
+  "to-table-json": {
+    "sql": "COPY \"app\".\"account\" TO STDOUT WITH (FORMAT json)",
     "values": []
   },
   "to-table-text": {

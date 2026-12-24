@@ -3,6 +3,7 @@
 import asyncio
 import datetime as dt
 from decimal import Decimal
+import json
 import os
 import unittest
 from uuid import UUID
@@ -38,19 +39,33 @@ class CopyStatements(unittest.TestCase):
             (lambda: p.CopyFrom(t, "text").quote("'"), "csv"),
             (lambda: p.CopyFrom(t, "text").force_null_all(), "csv"),
             (lambda: p.CopyFrom(t, "binary").header(), "binary"),
+            (lambda: p.CopyFrom(t, "binary").header_lines(2), "binary"),
             (lambda: p.CopyFrom(t, "binary").delimiter(","), "binary"),
             (lambda: p.CopyFrom(t, "binary").on_error_ignore(), "binary"),
+            (lambda: p.CopyFrom(t, "binary").on_error_set_null(), "binary"),
             (lambda: p.CopyTo(t, "binary").null_string(""), "binary"),
+            (lambda: p.CopyTo(t, "json").header(), "json"),
+            (lambda: p.CopyTo(t, "json").delimiter(","), "json"),
+            (lambda: p.CopyTo(t, "json").null_string(""), "json"),
+            (lambda: p.CopyTo(t, "json").quote("'"), "csv"),
+            (lambda: p.CopyTo(t, "json").force_quote_all(), "csv"),
+            (lambda: p.CopyTo(t, "csv").force_array(), "json"),
+            (lambda: p.CopyTo(t, "binary").force_array(), "json"),
+            (lambda: p.CopyFrom(t, "csv").force_array(), "COPY TO"),
             (lambda: p.CopyTo(t, "text").force_quote_all(), "csv"),
             (lambda: p.CopyFrom(t, "csv").force_quote_all(), "COPY TO"),
             (lambda: p.CopyTo(t, "csv").freeze(), "COPY FROM"),
             (lambda: p.CopyTo(t, "csv").header_match(), "COPY FROM"),
+            (lambda: p.CopyTo(t, "csv").header_lines(2), "COPY FROM"),
+            (lambda: p.CopyTo(t, "csv").on_error_set_null(), "COPY FROM"),
             (lambda: p.CopyTo(t, "csv").force_null("id"), "COPY FROM"),
             (lambda: p.CopyTo(t, "csv").columns("id"), "Select"),
             (lambda: p.CopyTo(t, "csv").where(p.col("id") > 1), "Select"),
             (lambda: p.CopyFrom(t, "csv").delimiter("ab"), "one-character"),
             (lambda: p.CopyFrom(t, "csv").quote(""), "one-character"),
             (lambda: p.CopyFrom(t, "csv").null_string("a\0b"), "NUL"),
+            (lambda: p.CopyFrom(t, "csv").header_lines(0), "header_lines"),
+            (lambda: p.CopyFrom(t, "csv").header_lines(-1), "header_lines"),
             (lambda: p.CopyFrom(t, "csv").on_error_ignore(reject_limit=0), "reject_limit"),
             (lambda: p.CopyFrom(t, "csv").columns("id", "id"), "duplicate"),
             (lambda: p.CopyFrom(t.as_("x"), "csv"), "alias"),
@@ -62,10 +77,16 @@ class CopyStatements(unittest.TestCase):
             self.assertIn(reason, str(caught.exception))
         mistyped = [
             (lambda: p.CopyFrom(t, "yaml"), "format"),
+            (lambda: p.CopyFrom(t, "json"), "format"),
+            (lambda: p.CopyTo(t, "yaml"), "format"),
             (lambda: p.CopyFrom(t, "csv").encoding(8), "string"),
             (lambda: p.CopyFrom(t, "csv").delimiter(1), "string"),
+            (lambda: p.CopyFrom(t, "csv").header_lines(True), "header_lines"),
+            (lambda: p.CopyFrom(t, "csv").header_lines("2"), "header_lines"),
             (lambda: p.CopyFrom(t, "csv").on_error_ignore(reject_limit=True), "reject_limit"),
             (lambda: p.CopyFrom(t, "csv").on_error_ignore(log_verbosity="loud"), "log_verbosity"),
+            (lambda: p.CopyFrom(t, "csv").on_error_set_null(log_verbosity="loud"), "log_verbosity"),
+            (lambda: p.CopyFrom(t, "csv").on_error_set_null(reject_limit=1), "reject_limit"),
             (lambda: p.CopyTo(p.RawSQL("SELECT 1"), "csv"), "Select"),
         ]
         for build, reason in mistyped:
@@ -127,6 +148,37 @@ class CopyStatements(unittest.TestCase):
         )
         self.assertEqual(out.params, [])
         self.assertEqual(p.CopyTo(t, "binary").inspect().sql, 'COPY "art"."glyph" TO STDOUT WITH (FORMAT binary)')
+        self.assertEqual(
+            p.CopyFrom(t, "csv").header_lines(2).inspect().sql,
+            'COPY "art"."glyph" FROM STDIN WITH (FORMAT csv, HEADER 2)',
+        )
+        self.assertEqual(
+            p.CopyFrom(t, "text").header_lines(2).header_match().inspect().sql,
+            'COPY "art"."glyph" FROM STDIN WITH (FORMAT text, HEADER match)',
+        )
+        self.assertEqual(
+            p.CopyFrom(t, "csv").header().header_lines(3).inspect().sql,
+            'COPY "art"."glyph" FROM STDIN WITH (FORMAT csv, HEADER 3)',
+        )
+        self.assertEqual(
+            p.CopyFrom(t, "csv").on_error_set_null().inspect().sql,
+            'COPY "art"."glyph" FROM STDIN WITH (FORMAT csv, ON_ERROR set_null)',
+        )
+        self.assertEqual(
+            p.CopyFrom(t, "text")
+            .on_error_ignore(5, "silent")
+            .on_error_set_null("verbose")
+            .inspect()
+            .sql,
+            'COPY "art"."glyph" FROM STDIN WITH (FORMAT text, ON_ERROR set_null, LOG_VERBOSITY verbose)',
+        )
+        json_to = p.CopyTo(t, "json")
+        self.assertEqual(json_to.format, "json")
+        self.assertEqual(json_to.inspect().sql, 'COPY "art"."glyph" TO STDOUT WITH (FORMAT json)')
+        self.assertEqual(
+            json_to.force_array().encoding("UTF8").inspect().sql,
+            'COPY "art"."glyph" TO STDOUT WITH (FORMAT json, FORCE_ARRAY true, ENCODING \'UTF8\')',
+        )
 
 
 class CopyExecution(unittest.IsolatedAsyncioTestCase):
@@ -168,6 +220,74 @@ class CopyExecution(unittest.IsolatedAsyncioTestCase):
         query = p.select(p.col("id"), p.col("name")).from_(self.items).order_by(p.col("id").asc())
         out = await collect(await self.pool.copy_out(p.CopyTo(query, "csv").header().force_quote("name")))
         self.assertEqual(out, b'id,name\n1,"alpha"\n2,"beta"\n3,"gamma, quoted"\n4,"delta"\n')
+
+    async def test_header_lines_skips_multiple_lines(self):
+        csv = p.CopyFrom(self.items, "csv").columns("id", "name").header_lines(2)
+        self.assertEqual(
+            await self.pool.copy_in(csv, b"report header\nid,name\n1,alpha\n"),
+            1,
+        )
+        text = p.CopyFrom(self.items, "text").columns("id", "name").header_lines(2)
+        self.assertEqual(
+            await self.pool.copy_in(text, b"banner\nid\tname\n2\tbeta\n"),
+            1,
+        )
+        self.assertEqual(await self.stored(), [
+            (1, "alpha", "none", 7),
+            (2, "beta", "none", 7),
+        ])
+
+    async def test_set_null_converts_bad_fields(self):
+        await self.pool.execute(p.RawSQL("DROP TABLE IF EXISTS python_copy_set_null"))
+        await self.pool.execute(p.RawSQL("DROP DOMAIN IF EXISTS python_copy_pos"))
+        try:
+            await self.pool.execute(p.RawSQL("CREATE DOMAIN python_copy_pos AS int CHECK (VALUE > 0)"))
+            await self.pool.execute(p.RawSQL(
+                "CREATE TABLE python_copy_set_null ("
+                "id int PRIMARY KEY, score int, pos python_copy_pos, required int NOT NULL)"
+            ))
+            tbl = p.Table("python_copy_set_null")
+            csv = p.CopyFrom(tbl, "csv").on_error_set_null("verbose")
+            self.assertEqual(await self.pool.copy_in(csv, b"1,bad,-1,10\n2,5,3,20\n"), 2)
+            text = p.CopyFrom(tbl, "text").on_error_set_null("silent")
+            self.assertEqual(await self.pool.copy_in(text, b"3\tbad\t0\t30\n"), 1)
+            records = await self.pool.query(
+                p.select(p.col("id"), p.col("score"), p.col("pos"), p.col("required"))
+                .from_(tbl)
+                .order_by(p.col("id").asc())
+            )
+            self.assertEqual(
+                [tuple(r.values()) for r in records],
+                [(1, None, None, 10), (2, 5, 3, 20), (3, None, None, 30)],
+            )
+            with self.assertRaises(p.NotNullViolationError) as caught:
+                await self.pool.copy_in(p.CopyFrom(tbl, "csv").on_error_set_null(), b"4,1,2,bad\n")
+            self.assertEqual(caught.exception.sqlstate, "23502")
+        finally:
+            await self.pool.execute(p.RawSQL("DROP TABLE IF EXISTS python_copy_set_null"))
+            await self.pool.execute(p.RawSQL("DROP DOMAIN IF EXISTS python_copy_pos"))
+
+    async def test_copy_to_json_lines_and_array(self):
+        await self.pool.copy_in(
+            p.CopyFrom(self.items, "csv").columns("id", "name", "note", "score"),
+            b"1,alpha,,10\n2,beta,hi,20\n",
+        )
+        raw = await collect(await self.pool.copy_out(p.CopyTo(self.items, "json")))
+        lines = [json.loads(line) for line in raw.decode().splitlines()]
+        self.assertEqual(lines, [
+            {"id": 1, "name": "alpha", "note": None, "score": 10},
+            {"id": 2, "name": "beta", "note": "hi", "score": 20},
+        ])
+        query = p.select(p.col("id"), p.col("name")).from_(self.items).order_by(p.col("id").desc())
+        arr_bytes = await collect(
+            await self.pool.copy_out(p.CopyTo(query, "json").force_array().encoding("UTF8"))
+        )
+        self.assertEqual(json.loads(arr_bytes.decode()), [
+            {"id": 2, "name": "beta"},
+            {"id": 1, "name": "alpha"},
+        ])
+        with self.assertRaises(TypeError):
+            await self.pool.copy_out_rows(p.CopyTo(self.items, "json"))
 
     # [spec:pgorm:req:python.truth-testing+5/test]    a stream's truth would not say whether data remains
     async def test_copy_out_stream_refuses_truth_testing(self):

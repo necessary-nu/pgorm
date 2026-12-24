@@ -577,6 +577,12 @@ impl QueryBuilder {
     // [spec:pgorm:req:sql.render.window+8] (OVER attachment: named reference, inline spec, alias)
     fn prepare_select_expr(&self, select_expr: &SelectExpr, sql: &mut dyn SqlWriter) {
         self.prepare_simple_expr(&select_expr.expr, sql);
+        if let Some(treatment) = select_expr.null_treatment {
+            match treatment {
+                NullTreatment::IgnoreNulls => write!(sql, " IGNORE NULLS").unwrap(),
+                NullTreatment::RespectNulls => write!(sql, " RESPECT NULLS").unwrap(),
+            }
+        }
         match &select_expr.window {
             Some(WindowSelectType::Name(name)) => {
                 write!(sql, " OVER ").unwrap();
@@ -1288,6 +1294,23 @@ impl QueryBuilder {
                     }
                     false
                 });
+                self.prepare_on_conflict_condition(filter, sql);
+            }
+            ConflictAction::Select { lock, filter } => {
+                write!(sql, " DO SELECT").unwrap();
+                if let Some(lock) = lock {
+                    write!(
+                        sql,
+                        " FOR {}",
+                        match lock {
+                            LockType::Update => "UPDATE",
+                            LockType::NoKeyUpdate => "NO KEY UPDATE",
+                            LockType::Share => "SHARE",
+                            LockType::KeyShare => "KEY SHARE",
+                        }
+                    )
+                    .unwrap();
+                }
                 self.prepare_on_conflict_condition(filter, sql);
             }
         }

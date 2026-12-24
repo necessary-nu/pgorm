@@ -12,6 +12,7 @@ use crate::{IntoFromItem, IntoNamedTable};
 
 mod case;
 mod condition;
+mod conflict_select;
 mod delete;
 mod frame;
 mod grouping;
@@ -34,6 +35,7 @@ mod with;
 
 pub use case::*;
 pub use condition::*;
+pub use conflict_select::*;
 pub use delete::*;
 pub use frame::*;
 pub use grouping::*;

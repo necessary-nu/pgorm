@@ -18,9 +18,9 @@ use pgorm::{
     Transact,
     metric::{InstrumentedPool, MetricsCollector, QueryContext},
     pgorm_query::{
-        CopyBinary, CopyCsv, CopyFormat, CopyFromStatement, CopyIgnore, CopyLogVerbosity,
-        CopySource, CopyText, CopyToStatement, Expr, Func, MergeUpdate, Name, Order, Query,
-        WindowStatement, error::Error as QueryError,
+        CopyBinary, CopyCsv, CopyFormat, CopyFromStatement, CopyIgnore, CopyJson, CopyLogVerbosity,
+        CopySetNull, CopySource, CopyText, CopyToFormat, CopyToStatement, Expr, Func, MergeUpdate,
+        Name, Order, Query, WindowStatement, error::Error as QueryError,
     },
 };
 use pgorm_driver::error::SqlState;
@@ -73,7 +73,7 @@ where
 async fn copy_out_all<C, F>(db: &mut C, copy: &CopyToStatement<F>) -> Result<Vec<u8>, Error>
 where
     C: CopyConnectionMut + Send,
-    F: CopyFormat,
+    F: CopyToFormat,
 {
     let chunks: Vec<Bytes> = db.copy_out(copy).await?.try_collect().await?;
     Ok(chunks.concat())
@@ -1050,6 +1050,168 @@ async fn instrumented_copy_reports_at_open() -> Result<(), Error> {
             format!("ok:copy_in:None:{copy_in}"),
             format!("ok:copy_out:None:{copy_out}"),
         ]
+    );
+
+    drop(db);
+    ctx.delete().await;
+    Ok(())
+}
+
+#[pgorm_macros::test]
+async fn copy_from_header_lines_skips_multiple_lines() -> Result<(), Error> {
+    let ctx = TestContext::new("copy_header_lines").await;
+    let mut db = ctx.db.get().await?;
+    db.execute(ITEMS, &[]).await?;
+
+    let csv = CopyFromStatement::new(n("item"), CopyCsv)
+        .header_lines(NonZeroU32::new(2).unwrap())
+        .to_owned();
+    assert_eq!(
+        copy_in_all(&mut db, &csv, &["title row\nid,name,qty\n1,apple,3\n"]).await?,
+        1
+    );
+
+    let text = CopyFromStatement::new(n("item"), CopyText)
+        .header_lines(NonZeroU32::new(2).unwrap())
+        .to_owned();
+    assert_eq!(
+        copy_in_all(&mut db, &text, &["banner\nid\tname\tqty\n2\tpear\t4\n"]).await?,
+        1
+    );
+
+    let one = CopyFromStatement::new(n("item"), CopyCsv)
+        .header_lines(NonZeroU32::new(1).unwrap())
+        .to_owned();
+    assert_eq!(
+        copy_in_all(&mut db, &one, &["id,name,qty\n3,fig,5\n"]).await?,
+        1
+    );
+
+    assert_eq!(
+        items(&db, "item").await?,
+        [
+            (1, Some("apple".to_owned()), 3),
+            (2, Some("pear".to_owned()), 4),
+            (3, Some("fig".to_owned()), 5),
+        ]
+    );
+
+    drop(db);
+    ctx.delete().await;
+    Ok(())
+}
+
+#[pgorm_macros::test]
+async fn copy_set_null_converts_bad_fields() -> Result<(), Error> {
+    let ctx = TestContext::new("copy_on_error_set_null").await;
+    let mut db = ctx.db.get().await?;
+    db.batch_execute(
+        "CREATE DOMAIN dpos AS int CHECK (VALUE > 0);
+         CREATE TABLE readings (
+             id int PRIMARY KEY,
+             qty int,
+             pos dpos,
+             required int NOT NULL
+         )",
+    )
+    .await?;
+
+    let csv = CopyFromStatement::new(n("readings"), CopyCsv)
+        .columns([n("id"), n("qty"), n("pos"), n("required")])
+        .on_error_set_null(CopySetNull {
+            log_verbosity: Some(CopyLogVerbosity::Verbose),
+        })
+        .to_owned();
+    assert_eq!(
+        copy_in_all(&mut db, &csv, &["1,bad,-1,10\n2,5,3,20\n"]).await?,
+        2
+    );
+
+    let text = CopyFromStatement::new(n("readings"), CopyText)
+        .columns([n("id"), n("qty"), n("pos"), n("required")])
+        .on_error_set_null(CopySetNull {
+            log_verbosity: Some(CopyLogVerbosity::Silent),
+        })
+        .to_owned();
+    assert_eq!(copy_in_all(&mut db, &text, &["3\tbad\t0\t30\n"]).await?, 1);
+
+    let rows = db
+        .query_all(
+            "SELECT id, qty, pos, required FROM readings ORDER BY id",
+            &[],
+        )
+        .await?;
+    let actual: Vec<(i32, Option<i32>, Option<i32>, i32)> = rows
+        .iter()
+        .map(|row| (row.get(0), row.get(1), row.get(2), row.get(3)))
+        .collect();
+    assert_eq!(
+        actual,
+        [
+            (1, None, None, 10),
+            (2, Some(5), Some(3), 20),
+            (3, None, None, 30),
+        ]
+    );
+
+    let not_null = CopyFromStatement::new(n("readings"), CopyCsv)
+        .columns([n("id"), n("qty"), n("pos"), n("required")])
+        .on_error_set_null(CopySetNull::default())
+        .to_owned();
+    let error = copy_in_all(&mut db, &not_null, &["4,1,2,bad\n"])
+        .await
+        .expect_err("NOT NULL column refuses NULL from set_null");
+    assert_eq!(
+        sqlstate(&error),
+        Some(&SqlState::NOT_NULL_VIOLATION),
+        "{error}"
+    );
+
+    drop(db);
+    ctx.delete().await;
+    Ok(())
+}
+
+#[pgorm_macros::test]
+async fn copy_to_json_writes_lines_and_array() -> Result<(), Error> {
+    let ctx = TestContext::new("copy_to_json").await;
+    let mut db = ctx.db.get().await?;
+    db.execute(ITEMS, &[]).await?;
+    db.execute("INSERT INTO item VALUES (1, 'apple', 3), (2, NULL, 4)", &[])
+        .await?;
+
+    let table_out = copy_out_all(&mut db, &CopyToStatement::new(n("item"), CopyJson)).await?;
+    let table_text = String::from_utf8(table_out).expect("JSON COPY is UTF-8");
+    let rows: Vec<serde_json::Value> = table_text
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("each line is a JSON object"))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            serde_json::json!({"id": 1, "name": "apple", "qty": 3}),
+            serde_json::json!({"id": 2, "name": null, "qty": 4}),
+        ]
+    );
+
+    let select = Query::select()
+        .columns([n("id"), n("name")])
+        .from(n("item"))
+        .order_by(n("id"), Order::Desc)
+        .take();
+    let array_stmt = CopyToStatement::new(select, CopyJson)
+        .force_array()
+        .encoding("UTF8")
+        .to_owned();
+    let array_out = copy_out_all(&mut db, &array_stmt).await?;
+    let parsed: serde_json::Value =
+        serde_json::from_slice(&array_out).expect("FORCE_ARRAY writes one valid JSON array");
+    assert_eq!(
+        parsed,
+        serde_json::json!([
+            {"id": 2, "name": null},
+            {"id": 1, "name": "apple"},
+        ])
     );
 
     drop(db);

@@ -46,12 +46,8 @@ pub(crate) fn json_value(
         json = json.passing(value, name);
     }
     if let Some(ty) = column_type(returning)? {
-        let ty = JsonValueType::try_from(ty).map_err(|_| {
-            ConstructionError::new_err(
-                "JSON_VALUE cannot return json or jsonb, which were left out for PostgreSQL \
-                 18's bug #19695; use json_query",
-            )
-        })?;
+        let ty = JsonValueType::try_from(ty)
+            .map_err(|_| ConstructionError::new_err("JSON_VALUE cannot return that type"))?;
         json = json.returning(ty);
     }
     if let Some(behavior) = on_empty {

@@ -160,10 +160,10 @@ where
     /// with, held until the statement would run; that model's row was not
     /// taken.
     refused: Option<ScopeError>,
-    /// The scope and gate predicate for any `ON CONFLICT .. DO UPDATE` attached
-    /// to this insert, so an upsert cannot overwrite a row outside the
-    /// context's scopes.
-    scope_filter: Option<Condition>,
+    /// The scope and gate predicate for any `ON CONFLICT .. DO UPDATE` or
+    /// `DO SELECT` attached to this insert, so an upsert cannot overwrite or
+    /// read a row outside the context's scopes.
+    pub(super) scope_filter: Option<Condition>,
     /// Purpose-limitation checks collected from every entity under an activity
     /// in this insert, run before anything is sent.
     pub(crate) purpose: PurposeCheck,

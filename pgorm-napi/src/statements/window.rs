@@ -6,8 +6,8 @@
 use neon::prelude::*;
 use pgorm::pgorm_query::{
     ExtendedWindow, FrameClause, FrameExclusion, FrameType, FunctionCall, JsonArrayAgg,
-    JsonObjectAgg, Name, OverStatement, SelectStatement, SimpleExpr, SqlJson, WindowDefinition,
-    WindowFunction, WindowStatement,
+    JsonObjectAgg, Name, NullTreatment, OverStatement, SelectStatement, SimpleExpr, SqlJson,
+    ValueWindowFunc, WindowDefinition, WindowFunction, WindowStatement,
 };
 
 use super::{
@@ -31,6 +31,7 @@ pub(super) const EXPORTS: &[(&str, super::Build)] = &[
     ("exprOver", expr_over),
     ("windowedAlias", windowed_alias),
     ("windowFunction", window_function),
+    ("windowNullTreatment", window_null_treatment),
 ];
 
 /// A frame's start, by the side of the current row it lies on.
@@ -46,6 +47,7 @@ pub(crate) enum Start {
 #[derive(Debug, Clone)]
 pub(crate) enum Call {
     Function(FunctionCall),
+    Value(ValueWindowFunc),
     ArrayAgg(JsonArrayAgg),
     ObjectAgg(JsonObjectAgg),
 }
@@ -73,6 +75,7 @@ impl Windowed {
     pub(super) fn project(&self, select: &mut SelectStatement) {
         match &self.call {
             Call::Function(call) => self.project_call(select, call.clone()),
+            Call::Value(call) => self.project_call(select, call.clone()),
             Call::ArrayAgg(call) => self.project_call(select, call.clone()),
             Call::ObjectAgg(call) => self.project_call(select, call.clone()),
         }
@@ -285,9 +288,9 @@ fn frame_exclude(cx: &mut FunctionContext) -> NeonResult<Node> {
 /// `OVER`: a column, arithmetic, a cast or another SQL/JSON function is not.
 fn call_of(cx: &mut FunctionContext, node: Node) -> NeonResult<Call> {
     match node {
-        Node::Expr(SimpleExpr::FunctionCall(call)) | Node::WindowFunction(call) => {
-            Ok(Call::Function(call))
-        }
+        Node::Expr(SimpleExpr::FunctionCall(call))
+        | Node::WindowFunction(pgorm_bindings::WindowFunc::Plain(call)) => Ok(Call::Function(call)),
+        Node::WindowFunction(pgorm_bindings::WindowFunc::Value(call)) => Ok(Call::Value(call)),
         Node::Expr(SimpleExpr::SqlJson(json)) => match *json {
             SqlJson::ArrayAgg(aggregate) => Ok(Call::ArrayAgg(aggregate)),
             SqlJson::ObjectAgg(aggregate) => Ok(Call::ObjectAgg(aggregate)),
@@ -348,6 +351,23 @@ fn window_function(cx: &mut FunctionContext) -> NeonResult<Node> {
     let name = read::text(cx, name, "a window function's name")?;
     let arguments = operands_at(cx, 1)?;
     match pgorm_bindings::window_function(&name, arguments, crate::connect::DIALECT) {
+        Ok(function) => Ok(Node::WindowFunction(function)),
+        Err(refusal) => refuse(cx, refusal.into_message()),
+    }
+}
+
+/// `windowNullTreatment(windowFunction, treatment)`: attach `IGNORE NULLS` or
+/// `RESPECT NULLS`, refused unless the function is `lag`, `lead`,
+/// `first_value`, `last_value` or `nth_value`.
+fn window_null_treatment(cx: &mut FunctionContext) -> NeonResult<Node> {
+    let Node::WindowFunction(function) = this(cx, 0)? else {
+        return cx.throw_type_error("expected a WindowFunction");
+    };
+    let treatment = match choice(cx, 1, "null treatment", &["ignore", "respect"])? {
+        "ignore" => NullTreatment::IgnoreNulls,
+        _ => NullTreatment::RespectNulls,
+    };
+    match function.with_null_treatment(treatment, crate::connect::DIALECT) {
         Ok(function) => Ok(Node::WindowFunction(function)),
         Err(refusal) => refuse(cx, refusal.into_message()),
     }

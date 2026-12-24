@@ -14,8 +14,8 @@
 use std::num::NonZeroU32;
 
 use neon::prelude::*;
-use pgorm::pgorm_query::{CopyIgnore, CopyLogVerbosity, CopySource, IntoCopySource};
-use pgorm_bindings::DataFormat;
+use pgorm::pgorm_query::{CopyIgnore, CopyLogVerbosity, CopySetNull, CopySource, IntoCopySource};
+use pgorm_bindings::{CopyToFormat, DataFormat};
 
 use super::{
     Node,
@@ -35,8 +35,10 @@ pub(super) const EXPORTS: &[(&str, super::Build)] = &[
     ("copyDefaultString", copy_default_string),
     ("copyHeader", copy_header),
     ("copyHeaderMatch", copy_header_match),
+    ("copyHeaderLines", copy_header_lines),
     ("copyEncoding", copy_encoding),
     ("copyOnErrorIgnore", copy_on_error_ignore),
+    ("copyOnErrorSetNull", copy_on_error_set_null),
     ("copyQuote", copy_quote),
     ("copyEscape", copy_escape),
     ("copyForceNotNull", copy_force_not_null),
@@ -45,10 +47,14 @@ pub(super) const EXPORTS: &[(&str, super::Build)] = &[
     ("copyForceNullAll", copy_force_null_all),
     ("copyForceQuote", copy_force_quote),
     ("copyForceQuoteAll", copy_force_quote_all),
+    ("copyForceArray", copy_force_array),
 ];
 
-/// The formats a COPY is made in, as JavaScript names them.
+/// The formats a COPY FROM is made in, as JavaScript names them.
 const FORMATS: &[&str] = &["text", "csv", "binary"];
+
+/// The formats a COPY TO is made in, as JavaScript names them.
+const TO_FORMATS: &[&str] = &["text", "csv", "binary", "json"];
 
 pub(crate) use pgorm_bindings::{CopyFrom, CopyTo};
 
@@ -176,6 +182,18 @@ const CSV_TO: Takes = Takes {
     formats: &["csv"],
 };
 
+const JSON_TO: Takes = Takes {
+    from: false,
+    to: true,
+    formats: &["json"],
+};
+
+const ENCODED_TO: Takes = Takes {
+    from: true,
+    to: true,
+    formats: &["text", "csv", "json"],
+};
+
 const FROM: Takes = Takes {
     from: true,
     to: false,
@@ -225,12 +243,22 @@ macro_rules! apply {
     };
 }
 
-/// The format the second argument names, one of [`FORMATS`].
+/// The format the second argument names for COPY FROM, one of [`FORMATS`].
 fn data_format(cx: &mut FunctionContext) -> NeonResult<DataFormat> {
     Ok(match choice(cx, 1, "a COPY's format", FORMATS)? {
         "text" => DataFormat::Text,
         "csv" => DataFormat::Csv,
         _ => DataFormat::Binary,
+    })
+}
+
+/// The format the second argument names for COPY TO, one of [`TO_FORMATS`].
+fn to_data_format(cx: &mut FunctionContext) -> NeonResult<CopyToFormat> {
+    Ok(match choice(cx, 1, "a COPY's format", TO_FORMATS)? {
+        "text" => CopyToFormat::Text,
+        "csv" => CopyToFormat::Csv,
+        "binary" => CopyToFormat::Binary,
+        _ => CopyToFormat::Json,
     })
 }
 
@@ -292,7 +320,7 @@ fn source<'cx>(
 fn copy_to_new(cx: &mut FunctionContext) -> NeonResult<Node> {
     let value = arg(cx, 0);
     let source = source(cx, value)?;
-    let format = data_format(cx)?;
+    let format = to_data_format(cx)?;
     Ok(CopyStatement::CopyTo(CopyTo::new(source, format)).into())
 }
 
@@ -420,15 +448,42 @@ fn copy_header_match(cx: &mut FunctionContext) -> NeonResult<Node> {
     )
 }
 
+fn copy_header_lines(cx: &mut FunctionContext) -> NeonResult<Node> {
+    let copy = receiver(cx)?;
+    let value = arg(cx, 1);
+    let count = integer(cx, value, "headerLines")?;
+    let Some(lines) = u32::try_from(count).ok().and_then(NonZeroU32::new) else {
+        return refuse(cx, "headerLines is a whole number from 1 to 4294967295");
+    };
+    apply!(
+        cx,
+        copy,
+        "HEADER lines",
+        DELIMITED_FROM,
+        [CopyFrom::Text, CopyFrom::Csv],
+        |s| { s.header_lines(lines) }
+    )
+}
+
 fn copy_encoding(cx: &mut FunctionContext) -> NeonResult<Node> {
     let copy = receiver(cx)?;
     let encoding = literal(cx, 1, "an encoding")?;
+    let takes = match &copy {
+        CopyStatement::CopyFrom(_) => DELIMITED,
+        CopyStatement::CopyTo(_) => ENCODED_TO,
+    };
     apply!(
         cx,
         copy,
         "ENCODING",
-        DELIMITED,
-        [CopyFrom::Text, CopyFrom::Csv, CopyTo::Text, CopyTo::Csv],
+        takes,
+        [
+            CopyFrom::Text,
+            CopyFrom::Csv,
+            CopyTo::Text,
+            CopyTo::Csv,
+            CopyTo::Json
+        ],
         |s| s.encoding(encoding.clone())
     )
 }
@@ -472,6 +527,34 @@ fn copy_on_error_ignore(cx: &mut FunctionContext) -> NeonResult<Node> {
         DELIMITED_FROM,
         [CopyFrom::Text, CopyFrom::Csv],
         |s| { s.on_error_ignore(ignore) }
+    )
+}
+
+/// `copyOnErrorSetNull(copy, { logVerbosity })`: `ON_ERROR set_null`, its
+/// reporting `"verbose"` or `"silent"`.
+fn copy_on_error_set_null(cx: &mut FunctionContext) -> NeonResult<Node> {
+    let copy = receiver(cx)?;
+    let options = object(cx, 1, &["logVerbosity"])?;
+    let log_verbosity = match get(cx, options, "logVerbosity")? {
+        None => None,
+        Some(value) => Some(pick(
+            cx,
+            value,
+            "logVerbosity",
+            &[
+                ("verbose", CopyLogVerbosity::Verbose),
+                ("silent", CopyLogVerbosity::Silent),
+            ],
+        )?),
+    };
+    let set_null = CopySetNull { log_verbosity };
+    apply!(
+        cx,
+        copy,
+        "ON_ERROR",
+        DELIMITED_FROM,
+        [CopyFrom::Text, CopyFrom::Csv],
+        |s| { s.on_error_set_null(set_null) }
     )
 }
 
@@ -533,4 +616,10 @@ fn copy_force_quote_all(cx: &mut FunctionContext) -> NeonResult<Node> {
     let copy = receiver(cx)?;
     apply!(cx, copy, "FORCE_QUOTE", CSV_TO, [CopyTo::Csv], |s| s
         .force_quote_all())
+}
+
+fn copy_force_array(cx: &mut FunctionContext) -> NeonResult<Node> {
+    let copy = receiver(cx)?;
+    apply!(cx, copy, "FORCE_ARRAY", JSON_TO, [CopyTo::Json], |s| s
+        .force_array())
 }

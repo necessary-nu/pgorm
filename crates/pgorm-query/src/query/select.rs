@@ -616,10 +616,12 @@ impl SelectStatement {
         F: WindowFunction,
         W: Into<WindowDefinition>,
     {
+        let (expr, null_treatment) = func.into_window_expr();
         self.expr(SelectExpr {
-            expr: func.into(),
+            expr,
             alias: None,
             window: Some(WindowSelectType::from(window.into())),
+            null_treatment,
         });
         self
     }
@@ -652,10 +654,12 @@ impl SelectStatement {
         W: Into<WindowDefinition>,
         A: IntoName,
     {
+        let (expr, null_treatment) = func.into_window_expr();
         self.expr(SelectExpr {
-            expr: func.into(),
+            expr,
             alias: Some(alias.into_name()),
             window: Some(WindowSelectType::from(window.into())),
+            null_treatment,
         });
         self
     }
@@ -687,10 +691,12 @@ impl SelectStatement {
         F: WindowFunction,
         W: IntoName,
     {
+        let (expr, null_treatment) = func.into_window_expr();
         self.expr(SelectExpr {
-            expr: func.into(),
+            expr,
             alias: None,
             window: Some(WindowSelectType::Name(window.into_name())),
+            null_treatment,
         });
         self
     }
@@ -720,10 +726,12 @@ impl SelectStatement {
         A: IntoName,
         W: IntoName,
     {
+        let (expr, null_treatment) = func.into_window_expr();
         self.expr(SelectExpr {
-            expr: func.into(),
+            expr,
             alias: Some(alias.into_name()),
             window: Some(WindowSelectType::Name(window.into_name())),
+            null_treatment,
         });
         self
     }

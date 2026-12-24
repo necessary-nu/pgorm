@@ -1,8 +1,8 @@
 use crate::personal::{PurposeAllowed, gate::PurposeCheck};
 use crate::{
-    ActiveModel, Column, ConnectionMut, Entity, Insert, IntoActiveModel, Iterable, ManyRows,
-    OneRow, PrimaryKey, PrimaryKeyToColumn, QueryResult, SelectModel, SelectorRaw, TryInsert,
-    error::*,
+    ActiveModel, Column, ConnectionMut, Entity, Insert, InsertSelect, IntoActiveModel, Iterable,
+    ManyRows, OneRow, PrimaryKey, PrimaryKeyToColumn, QueryResult, SelectModel, SelectorRaw,
+    TryInsert, error::*,
 };
 use pgorm_driver::types::ToSql;
 use pgorm_query::{InsertStatement, Query, SqlName};
@@ -316,6 +316,62 @@ where
             return Ok(Vec::new());
         }
         exec_insert_returning_models::<A, _>(self.query, db).await
+    }
+}
+
+impl<A, Act: ?Sized> InsertSelect<A, OneRow, Act>
+where
+    A: ActiveModel,
+{
+    /// Execute the `ON CONFLICT .. DO SELECT` insert and return the primary key
+    /// of the inserted or matched conflicting row.
+    ///
+    /// Fails with [`Error::RecordNotInserted`] if a `WHERE` filter on
+    /// `DO SELECT` excluded the conflicting row.
+    pub async fn exec_returning_pk<C>(self, db: &C) -> Result<InsertedPrimaryKey<A>, Error>
+    where
+        C: ConnectionMut,
+    {
+        self.insert_struct.exec_returning_pk(db).await
+    }
+
+    /// Execute the `ON CONFLICT .. DO SELECT` insert and return the inserted or
+    /// matched conflicting row as a model.
+    ///
+    /// Fails with [`Error::RecordNotFound`] if a `WHERE` filter on `DO SELECT`
+    /// excluded the conflicting row.
+    pub async fn exec_returning_model<C>(self, db: &C) -> Result<InsertedModel<A>, Error>
+    where
+        InsertedModel<A>: IntoActiveModel<A>,
+        A::Entity: PurposeAllowed<Act>,
+        C: ConnectionMut,
+    {
+        self.insert_struct.exec_returning_model(db).await
+    }
+}
+
+impl<A, Act: ?Sized> InsertSelect<A, ManyRows, Act>
+where
+    A: ActiveModel,
+{
+    /// Execute the `ON CONFLICT .. DO SELECT` batch insert and return the
+    /// primary keys of all inserted and matched conflicting rows.
+    pub async fn exec_returning_pks<C>(self, db: &C) -> Result<Vec<InsertedPrimaryKey<A>>, Error>
+    where
+        C: ConnectionMut,
+    {
+        self.insert_struct.exec_returning_pks(db).await
+    }
+
+    /// Execute the `ON CONFLICT .. DO SELECT` batch insert and return all
+    /// inserted and matched conflicting rows as models.
+    pub async fn exec_returning_models<C>(self, db: &C) -> Result<Vec<InsertedModel<A>>, Error>
+    where
+        InsertedModel<A>: IntoActiveModel<A>,
+        A::Entity: PurposeAllowed<Act>,
+        C: ConnectionMut,
+    {
+        self.insert_struct.exec_returning_models(db).await
     }
 }
 

@@ -394,6 +394,33 @@ fn conflict_arbiters_match_rust_builders() -> PyResult<()> {
                 )
                 .build(),
         )?;
+        parity(
+            py,
+            &globals,
+            "row.on_conflict(p.Conflict.on('id').do_select(lock=p.LockStrength.Update).where(p.col('name') != 'z')).returning()",
+            insert()
+                .on_conflict_do_select(
+                    OnConflict::column(n("id"))
+                        .do_select()
+                        .for_update()
+                        .and_where(Expr::col(n("name")).ne("z")),
+                    Query::returning().all(),
+                )
+                .build(),
+        )?;
+        parity(
+            py,
+            &globals,
+            "row.returning(p.col('id')).on_conflict(p.Conflict.on_constraint('account_pkey').do_select(lock=p.LockStrength.Share))",
+            insert()
+                .on_conflict_do_select(
+                    OnConflict::constraint(n("account_pkey"))
+                        .do_select()
+                        .for_share(),
+                    Query::returning().expr(Expr::col(n("id"))),
+                )
+                .build(),
+        )?;
         refused::<ConstructionError>(
             py,
             &globals,
@@ -404,6 +431,8 @@ fn conflict_arbiters_match_rust_builders() -> PyResult<()> {
                 "p.Conflict.on('')",
                 "p.Conflict.on('id').update()",
                 "p.Conflict.on('id').set('a', 1).update()",
+                "row.on_conflict(p.Conflict.on('id').do_select()).inspect()",
+                "p.With('w', row.on_conflict(p.Conflict.on('id').do_select()))",
             ],
         )?;
         refused::<PyTypeError>(
@@ -415,6 +444,7 @@ fn conflict_arbiters_match_rust_builders() -> PyResult<()> {
                 "p.Conflict.on(p.col('a').asc())",
                 "p.Conflict.on('id').update(1)",
                 "p.ConflictTarget('id')",
+                "p.ConflictSelect()",
                 "p.ConflictUpdate()",
                 "p.Conflict.on_constraint(1)",
                 "row.on_conflict(p.Conflict.on_constraint('account_pkey'))",

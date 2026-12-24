@@ -9,7 +9,8 @@
 use pgorm::pgorm_query::{
     ExtendedWindow, FrameClause, FrameCurrentRow, FrameExclusion, FrameFollowing, FramePreceding,
     FrameStart, FrameType, FunctionCall, JsonArrayAgg, JsonObjectAgg, Name, OverStatement,
-    SelectStatement, SimpleExpr, SqlJson, WindowDefinition, WindowFunction, WindowStatement,
+    SelectStatement, SimpleExpr, SqlJson, ValueWindowFunc, WindowDefinition, WindowFunction,
+    WindowStatement,
 };
 use pyo3::{prelude::*, types::PyTuple};
 
@@ -387,6 +388,7 @@ pub(super) fn window_definition(window: &Bound<'_, PyAny>) -> PyResult<WindowDef
 #[derive(Clone, Debug)]
 pub(crate) enum WindowCall {
     Function(FunctionCall),
+    Value(ValueWindowFunc),
     ArrayAgg(JsonArrayAgg),
     ObjectAgg(JsonObjectAgg),
 }
@@ -456,6 +458,7 @@ impl PyWindowed {
     pub(super) fn project(&self, query: &mut SelectStatement) {
         match &self.call {
             WindowCall::Function(call) => self.project_call(query, call.clone()),
+            WindowCall::Value(call) => self.project_call(query, call.clone()),
             WindowCall::ArrayAgg(call) => self.project_call(query, call.clone()),
             WindowCall::ObjectAgg(call) => self.project_call(query, call.clone()),
         }
@@ -493,50 +496,4 @@ impl PyWindowed {
     fn __repr__(&self) -> &'static str {
         "Windowed(...)"
     }
-}
-
-// [spec:pgorm:req:bindings.windows]
-/// A function PostgreSQL computes only over a window, built by
-/// `window_function`. Its one method is `over`, so it cannot stand in a query
-/// without its window (`42809`).
-#[pyclass(name = "WindowFunction", module = "pgorm", frozen, from_py_object)]
-#[derive(Clone, Debug)]
-pub struct PyWindowFunction {
-    inner: FunctionCall,
-}
-
-#[pymethods]
-impl PyWindowFunction {
-    fn over(&self, window: &Bound<'_, PyAny>) -> PyResult<PyWindowed> {
-        let call = WindowCall::Function(self.inner.clone());
-        call.over(window)
-    }
-
-    fn __bool__(&self) -> PyResult<bool> {
-        Err(ConstructionError::new_err(
-            "SQL expressions cannot be tested as Python booleans",
-        ))
-    }
-
-    fn __repr__(&self) -> &'static str {
-        "WindowFunction(...)"
-    }
-}
-
-/// PostgreSQL's general-purpose window functions with the argument counts
-/// each takes, lowered into `Func::named` with the arguments bound or written
-/// as the caller built them.
-#[pyfunction]
-#[pyo3(signature = (name, *arguments))]
-pub(crate) fn window_function(
-    name: &str,
-    arguments: &Bound<'_, PyTuple>,
-) -> PyResult<PyWindowFunction> {
-    let arguments = arguments
-        .iter()
-        .map(|argument| coerce(&argument).map(|argument| argument.inner))
-        .collect::<PyResult<Vec<_>>>()?;
-    pgorm_bindings::window_function(name, arguments, crate::config::DIALECT)
-        .map(|inner| PyWindowFunction { inner })
-        .map_err(|refusal| crate::UnsupportedCapabilityError::new_err(refusal.into_message()))
 }

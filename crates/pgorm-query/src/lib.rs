@@ -645,8 +645,8 @@
 // `Error`/`Result`), `extension` (PostgreSQL's `CREATE EXTENSION` / `CREATE
 // TYPE` surface, deliberately not flattened into the root), and `value`
 // (`value::with_array::NotU8`, which pgorm's derives name in generated code).
-// [spec:pgorm:req:sql.surface+43]
-// [spec:pgorm:req:sql.surface+43/test]    the two `compile_fail,E0603` examples in
+// [spec:pgorm:req:sql.surface+46]
+// [spec:pgorm:req:sql.surface+46/test]    the two `compile_fail,E0603` examples in
 // the crate docs above, under "The public surface": a module path into the
 // crate does not resolve. `cargo test --doc -p pgorm-query` runs them; nextest
 // runs the rest of the rule's tests, in `tests/surface`.
@@ -668,6 +668,7 @@ mod expr_trait;
 pub mod extension;
 mod foreign_key;
 mod func;
+mod func_window;
 mod index;
 mod json;
 mod key;
@@ -757,15 +758,16 @@ pub use query::{
     ConditionExpression, ConditionType, ConditionalStatement, Cycle, DeleteStatement,
     ExtendedWindow, FrameClause, FrameCurrentRow, FrameExclusion, FrameFollowing, FramePreceding,
     FrameStart, FrameType, Grouping, GroupingElement, GroupingSets, InsertStatement, IntoCondition,
-    IntoSubQueryStatement, LockBehavior, LockType, OrderedStatement, OverStatement, Overriding,
-    Query, QueryStatementBuilder, RecursiveWithClause, Returning, ReturningClause, ReturningRow,
-    SampleMethod, Search, SearchOrder, SelectExpr, SelectStatement, SimpleCaseStatement,
-    SubQueryStatement, TableFunction, TableSample, UnionType, UpdateStatement, WindowDefinition,
-    WindowFunction, WindowSelectType, WindowStatement, WithClause,
+    IntoSubQueryStatement, LockBehavior, LockType, NullTreatment, OrderedStatement, OverStatement,
+    Overriding, Query, QueryStatementBuilder, RecursiveWithClause, Returning, ReturningClause,
+    ReturningRow, SampleMethod, Search, SearchOrder, SelectExpr, SelectStatement,
+    SimpleCaseStatement, SubQueryStatement, TableFunction, TableSample, UnionType, UpdateStatement,
+    ValueWindowFunc, WindowDefinition, WindowFunction, WindowSelectType, WindowStatement,
+    WithClause,
 };
 pub use query::{
     ConflictAction, ConflictArbiter, ConflictAssignment, ConflictAssignments, ConflictConstraint,
-    ConflictElement, ConflictTarget, ConflictUpdate, OnConflict,
+    ConflictElement, ConflictSelect, ConflictTarget, ConflictUpdate, OnConflict,
 };
 pub use query::{
     MatchedAction, MergeInsert, MergeStatement, MergeUpdate, NotMatchedAction, PendingMerge,
@@ -774,8 +776,9 @@ pub use query::{
 // COPY: the two statements that open COPY's data flow, the formats a statement
 // is typed by, and what a COPY TO reads.
 pub use copy::{
-    CopyBinary, CopyCsv, CopyDelimitedFormat, CopyFormat, CopyFromStatement, CopyIgnore,
-    CopyLogVerbosity, CopySource, CopyText, CopyToStatement, IntoCopySource,
+    CopyBinary, CopyCsv, CopyDelimitedFormat, CopyEncodedFormat, CopyFormat, CopyFromStatement,
+    CopyIgnore, CopyJson, CopyLogVerbosity, CopySetNull, CopySource, CopyText, CopyToFormat,
+    CopyToStatement, IntoCopySource,
 };
 pub use types::{NullOrdering, Order, OrderExpr};
 

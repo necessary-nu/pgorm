@@ -198,7 +198,7 @@ export class Windowed extends Handle {
   }
 }
 
-/** A function PostgreSQL computes only over a window; its one method is `over`. */
+/** A function PostgreSQL computes only over a window; value functions accept ignoreNulls/respectNulls before over. */
 export class WindowFunction extends Handle {
   /**
    * @param {unknown} handle
@@ -207,6 +207,16 @@ export class WindowFunction extends Handle {
   constructor(handle, token) {
     trusted(token, "WindowFunction", "windowFunction(name, ..)");
     super(handle);
+  }
+
+  /** Skip NULL values (`IGNORE NULLS`); accepted only on lag, lead, first_value, last_value and nth_value. */
+  ignoreNulls() {
+    return new WindowFunction(native.windowNullTreatment(arg(this), "ignore"), TRUSTED);
+  }
+
+  /** Include NULL values (`RESPECT NULLS`); accepted only on lag, lead, first_value, last_value and nth_value. */
+  respectNulls() {
+    return new WindowFunction(native.windowNullTreatment(arg(this), "respect"), TRUSTED);
   }
 
   /** @param {Window | ExtendedWindow | string} window */

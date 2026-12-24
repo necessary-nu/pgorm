@@ -13139,6 +13139,7 @@ children (
                 title "An insert returns the row a conflict found: PostgreSQL 19's ON CONFLICT DO SELECT"
                 kind @feat
                 deps (pg-query-19 pg19-test-server)
+                sealed true
                 log (
                     {
                         at 2026-10-07T15:47:52.436363Z
@@ -13160,6 +13161,20 @@ children (
                         kind @note
                         text "pg19-only (2026-11-23) removed the pg-19 feature: pgorm targets PostgreSQL 19 alone (sql.target+4). The notes above about building this behind cfg(feature = \"pg-19\"), doc(cfg(..)), a pg-19 capability entry and the rust-pg-19 platform no longer apply. It is ordinary surface now: a new item, or a variant of a #[non_exhaustive] enum. ConflictAction is still exhaustive, so its additivity point stands as a breaking-change question. Its live tests run in the one build against pgorm-test-19 (port 54319)."
                     }
+
+                    {
+                        at 2026-12-23T23:04:42.823851Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+
+                    {
+                        at 2026-12-24T01:04:14.590732Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
                 )
             }
 
@@ -13168,6 +13183,7 @@ children (
                 title "A window function skips nulls: PostgreSQL 19's IGNORE NULLS and RESPECT NULLS"
                 kind @feat
                 deps (pg-query-19 pg19-test-server)
+                sealed true
                 log (
                     {
                         at 2026-10-07T15:47:52.501906Z
@@ -13189,6 +13205,20 @@ children (
                         kind @note
                         text "pg19-only (2026-11-23) removed the pg-19 feature: pgorm targets PostgreSQL 19 alone (sql.target+4). The notes above about a home under cfg(feature = \"pg-19\") no longer apply. This is ordinary surface in the one build, tested against pgorm-test-19 (port 54319)."
                     }
+
+                    {
+                        at 2026-12-23T22:16:37.293655Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+
+                    {
+                        at 2026-12-24T01:04:14.212966Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
                 )
             }
 
@@ -13196,6 +13226,7 @@ children (
                 id pg19-json-value-returning-json
                 title "JSON_VALUE returns json and jsonb again where the server carries the fix for bug #19695"
                 deps (pg19-only pg19-test-server)
+                sealed true
                 log (
                     {
                         at 2026-11-19T16:46:33.280949Z
@@ -13210,6 +13241,20 @@ children (
                         kind @note
                         text "pg19-only (2026-11-23): 19 is now the floor and the only target, and pgorm-test-19 runs the official postgres:19.0-bookworm image, which carries the #19695 fix. tests/sql_json_tests.rs json_value_returning_jsonb_after_a_null now holds 19's per-row answer alone. sql.ast.expr.sql-json+3 and JsonValueType's rustdoc say the two variants were left out for 18's bug and \"can return\". Nothing gates restoring them now: no 18.7 floor question, and no feature."
                     }
+
+                    {
+                        at 2026-12-23T21:31:47.314182Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
+
+                    {
+                        at 2026-12-24T01:04:13.827228Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
                 )
             }
 
@@ -13217,12 +13262,27 @@ children (
                 id pg19-copy-on-error-set-null
                 title "A COPY FROM sets a field that does not convert to NULL: PostgreSQL 19's ON_ERROR set_null"
                 deps (pg19-test-server)
+                sealed true
                 log (
                     {
                         at 2026-11-19T16:48:01.746917Z
                         author "brendan@necessary.nu"
                         kind @note
                         text "Filed by pg19-test-server's run on PostgreSQL 19.0 (2026-11-19); release notes E.1.3.3.2. The beta 4 note called this out of scope, but sql.scope lists no such entry and sql.ast.copy already types ON_ERROR ignore with REJECT_LIMIT and LOG_VERBOSITY (CopyIgnore), so set_null is the next member of a vocabulary the builder holds; retire this node if the operator writes the exclusion into sql.scope instead. Checked live on 19.0 against 18.6: COPY .. FROM STDIN (FORMAT csv | text, ON_ERROR set_null) loads a row whose field fails its type's input with that field NULL (bad,x then 5,v: COPY 2, the first row a NULL), and also a field that fails a domain's CHECK (dpos AS int CHECK (VALUE > 0), -1 becomes NULL); one NOTICE reports \"in N rows, columns were set to null due to data type incompatibility\". LOG_VERBOSITY verbose adds a NOTICE per field (\"setting to null due to data type incompatibility at line 1 for column \\\"a\\\": \\\"bad\\\"\"), silent drops every NOTICE. Refusals on 19.0: REJECT_LIMIT beside set_null is 22023 (\"COPY REJECT_LIMIT requires ON_ERROR to be set to IGNORE\"); FORMAT binary is 42601 (\"only ON_ERROR STOP is allowed in BINARY mode\"); COPY TO is 22023. A NULL the column cannot take still fails the COPY: a NOT NULL column is 23502, a NOT NULL domain \"domain dnn does not allow null values\". On 18.6 every spelling is 22023 ('COPY ON_ERROR \"set_null\" not recognized'), raised by the option check, not the grammar: 18's grammar parses ON_ERROR set_null as a generic option, so this needs no pg-query-19. Builder: a pg-19-only item beside CopyIgnore, for example CopySetNull { log_verbosity: Option<CopyLogVerbosity> } and on_error_set_null on CopyFromStatement<F: CopyDelimitedFormat>, with no reject limit to set (sql.ast.copy's one-spelling-per-state rule; [dec:pgorm:invalid-states-unrepresentable]); ON_ERROR is one slot, so the later of on_error_ignore and on_error_set_null replaces the other, and CopyOptions is pub(crate), so its field can widen without breaking anything. sql.ast.copy's option list and the rustdoc gain it under doc(cfg(feature = \"pg-19\")); the Python and JavaScript COPY builders (bindings.copy) gain it behind their own pg-19, their capability entries carrying the feature. Live tests are #[cfg(feature = \"pg-19\")] against pgorm-test-19, and the default build keeps 18's refusal untested or held as 22023."
+                    }
+
+                    {
+                        at 2026-12-23T22:12:25.295498Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+
+                    {
+                        at 2026-12-23T22:37:15.004708Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
                     }
                 )
             }
@@ -13231,12 +13291,27 @@ children (
                 id pg19-copy-header-lines
                 title "A COPY FROM skips several header lines: PostgreSQL 19's HEADER with a line count"
                 deps (pg19-test-server)
+                sealed true
                 log (
                     {
                         at 2026-11-19T16:48:03.453104Z
                         author "brendan@necessary.nu"
                         kind @note
                         text "Filed by pg19-test-server's run on PostgreSQL 19.0 (2026-11-19); release notes E.1.3.3.2 (\"Allow multiple headers lines to be skipped by COPY FROM\"). sql.ast.copy types HEADER (header) and HEADER MATCH (header_match) on the delimited formats, so a line count is the next state of the same option. Checked live on 19.0 against 18.6: COPY .. FROM STDIN (FORMAT csv | text, HEADER 2) discards two lines and loads the rest (h1, h2, 1,x: COPY 1); HEADER 0 is no header and HEADER 1 one line, on both releases, as the booleans they were. Refusals on 19.0: a negative count is 22023 (\"a negative integer value cannot be specified for header\"); HEADER 2 beside HEADER match is 42601 (\"conflicting or redundant options\"); COPY TO .. (HEADER 2) is 0A000 (\"cannot use multi-line header in COPY TO\"). On 18.6 HEADER 2 is 42601 ('header requires a Boolean value or \"match\"'), raised by the option check: 18's grammar parses HEADER 2 as a generic option with a numeric argument, so this needs no pg-query-19. Builder: CopyHeader is pub(crate), so a line count is an internal state plus a pg-19-only method on CopyFromStatement<F: CopyDelimitedFormat>, for example header_lines(NonZeroU32) rendering HEADER n (1 renders as header() does, or the type starts at 2; the node decides), marked doc(cfg(feature = \"pg-19\")), with header, header_match and the count one slot whose last call wins. COPY TO's header() stays a boolean. sql.ast.copy's option list and the rustdoc gain it; the Python and JavaScript COPY builders follow behind their own pg-19. Live tests are #[cfg(feature = \"pg-19\")] against pgorm-test-19."
+                    }
+
+                    {
+                        at 2026-12-23T21:31:45.941688Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
+
+                    {
+                        at 2026-12-23T22:12:39.412451Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
                     }
                 )
             }
@@ -13245,12 +13320,27 @@ children (
                 id pg19-copy-to-json
                 title "A COPY TO writes JSON: PostgreSQL 19's FORMAT json and FORCE_ARRAY"
                 deps (pg-query-19 pg19-test-server)
+                sealed true
                 log (
                     {
                         at 2026-11-19T16:48:04.853444Z
                         author "brendan@necessary.nu"
                         kind @note
                         text "Filed by pg19-test-server's run on PostgreSQL 19.0 (2026-11-19); release notes E.1.3.3.2. The beta 4 note called COPY TO JSON out of scope, but sql.scope lists no such entry, and sql.ast.copy types COPY's format as a closed set it describes as \"the closed set PostgreSQL 18 has\", so 19's fourth format is a decision this node records either way; retire it if the operator writes the exclusion into sql.scope instead. Checked live on 19.0 against 18.6: COPY oc TO STDOUT (FORMAT json) writes one JSON object per row keyed by column name ({\"id\":1,\"v\":\"a\"}; a NULL is null), from a table, from a partitioned table (whose partitions' rows it writes) and from a query; FORCE_ARRAY wraps the rows in one array (\"[\", \" {...}\", \"]\" on separate lines), and FORCE_ARRAY false is accepted. ENCODING is accepted. Refusals on 19.0: HEADER is 0A000 (\"cannot specify HEADER in JSON mode\"); NULL and DELIMITER are 42601 (\"cannot specify NULL in JSON mode\"); FORCE_ARRAY with csv is 22023 (\"COPY FORCE_ARRAY can only be used with JSON mode\"); COPY FROM .. (FORMAT json) is 22023 (\"COPY FORMAT JSON is not supported for COPY FROM\"). Grammar: on 18.6 a bare FORMAT json is a syntax error (42601 at FORMAT, json being a keyword in 18's grammar), while FORMAT 'json' and FORMAT \"json\" parse and are refused as 'COPY format \"json\" not recognized'; 19.0 accepts all three spellings. The renderer writes a format's keyword bare (CopyFormat's sealed KEYWORD), so as it stands this renders syntax only 19 parses and depends on pg-query-19 for the oracle; rendering the format quoted would lift that dependency, and the node chooses. Builder: a CopyJson format that only CopyToStatement accepts (COPY FROM refuses it, so it is not a CopyFormat a CopyFromStatement can take, by a marker trait or a separate bound), offering force_array() and no delimited-format option, behind #[cfg(feature = \"pg-19\")] with doc(cfg); CopyFormat is sealed, so a fourth implementor is additive. copy_out's byte stream carries it unchanged; the binary row decoders (copy_out_rows, CopyRowDecoder) stay binary-only. sql.ast.copy and conn.copy say so; the Python and JavaScript COPY builders follow behind their own pg-19. Live tests are #[cfg(feature = \"pg-19\")] against pgorm-test-19."
+                    }
+
+                    {
+                        at 2026-12-23T22:48:29.926919Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+
+                    {
+                        at 2026-12-24T01:01:21.575316Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
                     }
                 )
             }

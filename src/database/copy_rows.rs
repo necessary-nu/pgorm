@@ -28,8 +28,9 @@ use pgorm_driver::types::{FromSql, IsNull, Kind, ToSql, Type};
 use pgorm_pool::GenericClient;
 use pgorm_protocol::types as wire;
 use pgorm_query::{
-    ArrayType, Asterisk, CopyFormat, CopyFromStatement, CopyToStatement, Interval, IpNetwork,
-    MacAddress, Multirange, Query, Range, RangeType, StaticName, Value, Vector, base_type,
+    ArrayType, Asterisk, CopyFormat, CopyFromStatement, CopyToFormat, CopyToStatement, Interval,
+    IpNetwork, MacAddress, Multirange, Query, Range, RangeType, StaticName, Value, Vector,
+    base_type,
 };
 
 use crate::{
@@ -177,7 +178,7 @@ pub(crate) async fn copy_out_columns<C, F>(
 ) -> Result<Vec<CopyColumn>, Error>
 where
     C: GenericClient,
-    F: CopyFormat,
+    F: CopyToFormat,
 {
     statement.check_source()?;
     let source = statement.get_source();

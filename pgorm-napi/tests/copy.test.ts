@@ -18,6 +18,7 @@ import {
   LifecycleError,
   merge,
   MergeAction,
+  NotNullViolationError,
   Pool,
   select,
   Table,
@@ -134,6 +135,14 @@ test("an option a COPY's format or direction does not take is a ConstructionErro
   );
   // @ts-expect-error HEADER is the delimited formats'
   assert.throws(() => binary.header(), /HEADER belongs to the text and csv formats/);
+  // @ts-expect-error HEADER lines is the delimited formats'
+  assert.throws(() => binary.headerLines(2), /HEADER lines belongs to the text and csv formats/);
+  // @ts-expect-error HEADER lines is COPY FROM's
+  assert.throws(() => csvOut.headerLines(2), /HEADER lines belongs to COPY FROM/);
+  assert.throws(() => copyFrom("items", "csv").headerLines(0), ConstructionError);
+  assert.throws(() => copyFrom("items", "csv").headerLines(-1), ConstructionError);
+  // @ts-expect-error headerLines takes an integer
+  assert.throws(() => copyFrom("items", "csv").headerLines("2"), TypeError);
   // @ts-expect-error NULL is the delimited formats'
   assert.throws(() => binary.nullString(""), ConstructionError);
   // @ts-expect-error FREEZE is COPY FROM's
@@ -149,8 +158,31 @@ test("an option a COPY's format or direction does not take is a ConstructionErro
   assert.throws(() => copyFrom("items", "text").onErrorIgnore({ logVerbosity: "loud" }), TypeError);
   // @ts-expect-error a misspelt option is refused, never left out
   assert.throws(() => copyFrom("items", "text").onErrorIgnore({ limit: 1 }), TypeError);
-  // @ts-expect-error JSON is no COPY format
+  // @ts-expect-error ON_ERROR set_null is the delimited formats'
+  assert.throws(() => binary.onErrorSetNull(), /ON_ERROR belongs to the text and csv formats/);
+  // @ts-expect-error ON_ERROR set_null is COPY FROM's
+  assert.throws(() => csvOut.onErrorSetNull(), /ON_ERROR belongs to COPY FROM/);
+  // @ts-expect-error REJECT_LIMIT is not accepted with ON_ERROR set_null
+  assert.throws(() => copyFrom("items", "csv").onErrorSetNull({ rejectLimit: 1 }), TypeError);
+  // @ts-expect-error a log verbosity PostgreSQL does not name
+  assert.throws(() => copyFrom("items", "csv").onErrorSetNull({ logVerbosity: "loud" }), TypeError);
+  // @ts-expect-error JSON is COPY TO's alone, never COPY FROM's
   assert.throws(() => copyFrom("items", "json"), TypeError, /format is one of "text", "csv", "binary"/);
+  const jsonOut = copyTo("items", "json");
+  // @ts-expect-error HEADER is the delimited formats'
+  assert.throws(() => jsonOut.header(), /HEADER belongs to the text and csv formats: this COPY is json/);
+  // @ts-expect-error DELIMITER is the delimited formats'
+  assert.throws(() => jsonOut.delimiter(","), ConstructionError);
+  // @ts-expect-error NULL is the delimited formats'
+  assert.throws(() => jsonOut.nullString(""), ConstructionError);
+  // @ts-expect-error QUOTE is the csv format's
+  assert.throws(() => jsonOut.quote("'"), ConstructionError);
+  // @ts-expect-error FORCE_QUOTE is the csv format's
+  assert.throws(() => jsonOut.forceQuoteAll(), ConstructionError);
+  // @ts-expect-error FORCE_ARRAY is the json format's
+  assert.throws(() => csvOut.forceArray(), /FORCE_ARRAY belongs to the json format: this COPY is csv/);
+  // @ts-expect-error FORCE_ARRAY is COPY TO's
+  assert.throws(() => copyFrom("items", "csv").forceArray(), /FORCE_ARRAY belongs to COPY TO/);
   assert.throws(() => copyFrom(new Table("items", { alias: "i" }), "csv"), ConstructionError);
   // @ts-expect-error an expression is no COPY source
   assert.throws(() => copyTo(col("id"), "csv"), TypeError);
@@ -198,6 +230,87 @@ test("text and csv data written by copyIn reads back through copyOut", async () 
   ]);
   const out = await pool().copyOut(copyTo(select(col("id"), col("note")).from(new Table("items")), "csv").header().forceQuote(["note"]));
   assert.equal(decoder.decode(await drained(out)), 'id,note\n3,"with, comma"\n4,\n5,"say ""hi"""\n');
+});
+
+test("copyFrom.headerLines skips several header lines in csv and text formats", async () => {
+  await reset("items");
+  const csv = copyFrom("items", "csv").columns(["id", "note"]).headerLines(2);
+  assert.equal(csv.inspect().sql, `COPY "items" ("id", "note") FROM STDIN WITH (FORMAT csv, HEADER 2)`);
+  assert.equal(await pool().copyIn(csv, bytes("banner\nid,note\n1,alpha\n")), 1);
+  const text = copyFrom("items", "text").columns(["id", "note"]).headerLines(2);
+  assert.equal(await pool().copyIn(text, bytes("title\nid\tnote\n2\tbeta\n")), 1);
+  same(await pool().query("SELECT id, note FROM items ORDER BY id"), [
+    { id: 1, note: "alpha" },
+    { id: 2, note: "beta" },
+  ]);
+  // Last header call wins.
+  assert.equal(csv.header().inspect().sql, `COPY "items" ("id", "note") FROM STDIN WITH (FORMAT csv, HEADER true)`);
+  assert.equal(
+    copyFrom("items", "text").headerMatch().headerLines(3n).inspect().sql,
+    `COPY "items" FROM STDIN WITH (FORMAT text, HEADER 3)`,
+  );
+});
+
+test("copyFrom.onErrorSetNull sets bad fields and failed domain checks to NULL", async () => {
+  await pool().execute("DROP TABLE IF EXISTS readings");
+  await pool().execute("DROP DOMAIN IF EXISTS dpos");
+  await pool().execute("CREATE DOMAIN dpos AS int CHECK (VALUE > 0)");
+  await pool().execute("CREATE TABLE readings (id int PRIMARY KEY, qty int, pos dpos, required int NOT NULL)");
+  const csv = copyFrom("readings", "csv").onErrorSetNull({ logVerbosity: "verbose" });
+  assert.equal(
+    csv.inspect().sql,
+    `COPY "readings" FROM STDIN WITH (FORMAT csv, ON_ERROR set_null, LOG_VERBOSITY verbose)`,
+  );
+  assert.equal(await pool().copyIn(csv, bytes("1,bad,-1,10\n2,5,3,20\n")), 2);
+  const text = copyFrom("readings", "text").onErrorSetNull({ logVerbosity: "silent" });
+  assert.equal(await pool().copyIn(text, bytes("3\tbad\t0\t30\n")), 1);
+  same(await pool().query("SELECT id, qty, pos, required FROM readings ORDER BY id"), [
+    { id: 1, qty: null, pos: null, required: 10 },
+    { id: 2, qty: 5, pos: 3, required: 20 },
+    { id: 3, qty: null, pos: null, required: 30 },
+  ]);
+  await assert.rejects(
+    pool().copyIn(copyFrom("readings", "csv").onErrorSetNull(), bytes("4,1,2,bad\n")),
+    (error: unknown) => error instanceof NotNullViolationError && error.sqlstate === "23502",
+  );
+  // Replacing ON_ERROR drops an earlier ignore's rejectLimit.
+  assert.equal(
+    copyFrom("readings", "csv").onErrorIgnore({ rejectLimit: 5 }).onErrorSetNull().inspect().sql,
+    `COPY "readings" FROM STDIN WITH (FORMAT csv, ON_ERROR set_null)`,
+  );
+});
+
+test("copyTo with json format writes JSON lines and FORCE_ARRAY writes a JSON array", async () => {
+  await reset("items");
+  await pool().execute("INSERT INTO items (id, note) VALUES (1, 'alpha'), (2, NULL)");
+  const tableOut = copyTo("items", "json");
+  assert.equal(tableOut.format, "json");
+  assert.equal(tableOut.inspect().sql, `COPY "items" TO STDOUT WITH (FORMAT json)`);
+  const lines = decoder
+    .decode(await drained(await pool().copyOut(tableOut)))
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  assert.deepEqual(lines, [
+    { id: 1, note: "alpha", amount: null, seen: null, data: null },
+    { id: 2, note: null, amount: null, seen: null, data: null },
+  ]);
+  const queryOut = copyTo(
+    select(col("id"), col("note")).from(new Table("items")).orderBy(col("id").desc()),
+    "json",
+  )
+    .forceArray()
+    .encoding("UTF8");
+  assert.equal(
+    queryOut.inspect().sql,
+    `COPY (SELECT "id", "note" FROM "items" ORDER BY "id" DESC) TO STDOUT WITH (FORMAT json, FORCE_ARRAY true, ENCODING 'UTF8')`,
+  );
+  const parsed = JSON.parse(decoder.decode(await drained(await pool().copyOut(queryOut))));
+  assert.deepEqual(parsed, [
+    { id: 2, note: null },
+    { id: 1, note: "alpha" },
+  ]);
+  await assert.rejects(pool().copyOutRows(tableOut as never), TypeError);
 });
 
 // [spec:pgorm:req:bindings.copy+1/test]    binary copied out of one table copies into another exactly

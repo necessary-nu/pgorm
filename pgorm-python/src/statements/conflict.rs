@@ -1,5 +1,6 @@
 use pgorm::pgorm_query::{
-    ConflictConstraint, ConflictTarget, ConflictUpdate, Name, OnConflict, SimpleExpr,
+    ConflictConstraint, ConflictSelect, ConflictTarget, ConflictUpdate, Name, OnConflict,
+    SimpleExpr,
 };
 use pyo3::{
     exceptions::PyTypeError,
@@ -7,7 +8,7 @@ use pyo3::{
     types::{PyString, PyTuple},
 };
 
-use super::common;
+use super::{common, lock::PyLockStrength};
 use crate::{
     errors::ConstructionError,
     expressions::{PyExpr, coerce},
@@ -79,6 +80,13 @@ impl Arbiter {
         match self {
             Self::Target(target) => target.do_nothing(),
             Self::Constraint(constraint) => constraint.do_nothing(),
+        }
+    }
+
+    fn do_select(self) -> ConflictSelect {
+        match self {
+            Self::Target(target) => target.do_select(),
+            Self::Constraint(constraint) => constraint.do_select(),
         }
     }
 
@@ -165,6 +173,15 @@ impl PyConflictTarget {
         }
     }
 
+    #[pyo3(signature = (*, lock=None))]
+    fn do_select(&self, lock: Option<PyLockStrength>) -> PyConflictSelect {
+        let mut select = self.inner.clone().do_select();
+        if let Some(lock) = lock {
+            select = select.lock(lock.rust());
+        }
+        PyConflictSelect { inner: select }
+    }
+
     /// Set columns from the row that failed to insert, `EXCLUDED`'s; at least
     /// one.
     #[pyo3(signature = (*columns))]
@@ -230,6 +247,48 @@ impl PyConflictUpdate {
     fn __bool__(&self) -> PyResult<bool> {
         Err(ConstructionError::new_err(
             "conflict clauses cannot be tested as Python booleans",
+        ))
+    }
+}
+
+/// PostgreSQL 19's `DO SELECT [FOR ..] [WHERE ..]`, requiring `returning(..)`
+/// on the enclosing `Insert`.
+#[pyclass(name = "ConflictSelect", module = "pgorm", frozen, from_py_object)]
+#[derive(Clone, Debug)]
+pub struct PyConflictSelect {
+    pub inner: ConflictSelect,
+}
+
+#[pymethods]
+impl PyConflictSelect {
+    fn r#where(&self, predicate: &Bound<'_, PyAny>) -> PyResult<Self> {
+        Ok(Self {
+            inner: self.inner.clone().cond_where(common::condition(predicate)?),
+        })
+    }
+
+    fn __bool__(&self) -> PyResult<bool> {
+        Err(ConstructionError::new_err(
+            "conflict clauses cannot be tested as Python booleans",
+        ))
+    }
+}
+
+pub(crate) enum ConflictActionArg {
+    Clause(OnConflict),
+    Select(ConflictSelect),
+}
+
+pub(crate) fn action(value: &Bound<'_, PyAny>) -> PyResult<ConflictActionArg> {
+    if let Ok(value) = value.extract::<PyRef<'_, PyConflict>>() {
+        Ok(ConflictActionArg::Clause(value.inner.clone()))
+    } else if let Ok(value) = value.extract::<PyRef<'_, PyConflictUpdate>>() {
+        Ok(ConflictActionArg::Clause(value.inner.clone().into()))
+    } else if let Ok(value) = value.extract::<PyRef<'_, PyConflictSelect>>() {
+        Ok(ConflictActionArg::Select(value.inner.clone()))
+    } else {
+        Err(PyTypeError::new_err(
+            "on_conflict requires a completed conflict action",
         ))
     }
 }
