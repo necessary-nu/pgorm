@@ -1,6 +1,6 @@
 schema_version 8
 
-last_sync_at 2026-12-22T02:52:45.824146Z
+last_sync_at 2026-12-23T23:56:24.125746Z
 
 rule_versions (
     {id pgorm:def:app.activity, version 0}
@@ -1729,8 +1729,8 @@ assertions (
     {id ident-oracle-load-flake, kind @complete, author "brendan@necessary.nu", at 2026-10-25T23:04:46.93252Z}
     {id identifier-bypass-surfaces, kind @complete, author "brendan@necessary.nu", at 2026-09-24T23:28:56.9273Z}
     {id identity-arity-collapse, kind @complete, author "brendan@necessary.nu", at 2026-09-07T11:24:33.746636Z}
-    {id immutable.napi, kind @doing, author "brendan@necessary.nu", at 2026-12-23T20:44:55.191482Z}
-    {id immutable.python, kind @doing, author "brendan@necessary.nu", at 2026-12-23T20:42:25.762369Z}
+    {id immutable.napi, kind @complete, author "brendan@necessary.nu", at 2026-12-23T23:56:56.370088Z}
+    {id immutable.python, kind @complete, author "brendan@necessary.nu", at 2026-12-23T23:56:50.68966Z}
     {id in-subquery-enum-shapes, kind @complete, author "brendan@necessary.nu", at 2026-10-19T13:22:25.129436Z}
     {id infra.prepared-api, kind @complete, author "brendan@necessary.nu", at 2026-09-03T20:25:06.421353Z}
     {id infra.python-native-unit, kind @complete, author "brendan@necessary.nu", at 2026-11-05T09:43:26.942694Z}
@@ -1998,10 +1998,10 @@ assertions (
     {id read-only.hook-connection, kind @complete, author "brendan@necessary.nu", at 2026-12-23T21:53:43.299781Z}
     {id read-only.lock-clauses, kind @complete, author "brendan@necessary.nu", at 2026-12-23T20:39:34.140399Z}
     {id read-only.migration-status, kind @complete, author "brendan@necessary.nu", at 2026-12-23T22:19:34.194315Z}
-    {id read-only.napi, kind @doing, author "brendan@necessary.nu", at 2026-12-23T19:29:45.956175Z}
-    {id read-only.python, kind @doing, author "brendan@necessary.nu", at 2026-12-23T19:29:44.077055Z}
-    {id redact.napi, kind @doing, author "brendan@necessary.nu", at 2026-12-23T20:26:44.896644Z}
-    {id redact.python, kind @doing, author "brendan@necessary.nu", at 2026-12-23T20:35:16.991568Z}
+    {id read-only.napi, kind @complete, author "brendan@necessary.nu", at 2026-12-23T23:56:52.730611Z}
+    {id read-only.python, kind @complete, author "brendan@necessary.nu", at 2026-12-23T23:56:47.097609Z}
+    {id redact.napi, kind @complete, author "brendan@necessary.nu", at 2026-12-23T23:56:54.654953Z}
+    {id redact.python, kind @complete, author "brendan@necessary.nu", at 2026-12-23T23:56:48.613074Z}
     {id redact.rust, kind @complete, author "brendan@necessary.nu", at 2026-12-21T17:41:15.738056Z}
     {id relation-def-rev, kind @complete, author "brendan@necessary.nu", at 2026-09-07T14:13:12.176232Z}
     {id repair.cursor-tosql, kind @complete, author "brendan@necessary.nu", at 2026-09-01T21:16:54.2968Z}

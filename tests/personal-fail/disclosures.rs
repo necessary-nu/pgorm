@@ -1,4 +1,4 @@
-use pgorm::{ConnectionMut, DatabaseConnection};
+use pgorm::{Connection, DatabaseConnection};
 use pgorm::personal::{Disclosure, Inventory, SubjectValue};
 use pgorm::tests_cfg::scoped::{CompanyId, Member};
 
