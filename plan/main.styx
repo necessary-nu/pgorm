@@ -22657,12 +22657,20 @@ children (
                 id immutable.python
                 title "A Python model's Column(immutable=True) refuses the statements that would change it, as Rust's does"
                 deps (immutable.rust)
+                sealed true
                 log (
                     {
                         at 2026-12-23T20:42:25.762369Z
                         author "brendan@necessary.nu"
                         kind @status
                         text "Todo → Doing (nplan start)"
+                    }
+
+                    {
+                        at 2026-12-23T23:56:50.68966Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
                     }
                 )
             }
@@ -22671,12 +22679,20 @@ children (
                 id immutable.napi
                 title "A JavaScript model's immutable column refuses the statements that would change it, as Rust's does"
                 deps (immutable.rust)
+                sealed true
                 log (
                     {
                         at 2026-12-23T20:44:55.191482Z
                         author "brendan@necessary.nu"
                         kind @status
                         text "Todo → Doing (nplan start)"
+                    }
+
+                    {
+                        at 2026-12-23T23:56:56.370088Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
                     }
                 )
             }
@@ -22722,12 +22738,20 @@ children (
                 id redact.python
                 title "A Python model's redacted column decodes to pgorm.Redacted, masked in repr and refused by json.dumps"
                 deps (redact.rust)
+                sealed true
                 log (
                     {
                         at 2026-12-23T20:35:16.991568Z
                         author "brendan@necessary.nu"
                         kind @status
                         text "Todo → Doing (nplan start)"
+                    }
+
+                    {
+                        at 2026-12-23T23:56:48.613074Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
                     }
                 )
             }
@@ -22736,12 +22760,20 @@ children (
                 id redact.napi
                 title "A JavaScript model's redacted column decodes to Redacted, masked in inspect and refused by JSON.stringify"
                 deps (redact.rust)
+                sealed true
                 log (
                     {
                         at 2026-12-23T20:26:44.896644Z
                         author "brendan@necessary.nu"
                         kind @status
                         text "Todo → Doing (nplan start)"
+                    }
+
+                    {
+                        at 2026-12-23T23:56:54.654953Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
                     }
                 )
             }
@@ -22813,12 +22845,20 @@ children (
                 id read-only.python
                 title "Python's ReadOnlyPool refuses writes, typed so mypy rejects a write given one and raising TypeError at run time"
                 deps (read-only.rust)
+                sealed true
                 log (
                     {
                         at 2026-12-23T19:29:44.077055Z
                         author "brendan@necessary.nu"
                         kind @status
                         text "Todo → Doing (nplan worktree)"
+                    }
+
+                    {
+                        at 2026-12-23T23:56:47.097609Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
                     }
                 )
             }
@@ -22827,12 +22867,20 @@ children (
                 id read-only.napi
                 title "JavaScript's ReadOnlyPool refuses writes, typed so TypeScript rejects a write given one and throwing TypeError at run time"
                 deps (read-only.rust)
+                sealed true
                 log (
                     {
                         at 2026-12-23T19:29:45.956175Z
                         author "brendan@necessary.nu"
                         kind @status
                         text "Todo → Doing (nplan worktree)"
+                    }
+
+                    {
+                        at 2026-12-23T23:56:52.730611Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
                     }
                 )
             }
@@ -22842,6 +22890,22 @@ children (
                 title "A SELECT that locks its rows (FOR UPDATE, FOR NO KEY UPDATE, FOR SHARE, FOR KEY SHARE) runs only on a ConnectionMut: refused by the types on a read-only connection, not by the server's 25006"
                 kind @feat
                 deps (read-only.rust)
+                sealed true
+                log (
+                    {
+                        at 2026-12-23T19:29:42.087065Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
+
+                    {
+                        at 2026-12-23T20:39:34.140399Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
             }
 
             {
@@ -22849,6 +22913,22 @@ children (
                 title "A migrator's status and get_* reads, which write nothing since migration-status-reads, take a Connection, so a read-only connection answers a readiness check"
                 kind @feat
                 deps (read-only.rust)
+                sealed true
+                log (
+                    {
+                        at 2026-12-23T22:10:14.210209Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+
+                    {
+                        at 2026-12-23T22:19:34.194315Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
             }
 
             {
@@ -22856,6 +22936,22 @@ children (
                 title "A pool hook on a ReadOnlyPool is given a connection that implements Connection alone, not a HookConnection that may write"
                 kind @fix
                 deps (read-only.rust)
+                sealed true
+                log (
+                    {
+                        at 2026-12-23T21:06:43.103686Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+
+                    {
+                        at 2026-12-23T21:53:43.299781Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
             }
 
             {
@@ -22886,6 +22982,22 @@ children (
                 title "read_only() on a connection that already only reads is answered: either the same read-only view or a written diagnostic, never a bare E0599"
                 kind @fix
                 deps (read-only.rust)
+                sealed true
+                log (
+                    {
+                        at 2026-12-23T22:20:29.387708Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+
+                    {
+                        at 2026-12-23T23:14:04.288463Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
             }
         )
         log (

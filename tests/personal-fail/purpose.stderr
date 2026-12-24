@@ -11,15 +11,15 @@ help: the trait `PurposeAllowed<Act>` is conditionally implemented for `pgorm_gu
    |     #[derive(Clone, PartialEq, Eq, Entity)]
    |                                    ^^^^^^ unsatisfied requirement introduced here: `pgorm_guide_support::privacy::customer::Entity: pgorm_guide_support::privacy::customer::__PgormPurposeFieldName<Contact, Newsletter>`
    = note: required for `pgorm_guide_support::privacy::customer::Entity` to implement `PurposeAllowed<Newsletter>`
-note: required by a bound in `pgorm::executor::select::<impl pgorm::Select<E, Act>>::all`
+note: required by a bound in `pgorm::executor::select::<impl pgorm::Select<E, Act, L>>::all`
   --> src/executor/select.rs
    |
-   | impl<E, Act: ?Sized> Select<E, Act>
+   | impl<E, Act: ?Sized, L> Select<E, Act, L>
 ...
    |     pub async fn all<C>(self, db: &C) -> Result<Vec<E::Model>, Error>
 ...
    |         E: PurposeAllowed<Act>,
-   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `pgorm::executor::select::<impl Select<E, Act>>::all`
+   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `pgorm::executor::select::<impl Select<E, Act, L>>::all`
    = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `customer.name`, personal in `Contact`, does not serve the activity `Newsletter`
@@ -36,15 +36,15 @@ help: the trait `PurposeAllowed<Act>` is conditionally implemented for `pgorm_gu
    |     #[derive(Clone, PartialEq, Eq, Entity)]
    |                                    ^^^^^^ unsatisfied requirement introduced here: `pgorm_guide_support::privacy::customer::Entity: pgorm_guide_support::privacy::customer::__PgormPurposeFieldName<Contact, Newsletter>`
    = note: required for `pgorm_guide_support::privacy::customer::Entity` to implement `PurposeAllowed<Newsletter>`
-note: required by a bound in `pgorm::executor::select::<impl pgorm::Select<E, Act>>::all`
+note: required by a bound in `pgorm::executor::select::<impl pgorm::Select<E, Act, L>>::all`
   --> src/executor/select.rs
    |
-   | impl<E, Act: ?Sized> Select<E, Act>
+   | impl<E, Act: ?Sized, L> Select<E, Act, L>
 ...
    |     pub async fn all<C>(self, db: &C) -> Result<Vec<E::Model>, Error>
 ...
    |         E: PurposeAllowed<Act>,
-   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `pgorm::executor::select::<impl Select<E, Act>>::all`
+   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `pgorm::executor::select::<impl Select<E, Act, L>>::all`
    = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `customer.name`, personal in `Contact`, does not serve the activity `Newsletter`
@@ -61,15 +61,15 @@ help: the trait `PurposeAllowed<Act>` is conditionally implemented for `pgorm_gu
    |     #[derive(Clone, PartialEq, Eq, Entity)]
    |                                    ^^^^^^ unsatisfied requirement introduced here: `pgorm_guide_support::privacy::customer::Entity: pgorm_guide_support::privacy::customer::__PgormPurposeFieldName<Contact, Newsletter>`
    = note: required for `pgorm_guide_support::privacy::customer::Entity` to implement `PurposeAllowed<Newsletter>`
-note: required by a bound in `pgorm::executor::select::<impl pgorm::Select<E, Act>>::all`
+note: required by a bound in `pgorm::executor::select::<impl pgorm::Select<E, Act, L>>::all`
   --> src/executor/select.rs
    |
-   | impl<E, Act: ?Sized> Select<E, Act>
+   | impl<E, Act: ?Sized, L> Select<E, Act, L>
 ...
    |     pub async fn all<C>(self, db: &C) -> Result<Vec<E::Model>, Error>
 ...
    |         E: PurposeAllowed<Act>,
-   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `pgorm::executor::select::<impl Select<E, Act>>::all`
+   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `pgorm::executor::select::<impl Select<E, Act, L>>::all`
    = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: the trait bound `pgorm_guide_support::privacy::customer::Entity: PurposeAllowed<Newsletter>` is not satisfied
@@ -85,15 +85,15 @@ help: the trait `PurposeAllowed<Act>` is conditionally implemented for `pgorm_gu
    |     #[derive(Clone, PartialEq, Eq, Entity)]
    |                                    ^^^^^^ unsatisfied requirement introduced here: `pgorm_guide_support::privacy::customer::Entity: pgorm_guide_support::privacy::customer::__PgormPurposeFieldName<Contact, Newsletter>`
    = note: required for `pgorm_guide_support::privacy::customer::Entity` to implement `PurposeAllowed<Newsletter>`
-note: required by a bound in `pgorm::executor::select::<impl pgorm::Select<E, Act>>::one`
+note: required by a bound in `pgorm::executor::select::<impl pgorm::Select<E, Act, L>>::one`
   --> src/executor/select.rs
    |
-   | impl<E, Act: ?Sized> Select<E, Act>
+   | impl<E, Act: ?Sized, L> Select<E, Act, L>
 ...
    |     pub async fn one<C>(self, db: &C) -> Result<E::Model, Error>
 ...
    |         E: PurposeAllowed<Act>,
-   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `pgorm::executor::select::<impl Select<E, Act>>::one`
+   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `pgorm::executor::select::<impl Select<E, Act, L>>::one`
    = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `customer.name`, personal in `Contact`, does not serve the activity `Newsletter`
@@ -110,15 +110,15 @@ help: the trait `PurposeAllowed<Act>` is conditionally implemented for `pgorm_gu
    |     #[derive(Clone, PartialEq, Eq, Entity)]
    |                                    ^^^^^^ unsatisfied requirement introduced here: `pgorm_guide_support::privacy::customer::Entity: pgorm_guide_support::privacy::customer::__PgormPurposeFieldName<Contact, Newsletter>`
    = note: required for `pgorm_guide_support::privacy::customer::Entity` to implement `PurposeAllowed<Newsletter>`
-note: required by a bound in `pgorm::executor::select::<impl pgorm::Select<E, Act>>::one`
+note: required by a bound in `pgorm::executor::select::<impl pgorm::Select<E, Act, L>>::one`
   --> src/executor/select.rs
    |
-   | impl<E, Act: ?Sized> Select<E, Act>
+   | impl<E, Act: ?Sized, L> Select<E, Act, L>
 ...
    |     pub async fn one<C>(self, db: &C) -> Result<E::Model, Error>
 ...
    |         E: PurposeAllowed<Act>,
-   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `pgorm::executor::select::<impl Select<E, Act>>::one`
+   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `pgorm::executor::select::<impl Select<E, Act, L>>::one`
    = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `customer.name`, personal in `Contact`, does not serve the activity `Newsletter`
@@ -135,15 +135,15 @@ help: the trait `PurposeAllowed<Act>` is conditionally implemented for `pgorm_gu
    |     #[derive(Clone, PartialEq, Eq, Entity)]
    |                                    ^^^^^^ unsatisfied requirement introduced here: `pgorm_guide_support::privacy::customer::Entity: pgorm_guide_support::privacy::customer::__PgormPurposeFieldName<Contact, Newsletter>`
    = note: required for `pgorm_guide_support::privacy::customer::Entity` to implement `PurposeAllowed<Newsletter>`
-note: required by a bound in `pgorm::executor::select::<impl pgorm::Select<E, Act>>::one`
+note: required by a bound in `pgorm::executor::select::<impl pgorm::Select<E, Act, L>>::one`
   --> src/executor/select.rs
    |
-   | impl<E, Act: ?Sized> Select<E, Act>
+   | impl<E, Act: ?Sized, L> Select<E, Act, L>
 ...
    |     pub async fn one<C>(self, db: &C) -> Result<E::Model, Error>
 ...
    |         E: PurposeAllowed<Act>,
-   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `pgorm::executor::select::<impl Select<E, Act>>::one`
+   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `pgorm::executor::select::<impl Select<E, Act, L>>::one`
    = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: the trait bound `pgorm_guide_support::privacy::customer::Entity: PurposeAllowed<Newsletter>` is not satisfied
@@ -159,15 +159,15 @@ help: the trait `PurposeAllowed<Act>` is conditionally implemented for `pgorm_gu
    |     #[derive(Clone, PartialEq, Eq, Entity)]
    |                                    ^^^^^^ unsatisfied requirement introduced here: `pgorm_guide_support::privacy::customer::Entity: pgorm_guide_support::privacy::customer::__PgormPurposeFieldName<Contact, Newsletter>`
    = note: required for `pgorm_guide_support::privacy::customer::Entity` to implement `PurposeAllowed<Newsletter>`
-note: required by a bound in `pgorm::executor::select::<impl pgorm::Select<E, Act>>::one_opt`
+note: required by a bound in `pgorm::executor::select::<impl pgorm::Select<E, Act, L>>::one_opt`
   --> src/executor/select.rs
    |
-   | impl<E, Act: ?Sized> Select<E, Act>
+   | impl<E, Act: ?Sized, L> Select<E, Act, L>
 ...
    |     pub async fn one_opt<C>(self, db: &C) -> Result<Option<E::Model>, Error>
 ...
    |         E: PurposeAllowed<Act>,
-   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `pgorm::executor::select::<impl Select<E, Act>>::one_opt`
+   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `pgorm::executor::select::<impl Select<E, Act, L>>::one_opt`
    = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `customer.name`, personal in `Contact`, does not serve the activity `Newsletter`
@@ -184,15 +184,15 @@ help: the trait `PurposeAllowed<Act>` is conditionally implemented for `pgorm_gu
    |     #[derive(Clone, PartialEq, Eq, Entity)]
    |                                    ^^^^^^ unsatisfied requirement introduced here: `pgorm_guide_support::privacy::customer::Entity: pgorm_guide_support::privacy::customer::__PgormPurposeFieldName<Contact, Newsletter>`
    = note: required for `pgorm_guide_support::privacy::customer::Entity` to implement `PurposeAllowed<Newsletter>`
-note: required by a bound in `pgorm::executor::select::<impl pgorm::Select<E, Act>>::one_opt`
+note: required by a bound in `pgorm::executor::select::<impl pgorm::Select<E, Act, L>>::one_opt`
   --> src/executor/select.rs
    |
-   | impl<E, Act: ?Sized> Select<E, Act>
+   | impl<E, Act: ?Sized, L> Select<E, Act, L>
 ...
    |     pub async fn one_opt<C>(self, db: &C) -> Result<Option<E::Model>, Error>
 ...
    |         E: PurposeAllowed<Act>,
-   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `pgorm::executor::select::<impl Select<E, Act>>::one_opt`
+   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `pgorm::executor::select::<impl Select<E, Act, L>>::one_opt`
    = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `customer.name`, personal in `Contact`, does not serve the activity `Newsletter`
@@ -209,15 +209,15 @@ help: the trait `PurposeAllowed<Act>` is conditionally implemented for `pgorm_gu
    |     #[derive(Clone, PartialEq, Eq, Entity)]
    |                                    ^^^^^^ unsatisfied requirement introduced here: `pgorm_guide_support::privacy::customer::Entity: pgorm_guide_support::privacy::customer::__PgormPurposeFieldName<Contact, Newsletter>`
    = note: required for `pgorm_guide_support::privacy::customer::Entity` to implement `PurposeAllowed<Newsletter>`
-note: required by a bound in `pgorm::executor::select::<impl pgorm::Select<E, Act>>::one_opt`
+note: required by a bound in `pgorm::executor::select::<impl pgorm::Select<E, Act, L>>::one_opt`
   --> src/executor/select.rs
    |
-   | impl<E, Act: ?Sized> Select<E, Act>
+   | impl<E, Act: ?Sized, L> Select<E, Act, L>
 ...
    |     pub async fn one_opt<C>(self, db: &C) -> Result<Option<E::Model>, Error>
 ...
    |         E: PurposeAllowed<Act>,
-   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `pgorm::executor::select::<impl Select<E, Act>>::one_opt`
+   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `pgorm::executor::select::<impl Select<E, Act, L>>::one_opt`
    = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: the trait bound `pgorm_guide_support::privacy::customer::Entity: PurposeAllowed<Newsletter>` is not satisfied
@@ -233,15 +233,15 @@ help: the trait `PurposeAllowed<Act>` is conditionally implemented for `pgorm_gu
    |     #[derive(Clone, PartialEq, Eq, Entity)]
    |                                    ^^^^^^ unsatisfied requirement introduced here: `pgorm_guide_support::privacy::customer::Entity: pgorm_guide_support::privacy::customer::__PgormPurposeFieldName<Contact, Newsletter>`
    = note: required for `pgorm_guide_support::privacy::customer::Entity` to implement `PurposeAllowed<Newsletter>`
-note: required by a bound in `pgorm::executor::select::<impl pgorm::Select<E, Act>>::stream`
+note: required by a bound in `pgorm::executor::select::<impl pgorm::Select<E, Act, L>>::stream`
   --> src/executor/select.rs
    |
-   | impl<E, Act: ?Sized> Select<E, Act>
+   | impl<E, Act: ?Sized, L> Select<E, Act, L>
 ...
    |     pub async fn stream<'b, C>(
 ...
    |         E: PurposeAllowed<Act>,
-   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `pgorm::executor::select::<impl Select<E, Act>>::stream`
+   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `pgorm::executor::select::<impl Select<E, Act, L>>::stream`
    = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `customer.name`, personal in `Contact`, does not serve the activity `Newsletter`
@@ -258,15 +258,15 @@ help: the trait `PurposeAllowed<Act>` is conditionally implemented for `pgorm_gu
    |     #[derive(Clone, PartialEq, Eq, Entity)]
    |                                    ^^^^^^ unsatisfied requirement introduced here: `pgorm_guide_support::privacy::customer::Entity: pgorm_guide_support::privacy::customer::__PgormPurposeFieldName<Contact, Newsletter>`
    = note: required for `pgorm_guide_support::privacy::customer::Entity` to implement `PurposeAllowed<Newsletter>`
-note: required by a bound in `pgorm::executor::select::<impl pgorm::Select<E, Act>>::stream`
+note: required by a bound in `pgorm::executor::select::<impl pgorm::Select<E, Act, L>>::stream`
   --> src/executor/select.rs
    |
-   | impl<E, Act: ?Sized> Select<E, Act>
+   | impl<E, Act: ?Sized, L> Select<E, Act, L>
 ...
    |     pub async fn stream<'b, C>(
 ...
    |         E: PurposeAllowed<Act>,
-   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `pgorm::executor::select::<impl Select<E, Act>>::stream`
+   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `pgorm::executor::select::<impl Select<E, Act, L>>::stream`
    = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `customer.name`, personal in `Contact`, does not serve the activity `Newsletter`
@@ -283,15 +283,15 @@ help: the trait `PurposeAllowed<Act>` is conditionally implemented for `pgorm_gu
    |     #[derive(Clone, PartialEq, Eq, Entity)]
    |                                    ^^^^^^ unsatisfied requirement introduced here: `pgorm_guide_support::privacy::customer::Entity: pgorm_guide_support::privacy::customer::__PgormPurposeFieldName<Contact, Newsletter>`
    = note: required for `pgorm_guide_support::privacy::customer::Entity` to implement `PurposeAllowed<Newsletter>`
-note: required by a bound in `pgorm::executor::select::<impl pgorm::Select<E, Act>>::stream`
+note: required by a bound in `pgorm::executor::select::<impl pgorm::Select<E, Act, L>>::stream`
   --> src/executor/select.rs
    |
-   | impl<E, Act: ?Sized> Select<E, Act>
+   | impl<E, Act: ?Sized, L> Select<E, Act, L>
 ...
    |     pub async fn stream<'b, C>(
 ...
    |         E: PurposeAllowed<Act>,
-   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `pgorm::executor::select::<impl Select<E, Act>>::stream`
+   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `pgorm::executor::select::<impl Select<E, Act, L>>::stream`
    = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0599]: the method `paginate` exists for struct `pgorm::Select<pgorm_guide_support::privacy::customer::Entity, Newsletter>`, but its trait bounds were not satisfied
@@ -307,8 +307,8 @@ error[E0599]: the method `paginate` exists for struct `pgorm::Select<pgorm_guide
    |
   ::: src/query/select.rs
    |
-   | pub struct Select<E, Act: ?Sized = NoActivity>
-   | ---------------------------------------------- doesn't satisfy `_: Paginate<'_, _>`
+   | pub struct Select<E, Act: ?Sized = NoActivity, L = Unlocked>
+   | ------------------------------------------------------------ doesn't satisfy `_: Paginate<'_, _>`
    |
    = note: the following trait bounds were not satisfied:
            `pgorm_guide_support::privacy::customer::Entity: PurposeAllowed<Newsletter>`
@@ -327,15 +327,15 @@ help: the trait `PurposeAllowed<Act>` is conditionally implemented for `pgorm_gu
    |     #[derive(Clone, PartialEq, Eq, Entity)]
    |                                    ^^^^^^ unsatisfied requirement introduced here: `pgorm_guide_support::privacy::customer::Entity: pgorm_guide_support::privacy::customer::__PgormPurposeFieldName<Contact, Newsletter>`
    = note: required for `pgorm_guide_support::privacy::customer::Entity` to implement `PurposeAllowed<Newsletter>`
-note: required by a bound in `pgorm::executor::cursor::<impl pgorm::Select<E, Act>>::cursor_by`
+note: required by a bound in `pgorm::executor::cursor::<impl pgorm::Select<E, Act, L>>::cursor_by`
   --> src/executor/cursor.rs
    |
-   | impl<E, M, Act: ?Sized> Select<E, Act>
+   | impl<E, M, Act: ?Sized, L> Select<E, Act, L>
 ...
-   |     pub fn cursor_by<C>(self, order_columns: C) -> Cursor<SelectModel<M>, C::ValueType>
+   |     pub fn cursor_by<C>(self, order_columns: C) -> Cursor<SelectModel<M>, C::ValueType, L>
 ...
    |         E: PurposeAllowed<Act>,
-   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `pgorm::executor::cursor::<impl Select<E, Act>>::cursor_by`
+   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `pgorm::executor::cursor::<impl Select<E, Act, L>>::cursor_by`
    = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: the trait bound `pgorm_guide_support::privacy::customer::Entity: PurposeAllowed<Newsletter>` is not satisfied
@@ -384,15 +384,15 @@ note: required for `CustomerWithName` to implement `PartialModelPurpose<Newslett
 11 | #[pgorm(entity = customer::Entity)]
 12 | struct CustomerWithName {
    |        ^^^^^^^^^^^^^^^^
-note: required by a bound in `pgorm::executor::select::<impl pgorm::Select<E, Act>>::into_partial_model`
+note: required by a bound in `pgorm::executor::select::<impl pgorm::Select<E, Act, L>>::into_partial_model`
   --> src/executor/select.rs
    |
-   | impl<E, Act: ?Sized> Select<E, Act>
+   | impl<E, Act: ?Sized, L> Select<E, Act, L>
 ...
-   |     pub fn into_partial_model<M>(self) -> Selector<SelectModel<M>>
+   |     pub fn into_partial_model<M>(self) -> Selector<SelectModel<M>, L>
    |     where
    |         M: PartialModel + PartialModelPurpose<Act>,
-   |                           ^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `pgorm::executor::select::<impl Select<E, Act>>::into_partial_model`
+   |                           ^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `pgorm::executor::select::<impl Select<E, Act, L>>::into_partial_model`
    = note: this error originates in the derive macro `PartialModel` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: the trait bound `pgorm_guide_support::privacy::customer::Entity: PurposeAllowed<Newsletter>` is not satisfied

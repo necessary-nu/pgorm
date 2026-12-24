@@ -2013,3 +2013,56 @@ async fn a_changed_checksum_is_refused_under_warn() -> Result<(), Error> {
     ctx.delete().await;
     Ok(())
 }
+
+#[tokio::test]
+async fn read_only_connection_checks_migration_status() -> Result<(), Error> {
+    let ctx = TestContext::new("pgorm_migration_read_only_status").await;
+    let migrator = newer();
+    let ro_pool = ctx.read_only_pool();
+    let mut ro = ro_pool.get().await?;
+
+    // Before `up`: no ledger exists yet, all migrations are pending, and the
+    // read-only connection neither creates nor writes anything.
+    migrator.status(&ro).await?;
+    assert!(migrator.get_migration_models(&ro).await?.is_empty());
+    assert!(migrator.get_applied_migrations(&ro).await?.is_empty());
+    let pending = migrator.get_pending_migrations(&ro).await?;
+    assert_eq!(pending.len(), 2);
+    let with_status = migrator.get_migration_with_status(&ro).await?;
+    assert_eq!(with_status.len(), 2);
+    assert!(
+        with_status
+            .iter()
+            .all(|m| m.status() == MigrationStatus::Pending)
+    );
+    assert!(!has_table(&ctx.db, "pgorm_migrations").await?);
+
+    // Apply via the writable pool, then check readiness via the read-only
+    // connection, a read-only transaction, and a downgraded view.
+    migrator.up(ctx.db.clone(), None).await?;
+
+    migrator.status(&ro).await?;
+    assert_eq!(migrator.get_migration_models(&ro).await?.len(), 2);
+    assert!(migrator.get_pending_migrations(&ro).await?.is_empty());
+    assert_eq!(migrator.get_applied_migrations(&ro).await?.len(), 2);
+    let after = migrator.get_migration_with_status(&ro).await?;
+    assert!(after.iter().all(|m| m.status() == MigrationStatus::Applied));
+
+    ro.read_only_transaction(None, async |tx| {
+        migrator.status(tx).await?;
+        assert_eq!(migrator.get_applied_migrations(tx).await?.len(), 2);
+        Ok::<_, Error>(())
+    })
+    .await?;
+
+    let rw = ctx.db.get().await?;
+    let view = rw.read_only();
+    migrator.status(&view).await?;
+    assert!(migrator.get_pending_migrations(&view).await?.is_empty());
+
+    drop(rw);
+    drop(ro);
+    drop(ro_pool);
+    ctx.delete().await;
+    Ok(())
+}

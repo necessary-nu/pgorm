@@ -382,6 +382,7 @@ impl<D: Disjoint> SelectDisjoint<D> {
             refused: self.refused,
             masked_columns: disjoint_masked_columns(&self.shape),
             purpose: crate::personal::gate::PurposeCheck::none(),
+            lock: PhantomData,
         })
     }
 

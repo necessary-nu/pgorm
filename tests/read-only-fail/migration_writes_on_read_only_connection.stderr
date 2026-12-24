@@ -1,0 +1,67 @@
+error[E0277]: `ReadOnlyConnection` may only read, so it cannot run this write
+  --> tests/read-only-fail/migration_writes_on_read_only_connection.rs:14:27
+   |
+14 |     EmptyMigrator.install(db).await
+   |                   ------- ^^ this writes, which needs a `ConnectionMut`
+   |                   |
+   |                   required by a bound introduced by this call
+   |
+   = help: the trait `ConnectionMut` is not implemented for `ReadOnlyConnection`
+   = note: a `DatabaseConnection` or `DatabaseTransaction`, and the metrics wrappers around them, may write; a `ReadOnlyConnection`, a `ReadOnlyTransaction`, a connection's `read_only()`, and code generic over `Connection` may only read
+   = help: the following other types implement trait `ConnectionMut`:
+             &DatabaseConnection
+             &mut C
+             DatabaseConnection
+             DatabaseRef<'_, M>
+             DatabaseTransaction<'_>
+             HookConnection<'_>
+             pgorm::metric::InstrumentedConnection<M, C>
+             pgorm::metric::InstrumentedTransaction<'_, M, T>
+note: required by a bound in `install`
+  --> crates/pgorm-migration/src/migrator.rs
+   |
+   | pub trait Migrator: Send + Sync {
+...
+   |     async fn install(&self, db: &(impl ConnectionMut)) -> Result<(), Error> {
+   |                                        ^^^^^^^^^^^^^ required by this bound in `Migrator::install`
+
+error[E0277]: `ReadOnlyConnection` may only read, so it cannot run this write
+  --> tests/read-only-fail/migration_writes_on_read_only_connection.rs:18:39
+   |
+18 |     EmptyMigrator.adopt_legacy_ledger(db).await
+   |                   ------------------- ^^ this writes, which needs a `ConnectionMut`
+   |                   |
+   |                   required by a bound introduced by this call
+   |
+   = help: the trait `ConnectionMut` is not implemented for `ReadOnlyConnection`
+   = note: a `DatabaseConnection` or `DatabaseTransaction`, and the metrics wrappers around them, may write; a `ReadOnlyConnection`, a `ReadOnlyTransaction`, a connection's `read_only()`, and code generic over `Connection` may only read
+   = help: the following other types implement trait `ConnectionMut`:
+             &DatabaseConnection
+             &mut C
+             DatabaseConnection
+             DatabaseRef<'_, M>
+             DatabaseTransaction<'_>
+             HookConnection<'_>
+             pgorm::metric::InstrumentedConnection<M, C>
+             pgorm::metric::InstrumentedTransaction<'_, M, T>
+note: required by a bound in `adopt_legacy_ledger`
+  --> crates/pgorm-migration/src/migrator.rs
+   |
+   | pub trait Migrator: Send + Sync {
+...
+   |     async fn adopt_legacy_ledger(&self, db: &(impl ConnectionMut)) -> Result<(), Error> {
+   |                                                    ^^^^^^^^^^^^^ required by this bound in `Migrator::adopt_legacy_ledger`
+
+error[E0308]: mismatched types
+  --> tests/read-only-fail/migration_writes_on_read_only_connection.rs:22:22
+   |
+22 |     EmptyMigrator.up(pool, None).await
+   |                   -- ^^^^ expected `DatabasePool`, found `ReadOnlyPool`
+   |                   |
+   |                   arguments to this method are incorrect
+   |
+note: method defined here
+  --> crates/pgorm-migration/src/migrator.rs
+   |
+   |     async fn up(&self, db: DatabasePool, mut steps: Option<u32>) -> Result<(), Error> {
+   |              ^^

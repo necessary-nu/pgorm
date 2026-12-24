@@ -7,8 +7,8 @@
 //! reports naming every recipient reached.
 
 use pgorm::{
-    ColumnTypeExt, Connection, ConnectionMut, DatabaseConnection, Error, Every, Schema,
-    TableColumn, TableShape, Transact,
+    ColumnTypeExt, Connection, DatabaseConnection, Error, Every, Schema, TableColumn, TableShape,
+    Transact,
     personal::{
         ActivityDef, CategoryDef, DataCategory, Disclosure, DisclosureRecord, Erase,
         FunctionSecurity, Gate, HoldDef, Inventory, LayerSource, Link, Period, PersonalError,

@@ -2,9 +2,9 @@
 //! read-only, its connections and transactions, and the views a connection
 //! that may write lends as one that may not.
 
-use std::{convert::identity, fmt, sync::Arc};
+use std::{convert::identity, fmt, sync::Arc, time::Duration};
 
-use pgorm_pool::Status;
+use pgorm_pool::{Hook, Metrics, PoolConfig, QueueMode, Runtime, Status, Timeouts};
 
 use super::{
     connect_with,
@@ -16,8 +16,8 @@ use super::{
 };
 use crate::{
     Config, Connection, DatabaseConnection, DatabasePool, DatabaseTransaction, Error,
-    IsolationLevel, MakeTlsConnect, ManagerConfig, NoTls, PoolBuilder, Socket, TlsConnect,
-    TransactionError,
+    HookConnection, IsolationLevel, MakeTlsConnect, ManagerConfig, NoTls, PoolBuilder, Socket,
+    TlsConnect, TransactionError,
 };
 
 /// Implement [`Connection`] for a type by handing each statement to the
@@ -217,9 +217,134 @@ pub fn connect_read_only(config: Config) -> Result<ReadOnlyPool, Error> {
     connect_read_only_with(config, NoTls, simple_manager_config(None), identity)
 }
 
-/// [`connect_read_only`] with the pool's sizing and timeouts shaped by
-/// `build`, as [`connect_with_builder`](crate::connect_with_builder) shapes
-/// a [`DatabasePool`].
+/// The connection a [`ReadOnlyPool`] hook receives: it implements
+/// [`Connection`] alone, never [`ConnectionMut`](crate::ConnectionMut), and
+/// runs through the connection's statement cache as [`HookConnection`] does.
+#[derive(Debug, Clone, Copy)]
+pub struct ReadOnlyHookConnection<'a>(HookConnection<'a>);
+
+impl<'a> ReadOnlyHookConnection<'a> {
+    pub(crate) fn new(client: &'a pgorm_pool::ClientWrapper) -> Self {
+        Self(HookConnection::new(client))
+    }
+
+    /// This hook connection, as one that runs SQL text of any kind while the
+    /// server holds the session read-only and refuses writes with `25006`.
+    pub fn unchecked(&self) -> Unchecked<'_, Self> {
+        Unchecked(self)
+    }
+}
+
+forward_connection!(['a] ReadOnlyHookConnection<'a>, |this| this.0);
+
+/// The result a pool lifecycle hook returns.
+pub type HookResult = deadpool::managed::HookResult<pgorm_driver::Error>;
+
+/// The boxed future an asynchronous pool lifecycle hook returns.
+pub type HookFuture<'a> = deadpool::managed::HookFuture<'a, pgorm_driver::Error>;
+
+/// A pool lifecycle hook for [`ReadOnlyPoolBuilder`]: its closure receives a
+/// [`ReadOnlyHookConnection`] that implements [`Connection`] alone instead of
+/// a writable client handle.
+pub struct ReadOnlyHook(Hook);
+
+impl fmt::Debug for ReadOnlyHook {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("ReadOnlyHook").field(&self.0).finish()
+    }
+}
+
+impl ReadOnlyHook {
+    /// Build a hook from a synchronous closure receiving a read-only hook
+    /// connection and the pool's object metrics.
+    pub fn sync_fn(
+        f: impl Fn(ReadOnlyHookConnection<'_>, &Metrics) -> HookResult + Sync + Send + 'static,
+    ) -> Self {
+        Self(Hook::sync_fn(move |client, metrics| {
+            f(ReadOnlyHookConnection::new(client), metrics)
+        }))
+    }
+
+    /// Build a hook from an asynchronous closure receiving a read-only hook
+    /// connection and the pool's object metrics.
+    pub fn async_fn(
+        f: impl for<'a> Fn(ReadOnlyHookConnection<'a>, &'a Metrics) -> HookFuture<'a>
+        + Sync
+        + Send
+        + 'static,
+    ) -> Self {
+        Self(Hook::async_fn(move |client, metrics| {
+            f(ReadOnlyHookConnection::new(client), metrics)
+        }))
+    }
+}
+
+/// Builder for shaping a [`ReadOnlyPool`]: the same sizing, timeout, runtime
+/// and queue knobs as [`PoolBuilder`], with lifecycle hooks restricted to
+/// [`ReadOnlyHook`] so a hook on a read-only pool cannot write.
+#[derive(Debug)]
+pub struct ReadOnlyPoolBuilder(PoolBuilder);
+
+impl ReadOnlyPoolBuilder {
+    /// Set the pool's [`PoolConfig`].
+    pub fn config(self, value: PoolConfig) -> Self {
+        Self(self.0.config(value))
+    }
+
+    /// Set the maximum number of connections held by the pool.
+    pub fn max_size(self, value: usize) -> Self {
+        Self(self.0.max_size(value))
+    }
+
+    /// Set all pool timeouts at once.
+    pub fn timeouts(self, value: Timeouts) -> Self {
+        Self(self.0.timeouts(value))
+    }
+
+    /// Set the timeout for waiting on a free connection.
+    pub fn wait_timeout(self, value: Option<Duration>) -> Self {
+        Self(self.0.wait_timeout(value))
+    }
+
+    /// Set the timeout for creating a new connection.
+    pub fn create_timeout(self, value: Option<Duration>) -> Self {
+        Self(self.0.create_timeout(value))
+    }
+
+    /// Set the timeout for recycling a returned connection.
+    pub fn recycle_timeout(self, value: Option<Duration>) -> Self {
+        Self(self.0.recycle_timeout(value))
+    }
+
+    /// Set whether idle connections are lent FIFO or LIFO.
+    pub fn queue_mode(self, value: QueueMode) -> Self {
+        Self(self.0.queue_mode(value))
+    }
+
+    /// Set the async runtime used to enforce pool timeouts.
+    pub fn runtime(self, value: Runtime) -> Self {
+        Self(self.0.runtime(value))
+    }
+
+    /// Attach a read-only hook run after each new connection is created.
+    pub fn post_create(self, hook: ReadOnlyHook) -> Self {
+        Self(self.0.post_create(hook.0))
+    }
+
+    /// Attach a read-only hook run before a returned connection is recycled.
+    pub fn pre_recycle(self, hook: ReadOnlyHook) -> Self {
+        Self(self.0.pre_recycle(hook.0))
+    }
+
+    /// Attach a read-only hook run after a returned connection is recycled.
+    pub fn post_recycle(self, hook: ReadOnlyHook) -> Self {
+        Self(self.0.post_recycle(hook.0))
+    }
+}
+
+/// [`connect_read_only`] with the pool's sizing, timeouts and read-only hooks
+/// shaped by `build`, as [`connect_with_builder`](crate::connect_with_builder)
+/// shapes a [`DatabasePool`].
 ///
 /// # Errors
 ///
@@ -227,7 +352,7 @@ pub fn connect_read_only(config: Config) -> Result<ReadOnlyPool, Error> {
 // [spec:pgorm:req:read-only.pool]
 pub fn connect_read_only_with_builder(
     config: Config,
-    build: impl FnOnce(PoolBuilder) -> PoolBuilder,
+    build: impl FnOnce(ReadOnlyPoolBuilder) -> ReadOnlyPoolBuilder,
 ) -> Result<ReadOnlyPool, Error> {
     connect_read_only_with(config, NoTls, simple_manager_config(None), build)
 }
@@ -244,7 +369,7 @@ pub fn connect_read_only_with<T>(
     config: Config,
     tls: T,
     manager: ManagerConfig,
-    build: impl FnOnce(PoolBuilder) -> PoolBuilder,
+    build: impl FnOnce(ReadOnlyPoolBuilder) -> ReadOnlyPoolBuilder,
 ) -> Result<ReadOnlyPool, Error>
 where
     T: MakeTlsConnect<Socket> + Clone + Sync + Send + 'static,
@@ -252,7 +377,10 @@ where
     T::TlsConnect: Sync + Send,
     <T::TlsConnect as TlsConnect<Socket>>::Future: Send,
 {
-    connect_with(read_only_config(config)?, tls, manager, build).map(ReadOnlyPool)
+    connect_with(read_only_config(config)?, tls, manager, |builder| {
+        build(ReadOnlyPoolBuilder(builder)).0
+    })
+    .map(ReadOnlyPool)
 }
 
 /// A connection checked out of a [`ReadOnlyPool`], returned to the pool on
@@ -349,17 +477,23 @@ impl ReadOnlyTransaction<'_> {
     }
 }
 
-/// A connection that may write, borrowed as one that may only read, from
-/// [`ConnectionMut::read_only`](crate::ConnectionMut::read_only). It runs
-/// every read, and no write and no text not known to read, by its type
-/// alone: the session is the connection's own, and nothing asks the server
-/// to refuse a write. Nothing turns it back into the connection it borrows.
+/// A connection borrowed as one that may only read, from
+/// [`Connection::read_only`](crate::Connection::read_only). It runs every
+/// read, and no write and no text not known to read, by its type alone: the
+/// session is the connection's own, and nothing asks the server to refuse a
+/// write. Nothing turns it back into the connection it borrows.
 // [spec:pgorm:req:read-only.downgrade]
 pub struct ReadOnly<'a, C>(&'a C);
 
 impl<'a, C> ReadOnly<'a, C> {
     pub(crate) fn new(connection: &'a C) -> Self {
         Self(connection)
+    }
+
+    /// Return this same read-only view without nesting another [`ReadOnly`]
+    /// wrapper around it.
+    pub fn read_only(&self) -> Self {
+        *self
     }
 }
 
