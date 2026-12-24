@@ -244,6 +244,46 @@ test("the window-only functions and the JSON aggregates run over a window", asyn
   );
 });
 
+test("IGNORE NULLS and RESPECT NULLS work on lag, lead, first_value, last_value and nth_value", async () => {
+  await pool().transaction(async (tx) => {
+    await tx.execute("CREATE TEMP TABLE win_nulls (id int PRIMARY KEY, v int) ON COMMIT DROP");
+    await tx.execute(
+      "INSERT INTO win_nulls VALUES (1, NULL), (2, 10), (3, NULL), (4, 20), (5, NULL), (6, 30), (7, NULL)",
+    );
+    const t = new Table("win_nulls");
+    const v = t.col("v");
+    const ordered = new Window().orderBy(t.col("id").asc());
+    const full = ordered.frame(FrameType.rows.unboundedPreceding().andUnboundedFollowing());
+    const rows = await tx.query(
+      select(
+        windowFunction("lag", v).ignoreNulls().over(ordered).as("lag_ign"),
+        windowFunction("lag", v).respectNulls().over(ordered).as("lag_res"),
+        windowFunction("lead", v, bind(new Value(1, "i32")), bind(new Value(-1, "i32"))).ignoreNulls().over(ordered).as("lead_ign"),
+        windowFunction("lead", v, bind(new Value(1, "i32")), bind(new Value(-1, "i32"))).respectNulls().over(ordered).as("lead_res"),
+        windowFunction("first_value", v).ignoreNulls().over(full).as("first_ign"),
+        windowFunction("first_value", v).respectNulls().over(full).as("first_res"),
+        windowFunction("last_value", v).ignoreNulls().over("w").as("last_ign"),
+        windowFunction("last_value", v).respectNulls().over("w").as("last_res"),
+        windowFunction("nth_value", v, bind(new Value(2, "i32"))).ignoreNulls().over("w").as("nth_ign"),
+        windowFunction("nth_value", v, bind(new Value(2, "i32"))).respectNulls().over("w").as("nth_res"),
+      )
+        .from(t)
+        .window("w", full)
+        .orderBy(t.col("id").asc()),
+    );
+    assert.deepStrictEqual(rows.map((r) => r.lag_ign), [null, null, 10, 10, 20, 20, 30]);
+    assert.deepStrictEqual(rows.map((r) => r.lag_res), [null, null, 10, null, 20, null, 30]);
+    assert.deepStrictEqual(rows.map((r) => r.lead_ign), [10, 20, 20, 30, 30, -1, -1]);
+    assert.deepStrictEqual(rows.map((r) => r.lead_res), [10, null, 20, null, 30, null, -1]);
+    assert.deepStrictEqual(rows.map((r) => r.first_ign), [10, 10, 10, 10, 10, 10, 10]);
+    assert.deepStrictEqual(rows.map((r) => r.first_res), [null, null, null, null, null, null, null]);
+    assert.deepStrictEqual(rows.map((r) => r.last_ign), [30, 30, 30, 30, 30, 30, 30]);
+    assert.deepStrictEqual(rows.map((r) => r.last_res), [null, null, null, null, null, null, null]);
+    assert.deepStrictEqual(rows.map((r) => r.nth_ign), [20, 20, 20, 20, 20, 20, 20]);
+    assert.deepStrictEqual(rows.map((r) => r.nth_res), [10, 10, 10, 10, 10, 10, 10]);
+  });
+});
+
 // [spec:pgorm:req:bindings.windows/test]
 // [spec:pgorm:req:bindings.argument-errors+1/test]
 test("OVER follows only a call, a frame only ends after its start, and a window-only function needs its window", () => {
@@ -265,6 +305,8 @@ test("OVER follows only a call, a frame only ends after its start, and a window-
   assert.throws(() => windowFunction("rank", 1), refused(/no "rank" taking 1 argument/));
   assert.throws(() => windowFunction("lag"), refused(/no "lag" taking 0/));
   assert.throws(() => windowFunction("median" as never, col("x")), refused(/no "median"/));
+  assert.throws(() => windowFunction("row_number").ignoreNulls(), refused(/accepts ignoreNulls only on/));
+  assert.throws(() => windowFunction("rank").respectNulls(), refused(/accepts respectNulls only on/));
   assert.throws(() => select().window("w", col("x") as never), mistyped(/named window is a Window/));
   assert.throws(() => FrameType.rows.currentRow().exclude("others" as never), mistyped(/exclusion/));
 });

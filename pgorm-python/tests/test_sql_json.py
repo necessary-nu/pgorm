@@ -80,8 +80,25 @@ class SqlJsonTests(unittest.IsolatedAsyncioTestCase):
             p.json_value(doc, "$.missing", on_empty=p.JsonValueBehavior.Error)), "22035")
         self.assertEqual(await self.sqlstate(
             p.json_value(doc, "$.tags", on_error=p.JsonValueBehavior.Error)), "2203F")
-        with self.assertRaises(p.ConstructionError):
-            p.json_value(doc, "$.size", returning="jsonb")
+
+    async def test_value_returning_json_after_null(self):
+        name = "python_json_value_null_" + uuid4().hex
+        table = p.Table(name)
+        async with self.pool.connection() as connection:
+            await connection.execute(p.RawSQL(f'CREATE TEMP TABLE "{name}" (n integer, doc jsonb)'))
+            await connection.execute(p.RawSQL(
+                f'''INSERT INTO "{name}" VALUES
+                        (1, '{{"k": 1}}'), (2, '{{"k": null}}'), (3, '{{"k": 3}}'),
+                        (4, '{{}}'), (5, '{{"k": 5}}'), (6, NULL), (7, '{{"k": 7}}')'''
+            ))
+            for returning in ("jsonb", "json"):
+                with self.subTest(returning=returning):
+                    rows = await connection.query(
+                        p.Select(
+                            p.json_value(p.col("doc"), "$.k", returning=returning).as_("v")
+                        ).from_(table).order_by(p.col("n").asc())
+                    )
+                    self.assertEqual([r["v"] for r in rows], [1, None, 3, None, 5, None, 7])
 
     async def test_query_shaping_and_behaviours(self):
         doc = p.bind(p.Value.json(DOC))

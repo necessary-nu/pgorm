@@ -7,7 +7,8 @@ use std::collections::HashSet;
 
 use neon::prelude::*;
 use pgorm::pgorm_query::{
-    DeleteStatement, InsertStatement, Name, Overriding, Query, UpdateStatement, Values,
+    ConflictSelect, DeleteStatement, InsertStatement, Name, Overriding, Query, ReturningClause,
+    UpdateStatement, Values,
 };
 
 use super::{
@@ -50,6 +51,8 @@ pub(crate) struct Insert {
     pub(crate) inner: InsertStatement,
     columns: Vec<String>,
     rows: Rows,
+    returning: Option<Box<ReturningClause>>,
+    pending_select: Option<Box<ConflictSelect>>,
 }
 
 #[derive(Debug, Clone)]
@@ -66,10 +69,13 @@ pub(crate) struct Delete {
 
 impl Insert {
     pub(crate) fn check(&self) -> Result<(), &'static str> {
-        match self.rows {
-            Rows::None => Err("an INSERT needs rows: values(..), select(..) or defaultValues()"),
-            _ => Ok(()),
+        if self.rows == Rows::None {
+            return Err("an INSERT needs rows: values(..), select(..) or defaultValues()");
         }
+        if self.pending_select.is_some() {
+            return Err("ON CONFLICT DO SELECT requires returning(..)");
+        }
+        Ok(())
     }
 }
 
@@ -132,6 +138,8 @@ fn insert_new(cx: &mut FunctionContext) -> NeonResult<Node> {
         inner: Query::insert().into_table(table).to_owned(),
         columns: Vec::new(),
         rows: Rows::None,
+        returning: None,
+        pending_select: None,
     }))
 }
 
@@ -247,8 +255,20 @@ fn insert_overriding(cx: &mut FunctionContext) -> NeonResult<Node> {
 fn insert_on_conflict(cx: &mut FunctionContext) -> NeonResult<Node> {
     let mut insert = insert_receiver(cx)?;
     let conflict = arg(cx, 1);
-    let conflict = super::conflict::clause(cx, conflict)?;
-    insert.inner.on_conflict(conflict);
+    match super::conflict::action(cx, conflict)? {
+        super::conflict::Action::Clause(clause) => {
+            insert.pending_select = None;
+            insert.inner.on_conflict(clause);
+        }
+        super::conflict::Action::Select(select) => {
+            if let Some(returning) = insert.returning.as_deref().cloned() {
+                insert.inner.on_conflict_do_select(select, returning);
+                insert.pending_select = None;
+            } else {
+                insert.pending_select = Some(Box::new(select));
+            }
+        }
+    }
     Ok(Node::Insert(insert))
 }
 
@@ -389,7 +409,26 @@ fn write_from(cx: &mut FunctionContext) -> NeonResult<Node> {
 fn write_returning(cx: &mut FunctionContext) -> NeonResult<Node> {
     let mut node = this(cx, 0)?;
     let clause = returning::clause(cx, 1)?;
-    on_write!(cx, node, write => write.inner.returning(clause), Insert | Update | Delete);
+    match &mut node {
+        Node::Insert(insert) => {
+            insert.returning = Some(Box::new(clause.clone()));
+            if let Some(select) = insert.pending_select.take() {
+                insert.inner.on_conflict_do_select(*select, clause);
+            } else {
+                insert.inner.returning(clause);
+            }
+        }
+        Node::Update(update) => {
+            update.inner.returning(clause);
+        }
+        Node::Delete(delete) => {
+            delete.inner.returning(clause);
+        }
+        other => {
+            let what = other.describe();
+            return cx.throw_type_error(format!("{what} takes no such clause"));
+        }
+    }
     Ok(node)
 }
 

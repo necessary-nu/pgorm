@@ -4,46 +4,37 @@ use crate::{ColumnType, IntervalSpec, Name, RangeType, StringLen, TypeName};
 use std::sync::Arc;
 
 /// The type [`JsonValue::returning`](crate::JsonValue::returning) returns the
-/// scalar as: [`ColumnType`]'s vocabulary without `Json` and `JsonBinary`,
-/// each variant converting into the [`ColumnType`] of the same name.
+/// scalar as: [`ColumnType`]'s vocabulary, each variant converting into the
+/// [`ColumnType`] of the same name.
 ///
-/// `json` and `jsonb` were left out because PostgreSQL 18 returned them
-/// wrongly. Once one evaluation of a `JSON_VALUE .. RETURNING json` or
-/// `RETURNING jsonb` was `NULL` — a JSON `null`, a path that finds nothing or
-/// fails, a `NULL` context item — every later evaluation of that expression
-/// in the statement was `NULL` too (PostgreSQL bug #19695): the executor
-/// left its result flagged null and skipped the conversion. PostgreSQL 19.0
-/// carries the fix, as 18.7 does. To read JSON out of a
-/// document, [`Func::json_query`](crate::Func::json_query) returns what the
-/// path finds, and differs from such a `JSON_VALUE` only in returning a JSON
-/// `null` as itself and an object or array rather than failing.
-///
-/// No variant spells either type:
-///
-/// ```compile_fail,E0599
-/// use pgorm_query::*;
-///
-/// Func::json_value(Expr::col(Name::runtime("doc")), "$.a").returning(JsonValueType::JsonBinary);
-/// ```
-///
-/// and a [`ColumnType`] chosen at run time converts with `try_from`, which
-/// hands either back:
+/// PostgreSQL 19.0 carries the fix for bug #19695 (where PostgreSQL 18 left
+/// `JSON_VALUE .. RETURNING json` and `RETURNING jsonb` stuck at `NULL` after
+/// one `NULL` evaluation), so [`Json`](Self::Json) and
+/// [`JsonBinary`](Self::JsonBinary) are available alongside every other scalar
+/// type:
 ///
 /// ```
 /// use pgorm_query::*;
 ///
+/// let expr = Func::json_value(Expr::col(Name::runtime("doc")), "$.a")
+///     .returning(JsonValueType::JsonBinary);
+/// assert_eq!(
+///     Query::select().expr(expr).to_string(),
+///     r#"SELECT JSON_VALUE("doc", CAST('$.a' AS jsonpath) RETURNING jsonb)"#
+/// );
 /// assert_eq!(
 ///     JsonValueType::try_from(ColumnType::JsonBinary),
-///     Err(ColumnType::JsonBinary)
+///     Ok(JsonValueType::JsonBinary)
+/// );
+/// assert_eq!(
+///     JsonValueType::try_from(ColumnType::Json),
+///     Ok(JsonValueType::Json)
 /// );
 /// assert_eq!(
 ///     JsonValueType::try_from(ColumnType::Integer),
 ///     Ok(JsonValueType::Integer)
 /// );
 /// ```
-///
-/// [`Named`](Self::Named) is a catalogue name the crate does not interpret,
-/// so `json` or `jsonb` spelled that way is not refused and meets the defect.
 // [spec:pgorm:def:sql.ast.expr.sql-json+3]
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -67,6 +58,8 @@ pub enum JsonValueType {
     VarBit(u32),
     Boolean,
     Money,
+    Json,
+    JsonBinary,
     Uuid,
     Named(TypeName),
     Enum {
@@ -126,6 +119,8 @@ impl From<JsonValueType> for ColumnType {
             JsonValueType::VarBit(n) => Self::VarBit(n),
             JsonValueType::Boolean => Self::Boolean,
             JsonValueType::Money => Self::Money,
+            JsonValueType::Json => Self::Json,
+            JsonValueType::JsonBinary => Self::JsonBinary,
             JsonValueType::Uuid => Self::Uuid,
             JsonValueType::Named(name) => Self::Named(name),
             JsonValueType::Enum {
@@ -168,13 +163,13 @@ impl From<JsonValueType> for ColumnType {
     }
 }
 
-/// Every [`ColumnType`] but `json` and `jsonb`, which come back as the error.
 impl TryFrom<ColumnType> for JsonValueType {
     type Error = ColumnType;
 
     fn try_from(ty: ColumnType) -> Result<Self, ColumnType> {
         Ok(match ty {
-            ColumnType::Json | ColumnType::JsonBinary => return Err(ty),
+            ColumnType::Json => Self::Json,
+            ColumnType::JsonBinary => Self::JsonBinary,
             ColumnType::Char(n) => Self::Char(n),
             ColumnType::String(len) => Self::String(len),
             ColumnType::Text => Self::Text,

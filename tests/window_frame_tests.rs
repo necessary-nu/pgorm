@@ -330,3 +330,120 @@ async fn a_range_offset_needs_one_ordering_column(db: &DatabaseConnection) -> Re
 
     Ok(())
 }
+
+#[pgorm_macros::test]
+async fn window_null_treatment_live() -> Result<(), Error> {
+    let ctx = TestContext::new("window_null_treatment").await;
+    let db = ctx.db.get().await?;
+    db.batch_execute(
+        "CREATE TABLE series (id int PRIMARY KEY, v int); \
+         INSERT INTO series VALUES (1, NULL), (2, 10), (3, NULL), (4, 20), (5, NULL), (6, 30), (7, NULL)",
+    )
+    .await?;
+
+    let v = || Expr::col(Name::runtime("v"));
+    let ordered = WindowStatement::new()
+        .order_by(Name::runtime("id"), Order::Asc)
+        .take();
+    let full = WindowStatement::new()
+        .order_by(Name::runtime("id"), Order::Asc)
+        .frame(
+            FrameType::Rows
+                .unbounded_preceding()
+                .and_unbounded_following(),
+        )
+        .take();
+
+    type NullRow = (
+        Option<i32>,
+        Option<i32>,
+        Option<i32>,
+        Option<i32>,
+        Option<i32>,
+        Option<i32>,
+        Option<i32>,
+        Option<i32>,
+        Option<i32>,
+        Option<i32>,
+    );
+    let rows: Vec<NullRow> = Query::select()
+        .expr_window(Func::lag(v()).ignore_nulls(), ordered.clone())
+        .expr_window(Func::lag(v()).respect_nulls(), ordered.clone())
+        .expr_window(
+            Func::lead_with_default(v(), 1, -1).ignore_nulls(),
+            ordered.clone(),
+        )
+        .expr_window(Func::lead_with_default(v(), 1, -1).respect_nulls(), ordered)
+        .expr_window(Func::first_value(v()).ignore_nulls(), full.clone())
+        .expr_window(Func::first_value(v()).respect_nulls(), full.clone())
+        .expr_window_name(Func::last_value(v()).ignore_nulls(), Name::runtime("w"))
+        .expr_window_name(Func::last_value(v()).respect_nulls(), Name::runtime("w"))
+        .expr(
+            Func::nth_value(v(), 2)
+                .ignore_nulls()
+                .over_name(Name::runtime("w")),
+        )
+        .expr(
+            Func::nth_value(v(), 2)
+                .respect_nulls()
+                .over_name(Name::runtime("w")),
+        )
+        .window(Name::runtime("w"), full)
+        .from(Name::runtime("series"))
+        .order_by(Name::runtime("id"), Order::Asc)
+        .build()
+        .into_tuple()
+        .all(&db)
+        .await?;
+
+    let col_i = |i: usize| -> Vec<Option<i32>> {
+        rows.iter()
+            .map(|r| match i {
+                0 => r.0,
+                1 => r.1,
+                2 => r.2,
+                3 => r.3,
+                4 => r.4,
+                5 => r.5,
+                6 => r.6,
+                7 => r.7,
+                8 => r.8,
+                _ => r.9,
+            })
+            .collect()
+    };
+    assert_eq!(
+        col_i(0),
+        [None, None, Some(10), Some(10), Some(20), Some(20), Some(30)]
+    );
+    assert_eq!(
+        col_i(1),
+        [None, None, Some(10), None, Some(20), None, Some(30)]
+    );
+    assert_eq!(
+        col_i(2),
+        [
+            Some(10),
+            Some(20),
+            Some(20),
+            Some(30),
+            Some(30),
+            Some(-1),
+            Some(-1)
+        ]
+    );
+    assert_eq!(
+        col_i(3),
+        [Some(10), None, Some(20), None, Some(30), None, Some(-1)]
+    );
+    assert_eq!(col_i(4), [Some(10); 7]);
+    assert_eq!(col_i(5), [None; 7]);
+    assert_eq!(col_i(6), [Some(30); 7]);
+    assert_eq!(col_i(7), [None; 7]);
+    assert_eq!(col_i(8), [Some(20); 7]);
+    assert_eq!(col_i(9), [Some(10); 7]);
+
+    drop(db);
+    ctx.delete().await;
+    Ok(())
+}

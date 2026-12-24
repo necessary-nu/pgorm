@@ -119,8 +119,7 @@ impl JsonValue {
 
     /// Return the scalar as this type rather than as `text`. A scalar that
     /// does not convert is an error, so [`on_error`](Self::on_error) decides
-    /// what it becomes. The type is never `json` or `jsonb`, which
-    /// PostgreSQL 18 returned wrongly ([`JsonValueType`]).
+    /// what it becomes.
     pub fn returning(mut self, ty: JsonValueType) -> Self {
         self.returning = Some(ty.into());
         self

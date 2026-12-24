@@ -541,12 +541,11 @@ async fn bare_json_serialize_over_jsonb_is_broken() -> Result<(), Error> {
     Ok(())
 }
 
-/// PostgreSQL 18's `JSON_VALUE .. RETURNING jsonb` (and `json`) returned
-/// `NULL` for every row after one whose answer was `NULL` (bug #19695), which
-/// is why [`JsonValueType`] has no JSON variant. 19.0 carries the fix, so each
-/// row is answered, as `RETURNING integer`, which the type keeps, answers it.
-// [spec:pgorm:def:sql.ast.expr.sql-json+3/test]    JSON_VALUE's RETURNING leaves out the
-// two types, which 19 answers per row
+/// PostgreSQL 19 carries the fix for bug #19695, so `JSON_VALUE .. RETURNING
+/// jsonb` and `RETURNING json` answer each row independently even after rows
+/// whose evaluation was `NULL`, and [`JsonValueType`] offers both variants.
+// [spec:pgorm:def:sql.ast.expr.sql-json+3/test]    JSON_VALUE's RETURNING json and jsonb
+// answer per row on PostgreSQL 19
 #[pgorm_macros::test]
 async fn json_value_returning_jsonb_after_a_null() -> Result<(), Error> {
     let ctx = TestContext::new("sql_json_value_canary").await;
@@ -558,37 +557,34 @@ async fn json_value_returning_jsonb_after_a_null() -> Result<(), Error> {
     )
     .await?;
 
-    let rows = |sql: &str| {
-        let sql = sql.to_owned();
-        let db = &db;
-        async move {
-            (sql, Values(vec![]))
-                .into_tuple::<Option<String>>()
-                .all(db)
-                .await
-        }
-    };
-    let every = |text: [Option<&str>; 7]| text.map(|t| t.map(str::to_owned)).to_vec();
-    let answers = every([Some("1"), None, Some("3"), None, Some("5"), None, Some("7")]);
-    for ty in ["jsonb", "json"] {
-        assert_eq!(
-            rows(&format!(
-                "SELECT JSON_VALUE(doc, '$.k' RETURNING {ty})::text FROM t ORDER BY n"
-            ))
-            .await?,
-            answers,
-            "RETURNING {ty}"
-        );
-    }
-
     assert_eq!(
         JsonValueType::try_from(ColumnType::JsonBinary),
-        Err(ColumnType::JsonBinary)
+        Ok(JsonValueType::JsonBinary)
     );
     assert_eq!(
         JsonValueType::try_from(ColumnType::Json),
-        Err(ColumnType::Json)
+        Ok(JsonValueType::Json)
     );
+    let expected = [
+        Some(json!(1)),
+        None,
+        Some(json!(3)),
+        None,
+        Some(json!(5)),
+        None,
+        Some(json!(7)),
+    ];
+    for ty in [JsonValueType::JsonBinary, JsonValueType::Json] {
+        let rows: Vec<Option<Json>> = Query::select()
+            .expr(Func::json_value(doc(), "$.k").returning(ty.clone()))
+            .from(Name::runtime("t"))
+            .order_by(Name::runtime("n"), Order::Asc)
+            .build()
+            .into_tuple()
+            .all(&db)
+            .await?;
+        assert_eq!(rows, expected, "RETURNING {ty:?}");
+    }
     let ints: Vec<Option<i32>> = Query::select()
         .expr(Func::json_value(doc(), "$.k").returning(JsonValueType::Integer))
         .from(Name::runtime("t"))

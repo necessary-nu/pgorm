@@ -43,7 +43,7 @@ export declare class Insert extends Builder {
   defaultValues(): Insert;
   /** `OVERRIDING SYSTEM VALUE` or `OVERRIDING USER VALUE`, for identity columns. */
   overriding(which: "systemValue" | "userValue"): Insert;
-  onConflict(action: Conflict | ConflictUpdate): Insert;
+  onConflict(action: Conflict | ConflictUpdate | ConflictSelect): Insert;
   /** The RETURNING list; every column when `items` is empty or left out. */
   returning(items?: readonly ReturningItem[], options?: ReturningOptions): Insert;
   with(clause: With): Insert;
@@ -111,9 +111,18 @@ export declare class ConflictTarget extends Builder {
   /** The partial index's predicate; an `onConstraint` arbiter refuses one. */
   where(predicate: Predicate): ConflictTarget;
   doNothing(): Conflict;
+  /** Return matching conflicting rows (`DO SELECT [FOR ..]`), requiring `returning(..)` on the insert. */
+  doSelect(options?: { readonly lock?: "update" | "noKeyUpdate" | "share" | "keyShare" }): ConflictSelect;
   /** Set columns from the row that failed to insert, `EXCLUDED`'s. */
   update(first: string, ...rest: string[]): ConflictUpdate;
   set(column: string, value: Operand): ConflictUpdate;
+}
+
+/** `DO SELECT [FOR ..] [WHERE ..]`, requiring `returning(..)` on the enclosing `Insert`. */
+export declare class ConflictSelect extends Builder {
+  private constructor();
+  /** Return only the conflicting rows that pass `predicate`. */
+  where(predicate: Predicate): ConflictSelect;
 }
 
 /** `DO UPDATE SET ..`, with at least one assignment. */

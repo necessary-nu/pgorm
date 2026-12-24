@@ -13139,6 +13139,7 @@ children (
                 title "An insert returns the row a conflict found: PostgreSQL 19's ON CONFLICT DO SELECT"
                 kind @feat
                 deps (pg-query-19 pg19-test-server)
+                sealed true
                 log (
                     {
                         at 2026-10-07T15:47:52.436363Z
@@ -13160,6 +13161,20 @@ children (
                         kind @note
                         text "pg19-only (2026-11-23) removed the pg-19 feature: pgorm targets PostgreSQL 19 alone (sql.target+4). The notes above about building this behind cfg(feature = \"pg-19\"), doc(cfg(..)), a pg-19 capability entry and the rust-pg-19 platform no longer apply. It is ordinary surface now: a new item, or a variant of a #[non_exhaustive] enum. ConflictAction is still exhaustive, so its additivity point stands as a breaking-change question. Its live tests run in the one build against pgorm-test-19 (port 54319)."
                     }
+
+                    {
+                        at 2026-12-23T23:04:42.823851Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+
+                    {
+                        at 2026-12-24T01:04:14.590732Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
                 )
             }
 
@@ -13168,6 +13183,7 @@ children (
                 title "A window function skips nulls: PostgreSQL 19's IGNORE NULLS and RESPECT NULLS"
                 kind @feat
                 deps (pg-query-19 pg19-test-server)
+                sealed true
                 log (
                     {
                         at 2026-10-07T15:47:52.501906Z
@@ -13189,6 +13205,20 @@ children (
                         kind @note
                         text "pg19-only (2026-11-23) removed the pg-19 feature: pgorm targets PostgreSQL 19 alone (sql.target+4). The notes above about a home under cfg(feature = \"pg-19\") no longer apply. This is ordinary surface in the one build, tested against pgorm-test-19 (port 54319)."
                     }
+
+                    {
+                        at 2026-12-23T22:16:37.293655Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+
+                    {
+                        at 2026-12-24T01:04:14.212966Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
                 )
             }
 
@@ -13196,6 +13226,7 @@ children (
                 id pg19-json-value-returning-json
                 title "JSON_VALUE returns json and jsonb again where the server carries the fix for bug #19695"
                 deps (pg19-only pg19-test-server)
+                sealed true
                 log (
                     {
                         at 2026-11-19T16:46:33.280949Z
@@ -13209,6 +13240,20 @@ children (
                         author "brendan@necessary.nu"
                         kind @note
                         text "pg19-only (2026-11-23): 19 is now the floor and the only target, and pgorm-test-19 runs the official postgres:19.0-bookworm image, which carries the #19695 fix. tests/sql_json_tests.rs json_value_returning_jsonb_after_a_null now holds 19's per-row answer alone. sql.ast.expr.sql-json+3 and JsonValueType's rustdoc say the two variants were left out for 18's bug and \"can return\". Nothing gates restoring them now: no 18.7 floor question, and no feature."
+                    }
+
+                    {
+                        at 2026-12-23T21:31:47.314182Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan worktree)"
+                    }
+
+                    {
+                        at 2026-12-24T01:04:13.827228Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
                     }
                 )
             }

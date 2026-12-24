@@ -83,9 +83,11 @@ export declare class Windowed {
   as(alias: string): Windowed;
 }
 
-/** A function PostgreSQL computes only over a window; its one method is `over`. */
+/** A function PostgreSQL computes only over a window; value functions accept `ignoreNulls`/`respectNulls` before `over`. */
 export declare class WindowFunction {
   private constructor();
+  ignoreNulls(): WindowFunction;
+  respectNulls(): WindowFunction;
   over(window: Window | ExtendedWindow | string): Windowed;
 }
 

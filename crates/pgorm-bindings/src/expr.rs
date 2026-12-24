@@ -2,7 +2,7 @@
 //! pgorm-query constructor and taking the argument counts the constructor
 //! does: the name selects a constructor and never reaches SQL.
 
-use pgorm::pgorm_query::{Func, FunctionCall, Name, SimpleExpr};
+use pgorm::pgorm_query::{Func, FunctionCall, Name, NullTreatment, SimpleExpr, ValueWindowFunc};
 
 use crate::{Dialect, Refusal};
 
@@ -42,6 +42,42 @@ const FUNCTIONS: &[&str] = &[
     "ts_rank_cd",
 ];
 
+/// A general-purpose window function built by [`window_function`].
+///
+/// Only the five value-extracting window functions (`lag`, `lead`,
+/// `first_value`, `last_value`, `nth_value`) carry [`ValueWindowFunc`] and
+/// accept `IGNORE NULLS` / `RESPECT NULLS`.
+#[derive(Debug, Clone)]
+pub enum WindowFunc {
+    /// A window function that takes no `IGNORE NULLS` / `RESPECT NULLS` clause.
+    Plain(FunctionCall),
+    /// One of the five value-extracting window functions (`lag`, `lead`,
+    /// `first_value`, `last_value`, `nth_value`).
+    Value(ValueWindowFunc),
+}
+
+impl WindowFunc {
+    /// Apply `IGNORE NULLS` or `RESPECT NULLS`, refusing functions PostgreSQL
+    /// 19 does not accept null treatment on (`row_number`, `rank`, etc.).
+    pub fn with_null_treatment(
+        self,
+        treatment: NullTreatment,
+        dialect: Dialect,
+    ) -> Result<Self, Refusal> {
+        match self {
+            Self::Value(func) => Ok(Self::Value(func.null_treatment(treatment))),
+            Self::Plain(_) => Err(Refusal(format!(
+                "{}() accepts {} only on lag, lead, first_value, last_value and nth_value",
+                dialect.option("window_function"),
+                match treatment {
+                    NullTreatment::IgnoreNulls => dialect.option("ignore_nulls"),
+                    NullTreatment::RespectNulls => dialect.option("respect_nulls"),
+                }
+            ))),
+        }
+    }
+}
+
 /// PostgreSQL's general-purpose window function `name` over `args`, at the
 /// argument counts it takes, usable only through `over` since the server
 /// refuses one without a window (`42809`).
@@ -50,22 +86,58 @@ pub fn window_function(
     name: &str,
     args: Vec<SimpleExpr>,
     dialect: Dialect,
-) -> Result<FunctionCall, Refusal> {
-    let accepted = match name {
-        "row_number" | "rank" | "dense_rank" | "percent_rank" | "cume_dist" => Some(0..=0),
-        "ntile" | "first_value" | "last_value" => Some(1..=1),
-        "nth_value" => Some(2..=2),
-        "lag" | "lead" => Some(1..=3),
-        _ => None,
-    };
-    if !accepted.is_some_and(|counts| counts.contains(&args.len())) {
-        return Err(Refusal(format!(
-            "{}() has no {name:?} taking {} argument(s)",
+) -> Result<WindowFunc, Refusal> {
+    let count = args.len();
+    let invalid = || {
+        Refusal(format!(
+            "{}() has no {name:?} taking {count} argument(s)",
             dialect.option("window_function"),
-            args.len()
-        )));
+        ))
+    };
+    let mut iter = args.into_iter();
+    match (name, count) {
+        ("row_number" | "rank" | "dense_rank" | "percent_rank" | "cume_dist", 0) => {
+            Ok(WindowFunc::Plain(Func::named(Name::runtime(name))))
+        }
+        ("ntile", 1) => Ok(WindowFunc::Plain(
+            Func::named(Name::runtime(name)).args(iter),
+        )),
+        ("first_value", 1) => Ok(WindowFunc::Value(Func::first_value(
+            iter.next().ok_or_else(invalid)?,
+        ))),
+        ("last_value", 1) => Ok(WindowFunc::Value(Func::last_value(
+            iter.next().ok_or_else(invalid)?,
+        ))),
+        ("nth_value", 2) => Ok(WindowFunc::Value(Func::nth_value(
+            iter.next().ok_or_else(invalid)?,
+            iter.next().ok_or_else(invalid)?,
+        ))),
+        ("lag", 1) => Ok(WindowFunc::Value(Func::lag(
+            iter.next().ok_or_else(invalid)?,
+        ))),
+        ("lag", 2) => Ok(WindowFunc::Value(Func::lag_with_offset(
+            iter.next().ok_or_else(invalid)?,
+            iter.next().ok_or_else(invalid)?,
+        ))),
+        ("lag", 3) => Ok(WindowFunc::Value(Func::lag_with_default(
+            iter.next().ok_or_else(invalid)?,
+            iter.next().ok_or_else(invalid)?,
+            iter.next().ok_or_else(invalid)?,
+        ))),
+        ("lead", 1) => Ok(WindowFunc::Value(Func::lead(
+            iter.next().ok_or_else(invalid)?,
+        ))),
+        ("lead", 2) => Ok(WindowFunc::Value(Func::lead_with_offset(
+            iter.next().ok_or_else(invalid)?,
+            iter.next().ok_or_else(invalid)?,
+        ))),
+        ("lead", 3) => Ok(WindowFunc::Value(Func::lead_with_default(
+            iter.next().ok_or_else(invalid)?,
+            iter.next().ok_or_else(invalid)?,
+            iter.next().ok_or_else(invalid)?,
+        ))),
+        _ => Err(invalid()),
     }
-    Ok(Func::named(Name::runtime(name)).args(args))
 }
 
 /// `name` called with `args`, through pgorm-query's constructor of that

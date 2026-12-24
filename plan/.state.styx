@@ -541,7 +541,7 @@ rule_versions (
     {id pgorm:req:sql.render.update-delete, version 3}
     {id pgorm:req:sql.render.window, version 8}
     {id pgorm:req:sql.scope, version 25}
-    {id pgorm:req:sql.surface, version 43}
+    {id pgorm:req:sql.surface, version 45}
     {id pgorm:req:sql.token.quoted, version 3}
     {id pgorm:req:sql.token.scan, version 0}
     {id pgorm:req:sql.token.space, version 1}
@@ -1877,8 +1877,11 @@ assertions (
     {id pg19-copy-header-lines, kind @complete, author "brendan@necessary.nu", at 2026-12-23T22:12:39.412451Z}
     {id pg19-copy-on-error-set-null, kind @complete, author "brendan@necessary.nu", at 2026-12-23T22:37:15.004708Z}
     {id pg19-copy-to-json, kind @complete, author "brendan@necessary.nu", at 2026-12-24T01:01:21.575316Z}
+    {id pg19-json-value-returning-json, kind @complete, author "brendan@necessary.nu", at 2026-12-24T01:04:13.827228Z}
+    {id pg19-on-conflict-do-select, kind @complete, author "brendan@necessary.nu", at 2026-12-24T01:04:14.590732Z}
     {id pg19-only, kind @complete, author "brendan@necessary.nu", at 2026-11-23T19:01:40.682007Z}
     {id pg19-test-server, kind @complete, author "brendan@necessary.nu", at 2026-11-23T16:22:22.871883Z}
+    {id pg19-window-null-treatment, kind @complete, author "brendan@necessary.nu", at 2026-12-24T01:04:14.212966Z}
     {id pgparse.codegen-ddl, kind @complete, author "brendan@necessary.nu", at 2026-09-02T21:15:51.896227Z}
     {id pgparse.fingerprint, kind @complete, author "brendan@necessary.nu", at 2026-09-02T19:06:32.153992Z}
     {id pgparse.oracle, kind @complete, author "brendan@necessary.nu", at 2026-09-02T16:06:45.622062Z}

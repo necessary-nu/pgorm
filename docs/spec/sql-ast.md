@@ -54,7 +54,7 @@ today, including panicking edges and deliberate failsafes.
 > `MergeStatement` do not, and a caller who wants a second copy of one writes
 > `.to_owned()`.
 
-> [spec:pgorm:req:sql.surface+43]
+> [spec:pgorm:req:sql.surface+45]
 > The crate's exports are an explicit list, not a set of module globs.
 > `pgorm-query/src/lib.rs` MUST name every exported item in `pub use` statements
 > grouped by what the items are for — names, expressions, values, query
@@ -111,7 +111,7 @@ today, including panicking edges and deliberate failsafes.
 > choice (`NullOrdering`, `IndexOrder`, `ReturningRow`, `Overriding`,
 > `IdentityGeneration`, `GeneratedKind`, `Enforcement`, `DropBehavior`,
 > `TableDropOpt`, `ConditionType`, `IndexKind`, `ViewCheckOption`,
-> `SearchOrder`, and `extension`'s `ExtensionDropOpt`, `TypeDropOpt` and
+> `SearchOrder`, `NullTreatment`, and `extension`'s `ExtensionDropOpt`, `TypeDropOpt` and
 > `TypeAlterAddOpt`), every combination of independent settings PostgreSQL
 > acts on (`Deferrability`), the alternatives of a shape (`TableName`,
 > `Subscript`, `IndexColumnTarget`, `ConflictElement`, `ConflictArbiter`,
@@ -159,9 +159,10 @@ today, including panicking edges and deliberate failsafes.
 > position that takes deferrability (`sql.ddl.create-table`,
 > `sql.ddl.deferrability`); `Collation` and
 > `IntoCollation`, the name a `COLLATE` clause carries and the conversions
-> into it (`sql.ast.expr.collate`); `ConflictArbiter` and `ConflictConstraint`, the
-> two ways an `ON CONFLICT` names its arbiter and the typestate of the named
-> one (`sql.ast.on-conflict`); `Sequence`, `SequenceCreateStatement`,
+> into it (`sql.ast.expr.collate`); `ConflictArbiter`, `ConflictConstraint`,
+> and `ConflictSelect`, the two ways an `ON CONFLICT` names its arbiter, the
+> typestate of the named one, and `DO SELECT` under construction
+> (`sql.ast.on-conflict`); `Sequence`, `SequenceCreateStatement`,
 > `PendingSequenceAlter`, `SequenceAlterStatement`, `SequenceDropStatement` and
 > `SequenceRenameStatement`, the sequence statements and the typestate an
 > alter starts in, with `SequenceOption`, `SequenceOptions` and
@@ -209,7 +210,10 @@ today, including panicking edges and deliberate failsafes.
 > `JsonSerialize`, the constructors; `JsonInput`, an operand with or without
 > `FORMAT JSON`; `JsonKind` and `JsonTest`, what `IS JSON` tests
 > (`sql.ast.expr.sql-json`); and
-> `WindowFunction`, what `OVER` may follow (`sql.ast.window-statement`); and
+> `WindowFunction`, what `OVER` may follow, and `NullTreatment` and
+> `ValueWindowFunc`, the `IGNORE NULLS` / `RESPECT NULLS` clause and the five
+> value-extracting window functions that carry it
+> (`sql.ast.window-statement`); and
 > `JsonTable`, `JsonTableBehavior`, `JsonTableColumn`, `JsonValueColumn`,
 > `JsonQueryColumn`, `JsonExistsColumn` and `JsonNestedColumns`: `JSON_TABLE`,
 > its `ON ERROR`, and its columns of each kind (`sql.ast.json-table`);

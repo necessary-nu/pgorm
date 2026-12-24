@@ -10,6 +10,7 @@ import {
   call,
   col,
   Conflict,
+  ConflictSelect,
   ConflictTarget,
   ConflictUpdate,
   ConstructionError,
@@ -243,10 +244,22 @@ test("shapes an INSERT, an UPDATE or a conflict cannot take are refused as they 
   assert.throws(() => Conflict.on(1 as never), mistyped(/column name or an index expression/));
   assert.throws(() => (Conflict.on("id").update as () => unknown).call(Conflict.on("id")), refused(/at least one column/));
   assert.throws(() => Conflict.onConstraint("account_pkey").where(col("x").eq(1)), refused(/ON CONSTRAINT takes no predicate/));
-  for (const made of [Conflict, ConflictTarget, ConflictUpdate]) {
+  for (const made of [Conflict, ConflictSelect, ConflictTarget, ConflictUpdate]) {
     const call = made as unknown as new (...args: unknown[]) => unknown;
     assert.throws(() => new call("id"), mistyped(/is made by/));
   }
+  assert.throws(
+    () => insert(account).columns("id").values(1).onConflict(Conflict.on("id").doSelect()).inspect(),
+    refused(/ON CONFLICT DO SELECT requires returning/),
+  );
+  assert.throws(
+    () => new With("w", insert(account).columns("id").values(1).onConflict(Conflict.on("id").doSelect())),
+    refused(/ON CONFLICT DO SELECT requires returning/),
+  );
+  assert.throws(
+    () => Conflict.on("id").doSelect({ lock: "nowait" as never }),
+    mistyped(/lock strength/),
+  );
   assert.throws(
     () => insert(account).columns("id").values(1).onConflict(Conflict.on("id") as never),
     mistyped(/needs its action/),
@@ -266,4 +279,75 @@ test("a write in a transaction rolled back leaves nothing", async () => {
     /roll back/,
   );
   assert.deepStrictEqual(await names(), []);
+});
+
+test("ON CONFLICT DO SELECT returns existing rows with optional lock, filter, constraint and CTE", async () => {
+  await pool().execute(insert(account).columns("id", "name").values(1, "Alice"));
+
+  // Single-row conflict returns existing row unchanged.
+  const one = await pool().query(
+    insert(account)
+      .columns("id", "name")
+      .values(1, "Other")
+      .onConflict(Conflict.on("id").doSelect())
+      .returning([col("id"), col("name")]),
+  );
+  assert.deepStrictEqual(one.map((r) => [r.id, r.name]), [[1n, "Alice"]]);
+
+  // Multi-row insert with one new + one conflict returns both.
+  const both = await pool().query(
+    insert(account)
+      .columns("id", "name")
+      .values(1, "Dup")
+      .values(2, "Bob")
+      .onConflict(Conflict.on("id").doSelect({ lock: "update" }))
+      .returning([col("id"), col("name")]),
+  );
+  assert.deepStrictEqual(
+    both.map((r) => [r.id, r.name]).sort((a, b) => Number(a[0]) - Number(b[0])),
+    [[1n, "Alice"], [2n, "Bob"]],
+  );
+
+  // All four lock strengths work live.
+  for (const lock of ["update", "noKeyUpdate", "share", "keyShare"] as const) {
+    const locked = await pool().query(
+      insert(account)
+        .columns("id", "name")
+        .values(1, "Skip")
+        .onConflict(Conflict.onConstraint("account_pkey").doSelect({ lock }))
+        .returning([col("id")]),
+    );
+    assert.deepStrictEqual(locked.map((r) => r.id), [1n]);
+  }
+
+  // WHERE filter excludes non-matching conflicts.
+  const filtered = await pool().query(
+    insert(account)
+      .columns("id", "name")
+      .values(1, "Skip")
+      .onConflict(
+        Conflict.on("id")
+          .doSelect()
+          .where(col("name", { table: "account", schema: "app" }).eq("nobody")),
+      )
+      .returning([col("id")]),
+  );
+  assert.deepStrictEqual(filtered, []);
+
+  // Returning before onConflict + CTE body.
+  const cteIns = insert(account)
+    .columns("id", "name")
+    .values(1, "Cte")
+    .returning([col("id"), col("name")])
+    .onConflict(Conflict.onConstraint("account_pkey").doSelect({ lock: "share" }));
+  const fromCte = await pool().query(
+    select().from(new Table("found")).with(new With("found", cteIns)),
+  );
+  assert.deepStrictEqual(fromCte.map((r) => [r.id, r.name]), [[1n, "Alice"]]);
+
+  // Refused on execute when returning(..) is omitted.
+  await assert.rejects(
+    pool().execute(insert(account).columns("id", "name").values(1, "Bad").onConflict(Conflict.on("id").doSelect())),
+    refused(/ON CONFLICT DO SELECT requires returning/),
+  );
 });

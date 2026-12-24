@@ -43,7 +43,7 @@ pub use connection::{Closed, ConnectionState, Held, Operation, PoolState, cancel
 pub use copy::{CopyFrom, CopyTo, CopyToFormat, DataFormat, builtin_type, copy_column};
 pub use decimal::ExactDecimalText;
 pub use dialect::{Dialect, Refusal, pick};
-pub use expr::{call, window_function};
+pub use expr::{WindowFunc, call, window_function};
 pub use failure::{
     Class, Diagnostics, Failure, MAX_PARAMETERS, Redactions, classify, parameter_count,
 };

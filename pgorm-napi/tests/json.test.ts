@@ -100,6 +100,24 @@ test("JSON_VALUE reads a scalar as the type it returns, with its DEFAULT and ERR
     column(jsonValue(doc, "$.size", { returning: "integer", onError: "error" }), docs.col("id").eq(2)),
     (error: unknown) => error instanceof DatabaseError && error.sqlstate === "22P02",
   );
+  // PostgreSQL 19 returns per-row json/jsonb even after a NULL evaluation (bug #19695 fixed).
+  await pool().transaction(async (tx) => {
+    await tx.execute("CREATE TEMP TABLE json_value_nulls (n integer, doc jsonb) ON COMMIT DROP");
+    await tx.execute(
+      `INSERT INTO json_value_nulls VALUES
+         (1, '{"k": 1}'), (2, '{"k": null}'), (3, '{"k": 3}'),
+         (4, '{}'), (5, '{"k": 5}'), (6, NULL), (7, '{"k": 7}')`,
+    );
+    const nulls = new Table("json_value_nulls");
+    for (const returning of ["jsonb", "json"] as const) {
+      const rows = await tx.query(
+        select(jsonValue(nulls.col("doc"), "$.k", { returning }).as("v"))
+          .from(nulls)
+          .orderBy(nulls.col("n").asc()),
+      );
+      assert.deepStrictEqual(rows.map((r) => r.v), [1, null, 3, null, 5, null, 7]);
+    }
+  });
 });
 
 // [spec:pgorm:req:bindings.sql-json/test]
@@ -200,8 +218,6 @@ test("JSON_TABLE reads rows out of a document, each kind of column its own way, 
 // [spec:pgorm:req:bindings.sql-json/test]
 // [spec:pgorm:req:bindings.argument-errors+1/test]
 test("a behaviour, type or shape a SQL/JSON function cannot take is refused as it is built", () => {
-  assert.throws(() => jsonValue(doc, "$.a", { returning: "jsonb" }), refused(/JSON_VALUE cannot return json or jsonb/));
-  assert.throws(() => jsonValue(doc, "$.a", { returning: "json" }), refused(/bug #19695/));
   assert.throws(() => jsonValue(doc, "$.a", { onEmpty: "emptyArray" as never }), mistyped(/JSON_VALUE's behaviour/));
   assert.throws(() => jsonExists(doc, "$.a", { onError: "null" as never }), mistyped(/JSON_EXISTS's behaviour/));
   assert.throws(() => jsonExists(doc, "$.a", { onError: jsonDefault(1) as never }), mistyped(/JSON_EXISTS's behaviour/));

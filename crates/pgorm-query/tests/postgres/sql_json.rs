@@ -86,6 +86,15 @@ fn query_functions_render_their_clauses_in_order() {
         value["passing"][0]["JsonArgument"]["name"], "Min",
         "the PASSING name keeps its case"
     );
+
+    assert_eq!(
+        Query::select()
+            .expr(Func::json_value(data(), "$.a").returning(JsonValueType::Json))
+            .expr(Func::json_value(data(), "$.b").returning(JsonValueType::JsonBinary))
+            .from(Char::Table)
+            .to_string(),
+        r#"SELECT JSON_VALUE("user_data", CAST('$.a' AS jsonpath) RETURNING json), JSON_VALUE("user_data", CAST('$.b' AS jsonpath) RETURNING jsonb) FROM "character""#
+    );
 }
 
 // [spec:pgorm:def:sql.ast.expr.sql-json+3/test]    the wrapper and OMIT QUOTES share one slot, the
