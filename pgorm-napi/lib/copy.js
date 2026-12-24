@@ -21,9 +21,11 @@ import { registerCopy } from "./queryable.js";
 
 /**
  * @typedef {"text" | "csv" | "binary"} CopyFormat
+ * @typedef {"text" | "csv" | "binary" | "json"} CopyToFormat
  * @typedef {import("./schema.js").TableRef} TableRef
  * @typedef {import("./expressions.js").Expr | import("./conditions.js").Condition} Predicate
  * @typedef {{ rejectLimit?: number | bigint, logVerbosity?: "verbose" | "silent" }} CopyIgnoreOptions
+ * @typedef {{ logVerbosity?: "verbose" | "silent" }} CopySetNullOptions
  */
 
 /**
@@ -34,19 +36,19 @@ import { registerCopy } from "./queryable.js";
  * only what it takes.
  */
 class CopyStatement extends Builder {
-  /** @type {CopyFormat} */
+  /** @type {CopyToFormat} */
   #format;
 
   /**
    * @param {unknown} handle
-   * @param {CopyFormat} format
+   * @param {CopyToFormat} format
    */
   constructor(handle, format) {
     super(handle);
     this.#format = format;
   }
 
-  /** @returns {CopyFormat} */
+  /** @returns {CopyToFormat} */
   get format() {
     return this.#format;
   }
@@ -59,7 +61,7 @@ class CopyStatement extends Builder {
    */
   #next(handle) {
     return this instanceof CopyFrom
-      ? new CopyFrom(handle, this.#format, TRUSTED)
+      ? new CopyFrom(handle, /** @type {CopyFormat} */ (this.#format), TRUSTED)
       : new CopyTo(handle, this.#format, TRUSTED);
   }
 
@@ -110,6 +112,11 @@ class CopyStatement extends Builder {
     return this.#next(native.copyHeaderMatch(arg(this)));
   }
 
+  /** @param {number | bigint} lines */
+  headerLines(lines) {
+    return this.#next(native.copyHeaderLines(arg(this), lines));
+  }
+
   /** @param {string} encoding */
   encoding(encoding) {
     return this.#next(native.copyEncoding(arg(this), encoding));
@@ -118,6 +125,11 @@ class CopyStatement extends Builder {
   /** @param {CopyIgnoreOptions} [options] */
   onErrorIgnore(options) {
     return this.#next(native.copyOnErrorIgnore(arg(this), options));
+  }
+
+  /** @param {CopySetNullOptions} [options] */
+  onErrorSetNull(options) {
+    return this.#next(native.copyOnErrorSetNull(arg(this), options));
   }
 
   /** @param {string} quote */
@@ -156,6 +168,10 @@ class CopyStatement extends Builder {
   forceQuoteAll() {
     return this.#next(native.copyForceQuoteAll(arg(this)));
   }
+
+  forceArray() {
+    return this.#next(native.copyForceArray(arg(this)));
+  }
 }
 
 /** A `COPY … FROM STDIN`, run by `copyIn`. Every method returns a new statement. */
@@ -175,7 +191,7 @@ export class CopyFrom extends CopyStatement {
 export class CopyTo extends CopyStatement {
   /**
    * @param {unknown} handle
-   * @param {CopyFormat} format
+   * @param {CopyToFormat} format
    * @param {symbol} [token]
    */
   constructor(handle, format, token) {
@@ -200,7 +216,7 @@ export function copyFrom(table, format) {
  * INSERT, UPDATE, DELETE or MERGE with a RETURNING list.
  *
  * @param {TableRef | import("./select.js").Select | import("./writes.js").Insert | import("./writes.js").Update | import("./writes.js").Delete | import("./merge.js").Merge} source
- * @param {CopyFormat} format
+ * @param {CopyToFormat} format
  */
 export function copyTo(source, format) {
   return new CopyTo(native.copyToNew(arg(source), format), format, TRUSTED);

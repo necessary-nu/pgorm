@@ -2,7 +2,7 @@
 
 use std::num::NonZeroU32;
 
-use pgorm::pgorm_query::{CopyIgnore, CopyLogVerbosity, Values};
+use pgorm::pgorm_query::{CopyIgnore, CopyLogVerbosity, CopySetNull, Values};
 use pyo3::{
     exceptions::PyTypeError,
     prelude::*,
@@ -112,6 +112,23 @@ impl PyCopyFrom {
         Ok(next)
     }
 
+    fn header_lines(&self, lines: &Bound<'_, PyAny>) -> PyResult<Self> {
+        if !lines.is_exact_instance_of::<PyInt>() {
+            return Err(PyTypeError::new_err("header_lines requires an int"));
+        }
+        let lines = lines
+            .extract::<u32>()
+            .ok()
+            .and_then(NonZeroU32::new)
+            .ok_or_else(|| {
+                ConstructionError::new_err("header_lines requires a positive integer that fits u32")
+            })?;
+        let mut next = self.clone();
+        delimited!(CopyFrom, &mut next.inner, "HEADER", |s| s
+            .header_lines(lines))?;
+        Ok(next)
+    }
+
     fn encoding(&self, encoding: &Bound<'_, PyAny>) -> PyResult<Self> {
         let encoding = text(encoding, "ENCODING")?;
         let mut next = self.clone();
@@ -143,16 +160,7 @@ impl PyCopyFrom {
                     })
             })
             .transpose()?;
-        let log_verbosity = log_verbosity
-            .filter(|verbosity| !verbosity.is_none())
-            .map(|verbosity| match verbosity.extract::<String>().as_deref() {
-                Ok("verbose") => Ok(CopyLogVerbosity::Verbose),
-                Ok("silent") => Ok(CopyLogVerbosity::Silent),
-                _ => Err(PyTypeError::new_err(
-                    "log_verbosity must be \"verbose\" or \"silent\"",
-                )),
-            })
-            .transpose()?;
+        let log_verbosity = parse_log_verbosity(log_verbosity)?;
         let ignore = CopyIgnore {
             reject_limit,
             log_verbosity,
@@ -160,6 +168,17 @@ impl PyCopyFrom {
         let mut next = self.clone();
         delimited!(CopyFrom, &mut next.inner, "ON_ERROR", |s| s
             .on_error_ignore(ignore))?;
+        Ok(next)
+    }
+
+    #[pyo3(signature = (log_verbosity=None))]
+    fn on_error_set_null(&self, log_verbosity: Option<&Bound<'_, PyAny>>) -> PyResult<Self> {
+        let set_null = CopySetNull {
+            log_verbosity: parse_log_verbosity(log_verbosity)?,
+        };
+        let mut next = self.clone();
+        delimited!(CopyFrom, &mut next.inner, "ON_ERROR", |s| s
+            .on_error_set_null(set_null))?;
         Ok(next)
     }
 
@@ -232,6 +251,17 @@ impl PyCopyFrom {
         ))
     }
 
+    #[pyo3(signature = (*_args, **_kwargs))]
+    fn force_array(
+        &self,
+        _args: &Bound<'_, PyTuple>,
+        _kwargs: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<()> {
+        Err(ConstructionError::new_err(
+            "FORCE_ARRAY is accepted only by COPY TO",
+        ))
+    }
+
     /// COPY takes no bind parameters: Rust renders every value inline.
     fn inspect(&self) -> Compiled {
         Compiled::new(self.inner.rendered(), Values(Vec::new()))
@@ -245,4 +275,19 @@ impl PyCopyFrom {
     fn __repr__(&self) -> String {
         format!("CopyFrom(format={:?})", self.inner.format())
     }
+}
+
+fn parse_log_verbosity(
+    log_verbosity: Option<&Bound<'_, PyAny>>,
+) -> PyResult<Option<CopyLogVerbosity>> {
+    log_verbosity
+        .filter(|verbosity| !verbosity.is_none())
+        .map(|verbosity| match verbosity.extract::<String>().as_deref() {
+            Ok("verbose") => Ok(CopyLogVerbosity::Verbose),
+            Ok("silent") => Ok(CopyLogVerbosity::Silent),
+            _ => Err(PyTypeError::new_err(
+                "log_verbosity must be \"verbose\" or \"silent\"",
+            )),
+        })
+        .transpose()
 }

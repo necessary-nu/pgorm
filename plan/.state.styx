@@ -1874,6 +1874,9 @@ assertions (
     {id pg18-test-server, kind @complete, author "brendan@necessary.nu", at 2026-10-06T14:14:25.161626Z}
     {id pg18-uuid-functions, kind @complete, author "brendan@necessary.nu", at 2026-10-07T08:03:19.869642Z}
     {id pg18-virtual-generated, kind @complete, author "brendan@necessary.nu", at 2026-10-06T19:26:22.580736Z}
+    {id pg19-copy-header-lines, kind @complete, author "brendan@necessary.nu", at 2026-12-23T22:12:39.412451Z}
+    {id pg19-copy-on-error-set-null, kind @complete, author "brendan@necessary.nu", at 2026-12-23T22:37:15.004708Z}
+    {id pg19-copy-to-json, kind @complete, author "brendan@necessary.nu", at 2026-12-24T01:01:21.575316Z}
     {id pg19-only, kind @complete, author "brendan@necessary.nu", at 2026-11-23T19:01:40.682007Z}
     {id pg19-test-server, kind @complete, author "brendan@necessary.nu", at 2026-11-23T16:22:22.871883Z}
     {id pgparse.codegen-ddl, kind @complete, author "brendan@necessary.nu", at 2026-09-02T21:15:51.896227Z}

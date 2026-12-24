@@ -576,3 +576,143 @@ fn copy_parts_read_back() {
         Some(&select.into_sub_query_statement())
     );
 }
+
+#[test]
+fn copy_from_header_lines_renders_and_replaces_slot() {
+    let two = NonZeroU32::new(2).unwrap();
+    let one = NonZeroU32::new(1).unwrap();
+
+    let csv = CopyFromStatement::new(Glyph::Table, CopyCsv)
+        .header_lines(two)
+        .to_string();
+    assert_eq!(
+        csv,
+        r#"COPY "glyph" FROM STDIN WITH (FORMAT csv, HEADER 2)"#
+    );
+    assert_eq!(
+        options(&statement(&csv)),
+        [
+            option("format", string("csv")),
+            option("header", json!({ "Integer": { "ival": 2 } })),
+        ]
+    );
+
+    let text = CopyFromStatement::new(Glyph::Table, CopyText)
+        .header_match()
+        .header_lines(one)
+        .to_string();
+    assert_eq!(
+        text,
+        r#"COPY "glyph" FROM STDIN WITH (FORMAT text, HEADER 1)"#
+    );
+    assert_eq!(
+        options(&statement(&text)),
+        [
+            option("format", string("text")),
+            option("header", json!({ "Integer": { "ival": 1 } })),
+        ]
+    );
+
+    // header(), header_match(), and header_lines() share one slot whose last call wins.
+    let replaced_by_bool = CopyFromStatement::new(Glyph::Table, CopyCsv)
+        .header_lines(two)
+        .header()
+        .to_string();
+    assert_eq!(
+        replaced_by_bool,
+        r#"COPY "glyph" FROM STDIN WITH (FORMAT csv, HEADER true)"#
+    );
+    let replaced_by_match = CopyFromStatement::new(Glyph::Table, CopyText)
+        .header_lines(two)
+        .header_match()
+        .to_string();
+    assert_eq!(
+        replaced_by_match,
+        r#"COPY "glyph" FROM STDIN WITH (FORMAT text, HEADER match)"#
+    );
+}
+
+#[test]
+fn copy_from_set_null_renders() {
+    let bare = CopyFromStatement::new(Glyph::Table, CopyCsv)
+        .on_error_set_null(CopySetNull::default())
+        .to_string();
+    assert_eq!(
+        bare,
+        r#"COPY "glyph" FROM STDIN WITH (FORMAT csv, ON_ERROR set_null)"#
+    );
+    assert_eq!(
+        options(&statement(&bare)),
+        [
+            option("format", string("csv")),
+            option("on_error", string("set_null")),
+        ]
+    );
+
+    let verbose = CopyFromStatement::new(Glyph::Table, CopyText)
+        .encoding("UTF8")
+        .on_error_ignore(CopyIgnore {
+            reject_limit: NonZeroU32::new(5),
+            log_verbosity: Some(CopyLogVerbosity::Silent),
+        })
+        .on_error_set_null(CopySetNull {
+            log_verbosity: Some(CopyLogVerbosity::Verbose),
+        })
+        .to_string();
+    assert_eq!(
+        verbose,
+        r#"COPY "glyph" FROM STDIN WITH (FORMAT text, ON_ERROR set_null, ENCODING 'UTF8', LOG_VERBOSITY verbose)"#
+    );
+    assert_eq!(
+        options(&statement(&verbose)),
+        [
+            option("format", string("text")),
+            option("on_error", string("set_null")),
+            option("encoding", string("UTF8")),
+            option("log_verbosity", string("verbose")),
+        ]
+    );
+
+    let back_to_ignore = CopyFromStatement::new(Glyph::Table, CopyCsv)
+        .on_error_set_null(CopySetNull {
+            log_verbosity: Some(CopyLogVerbosity::Silent),
+        })
+        .on_error_ignore(CopyIgnore::default())
+        .to_string();
+    assert_eq!(
+        back_to_ignore,
+        r#"COPY "glyph" FROM STDIN WITH (FORMAT csv, ON_ERROR ignore)"#
+    );
+}
+
+#[test]
+fn copy_to_json_and_force_array() {
+    let bare = CopyToStatement::new(Glyph::Table, CopyJson).to_string();
+    assert_eq!(bare, r#"COPY "glyph" TO STDOUT WITH (FORMAT json)"#);
+    assert_eq!(
+        options(&statement(&bare)),
+        [option("format", string("json"))]
+    );
+
+    let select = Query::select()
+        .columns([Glyph::Id, Glyph::Image])
+        .from(Glyph::Table)
+        .order_by(Glyph::Id, Order::Asc)
+        .take();
+    let array = CopyToStatement::new(select, CopyJson)
+        .force_array()
+        .encoding("UTF8")
+        .to_string();
+    assert_eq!(
+        array,
+        r#"COPY (SELECT "id", "image" FROM "glyph" ORDER BY "id" ASC) TO STDOUT WITH (FORMAT json, FORCE_ARRAY true, ENCODING 'UTF8')"#
+    );
+    assert_eq!(
+        options(&statement(&array)),
+        [
+            option("format", string("json")),
+            option("force_array", string("true")),
+            option("encoding", string("UTF8")),
+        ]
+    );
+}

@@ -29,6 +29,9 @@ export const cases: Record<string, () => Builder> = {
       .forceNullAll()
       .onErrorIgnore({ logVerbosity: "silent" }),
   "from-binary-freeze": () => copyFrom(new Table("ticket"), "binary").columns(["id"]).freeze(),
+  "from-header-lines": () => copyFrom("ticket", "csv").columns(["id", "note"]).headerLines(2),
+  "from-on-error-set-null": () =>
+    copyFrom("ticket", "csv").columns(["id", "note"]).onErrorSetNull({ logVerbosity: "verbose" }),
   "to-table-text": () => copyTo(account, "text").nullString("").encoding("LATIN1"),
   "to-select-csv": () =>
     copyTo(select(col("id"), col("name")).from(account).where(col("name").eq("O'Brien")), "csv")
@@ -41,4 +44,7 @@ export const cases: Record<string, () => Builder> = {
   "to-delete-returning": () =>
     copyTo(deleteFrom(account).where(col("id").gt(3)).returning([]), "csv").forceQuoteAll(),
   "to-insert-returning": () => copyTo(insert(new Table("ticket")).columns("note").values("x").returning([col("id")]), "binary"),
+  "to-table-json": () => copyTo(account, "json"),
+  "to-select-json-array": () =>
+    copyTo(select(col("id"), col("name")).from(account), "json").forceArray().encoding("UTF8"),
 };

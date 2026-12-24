@@ -9,7 +9,7 @@ use std::{
 use bytes::Bytes;
 use futures::{Sink, Stream};
 use pgorm_pool::GenericClient;
-use pgorm_query::{CopyBinary, CopyFormat, CopyFromStatement, CopyToStatement};
+use pgorm_query::{CopyBinary, CopyFormat, CopyFromStatement, CopyToFormat, CopyToStatement};
 
 use super::copy_rows::{self, CopyColumn, CopyRowSink, CopyRowStream};
 use crate::{
@@ -116,7 +116,7 @@ pub trait CopyConnection {
         statement: &CopyToStatement<F>,
     ) -> Result<CopyOutStream<'_>, Error>
     where
-        F: CopyFormat;
+        F: CopyToFormat;
 
     /// The columns each row of `statement` holds, in order, with their
     /// types, as the server describes them: its table's columns the server
@@ -128,7 +128,7 @@ pub trait CopyConnection {
         statement: &CopyToStatement<F>,
     ) -> Result<Vec<CopyColumn>, Error>
     where
-        F: CopyFormat;
+        F: CopyToFormat;
 
     /// Start a binary `COPY … TO STDOUT` whose rows arrive as pgorm
     /// [`Value`](pgorm_query::Value)s, each field decoded by the type
@@ -413,7 +413,7 @@ impl CopyConnection for DatabaseConnection {
         statement: &CopyToStatement<F>,
     ) -> Result<CopyOutStream<'_>, Error>
     where
-        F: CopyFormat,
+        F: CopyToFormat,
     {
         statement.check_source()?;
         let sql = statement.to_string();
@@ -426,7 +426,7 @@ impl CopyConnection for DatabaseConnection {
         statement: &CopyToStatement<F>,
     ) -> Result<Vec<CopyColumn>, Error>
     where
-        F: CopyFormat,
+        F: CopyToFormat,
     {
         #[cfg(feature = "turso")]
         if self.0.is_turso() {
@@ -478,7 +478,7 @@ impl CopyConnection for DatabaseTransaction<'_> {
         statement: &CopyToStatement<F>,
     ) -> Result<CopyOutStream<'_>, Error>
     where
-        F: CopyFormat,
+        F: CopyToFormat,
     {
         statement.check_source()?;
         let sql = statement.to_string();
@@ -491,7 +491,7 @@ impl CopyConnection for DatabaseTransaction<'_> {
         statement: &CopyToStatement<F>,
     ) -> Result<Vec<CopyColumn>, Error>
     where
-        F: CopyFormat,
+        F: CopyToFormat,
     {
         #[cfg(feature = "turso")]
         if self.tx().is_turso() {
@@ -546,7 +546,7 @@ impl CopyConnection for ReadOnlyConnection {
         statement: &CopyToStatement<F>,
     ) -> Result<CopyOutStream<'_>, Error>
     where
-        F: CopyFormat,
+        F: CopyToFormat,
     {
         self.0.copy_out(statement).await
     }
@@ -556,7 +556,7 @@ impl CopyConnection for ReadOnlyConnection {
         statement: &CopyToStatement<F>,
     ) -> Result<Vec<CopyColumn>, Error>
     where
-        F: CopyFormat,
+        F: CopyToFormat,
     {
         self.0.copy_out_columns(statement).await
     }
@@ -570,7 +570,7 @@ impl CopyConnection for ReadOnlyTransaction<'_> {
         statement: &CopyToStatement<F>,
     ) -> Result<CopyOutStream<'_>, Error>
     where
-        F: CopyFormat,
+        F: CopyToFormat,
     {
         self.0.copy_out(statement).await
     }
@@ -580,7 +580,7 @@ impl CopyConnection for ReadOnlyTransaction<'_> {
         statement: &CopyToStatement<F>,
     ) -> Result<Vec<CopyColumn>, Error>
     where
-        F: CopyFormat,
+        F: CopyToFormat,
     {
         self.0.copy_out_columns(statement).await
     }

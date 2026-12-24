@@ -11,8 +11,8 @@ use std::{collections::HashMap, sync::OnceLock};
 use pgorm::{
     CopyColumn, CopyConnection, CopyConnectionMut, CopyInSink, CopyOutStream, Error,
     pgorm_query::{
-        CopyBinary, CopyCsv, CopyFromStatement, CopyText, CopyToStatement, IntoCopySource,
-        TableName,
+        CopyBinary, CopyCsv, CopyFromStatement, CopyJson, CopyText, CopyToStatement,
+        IntoCopySource, TableName,
     },
     types::Type,
 };
@@ -30,6 +30,20 @@ pub enum DataFormat {
     Binary,
 }
 
+/// A `COPY … TO STDOUT` data format, which adds JSON to the three
+/// bidirectional formats.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CopyToFormat {
+    /// PostgreSQL's text format: tab-separated, `\N` for null.
+    Text,
+    /// CSV, which takes its quoting options.
+    Csv,
+    /// PostgreSQL's binary format, the one a COPY of rows uses.
+    Binary,
+    /// PostgreSQL 19's JSON output format.
+    Json,
+}
+
 /// A `COPY … FROM STDIN` in one of its three formats, as a binding's
 /// builder holds it.
 // [spec:pgorm:req:bindings.copy+1]
@@ -43,7 +57,7 @@ pub enum CopyFrom {
     Binary(CopyFromStatement<CopyBinary>),
 }
 
-/// A `COPY … TO STDOUT` in one of its three formats.
+/// A `COPY … TO STDOUT` in one of its four formats.
 // [spec:pgorm:req:bindings.copy+1]
 #[derive(Debug, Clone)]
 pub enum CopyTo {
@@ -53,6 +67,8 @@ pub enum CopyTo {
     Csv(CopyToStatement<CopyCsv>),
     /// In the binary format.
     Binary(CopyToStatement<CopyBinary>),
+    /// In JSON.
+    Json(CopyToStatement<CopyJson>),
 }
 
 impl CopyFrom {
@@ -113,12 +129,13 @@ impl CopyFrom {
 
 impl CopyTo {
     /// `COPY source TO STDOUT` in `format`.
-    pub fn new(source: impl IntoCopySource, format: DataFormat) -> Self {
+    pub fn new(source: impl IntoCopySource, format: CopyToFormat) -> Self {
         let source = source.into_copy_source();
         match format {
-            DataFormat::Text => Self::Text(CopyToStatement::new(source, CopyText)),
-            DataFormat::Csv => Self::Csv(CopyToStatement::new(source, CopyCsv)),
-            DataFormat::Binary => Self::Binary(CopyToStatement::new(source, CopyBinary)),
+            CopyToFormat::Text => Self::Text(CopyToStatement::new(source, CopyText)),
+            CopyToFormat::Csv => Self::Csv(CopyToStatement::new(source, CopyCsv)),
+            CopyToFormat::Binary => Self::Binary(CopyToStatement::new(source, CopyBinary)),
+            CopyToFormat::Json => Self::Json(CopyToStatement::new(source, CopyJson)),
         }
     }
 
@@ -128,6 +145,7 @@ impl CopyTo {
             Self::Text(_) => "text",
             Self::Csv(_) => "csv",
             Self::Binary(_) => "binary",
+            Self::Json(_) => "json",
         }
     }
 
@@ -138,6 +156,7 @@ impl CopyTo {
             Self::Text(statement) => statement.to_string(),
             Self::Csv(statement) => statement.to_string(),
             Self::Binary(statement) => statement.to_string(),
+            Self::Json(statement) => statement.to_string(),
         }
     }
 
@@ -152,6 +171,7 @@ impl CopyTo {
             Self::Text(statement) => db.copy_out_columns(statement).await,
             Self::Csv(statement) => db.copy_out_columns(statement).await,
             Self::Binary(statement) => db.copy_out_columns(statement).await,
+            Self::Json(statement) => db.copy_out_columns(statement).await,
         }
     }
 
@@ -164,6 +184,7 @@ impl CopyTo {
             Self::Text(statement) => db.copy_out(statement).await,
             Self::Csv(statement) => db.copy_out(statement).await,
             Self::Binary(statement) => db.copy_out(statement).await,
+            Self::Json(statement) => db.copy_out(statement).await,
         }
     }
 }
