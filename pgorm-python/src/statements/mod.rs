@@ -29,7 +29,7 @@ mod write_tests;
 pub(crate) use capabilities::operations as capabilities;
 pub(crate) use common::condition;
 pub(crate) use conflict::clause as conflict_clause;
-pub use conflict::{PyConflict, PyConflictTarget, PyConflictUpdate};
+pub use conflict::{PyConflict, PyConflictSelect, PyConflictTarget, PyConflictUpdate};
 pub use from_item::PyFromItem;
 pub use grouping::PyGroupingElement;
 pub use insert::PyInsert;
@@ -167,6 +167,7 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyUpdate>()?;
     module.add_class::<PyDelete>()?;
     module.add_class::<PyConflict>()?;
+    module.add_class::<PyConflictSelect>()?;
     module.add_class::<PyConflictTarget>()?;
     module.add_class::<PyConflictUpdate>()?;
     module.add_class::<RawSQL>()?;

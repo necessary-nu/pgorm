@@ -74,7 +74,7 @@ export class Insert extends Builder {
     return new Insert(native.insertOverriding(arg(this), which), TRUSTED);
   }
 
-  /** @param {import("./conflicts.js").Conflict | import("./conflicts.js").ConflictUpdate} action */
+  /** @param {import("./conflicts.js").Conflict | import("./conflicts.js").ConflictUpdate | import("./conflicts.js").ConflictSelect} action */
   onConflict(action) {
     return new Insert(native.insertOnConflict(arg(this), arg(action)), TRUSTED);
   }

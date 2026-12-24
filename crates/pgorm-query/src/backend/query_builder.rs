@@ -1296,6 +1296,23 @@ impl QueryBuilder {
                 });
                 self.prepare_on_conflict_condition(filter, sql);
             }
+            ConflictAction::Select { lock, filter } => {
+                write!(sql, " DO SELECT").unwrap();
+                if let Some(lock) = lock {
+                    write!(
+                        sql,
+                        " FOR {}",
+                        match lock {
+                            LockType::Update => "UPDATE",
+                            LockType::NoKeyUpdate => "NO KEY UPDATE",
+                            LockType::Share => "SHARE",
+                            LockType::KeyShare => "KEY SHARE",
+                        }
+                    )
+                    .unwrap();
+                }
+                self.prepare_on_conflict_condition(filter, sql);
+            }
         }
     }
 

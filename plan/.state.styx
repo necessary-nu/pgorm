@@ -541,7 +541,7 @@ rule_versions (
     {id pgorm:req:sql.render.update-delete, version 3}
     {id pgorm:req:sql.render.window, version 8}
     {id pgorm:req:sql.scope, version 25}
-    {id pgorm:req:sql.surface, version 44}
+    {id pgorm:req:sql.surface, version 45}
     {id pgorm:req:sql.token.quoted, version 3}
     {id pgorm:req:sql.token.scan, version 0}
     {id pgorm:req:sql.token.space, version 1}
@@ -2152,6 +2152,7 @@ assertions (
     {id read-only.binding-native-refusal, kind @complete, author "brendan@necessary.nu", at 2026-12-23T20:55:46.25769Z}
     {id pg19-json-value-returning-json, kind @doing, author "brendan@necessary.nu", at 2026-12-23T21:31:47.314182Z}
     {id pg19-window-null-treatment, kind @doing, author "brendan@necessary.nu", at 2026-12-23T22:16:37.293655Z}
+    {id pg19-on-conflict-do-select, kind @doing, author "brendan@necessary.nu", at 2026-12-23T23:04:42.823851Z}
 )
 
 impl_evidence (

@@ -18,6 +18,17 @@ pub enum PyLockStrength {
     KeyShare,
 }
 
+impl PyLockStrength {
+    pub(super) fn rust(&self) -> LockType {
+        match self {
+            Self::Update => LockType::Update,
+            Self::NoKeyUpdate => LockType::NoKeyUpdate,
+            Self::Share => LockType::Share,
+            Self::KeyShare => LockType::KeyShare,
+        }
+    }
+}
+
 #[pymethods]
 impl PyLockStrength {
     // [spec:pgorm:req:python.truth-testing+5]

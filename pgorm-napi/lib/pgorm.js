@@ -106,7 +106,7 @@ export { FromItem, Select, select, Table, With } from "./select.js";
 export { GroupingElement } from "./grouping.js";
 export { TableFunction, tableFunction } from "./table-function.js";
 export { Delete, deleteFrom, Insert, insert, ReturningRow, Update, update } from "./writes.js";
-export { Conflict, ConflictTarget, ConflictUpdate } from "./conflicts.js";
+export { Conflict, ConflictSelect, ConflictTarget, ConflictUpdate } from "./conflicts.js";
 export { Merge, merge, MergeAction, MergeInsert, MergeUpdate, PendingMerge } from "./merge.js";
 export { DataType } from "./data-type.js";
 export {

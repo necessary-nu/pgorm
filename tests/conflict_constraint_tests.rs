@@ -15,8 +15,11 @@
 
 use crate::common;
 pub use common::{TestContext, setup::*};
-use pgorm::pgorm_query::{Expr, Name, OnConflict, Query};
-use pgorm::{Connection, ConnectionMut, entity::prelude::*};
+use pgorm::pgorm_query::{
+    Asterisk, CommonTableExpression, Expr, LockType, Name, OnConflict, Query, WithClause,
+};
+use pgorm::tests_cfg::scoped::{CompanyId, Member, UserId, note};
+use pgorm::{Connection, ConnectionMut, Insert, entity::prelude::*};
 use pgorm_driver::error::SqlState;
 
 #[pgorm_macros::test]
@@ -214,5 +217,195 @@ async fn what_is_not_an_arbiter_is_refused(db: &DatabaseConnection) -> Result<()
     let refused = db.execute(&deferred, &[]).await.expect_err(&deferred);
     refused_with(&refused, &SqlState::OBJECT_NOT_IN_PREREQUISITE_STATE);
 
+    Ok(())
+}
+
+#[pgorm_macros::test]
+async fn on_conflict_do_select_live() -> Result<(), Error> {
+    let ctx = TestContext::new("conflict_do_select").await;
+    let db = ctx.db.get().await?;
+    db.batch_execute(
+        "CREATE TABLE item (\
+             id integer PRIMARY KEY, \
+             k integer NOT NULL CONSTRAINT \"ItemKey\" UNIQUE, \
+             v text NOT NULL\
+         ); \
+         INSERT INTO item VALUES (1, 10, 'orig'); \
+         CREATE TABLE note (\
+             id bigint PRIMARY KEY, \
+             company_id bigint NOT NULL, \
+             author_id bigint NOT NULL, \
+             body text NOT NULL\
+         ); \
+         INSERT INTO note VALUES (1, 1, 10, 'mine'), (2, 2, 20, 'other')",
+    )
+    .await?;
+
+    let item = Name::runtime("item");
+    let id = Name::runtime("id");
+    let k = Name::runtime("k");
+    let v = Name::runtime("v");
+
+    // Single-row conflict returns existing row unchanged.
+    let single: (i32, String) = Query::insert()
+        .into_table(item.clone())
+        .columns([id.clone(), k.clone(), v.clone()])
+        .values_panic([99.into(), 10.into(), "new".into()])
+        .on_conflict_do_select(
+            OnConflict::column(k.clone()).do_select(),
+            Query::returning().columns([id.clone(), v.clone()]),
+        )
+        .build()
+        .into_tuple()
+        .one(&db)
+        .await?;
+    assert_eq!(single, (1, "orig".to_owned()));
+
+    // Multi-row insert with one new + one conflict returns both.
+    let mut multi: Vec<(i32, String)> = Query::insert()
+        .into_table(item.clone())
+        .columns([id.clone(), k.clone(), v.clone()])
+        .values_panic([2.into(), 20.into(), "second".into()])
+        .values_panic([99.into(), 10.into(), "dup".into()])
+        .on_conflict_do_select(
+            OnConflict::column(k.clone()).do_select().for_update(),
+            Query::returning().columns([id.clone(), v.clone()]),
+        )
+        .build()
+        .into_tuple()
+        .all(&db)
+        .await?;
+    multi.sort();
+    assert_eq!(multi, [(1, "orig".to_owned()), (2, "second".to_owned())]);
+
+    // All four lock strengths succeed live.
+    for lock in [
+        LockType::Update,
+        LockType::NoKeyUpdate,
+        LockType::Share,
+        LockType::KeyShare,
+    ] {
+        let got: (i32,) = Query::insert()
+            .into_table(item.clone())
+            .columns([id.clone(), k.clone(), v.clone()])
+            .values_panic([99.into(), 10.into(), "x".into()])
+            .on_conflict_do_select(
+                OnConflict::column(k.clone()).do_select().lock(lock),
+                Query::returning().columns([id.clone()]),
+            )
+            .build()
+            .into_tuple()
+            .one(&db)
+            .await?;
+        assert_eq!(got, (1,));
+    }
+
+    // WHERE filter reading target and EXCLUDED.
+    let filtered_out: Vec<(i32,)> = Query::insert()
+        .into_table(item.clone())
+        .columns([id.clone(), k.clone(), v.clone()])
+        .values_panic([99.into(), 10.into(), "orig".into()])
+        .on_conflict_do_select(
+            OnConflict::column(k.clone()).do_select().and_where(
+                Expr::col((item.clone(), v.clone()))
+                    .ne(Expr::col((Name::runtime("excluded"), v.clone()))),
+            ),
+            Query::returning().columns([id.clone()]),
+        )
+        .build()
+        .into_tuple()
+        .all(&db)
+        .await?;
+    assert!(filtered_out.is_empty());
+
+    // ON CONSTRAINT arbiter + CTE body.
+    let ins = Query::insert()
+        .into_table(item.clone())
+        .columns([id.clone(), k.clone(), v.clone()])
+        .values_panic([99.into(), 10.into(), "from_cte".into()])
+        .on_conflict_do_select(
+            OnConflict::constraint(Name::runtime("ItemKey"))
+                .do_select()
+                .for_share()
+                .and_where(Expr::col((item, v.clone())).eq("orig")),
+            Query::returning().columns([id, v]),
+        )
+        .to_owned();
+    let from_cte: (i32, String) = Query::select()
+        .column(Asterisk)
+        .from(Name::runtime("ins"))
+        .with(WithClause::new(CommonTableExpression::new(
+            Name::runtime("ins"),
+            ins,
+        )))
+        .build()
+        .into_tuple()
+        .one(&db)
+        .await?;
+    assert_eq!(from_cte, (1, "orig".to_owned()));
+
+    // ORM scoped insert: conflict inside scope returns the row; conflict
+    // against another tenant's row is filtered out by scope isolation.
+    let member = Member {
+        company: CompanyId(1),
+        user: UserId(10),
+    };
+    let same_scope = Insert::one_for(
+        &member,
+        note::ActiveModel {
+            id: set(1),
+            body: set("ignored"),
+            ..Default::default()
+        },
+    )
+    .on_conflict_do_select(
+        OnConflict::column(note::Column::Id)
+            .do_select()
+            .for_update(),
+    )
+    .exec_returning_model(&db)
+    .await?;
+    assert_eq!(same_scope.body, "mine");
+
+    let cross_scope = Insert::one_for(
+        &member,
+        note::ActiveModel {
+            id: set(2),
+            body: set("peek"),
+            ..Default::default()
+        },
+    )
+    .on_conflict_do_select(OnConflict::column(note::Column::Id).do_select())
+    .exec_returning_model(&db)
+    .await;
+    assert!(
+        matches!(cross_scope, Err(Error::RecordNotFound)),
+        "expected cross-scope conflict to be hidden, got {cross_scope:?}"
+    );
+
+    let batch = Insert::many_for(
+        &member,
+        [
+            note::ActiveModel {
+                id: set(1),
+                body: set("dup"),
+                ..Default::default()
+            },
+            note::ActiveModel {
+                id: set(3),
+                body: set("fresh"),
+                ..Default::default()
+            },
+        ],
+    )
+    .on_conflict_do_select(OnConflict::column(note::Column::Id).do_select())
+    .exec_returning_models(&db)
+    .await?;
+    assert_eq!(batch.len(), 2);
+    assert!(batch.iter().any(|m| m.id == 1 && m.body == "mine"));
+    assert!(batch.iter().any(|m| m.id == 3 && m.body == "fresh"));
+
+    drop(db);
+    ctx.delete().await;
     Ok(())
 }

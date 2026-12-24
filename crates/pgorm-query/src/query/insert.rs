@@ -1,7 +1,7 @@
 use crate::{
-    AnyWithClause, IntoSubQueryStatement, OnConflict, QueryStatementBuilder, Returning,
-    ReturningClause, SelectStatement, SimpleExpr, SubQueryStatement, Values, backend::QueryBuilder,
-    error::*, prepare::*, types::*,
+    AnyWithClause, ConflictSelect, IntoSubQueryStatement, OnConflict, QueryStatementBuilder,
+    Returning, ReturningClause, SelectStatement, SimpleExpr, SubQueryStatement, Values,
+    backend::QueryBuilder, error::*, prepare::*, types::*,
 };
 use inherent::inherent;
 
@@ -334,6 +334,19 @@ impl InsertStatement {
         T: Into<OnConflict>,
     {
         self.on_conflict = Some(on_conflict.into());
+        self
+    }
+
+    /// Attach PostgreSQL 19's `ON CONFLICT .. DO SELECT` together with its
+    /// required `RETURNING` clause so an insert with `DO SELECT` and no
+    /// `RETURNING` cannot be constructed (`42601`).
+    pub fn on_conflict_do_select(
+        &mut self,
+        select: ConflictSelect,
+        returning: ReturningClause,
+    ) -> &mut Self {
+        self.on_conflict = Some(select.into_on_conflict());
+        self.returning = Some(returning);
         self
     }
 

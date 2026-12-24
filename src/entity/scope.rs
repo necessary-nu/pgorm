@@ -867,7 +867,7 @@ pub(crate) fn hold_statement<E: Entity>(
 /// `DO NOTHING` untouched.
 pub(crate) fn apply_scope_to_on_conflict(oc: &mut OnConflict, scope: Condition) {
     if let OnConflict::Targeted {
-        action: ConflictAction::Update { filter, .. },
+        action: ConflictAction::Update { filter, .. } | ConflictAction::Select { filter, .. },
         ..
     } = oc
     {

@@ -4,11 +4,15 @@
 //! only a completed action reaches an INSERT.
 
 use neon::prelude::*;
-use pgorm::pgorm_query::{ConflictConstraint, ConflictTarget, ConflictUpdate, OnConflict};
+use pgorm::pgorm_query::{
+    ConflictConstraint, ConflictSelect, ConflictTarget, ConflictUpdate, LockType, OnConflict,
+};
 
 use super::{
     Node,
-    args::{list, name, name_at, node, operand_at, predicate_at, refuse, this},
+    args::{
+        absent, arg, choice, list, name, name_at, node, operand_at, predicate_at, refuse, this,
+    },
 };
 
 pub(super) const EXPORTS: &[(&str, super::Build)] = &[
@@ -17,6 +21,7 @@ pub(super) const EXPORTS: &[(&str, super::Build)] = &[
     ("conflictOnConstraint", conflict_on_constraint),
     ("conflictWhere", conflict_where),
     ("conflictAction", conflict_action),
+    ("conflictSelect", conflict_select),
     ("conflictSet", conflict_set),
     ("conflictUpdate", conflict_update),
 ];
@@ -93,6 +98,7 @@ fn conflict_where(cx: &mut FunctionContext) -> NeonResult<Node> {
             Node::Arbiter(Arbiter::Target(target.cond_where(predicate)))
         }
         Node::ConflictUpdate(update) => Node::ConflictUpdate(update.cond_where(predicate)),
+        Node::ConflictSelect(select) => Node::ConflictSelect(select.cond_where(predicate)),
         Node::Arbiter(Arbiter::Constraint(_)) => {
             return refuse(
                 cx,
@@ -127,6 +133,31 @@ fn conflict_action(cx: &mut FunctionContext) -> NeonResult<Node> {
         Arbiter::Constraint(constraint) => constraint.do_nothing(),
     };
     Ok(Node::Conflict(conflict))
+}
+
+/// `conflictSelect(arbiter, lock)`: PostgreSQL 19's `DO SELECT [FOR ..]`,
+/// requiring `returning(..)` on the enclosing `Insert`.
+fn conflict_select(cx: &mut FunctionContext) -> NeonResult<Node> {
+    let mut select = match arbiter(cx)? {
+        Arbiter::Target(target) => target.do_select(),
+        Arbiter::Constraint(constraint) => constraint.do_select(),
+    };
+    let lock = arg(cx, 1);
+    if !absent(cx, lock) {
+        let strength = match choice(
+            cx,
+            1,
+            "a lock strength",
+            &["update", "noKeyUpdate", "share", "keyShare"],
+        )? {
+            "update" => LockType::Update,
+            "noKeyUpdate" => LockType::NoKeyUpdate,
+            "share" => LockType::Share,
+            _ => LockType::KeyShare,
+        };
+        select = select.lock(strength);
+    }
+    Ok(Node::ConflictSelect(select))
 }
 
 /// `conflictSet(node, column, value)`: an assignment of an expression, the
@@ -173,6 +204,28 @@ fn conflict_update(cx: &mut FunctionContext) -> NeonResult<Node> {
         node = Node::ConflictUpdate(update);
     }
     Ok(node)
+}
+
+pub(crate) enum Action {
+    Clause(OnConflict),
+    Select(ConflictSelect),
+}
+
+/// The completed action `value` holds, including `DO SELECT`; an arbiter
+/// without its action is refused.
+pub(crate) fn action<'cx>(
+    cx: &mut FunctionContext<'cx>,
+    value: Handle<'cx, JsValue>,
+) -> NeonResult<Action> {
+    match node(cx, value) {
+        Some(Node::Conflict(conflict)) => Ok(Action::Clause(conflict)),
+        Some(Node::ConflictUpdate(update)) => Ok(Action::Clause(update.into())),
+        Some(Node::ConflictSelect(select)) => Ok(Action::Select(select)),
+        Some(Node::Arbiter(_)) => cx.throw_type_error(
+            "a conflict target needs its action: doNothing(), doSelect(), update(..) or set(..)",
+        ),
+        _ => cx.throw_type_error("onConflict takes a Conflict action"),
+    }
 }
 
 /// The completed action `value` holds; an arbiter without its action is

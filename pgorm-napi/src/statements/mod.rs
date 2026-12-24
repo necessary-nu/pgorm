@@ -37,9 +37,9 @@ mod write;
 
 use neon::{prelude::*, types::Finalize};
 use pgorm::pgorm_query::{
-    AnyWithClause, ColumnType, Condition, ConflictUpdate, ExtendedWindow, FrameClause, FromItem,
-    GroupingElement, JsonInput, JsonTableColumn, LikeExpr, MergeStatement, NamedTable,
-    NullOrdering, OnConflict, Order, PendingMerge, Query, SelectStatement, SimpleExpr,
+    AnyWithClause, ColumnType, Condition, ConflictSelect, ConflictUpdate, ExtendedWindow,
+    FrameClause, FromItem, GroupingElement, JsonInput, JsonTableColumn, LikeExpr, MergeStatement,
+    NamedTable, NullOrdering, OnConflict, Order, PendingMerge, Query, SelectStatement, SimpleExpr,
     TableFunction, Value, Values, WindowStatement,
 };
 
@@ -99,6 +99,8 @@ pub(crate) enum Node {
     Arbiter(conflict::Arbiter),
     /// A conflict's `DO UPDATE`, which can take more assignments.
     ConflictUpdate(ConflictUpdate),
+    /// A conflict's `DO SELECT [FOR ..] [WHERE ..]`, requiring `RETURNING`.
+    ConflictSelect(ConflictSelect),
     /// A completed conflict action.
     Conflict(OnConflict),
     /// A MERGE before its first WHEN arm, which PostgreSQL refuses.
@@ -153,7 +155,9 @@ impl Node {
             Self::Update(_) => "an UPDATE",
             Self::Delete(_) => "a DELETE",
             Self::Arbiter(_) => "a conflict target with no action",
-            Self::ConflictUpdate(_) | Self::Conflict(_) => "a conflict action",
+            Self::ConflictUpdate(_) | Self::ConflictSelect(_) | Self::Conflict(_) => {
+                "a conflict action"
+            }
             Self::PendingMerge(_) => "a MERGE with no WHEN arm",
             Self::Merge(_) => "a MERGE",
             Self::MergeAction(_) => "a MERGE action",

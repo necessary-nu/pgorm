@@ -1,5 +1,6 @@
 use crate::{
-    Condition, ConditionHolder, IntoCondition, IntoKeyColumns, IntoName, Name, SimpleExpr,
+    Condition, ConditionHolder, ConflictSelect, IntoCondition, IntoKeyColumns, IntoName, LockType,
+    Name, SimpleExpr,
 };
 
 /// A complete `ON CONFLICT` clause.
@@ -192,6 +193,13 @@ pub enum ConflictAction {
         /// Restricts which conflicting rows are updated.
         filter: Option<Condition>,
     },
+    /// `DO SELECT [FOR UPDATE | FOR NO KEY UPDATE | FOR SHARE | FOR KEY SHARE] [WHERE ..]`.
+    Select {
+        /// Optional row-level lock strength on matching conflicting rows.
+        lock: Option<LockType>,
+        /// Restricts which conflicting rows are returned.
+        filter: Option<Condition>,
+    },
 }
 
 /// An `ON CONFLICT ON CONSTRAINT "name"` arbiter, before its action is chosen.
@@ -245,7 +253,7 @@ pub struct ConflictUpdate {
 }
 
 /// Folds `addition` into `filter` through the same merge a `WHERE` clause uses.
-fn merge(filter: Option<Condition>, addition: Condition) -> Option<Condition> {
+pub(super) fn merge(filter: Option<Condition>, addition: Condition) -> Option<Condition> {
     let mut holder = ConditionHolder { contents: filter };
     holder.add_condition(addition);
     holder.contents
@@ -437,7 +445,7 @@ impl OnConflict {
         let sets = match self {
             Self::AnyDoNothing
             | Self::Targeted {
-                action: ConflictAction::DoNothing,
+                action: ConflictAction::DoNothing | ConflictAction::Select { .. },
                 ..
             } => None,
             Self::Targeted {
@@ -472,6 +480,13 @@ impl ConflictConstraint {
             arbiter: self.into(),
             action: ConflictAction::DoNothing,
         }
+    }
+
+    /// Return the conflicting existing row (`DO SELECT`), paired with a
+    /// `RETURNING` clause via
+    /// [`InsertStatement::on_conflict_do_select`](crate::InsertStatement::on_conflict_do_select).
+    pub fn do_select(self) -> ConflictSelect {
+        ConflictSelect::new(self.into())
     }
 
     /// Begin a `DO UPDATE SET` whose first assignment takes the column's value
@@ -631,6 +646,13 @@ impl ConflictTarget {
             arbiter: self.into(),
             action: ConflictAction::DoNothing,
         }
+    }
+
+    /// Return the conflicting existing row (`DO SELECT`), paired with a
+    /// `RETURNING` clause via
+    /// [`InsertStatement::on_conflict_do_select`](crate::InsertStatement::on_conflict_do_select).
+    pub fn do_select(self) -> ConflictSelect {
+        ConflictSelect::new(self.into())
     }
 
     /// Begin a `DO UPDATE SET` whose first assignment takes the column's value

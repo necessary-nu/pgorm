@@ -68,6 +68,16 @@ export class ConflictTarget extends Builder {
   }
 
   /**
+   * Return matching conflicting rows (`DO SELECT [FOR ..]`), requiring
+   * `returning(..)` on the enclosing `Insert`.
+   *
+   * @param {{ lock?: "update" | "noKeyUpdate" | "share" | "keyShare" }} [options]
+   */
+  doSelect({ lock } = {}) {
+    return new ConflictSelect(native.conflictSelect(arg(this), lock), TRUSTED);
+  }
+
+  /**
    * Set columns from the row that failed to insert, `EXCLUDED`'s; at least one.
    *
    * @param {...string} columns
@@ -82,6 +92,27 @@ export class ConflictTarget extends Builder {
    */
   set(column, value) {
     return new ConflictUpdate(native.conflictSet(arg(this), column, operandArg(value)), TRUSTED);
+  }
+}
+
+/** `DO SELECT [FOR ..] [WHERE ..]`, requiring `returning(..)` on the enclosing `Insert`. */
+export class ConflictSelect extends Builder {
+  /**
+   * @param {unknown} handle
+   * @param {symbol} [token]
+   */
+  constructor(handle, token) {
+    trusted(token, "ConflictSelect", "a ConflictTarget's doSelect(..)");
+    super(handle);
+  }
+
+  /**
+   * Return only the conflicting rows that pass `predicate`.
+   *
+   * @param {import("./expressions.js").Expr | import("./conditions.js").Condition} predicate
+   */
+  where(predicate) {
+    return new ConflictSelect(native.conflictWhere(arg(this), arg(predicate)), TRUSTED);
   }
 }
 

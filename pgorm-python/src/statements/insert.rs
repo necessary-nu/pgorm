@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use pgorm::pgorm_query::{InsertStatement, Query};
+use pgorm::pgorm_query::{ConflictSelect, InsertStatement, Query, ReturningClause};
 use pyo3::{prelude::*, types::PyTuple};
 
 use super::{
@@ -30,16 +30,23 @@ pub struct PyInsert {
     pub inner: InsertStatement,
     columns: Vec<String>,
     rows: Rows,
+    returning: Option<ReturningClause>,
+    pending_select: Option<ConflictSelect>,
 }
 
 impl PyInsert {
     // [spec:pgorm:req:bindings.writes+2]
-    /// Refuse an INSERT with no rows, whether it is inspected, run or read
-    /// into a WITH clause.
+    /// Refuse an INSERT with no rows or a `DO SELECT` without `returning(..)`,
+    /// whether it is inspected, run or read into a WITH clause.
     pub(crate) fn check(&self) -> PyResult<()> {
         if self.rows == Rows::None {
             return Err(ConstructionError::new_err(
                 "insert requires rows, a select or explicit default_values",
+            ));
+        }
+        if self.pending_select.is_some() {
+            return Err(ConstructionError::new_err(
+                "ON CONFLICT DO SELECT requires returning(..)",
             ));
         }
         Ok(())
@@ -54,6 +61,8 @@ impl PyInsert {
             inner: Query::insert().into_table(table.inner.clone()).to_owned(),
             columns: Vec::new(),
             rows: Rows::None,
+            returning: None,
+            pending_select: None,
         }
     }
 
@@ -157,7 +166,20 @@ impl PyInsert {
 
     fn on_conflict(&self, action: &Bound<'_, PyAny>) -> PyResult<Self> {
         let mut next = self.clone();
-        next.inner.on_conflict(conflict::clause(action)?);
+        match conflict::action(action)? {
+            conflict::ConflictActionArg::Clause(clause) => {
+                next.pending_select = None;
+                next.inner.on_conflict(clause);
+            }
+            conflict::ConflictActionArg::Select(select) => {
+                if let Some(returning) = next.returning.clone() {
+                    next.inner.on_conflict_do_select(select, returning);
+                    next.pending_select = None;
+                } else {
+                    next.pending_select = Some(select);
+                }
+            }
+        }
         Ok(next)
     }
 
@@ -169,8 +191,13 @@ impl PyInsert {
         new_as: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Self> {
         let mut next = self.clone();
-        next.inner
-            .returning(common::returning(items, old_as, new_as)?);
+        let clause = common::returning(items, old_as, new_as)?;
+        next.returning = Some(clause.clone());
+        if let Some(select) = next.pending_select.take() {
+            next.inner.on_conflict_do_select(select, clause);
+        } else {
+            next.inner.returning(clause);
+        }
         Ok(next)
     }
 

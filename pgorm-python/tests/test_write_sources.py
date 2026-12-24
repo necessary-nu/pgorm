@@ -162,6 +162,85 @@ class ConflictArbiterTests(WriteTests):
         with self.assertRaises(TypeError):
             p.Conflict.on(1)
 
+    async def test_on_conflict_do_select(self):
+        await self.connection.execute(
+            p.Insert(self.account).columns("id", "name", "email").values(1, "Alice", "a@x")
+        )
+        # Missing returning(..) is refused at build time and as a CTE body.
+        no_ret = (
+            p.Insert(self.account)
+            .columns("id", "name", "email")
+            .values(9, "Dup", "a@x")
+            .on_conflict(p.Conflict.on("id").do_select())
+        )
+        with self.assertRaises(p.ConstructionError):
+            no_ret.inspect()
+        with self.assertRaises(p.ConstructionError):
+            p.With("w", no_ret)
+        with self.assertRaises(p.ConstructionError):
+            await self.connection.execute(no_ret)
+
+        # Single-row conflict returns existing row.
+        one = (
+            p.Insert(self.account)
+            .columns("id", "name", "email")
+            .values(1, "Other", "other@x")
+            .on_conflict(p.Conflict.on("id").do_select())
+            .returning(p.col("id"), p.col("name"))
+        )
+        self.assertEqual(await self.rows(one), [(1, "Alice")])
+
+        # Multi-row insert (one new + one conflict) returns both.
+        both = (
+            p.Insert(self.account)
+            .columns("id", "name", "email")
+            .values(1, "Dup", "dup@x")
+            .values(2, "Bob", "b@x")
+            .on_conflict(p.Conflict.on("id").do_select(lock=p.LockStrength.Update))
+            .returning(p.col("id"), p.col("name"))
+        )
+        self.assertEqual(await self.rows(both), [(1, "Alice"), (2, "Bob")])
+
+        # All lock strengths and ON CONSTRAINT + WHERE + CTE body.
+        table = self.names["account"]
+        for strength in (
+            p.LockStrength.Update,
+            p.LockStrength.NoKeyUpdate,
+            p.LockStrength.Share,
+            p.LockStrength.KeyShare,
+        ):
+            locked = (
+                p.Insert(self.account)
+                .columns("id", "name", "email")
+                .values(9, "Skip", "a@x")
+                .on_conflict(p.Conflict.on_constraint(self.email_key).do_select(lock=strength))
+                .returning(p.col("id"))
+            )
+            self.assertEqual(await self.rows(locked), [(1,)])
+
+        filtered_out = (
+            p.Insert(self.account)
+            .columns("id", "name", "email")
+            .values(9, "Skip", "a@x")
+            .on_conflict(
+                p.Conflict.on_constraint(self.email_key)
+                .do_select()
+                .where(p.col("name", table=table) == "nobody")
+            )
+            .returning(p.col("id"))
+        )
+        self.assertEqual(await self.rows(filtered_out), [])
+
+        cte_ins = (
+            p.Insert(self.account)
+            .columns("id", "name", "email")
+            .values(9, "Skip", "a@x")
+            .returning(p.col("id"), p.col("name"))
+            .on_conflict(p.Conflict.on_constraint(self.email_key).do_select(lock=p.LockStrength.Share))
+        )
+        from_cte = p.Select().from_(p.Table("found")).with_(p.With("found", cte_ins))
+        self.assertEqual(await self.rows(from_cte), [(1, "Alice")])
+
 
 if __name__ == "__main__":
     unittest.main()

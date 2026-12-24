@@ -165,3 +165,74 @@ fn a_tuple_names_every_key_column() {
         "{sql}"
     );
 }
+
+#[test]
+fn do_select_renders_locks_filter_and_cte() {
+    for (lock, expected) in [
+        (None, ""),
+        (Some(LockType::Update), " FOR UPDATE"),
+        (Some(LockType::NoKeyUpdate), " FOR NO KEY UPDATE"),
+        (Some(LockType::Share), " FOR SHARE"),
+        (Some(LockType::KeyShare), " FOR KEY SHARE"),
+    ] {
+        let mut select = OnConflict::column(Glyph::Id).do_select();
+        if let Some(lock) = lock {
+            select = select.lock(lock);
+        }
+        let sql = Query::insert()
+            .into_table(Glyph::Table)
+            .columns([Glyph::Aspect, Glyph::Image])
+            .values_panic([1.into(), "a".into()])
+            .on_conflict_do_select(select, Query::returning().all())
+            .to_string();
+        assert_eq!(
+            sql,
+            format!(
+                r#"INSERT INTO "glyph" ("aspect", "image") VALUES (1, 'a') ON CONFLICT ("id") DO SELECT{expected} RETURNING *"#
+            )
+        );
+        let clause = conflict_clause(&sql);
+        assert_eq!(action(&clause), OnConflictAction::OnconflictSelect);
+    }
+
+    let constrained = Query::insert()
+        .into_table(Glyph::Table)
+        .columns([Glyph::Aspect, Glyph::Image])
+        .values_panic([1.into(), "a".into()])
+        .on_conflict_do_select(
+            OnConflict::constraint(key())
+                .do_select()
+                .for_share()
+                .and_where(Expr::col((Glyph::Table, Glyph::Image)).ne("b")),
+            Query::returning().columns([Glyph::Id, Glyph::Image]),
+        )
+        .to_owned();
+    assert_eq!(
+        constrained.to_string(),
+        [
+            r#"INSERT INTO "glyph" ("aspect", "image") VALUES (1, 'a')"#,
+            r#"ON CONFLICT ON CONSTRAINT "GlyphAspectKey" DO SELECT FOR SHARE"#,
+            r#"WHERE "glyph"."image" <> 'b' RETURNING "id", "image""#,
+        ]
+        .join(" ")
+    );
+    assert_eq!(
+        constrained
+            .get_on_conflict()
+            .expect("on_conflict")
+            .updated_columns()
+            .count(),
+        0
+    );
+
+    let cte_sql = Query::select()
+        .column(Asterisk)
+        .from(Name::runtime("found"))
+        .with(WithClause::new(CommonTableExpression::new(
+            Name::runtime("found"),
+            constrained,
+        )))
+        .to_string();
+    let clause = conflict_clause(&cte_sql);
+    assert_eq!(action(&clause), OnConflictAction::OnconflictSelect);
+}

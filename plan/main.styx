@@ -13160,6 +13160,13 @@ children (
                         kind @note
                         text "pg19-only (2026-11-23) removed the pg-19 feature: pgorm targets PostgreSQL 19 alone (sql.target+4). The notes above about building this behind cfg(feature = \"pg-19\"), doc(cfg(..)), a pg-19 capability entry and the rust-pg-19 platform no longer apply. It is ordinary surface now: a new item, or a variant of a #[non_exhaustive] enum. ConflictAction is still exhaustive, so its additivity point stands as a breaking-change question. Its live tests run in the one build against pgorm-test-19 (port 54319)."
                     }
+
+                    {
+                        at 2026-12-23T23:04:42.823851Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
                 )
             }
 
