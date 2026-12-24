@@ -541,7 +541,7 @@ rule_versions (
     {id pgorm:req:sql.render.update-delete, version 3}
     {id pgorm:req:sql.render.window, version 8}
     {id pgorm:req:sql.scope, version 25}
-    {id pgorm:req:sql.surface, version 45}
+    {id pgorm:req:sql.surface, version 46}
     {id pgorm:req:sql.token.quoted, version 3}
     {id pgorm:req:sql.token.scan, version 0}
     {id pgorm:req:sql.token.space, version 1}

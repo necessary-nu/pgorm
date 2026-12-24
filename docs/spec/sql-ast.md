@@ -54,7 +54,7 @@ today, including panicking edges and deliberate failsafes.
 > `MergeStatement` do not, and a caller who wants a second copy of one writes
 > `.to_owned()`.
 
-> [spec:pgorm:req:sql.surface+45]
+> [spec:pgorm:req:sql.surface+46]
 > The crate's exports are an explicit list, not a set of module globs.
 > `pgorm-query/src/lib.rs` MUST name every exported item in `pub use` statements
 > grouped by what the items are for — names, expressions, values, query
@@ -233,11 +233,12 @@ today, including panicking edges and deliberate failsafes.
 > alter awaiting its one action, and a domain's `CHECK` with the conversion
 > into it (`sql.ddl.domain`);
 > `CopyFromStatement` and `CopyToStatement`, the two COPY statements;
-> `CopyFormat` and `CopyDelimitedFormat`, the sealed traits a statement's
-> format type implements, and `CopyText`, `CopyCsv` and `CopyBinary`, the
-> three formats; `CopyIgnore` and `CopyLogVerbosity`, what `ON_ERROR ignore`
-> carries; and `CopySource` and `IntoCopySource`, what a COPY TO reads and the
-> conversion into it (`sql.ast.copy`);
+> `CopyFormat`, `CopyToFormat`, `CopyDelimitedFormat` and `CopyEncodedFormat`,
+> the sealed traits a statement's format type implements, and `CopyText`,
+> `CopyCsv`, `CopyBinary` and `CopyJson`, the four formats; `CopyIgnore`,
+> `CopySetNull` and `CopyLogVerbosity`, what `ON_ERROR ignore` and
+> `ON_ERROR set_null` carry; and `CopySource` and `IntoCopySource`, what a
+> COPY TO reads and the conversion into it (`sql.ast.copy`);
 > `TableFunction`, a set-returning function in `FROM` with its ordinal column,
 > column names and `ROWS FROM` (`sql.ast.select.table-function`);
 > `TableSample`, a table read through `TABLESAMPLE`, and `SampleMethod`, the
