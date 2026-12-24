@@ -39,7 +39,7 @@ export interface Session {
   readonly fixed: Partial<Record<Exclude<Sequential, "rows_all" | "rows_stream" | "wide_all">, Operation>>;
   readonly counted: Counted;
   /** Operations the attribution adds, beyond the workloads, by name. */
-  readonly attribution?: (count: number) => Record<string, Operation>;
+  readonly attribution?: (count: number, want: (workload: Workload) => boolean) => Record<string, Operation>;
   /** The statements the server holds prepared for this session. */
   prepared(): Promise<Prepared[]>;
   close(): Promise<void>;

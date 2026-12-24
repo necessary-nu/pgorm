@@ -26,7 +26,7 @@ import {
 } from "../fixture.ts";
 import { op, type Operation } from "../measure.ts";
 import { checkout, type Options } from "../options.ts";
-import { PREPARED_SQL, preparedRows, type Session, type Side } from "../sides.ts";
+import { PREPARED_SQL, preparedRows, type Session, type Side, type Workload } from "../sides.ts";
 
 const BenchRow = model("bench_row", {
   columns: {
@@ -69,7 +69,7 @@ const wideQuery = (count: number) => BenchWide.find().orderBy(BenchWide.col("id"
  */
 interface Internals {
   readonly native: {
-    connectionRun(handle: unknown, terminal: "all", sql: string, params: readonly unknown[], tagged: boolean, token: unknown): Promise<Result>;
+    connectionRun(handle: unknown, terminal: "all", sql: string, params: readonly unknown[], tagged: boolean, token: unknown, masks?: unknown): Promise<Result>;
     connectionStream(handle: unknown, sql: string, params: readonly unknown[], token: unknown): Promise<unknown>;
     streamNext(stream: unknown, tagged: boolean, token: unknown): Promise<[unknown[][], string[] | undefined, string[] | undefined, boolean] | null>;
     streamEnd(stream: unknown): undefined;
@@ -111,24 +111,21 @@ function preparedOf(connection: Connection) {
   return async () => preparedRows(await connection.query(PREPARED_SQL));
 }
 
-function attribution(connection: Connection, parts: Internals): (count: number) => Record<string, Operation> {
+function attribution(connection: Connection, parts: Internals): (count: number, want: (workload: Workload) => boolean) => Record<string, Operation> {
   const handle = parts.connectionHandle(connection);
-  const nativeAll = (sql: string, count: number) => parts.native.connectionRun(handle, "all", sql, [count], false, undefined);
-  return (count) => {
+  const nativeAll = (sql: string, count: number) => parts.native.connectionRun(handle, "all", sql, [count], false, undefined, undefined);
+  return (count, want) => {
     // Fetched once, outside the timed operations that only build objects from it.
     let rowsResult: Result | undefined;
     let wideResult: Result | undefined;
-    const fetched = async () => {
-      rowsResult ??= await nativeAll(ROWS, count);
-      wideResult ??= await nativeAll(WIDE, count);
-      return [rowsResult, wideResult] as const;
-    };
-    const objects = (pick: 0 | 1) => async () => {
-      const [names, columns, , rows] = (await fetched())[pick];
+    const fetchRows = async () => (rowsResult ??= await nativeAll(ROWS, count));
+    const fetchWide = async () => (wideResult ??= await nativeAll(WIDE, count));
+    const objects = (fetch: () => Promise<Result>) => async () => {
+      const [names, columns, , rows] = await fetch();
       return parts.records(names, columns, rows);
     };
-    const loop = (pick: 0 | 1) => async () => {
-      const [names, columns, , rows] = (await fetched())[pick];
+    const loop = (fetch: () => Promise<Result>) => async () => {
+      const [names, columns, , rows] = await fetch();
       const out: Record<string, unknown>[] = [];
       for (let row = 0; row < rows; row++) {
         const object: Record<string, unknown> = {};
@@ -137,10 +134,15 @@ function attribution(connection: Connection, parts: Internals): (count: number) 
       }
       return out;
     };
-    return {
-      native_rows_all: op(() => nativeAll(ROWS, count), (result) => checkRows(keyed(result), count, "native rows")),
-      native_wide_all: op(() => nativeAll(WIDE, count), (result) => checkWide(keyed(result), count, "native wide")),
-      native_rows_stream: op(
+    const operations: Record<string, Operation> = {};
+    if (want("rows_all")) {
+      operations.native_rows_all = op(() => nativeAll(ROWS, count), (result) => checkRows(keyed(result), count, "native rows"));
+    }
+    if (want("wide_all")) {
+      operations.native_wide_all = op(() => nativeAll(WIDE, count), (result) => checkWide(keyed(result), count, "native wide"));
+    }
+    if (want("rows_stream")) {
+      operations.native_rows_stream = op(
         async (): Promise<Result> => {
           const stream = await parts.native.connectionStream(handle, ROWS, [count], undefined);
           const rows: unknown[][] = [];
@@ -162,12 +164,21 @@ function attribution(connection: Connection, parts: Internals): (count: number) 
           return [names, names.map((_, at) => rows.map((values) => values[at])), [], rows.length];
         },
         (result) => checkRows(keyed(result), count, "native stream"),
-      ),
-      row_objects: op(objects(0), (rows) => checkRows(rows, count, "row objects")),
-      wide_row_objects: op(objects(1), (rows) => checkWide(rows, count, "wide row objects")),
-      loop_objects: op(loop(0), (rows) => checkRows(rows, count, "loop objects")),
-      wide_loop_objects: op(loop(1), (rows) => checkWide(rows, count, "wide loop objects")),
-    };
+      );
+    }
+    if (want("rows_all")) {
+      operations.row_objects = op(objects(fetchRows), (rows) => checkRows(rows, count, "row objects"));
+    }
+    if (want("wide_all")) {
+      operations.wide_row_objects = op(objects(fetchWide), (rows) => checkWide(rows, count, "wide row objects"));
+    }
+    if (want("rows_all")) {
+      operations.loop_objects = op(loop(fetchRows), (rows) => checkRows(rows, count, "loop objects"));
+    }
+    if (want("wide_all")) {
+      operations.wide_loop_objects = op(loop(fetchWide), (rows) => checkWide(rows, count, "wide loop objects"));
+    }
+    return operations;
   };
 }
 

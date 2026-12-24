@@ -313,13 +313,15 @@ the reason: Drizzle has no PostgreSQL stream, Drizzle's raw `db.execute` has
 no `.prepare()`, and pgorm's model API adds nothing to raw SQL for a scalar.
 Within a round the sides run each workload one after another, in an order
 rotated every round, so a workload's sides are measured close together in
-time. Each round then runs the attribution: `rows_all`, `wide_all` and
-`rows_stream` at each attribution row count; for pgorm, the native call alone
-(the addon's result arrays, before any row object is made) and the row
+time. Each round then runs the attribution for whichever workloads the run
+selected (`--workloads` narrows attribution to match): `rows_all`, `wide_all`
+and `rows_stream` at each attribution row count; for pgorm, the native call
+alone (the addon's result arrays, before any row object is made) and the row
 objects alone (built from a result fetched once); one column of each type of
-the wide table at a time; text 32 B, 1 KiB and 16 KiB wide; and each side's
-pool query with one operation in flight, with pgorm's pool also measured with
-`recycle: "verified"` beside its default `"fast"`.
+the wide table at a time (for `wide_all`); text 32 B, 1 KiB and 16 KiB wide
+(for `rows_all` or `wide_all`); and each side's pool query with one operation
+in flight, with pgorm's pool also measured with `recycle: "verified"` beside
+its default `"fast"` (for `concurrent_pool`).
 
 Every result is checked, warmup included, after the clock stops, so neither
 an error nor a wrong answer is a fast query: values are normalised only for
