@@ -18,9 +18,9 @@ use pgorm::{
     Transact,
     metric::{InstrumentedPool, MetricsCollector, QueryContext},
     pgorm_query::{
-        CopyBinary, CopyCsv, CopyFormat, CopyFromStatement, CopyIgnore, CopyLogVerbosity,
-        CopySetNull, CopySource, CopyText, CopyToStatement, Expr, Func, MergeUpdate, Name, Order,
-        Query, WindowStatement, error::Error as QueryError,
+        CopyBinary, CopyCsv, CopyFormat, CopyFromStatement, CopyIgnore, CopyJson, CopyLogVerbosity,
+        CopySetNull, CopySource, CopyText, CopyToFormat, CopyToStatement, Expr, Func, MergeUpdate,
+        Name, Order, Query, WindowStatement, error::Error as QueryError,
     },
 };
 use pgorm_driver::error::SqlState;
@@ -73,7 +73,7 @@ where
 async fn copy_out_all<C, F>(db: &mut C, copy: &CopyToStatement<F>) -> Result<Vec<u8>, Error>
 where
     C: CopyConnectionMut + Send,
-    F: CopyFormat,
+    F: CopyToFormat,
 {
     let chunks: Vec<Bytes> = db.copy_out(copy).await?.try_collect().await?;
     Ok(chunks.concat())
@@ -1165,6 +1165,53 @@ async fn copy_set_null_converts_bad_fields() -> Result<(), Error> {
         sqlstate(&error),
         Some(&SqlState::NOT_NULL_VIOLATION),
         "{error}"
+    );
+
+    drop(db);
+    ctx.delete().await;
+    Ok(())
+}
+
+#[pgorm_macros::test]
+async fn copy_to_json_writes_lines_and_array() -> Result<(), Error> {
+    let ctx = TestContext::new("copy_to_json").await;
+    let mut db = ctx.db.get().await?;
+    db.execute(ITEMS, &[]).await?;
+    db.execute("INSERT INTO item VALUES (1, 'apple', 3), (2, NULL, 4)", &[])
+        .await?;
+
+    let table_out = copy_out_all(&mut db, &CopyToStatement::new(n("item"), CopyJson)).await?;
+    let table_text = String::from_utf8(table_out).expect("JSON COPY is UTF-8");
+    let rows: Vec<serde_json::Value> = table_text
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("each line is a JSON object"))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            serde_json::json!({"id": 1, "name": "apple", "qty": 3}),
+            serde_json::json!({"id": 2, "name": null, "qty": 4}),
+        ]
+    );
+
+    let select = Query::select()
+        .columns([n("id"), n("name")])
+        .from(n("item"))
+        .order_by(n("id"), Order::Desc)
+        .take();
+    let array_stmt = CopyToStatement::new(select, CopyJson)
+        .force_array()
+        .encoding("UTF8")
+        .to_owned();
+    let array_out = copy_out_all(&mut db, &array_stmt).await?;
+    let parsed: serde_json::Value =
+        serde_json::from_slice(&array_out).expect("FORCE_ARRAY writes one valid JSON array");
+    assert_eq!(
+        parsed,
+        serde_json::json!([
+            {"id": 2, "name": null},
+            {"id": 1, "name": "apple"},
+        ])
     );
 
     drop(db);

@@ -31,6 +31,14 @@
     "sql": "COPY (SELECT \"id\", \"name\" FROM \"app\".\"account\" WHERE \"name\" = E'O\\'Brien') TO STDOUT WITH (FORMAT csv, DELIMITER ';', NULL '-', HEADER true, QUOTE '\"', ESCAPE '\"', FORCE_QUOTE (\"name\"))",
     "values": []
   },
+  "to-select-json-array": {
+    "sql": "COPY (SELECT \"id\", \"name\" FROM \"app\".\"account\") TO STDOUT WITH (FORMAT json, FORCE_ARRAY true, ENCODING 'UTF8')",
+    "values": []
+  },
+  "to-table-json": {
+    "sql": "COPY \"app\".\"account\" TO STDOUT WITH (FORMAT json)",
+    "values": []
+  },
   "to-table-text": {
     "sql": "COPY \"app\".\"account\" TO STDOUT WITH (FORMAT text, NULL '', ENCODING 'LATIN1')",
     "values": []

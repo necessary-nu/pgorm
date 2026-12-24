@@ -166,8 +166,23 @@ test("an option a COPY's format or direction does not take is a ConstructionErro
   assert.throws(() => copyFrom("items", "csv").onErrorSetNull({ rejectLimit: 1 }), TypeError);
   // @ts-expect-error a log verbosity PostgreSQL does not name
   assert.throws(() => copyFrom("items", "csv").onErrorSetNull({ logVerbosity: "loud" }), TypeError);
-  // @ts-expect-error JSON is no COPY format
+  // @ts-expect-error JSON is COPY TO's alone, never COPY FROM's
   assert.throws(() => copyFrom("items", "json"), TypeError, /format is one of "text", "csv", "binary"/);
+  const jsonOut = copyTo("items", "json");
+  // @ts-expect-error HEADER is the delimited formats'
+  assert.throws(() => jsonOut.header(), /HEADER belongs to the text and csv formats: this COPY is json/);
+  // @ts-expect-error DELIMITER is the delimited formats'
+  assert.throws(() => jsonOut.delimiter(","), ConstructionError);
+  // @ts-expect-error NULL is the delimited formats'
+  assert.throws(() => jsonOut.nullString(""), ConstructionError);
+  // @ts-expect-error QUOTE is the csv format's
+  assert.throws(() => jsonOut.quote("'"), ConstructionError);
+  // @ts-expect-error FORCE_QUOTE is the csv format's
+  assert.throws(() => jsonOut.forceQuoteAll(), ConstructionError);
+  // @ts-expect-error FORCE_ARRAY is the json format's
+  assert.throws(() => csvOut.forceArray(), /FORCE_ARRAY belongs to the json format: this COPY is csv/);
+  // @ts-expect-error FORCE_ARRAY is COPY TO's
+  assert.throws(() => copyFrom("items", "csv").forceArray(), /FORCE_ARRAY belongs to COPY TO/);
   assert.throws(() => copyFrom(new Table("items", { alias: "i" }), "csv"), ConstructionError);
   // @ts-expect-error an expression is no COPY source
   assert.throws(() => copyTo(col("id"), "csv"), TypeError);
@@ -263,6 +278,39 @@ test("copyFrom.onErrorSetNull sets bad fields and failed domain checks to NULL",
     copyFrom("readings", "csv").onErrorIgnore({ rejectLimit: 5 }).onErrorSetNull().inspect().sql,
     `COPY "readings" FROM STDIN WITH (FORMAT csv, ON_ERROR set_null)`,
   );
+});
+
+test("copyTo with json format writes JSON lines and FORCE_ARRAY writes a JSON array", async () => {
+  await reset("items");
+  await pool().execute("INSERT INTO items (id, note) VALUES (1, 'alpha'), (2, NULL)");
+  const tableOut = copyTo("items", "json");
+  assert.equal(tableOut.format, "json");
+  assert.equal(tableOut.inspect().sql, `COPY "items" TO STDOUT WITH (FORMAT json)`);
+  const lines = decoder
+    .decode(await drained(await pool().copyOut(tableOut)))
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  assert.deepEqual(lines, [
+    { id: 1, note: "alpha", amount: null, seen: null, data: null },
+    { id: 2, note: null, amount: null, seen: null, data: null },
+  ]);
+  const queryOut = copyTo(
+    select(col("id"), col("note")).from(new Table("items")).orderBy(col("id").desc()),
+    "json",
+  )
+    .forceArray()
+    .encoding("UTF8");
+  assert.equal(
+    queryOut.inspect().sql,
+    `COPY (SELECT "id", "note" FROM "items" ORDER BY "id" DESC) TO STDOUT WITH (FORMAT json, FORCE_ARRAY true, ENCODING 'UTF8')`,
+  );
+  const parsed = JSON.parse(decoder.decode(await drained(await pool().copyOut(queryOut))));
+  assert.deepEqual(parsed, [
+    { id: 2, note: null },
+    { id: 1, note: "alpha" },
+  ]);
+  await assert.rejects(pool().copyOutRows(tableOut as never), TypeError);
 });
 
 // [spec:pgorm:req:bindings.copy+1/test]    binary copied out of one table copies into another exactly

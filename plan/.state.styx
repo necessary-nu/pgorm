@@ -2152,6 +2152,7 @@ assertions (
     {id read-only.binding-native-refusal, kind @complete, author "brendan@necessary.nu", at 2026-12-23T20:55:46.25769Z}
     {id pg19-copy-header-lines, kind @complete, author "brendan@necessary.nu", at 2026-12-23T22:12:39.412451Z}
     {id pg19-copy-on-error-set-null, kind @complete, author "brendan@necessary.nu", at 2026-12-23T22:37:15.004708Z}
+    {id pg19-copy-to-json, kind @complete, author "brendan@necessary.nu", at 2026-12-24T01:01:21.575316Z}
 )
 
 impl_evidence (

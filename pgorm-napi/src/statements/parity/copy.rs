@@ -5,9 +5,9 @@
 use std::num::NonZeroU32;
 
 use pgorm::pgorm_query::{
-    BinOper, CopyBinary, CopyCsv, CopyFromStatement, CopyIgnore, CopyLogVerbosity, CopySetNull,
-    CopySource, CopyText, CopyToStatement, Expr, Expression, FromItem, NamedTable, Query,
-    SimpleExpr, TableName, Values,
+    BinOper, CopyBinary, CopyCsv, CopyFromStatement, CopyIgnore, CopyJson, CopyLogVerbosity,
+    CopySetNull, CopySource, CopyText, CopyToStatement, Expr, Expression, FromItem, NamedTable,
+    Query, SimpleExpr, TableName, Values,
 };
 
 use super::n;
@@ -143,5 +143,24 @@ pub(super) fn cases() -> Vec<(&'static str, (String, Values))> {
         ("to-select-csv", to_select_csv()),
         ("to-delete-returning", to_delete_returning()),
         ("to-insert-returning", to_insert_returning()),
+        (
+            "to-table-json",
+            copy(CopyToStatement::new(account(), CopyJson)),
+        ),
+        (
+            "to-select-json-array",
+            copy(
+                CopyToStatement::new(
+                    Query::select()
+                        .expr(col!("id"))
+                        .expr(col!("name"))
+                        .from(FromItem::Table(NamedTable::from(account())))
+                        .to_owned(),
+                    CopyJson,
+                )
+                .force_array()
+                .encoding("UTF8"),
+            ),
+        ),
     ]
 }

@@ -3,6 +3,7 @@
 import asyncio
 import datetime as dt
 from decimal import Decimal
+import json
 import os
 import unittest
 from uuid import UUID
@@ -43,6 +44,14 @@ class CopyStatements(unittest.TestCase):
             (lambda: p.CopyFrom(t, "binary").on_error_ignore(), "binary"),
             (lambda: p.CopyFrom(t, "binary").on_error_set_null(), "binary"),
             (lambda: p.CopyTo(t, "binary").null_string(""), "binary"),
+            (lambda: p.CopyTo(t, "json").header(), "json"),
+            (lambda: p.CopyTo(t, "json").delimiter(","), "json"),
+            (lambda: p.CopyTo(t, "json").null_string(""), "json"),
+            (lambda: p.CopyTo(t, "json").quote("'"), "csv"),
+            (lambda: p.CopyTo(t, "json").force_quote_all(), "csv"),
+            (lambda: p.CopyTo(t, "csv").force_array(), "json"),
+            (lambda: p.CopyTo(t, "binary").force_array(), "json"),
+            (lambda: p.CopyFrom(t, "csv").force_array(), "COPY TO"),
             (lambda: p.CopyTo(t, "text").force_quote_all(), "csv"),
             (lambda: p.CopyFrom(t, "csv").force_quote_all(), "COPY TO"),
             (lambda: p.CopyTo(t, "csv").freeze(), "COPY FROM"),
@@ -68,6 +77,8 @@ class CopyStatements(unittest.TestCase):
             self.assertIn(reason, str(caught.exception))
         mistyped = [
             (lambda: p.CopyFrom(t, "yaml"), "format"),
+            (lambda: p.CopyFrom(t, "json"), "format"),
+            (lambda: p.CopyTo(t, "yaml"), "format"),
             (lambda: p.CopyFrom(t, "csv").encoding(8), "string"),
             (lambda: p.CopyFrom(t, "csv").delimiter(1), "string"),
             (lambda: p.CopyFrom(t, "csv").header_lines(True), "header_lines"),
@@ -161,6 +172,13 @@ class CopyStatements(unittest.TestCase):
             .sql,
             'COPY "art"."glyph" FROM STDIN WITH (FORMAT text, ON_ERROR set_null, LOG_VERBOSITY verbose)',
         )
+        json_to = p.CopyTo(t, "json")
+        self.assertEqual(json_to.format, "json")
+        self.assertEqual(json_to.inspect().sql, 'COPY "art"."glyph" TO STDOUT WITH (FORMAT json)')
+        self.assertEqual(
+            json_to.force_array().encoding("UTF8").inspect().sql,
+            'COPY "art"."glyph" TO STDOUT WITH (FORMAT json, FORCE_ARRAY true, ENCODING \'UTF8\')',
+        )
 
 
 class CopyExecution(unittest.IsolatedAsyncioTestCase):
@@ -248,6 +266,28 @@ class CopyExecution(unittest.IsolatedAsyncioTestCase):
         finally:
             await self.pool.execute(p.RawSQL("DROP TABLE IF EXISTS python_copy_set_null"))
             await self.pool.execute(p.RawSQL("DROP DOMAIN IF EXISTS python_copy_pos"))
+
+    async def test_copy_to_json_lines_and_array(self):
+        await self.pool.copy_in(
+            p.CopyFrom(self.items, "csv").columns("id", "name", "note", "score"),
+            b"1,alpha,,10\n2,beta,hi,20\n",
+        )
+        raw = await collect(await self.pool.copy_out(p.CopyTo(self.items, "json")))
+        lines = [json.loads(line) for line in raw.decode().splitlines()]
+        self.assertEqual(lines, [
+            {"id": 1, "name": "alpha", "note": None, "score": 10},
+            {"id": 2, "name": "beta", "note": "hi", "score": 20},
+        ])
+        query = p.select(p.col("id"), p.col("name")).from_(self.items).order_by(p.col("id").desc())
+        arr_bytes = await collect(
+            await self.pool.copy_out(p.CopyTo(query, "json").force_array().encoding("UTF8"))
+        )
+        self.assertEqual(json.loads(arr_bytes.decode()), [
+            {"id": 2, "name": "beta"},
+            {"id": 1, "name": "alpha"},
+        ])
+        with self.assertRaises(TypeError):
+            await self.pool.copy_out_rows(p.CopyTo(self.items, "json"))
 
     # [spec:pgorm:req:python.truth-testing+5/test]    a stream's truth would not say whether data remains
     async def test_copy_out_stream_refuses_truth_testing(self):

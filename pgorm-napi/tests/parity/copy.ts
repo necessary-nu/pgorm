@@ -44,4 +44,7 @@ export const cases: Record<string, () => Builder> = {
   "to-delete-returning": () =>
     copyTo(deleteFrom(account).where(col("id").gt(3)).returning([]), "csv").forceQuoteAll(),
   "to-insert-returning": () => copyTo(insert(new Table("ticket")).columns("note").values("x").returning([col("id")]), "binary"),
+  "to-table-json": () => copyTo(account, "json"),
+  "to-select-json-array": () =>
+    copyTo(select(col("id"), col("name")).from(account), "json").forceArray().encoding("UTF8"),
 };

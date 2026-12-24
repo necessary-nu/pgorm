@@ -774,8 +774,9 @@ pub use query::{
 // COPY: the two statements that open COPY's data flow, the formats a statement
 // is typed by, and what a COPY TO reads.
 pub use copy::{
-    CopyBinary, CopyCsv, CopyDelimitedFormat, CopyFormat, CopyFromStatement, CopyIgnore,
-    CopyLogVerbosity, CopySetNull, CopySource, CopyText, CopyToStatement, IntoCopySource,
+    CopyBinary, CopyCsv, CopyDelimitedFormat, CopyEncodedFormat, CopyFormat, CopyFromStatement,
+    CopyIgnore, CopyJson, CopyLogVerbosity, CopySetNull, CopySource, CopyText, CopyToFormat,
+    CopyToStatement, IntoCopySource,
 };
 pub use types::{NullOrdering, Order, OrderExpr};
 

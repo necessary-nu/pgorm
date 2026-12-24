@@ -13275,12 +13275,27 @@ children (
                 id pg19-copy-to-json
                 title "A COPY TO writes JSON: PostgreSQL 19's FORMAT json and FORCE_ARRAY"
                 deps (pg-query-19 pg19-test-server)
+                sealed true
                 log (
                     {
                         at 2026-11-19T16:48:04.853444Z
                         author "brendan@necessary.nu"
                         kind @note
                         text "Filed by pg19-test-server's run on PostgreSQL 19.0 (2026-11-19); release notes E.1.3.3.2. The beta 4 note called COPY TO JSON out of scope, but sql.scope lists no such entry, and sql.ast.copy types COPY's format as a closed set it describes as \"the closed set PostgreSQL 18 has\", so 19's fourth format is a decision this node records either way; retire it if the operator writes the exclusion into sql.scope instead. Checked live on 19.0 against 18.6: COPY oc TO STDOUT (FORMAT json) writes one JSON object per row keyed by column name ({\"id\":1,\"v\":\"a\"}; a NULL is null), from a table, from a partitioned table (whose partitions' rows it writes) and from a query; FORCE_ARRAY wraps the rows in one array (\"[\", \" {...}\", \"]\" on separate lines), and FORCE_ARRAY false is accepted. ENCODING is accepted. Refusals on 19.0: HEADER is 0A000 (\"cannot specify HEADER in JSON mode\"); NULL and DELIMITER are 42601 (\"cannot specify NULL in JSON mode\"); FORCE_ARRAY with csv is 22023 (\"COPY FORCE_ARRAY can only be used with JSON mode\"); COPY FROM .. (FORMAT json) is 22023 (\"COPY FORMAT JSON is not supported for COPY FROM\"). Grammar: on 18.6 a bare FORMAT json is a syntax error (42601 at FORMAT, json being a keyword in 18's grammar), while FORMAT 'json' and FORMAT \"json\" parse and are refused as 'COPY format \"json\" not recognized'; 19.0 accepts all three spellings. The renderer writes a format's keyword bare (CopyFormat's sealed KEYWORD), so as it stands this renders syntax only 19 parses and depends on pg-query-19 for the oracle; rendering the format quoted would lift that dependency, and the node chooses. Builder: a CopyJson format that only CopyToStatement accepts (COPY FROM refuses it, so it is not a CopyFormat a CopyFromStatement can take, by a marker trait or a separate bound), offering force_array() and no delimited-format option, behind #[cfg(feature = \"pg-19\")] with doc(cfg); CopyFormat is sealed, so a fourth implementor is additive. copy_out's byte stream carries it unchanged; the binary row decoders (copy_out_rows, CopyRowDecoder) stay binary-only. sql.ast.copy and conn.copy say so; the Python and JavaScript COPY builders follow behind their own pg-19. Live tests are #[cfg(feature = \"pg-19\")] against pgorm-test-19."
+                    }
+
+                    {
+                        at 2026-12-23T22:48:29.926919Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+
+                    {
+                        at 2026-12-24T01:01:21.575316Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
                     }
                 )
             }

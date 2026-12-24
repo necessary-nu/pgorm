@@ -4,7 +4,7 @@
 use std::time::Instant;
 
 use async_trait::async_trait;
-use pgorm_query::{CopyFormat, CopyFromStatement, CopyToStatement};
+use pgorm_query::{CopyFormat, CopyFromStatement, CopyToFormat, CopyToStatement};
 
 use super::{InstrumentedConnection, InstrumentedTransaction, MetricsCollector, QueryContext};
 use crate::{CopyColumn, CopyConnection, CopyConnectionMut, CopyInSink, CopyOutStream, Error};
@@ -21,7 +21,7 @@ macro_rules! instrumented_copy {
                 statement: &CopyToStatement<F>,
             ) -> Result<CopyOutStream<'_>, Error>
             where
-                F: CopyFormat,
+                F: CopyToFormat,
             {
                 let sql = statement.to_string();
                 report!(self, "copy_out", Some(&sql),
@@ -33,7 +33,7 @@ macro_rules! instrumented_copy {
                 statement: &CopyToStatement<F>,
             ) -> Result<Vec<CopyColumn>, Error>
             where
-                F: CopyFormat,
+                F: CopyToFormat,
             {
                 self.$field.copy_out_columns(statement).await
             }

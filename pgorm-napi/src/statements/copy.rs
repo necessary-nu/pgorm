@@ -15,7 +15,7 @@ use std::num::NonZeroU32;
 
 use neon::prelude::*;
 use pgorm::pgorm_query::{CopyIgnore, CopyLogVerbosity, CopySetNull, CopySource, IntoCopySource};
-use pgorm_bindings::DataFormat;
+use pgorm_bindings::{CopyToFormat, DataFormat};
 
 use super::{
     Node,
@@ -47,10 +47,14 @@ pub(super) const EXPORTS: &[(&str, super::Build)] = &[
     ("copyForceNullAll", copy_force_null_all),
     ("copyForceQuote", copy_force_quote),
     ("copyForceQuoteAll", copy_force_quote_all),
+    ("copyForceArray", copy_force_array),
 ];
 
-/// The formats a COPY is made in, as JavaScript names them.
+/// The formats a COPY FROM is made in, as JavaScript names them.
 const FORMATS: &[&str] = &["text", "csv", "binary"];
+
+/// The formats a COPY TO is made in, as JavaScript names them.
+const TO_FORMATS: &[&str] = &["text", "csv", "binary", "json"];
 
 pub(crate) use pgorm_bindings::{CopyFrom, CopyTo};
 
@@ -178,6 +182,18 @@ const CSV_TO: Takes = Takes {
     formats: &["csv"],
 };
 
+const JSON_TO: Takes = Takes {
+    from: false,
+    to: true,
+    formats: &["json"],
+};
+
+const ENCODED_TO: Takes = Takes {
+    from: true,
+    to: true,
+    formats: &["text", "csv", "json"],
+};
+
 const FROM: Takes = Takes {
     from: true,
     to: false,
@@ -227,12 +243,22 @@ macro_rules! apply {
     };
 }
 
-/// The format the second argument names, one of [`FORMATS`].
+/// The format the second argument names for COPY FROM, one of [`FORMATS`].
 fn data_format(cx: &mut FunctionContext) -> NeonResult<DataFormat> {
     Ok(match choice(cx, 1, "a COPY's format", FORMATS)? {
         "text" => DataFormat::Text,
         "csv" => DataFormat::Csv,
         _ => DataFormat::Binary,
+    })
+}
+
+/// The format the second argument names for COPY TO, one of [`TO_FORMATS`].
+fn to_data_format(cx: &mut FunctionContext) -> NeonResult<CopyToFormat> {
+    Ok(match choice(cx, 1, "a COPY's format", TO_FORMATS)? {
+        "text" => CopyToFormat::Text,
+        "csv" => CopyToFormat::Csv,
+        "binary" => CopyToFormat::Binary,
+        _ => CopyToFormat::Json,
     })
 }
 
@@ -294,7 +320,7 @@ fn source<'cx>(
 fn copy_to_new(cx: &mut FunctionContext) -> NeonResult<Node> {
     let value = arg(cx, 0);
     let source = source(cx, value)?;
-    let format = data_format(cx)?;
+    let format = to_data_format(cx)?;
     Ok(CopyStatement::CopyTo(CopyTo::new(source, format)).into())
 }
 
@@ -442,12 +468,22 @@ fn copy_header_lines(cx: &mut FunctionContext) -> NeonResult<Node> {
 fn copy_encoding(cx: &mut FunctionContext) -> NeonResult<Node> {
     let copy = receiver(cx)?;
     let encoding = literal(cx, 1, "an encoding")?;
+    let takes = match &copy {
+        CopyStatement::CopyFrom(_) => DELIMITED,
+        CopyStatement::CopyTo(_) => ENCODED_TO,
+    };
     apply!(
         cx,
         copy,
         "ENCODING",
-        DELIMITED,
-        [CopyFrom::Text, CopyFrom::Csv, CopyTo::Text, CopyTo::Csv],
+        takes,
+        [
+            CopyFrom::Text,
+            CopyFrom::Csv,
+            CopyTo::Text,
+            CopyTo::Csv,
+            CopyTo::Json
+        ],
         |s| s.encoding(encoding.clone())
     )
 }
@@ -580,4 +616,10 @@ fn copy_force_quote_all(cx: &mut FunctionContext) -> NeonResult<Node> {
     let copy = receiver(cx)?;
     apply!(cx, copy, "FORCE_QUOTE", CSV_TO, [CopyTo::Csv], |s| s
         .force_quote_all())
+}
+
+fn copy_force_array(cx: &mut FunctionContext) -> NeonResult<Node> {
+    let copy = receiver(cx)?;
+    apply!(cx, copy, "FORCE_ARRAY", JSON_TO, [CopyTo::Json], |s| s
+        .force_array())
 }

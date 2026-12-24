@@ -25,11 +25,17 @@ import type { TableRef } from "./schema.d.ts";
 import type { Select } from "./select.d.ts";
 import type { Delete, Insert, Update } from "./writes.d.ts";
 
-/** COPY's three data formats: PostgreSQL's own lines of text, CSV, and its binary tuple format. */
+/** COPY's three bidirectional data formats: PostgreSQL's own lines of text, CSV, and its binary tuple format. */
 export type CopyFormat = "text" | "csv" | "binary";
+
+/** COPY TO's data formats: the three bidirectional formats plus PostgreSQL 19's JSON output format. */
+export type CopyToFormat = CopyFormat | "json";
 
 /** The formats that are lines of delimited text, and take a delimiter, a NULL string, a header and an encoding. */
 export type CopyDelimitedFormat = "text" | "csv";
+
+/** The COPY TO formats that take a character `ENCODING`. */
+export type CopyEncodedFormat = CopyDelimitedFormat | "json";
 
 /**
  * `ON_ERROR ignore`'s options: `rejectLimit`, a whole number from 1, fails the
@@ -108,7 +114,7 @@ export declare class CopyFrom<F extends CopyFormat = CopyFormat> extends Builder
  * returns a new statement. It has no column list: a subset of a table's
  * columns is a `Select` of them.
  */
-export declare class CopyTo<F extends CopyFormat = CopyFormat> extends Builder {
+export declare class CopyTo<F extends CopyToFormat = CopyToFormat> extends Builder {
   private constructor();
   readonly format: F;
   /** `DELIMITER`, a one-character string: tab in text and comma in CSV by default. */
@@ -118,7 +124,7 @@ export declare class CopyTo<F extends CopyFormat = CopyFormat> extends Builder {
   /** `HEADER true`: write the column names as the first line. */
   header(this: CopyTo<CopyDelimitedFormat>): CopyTo<F>;
   /** `ENCODING`: the encoding to write in, by the server's name for it. */
-  encoding(this: CopyTo<CopyDelimitedFormat>, encoding: string): CopyTo<F>;
+  encoding(this: CopyTo<CopyEncodedFormat>, encoding: string): CopyTo<F>;
   /** `QUOTE`, a one-character string, `"` by default. */
   quote(this: CopyTo<"csv">, quote: string): CopyTo<F>;
   /** `ESCAPE`, a one-character string, the quote by default. */
@@ -126,13 +132,15 @@ export declare class CopyTo<F extends CopyFormat = CopyFormat> extends Builder {
   /** `FORCE_QUOTE`: quote every non-NULL value of these columns; an empty list forces none. */
   forceQuote(this: CopyTo<"csv">, columns: readonly string[]): CopyTo<F>;
   forceQuoteAll(this: CopyTo<"csv">): CopyTo<F>;
+  /** `FORCE_ARRAY true`: wrap JSON rows in a single JSON array rather than one object per line. */
+  forceArray(this: CopyTo<"json">): CopyTo<F>;
 }
 
 /** `COPY table FROM STDIN` in `format`, the table a name or a `Table` without an alias. */
 export declare function copyFrom<F extends CopyFormat>(table: TableRef, format: F): CopyFrom<F>;
 
 /** `COPY … TO STDOUT` in `format`, reading a table or a statement's rows; a write needs a RETURNING list. */
-export declare function copyTo<F extends CopyFormat>(source: CopyToSource, format: F): CopyTo<F>;
+export declare function copyTo<F extends CopyToFormat>(source: CopyToSource, format: F): CopyTo<F>;
 
 /**
  * What `copyIn` writes: the bytes of the rows in the statement's format,

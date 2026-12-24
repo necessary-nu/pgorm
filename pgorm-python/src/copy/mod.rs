@@ -21,7 +21,7 @@ macro_rules! every {
     };
 }
 
-/// Run `$body` on a text or CSV statement; binary refuses `$option`.
+/// Run `$body` on a text or CSV statement; binary and json refuse `$option`.
 macro_rules! delimited {
     ($kind:ident, $value:expr, $option:literal, |$s:ident| $body:expr) => {
         match $value {
@@ -33,9 +33,10 @@ macro_rules! delimited {
                 $body;
                 Ok(())
             }
-            $kind::Binary(_) => Err(ConstructionError::new_err(concat!(
+            other => Err(ConstructionError::new_err(format!(
+                "{} is not accepted by the {} format",
                 $option,
-                " is not accepted by the binary format"
+                other.format()
             ))),
         }
     };
@@ -65,7 +66,7 @@ mod pump;
 mod to;
 
 pub use from::PyCopyFrom;
-pub(crate) use pgorm_bindings::{CopyFrom, CopyTo, DataFormat};
+pub(crate) use pgorm_bindings::{CopyFrom, CopyTo, CopyToFormat, DataFormat};
 pub(crate) use pump::{
     Columns, Described, Message, Piece, Unopened, describe, drive_in, drive_out, open_in, open_out,
 };
@@ -77,7 +78,7 @@ use serde_json::{Map, Value, json};
 
 use crate::{errors::ConstructionError, identifiers::Identifier, statements::PyTable};
 
-/// COPY's data format, as Python names it.
+/// COPY FROM's data format, as Python names it.
 fn format(value: &Bound<'_, PyAny>) -> PyResult<DataFormat> {
     match value.extract::<String>().as_deref() {
         Ok("text") => Ok(DataFormat::Text),
@@ -85,6 +86,19 @@ fn format(value: &Bound<'_, PyAny>) -> PyResult<DataFormat> {
         Ok("binary") => Ok(DataFormat::Binary),
         _ => Err(PyTypeError::new_err(
             "COPY format must be \"text\", \"csv\" or \"binary\"",
+        )),
+    }
+}
+
+/// COPY TO's data format, as Python names it.
+fn to_format(value: &Bound<'_, PyAny>) -> PyResult<CopyToFormat> {
+    match value.extract::<String>().as_deref() {
+        Ok("text") => Ok(CopyToFormat::Text),
+        Ok("csv") => Ok(CopyToFormat::Csv),
+        Ok("binary") => Ok(CopyToFormat::Binary),
+        Ok("json") => Ok(CopyToFormat::Json),
+        _ => Err(PyTypeError::new_err(
+            "COPY TO format must be \"text\", \"csv\", \"binary\" or \"json\"",
         )),
     }
 }
@@ -214,7 +228,7 @@ pub(crate) fn capabilities() -> Map<String, Value> {
         ),
         (
             "copy_to",
-            "pgorm_query::CopyToStatement::new with IntoCopySource or CopySource::try_from, and CopyText, CopyCsv or CopyBinary",
+            "pgorm_query::CopyToStatement::new with IntoCopySource or CopySource::try_from, and CopyText, CopyCsv, CopyBinary or CopyJson",
         ),
         (
             "copy_to.delimiter",
@@ -231,6 +245,10 @@ pub(crate) fn capabilities() -> Map<String, Value> {
         (
             "copy_to.force_quote",
             "pgorm_query::CopyToStatement::{force_quote, force_quote_all}",
+        ),
+        (
+            "copy_to.force_array",
+            "pgorm_query::CopyToStatement::force_array",
         ),
         ("copy_to.inspect", "pgorm_query::CopyToStatement as Display"),
     ];
@@ -309,7 +327,7 @@ pub(crate) fn capabilities() -> Map<String, Value> {
 
 pub(crate) fn policy() -> Value {
     json!({
-        "formats": ["text", "csv", "binary"],
+        "formats": ["text", "csv", "binary", "json (COPY TO only)"],
         "options": "checked against the format and direction at construction; COPY takes no bind parameters, so values render inline",
         "copy_in_sources": ["bytes-like", "iterable of bytes-like", "async iterable of bytes-like"],
         "copy_in_chunking": "small chunks gathered to 64 KiB and large ones sliced to 256 KiB; at most 4 queued",

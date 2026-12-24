@@ -684,3 +684,35 @@ fn copy_from_set_null_renders() {
         r#"COPY "glyph" FROM STDIN WITH (FORMAT csv, ON_ERROR ignore)"#
     );
 }
+
+#[test]
+fn copy_to_json_and_force_array() {
+    let bare = CopyToStatement::new(Glyph::Table, CopyJson).to_string();
+    assert_eq!(bare, r#"COPY "glyph" TO STDOUT WITH (FORMAT json)"#);
+    assert_eq!(
+        options(&statement(&bare)),
+        [option("format", string("json"))]
+    );
+
+    let select = Query::select()
+        .columns([Glyph::Id, Glyph::Image])
+        .from(Glyph::Table)
+        .order_by(Glyph::Id, Order::Asc)
+        .take();
+    let array = CopyToStatement::new(select, CopyJson)
+        .force_array()
+        .encoding("UTF8")
+        .to_string();
+    assert_eq!(
+        array,
+        r#"COPY (SELECT "id", "image" FROM "glyph" ORDER BY "id" ASC) TO STDOUT WITH (FORMAT json, FORCE_ARRAY true, ENCODING 'UTF8')"#
+    );
+    assert_eq!(
+        options(&statement(&array)),
+        [
+            option("format", string("json")),
+            option("force_array", string("true")),
+            option("encoding", string("UTF8")),
+        ]
+    );
+}

@@ -22,7 +22,7 @@ impl QueryBuilder {
     }
 
     // [spec:pgorm:req:sql.render.copy]
-    pub(crate) fn prepare_copy_to_statement<F: CopyFormat>(
+    pub(crate) fn prepare_copy_to_statement<F: CopyToFormat>(
         &self,
         copy: &CopyToStatement<F>,
         sql: &mut dyn SqlWriter,
@@ -78,6 +78,9 @@ impl QueryBuilder {
         self.prepare_copy_forced("FORCE_QUOTE", options.force_quote.as_ref(), sql);
         self.prepare_copy_forced("FORCE_NOT_NULL", options.force_not_null.as_ref(), sql);
         self.prepare_copy_forced("FORCE_NULL", options.force_null.as_ref(), sql);
+        if options.force_array {
+            write!(sql, ", FORCE_ARRAY true").unwrap();
+        }
         match &options.on_error {
             None => {}
             Some(CopyOnError::Ignore(ignore)) => {

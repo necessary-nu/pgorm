@@ -19,19 +19,29 @@ mod sealed {
     }
 }
 
-/// One of COPY's three data formats: [`CopyText`], [`CopyCsv`] or
-/// [`CopyBinary`].
+/// Every data format `COPY … TO STDOUT` accepts: [`CopyText`], [`CopyCsv`],
+/// [`CopyBinary`] or [`CopyJson`].
 ///
 /// The set is closed. A statement carries its format as a type parameter, so
 /// an option the format does not accept is a method the statement does not
 /// have.
 // [spec:pgorm:def:sql.ast.copy+3]
-pub trait CopyFormat: sealed::Sealed + Clone + fmt::Debug + Send + Sync + 'static {}
+pub trait CopyToFormat: sealed::Sealed + Clone + fmt::Debug + Send + Sync + 'static {}
+
+/// One of COPY's three bidirectional data formats: [`CopyText`], [`CopyCsv`]
+/// or [`CopyBinary`]. [`CopyJson`] is accepted only by [`CopyToStatement`].
+// [spec:pgorm:def:sql.ast.copy+3]
+pub trait CopyFormat: CopyToFormat {}
 
 /// The two formats that are lines of delimited text, [`CopyText`] and
 /// [`CopyCsv`], and so take a delimiter, a NULL string, a header line and an
-/// encoding. [`CopyBinary`] takes none of them.
+/// encoding. [`CopyBinary`] and [`CopyJson`] take none of the delimited-text
+/// options.
 pub trait CopyDelimitedFormat: CopyFormat {}
+
+/// The formats on `COPY … TO STDOUT` that take a character `ENCODING`:
+/// [`CopyText`], [`CopyCsv`] and [`CopyJson`].
+pub trait CopyEncodedFormat: CopyToFormat {}
 
 /// `FORMAT text`: PostgreSQL's own line format, tab-separated by default, with
 /// backslash escapes and `\N` for NULL.
@@ -48,6 +58,12 @@ pub struct CopyCsv;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CopyBinary;
 
+/// `FORMAT json`: PostgreSQL 19's JSON output format for `COPY … TO STDOUT`,
+/// writing one JSON object per row keyed by column name, or a single JSON
+/// array with [`CopyToStatement::force_array`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CopyJson;
+
 impl sealed::Sealed for CopyText {
     const KEYWORD: &'static str = "text";
 }
@@ -57,11 +73,21 @@ impl sealed::Sealed for CopyCsv {
 impl sealed::Sealed for CopyBinary {
     const KEYWORD: &'static str = "binary";
 }
+impl sealed::Sealed for CopyJson {
+    const KEYWORD: &'static str = "json";
+}
+impl CopyToFormat for CopyText {}
+impl CopyToFormat for CopyCsv {}
+impl CopyToFormat for CopyBinary {}
+impl CopyToFormat for CopyJson {}
 impl CopyFormat for CopyText {}
 impl CopyFormat for CopyCsv {}
 impl CopyFormat for CopyBinary {}
 impl CopyDelimitedFormat for CopyText {}
 impl CopyDelimitedFormat for CopyCsv {}
+impl CopyEncodedFormat for CopyText {}
+impl CopyEncodedFormat for CopyCsv {}
+impl CopyEncodedFormat for CopyJson {}
 
 /// `ON_ERROR ignore`: skip a row whose field does not convert to its column's
 /// type, where the default fails the whole COPY.
@@ -157,6 +183,7 @@ pub(crate) struct CopyOptions {
     pub(crate) force_quote: Option<CopyColumns>,
     pub(crate) force_not_null: Option<CopyColumns>,
     pub(crate) force_null: Option<CopyColumns>,
+    pub(crate) force_array: bool,
     pub(crate) on_error: Option<CopyOnError>,
     pub(crate) encoding: Option<String>,
 }
@@ -209,6 +236,14 @@ pub(crate) struct CopyOptions {
 /// use pgorm_query::{tests_cfg::*, *};
 ///
 /// CopyFromStatement::new(Glyph::Table, CopyBinary).header();
+/// ```
+///
+/// `CopyJson` is accepted only by `CopyToStatement`, never by COPY FROM:
+///
+/// ```compile_fail,E0277
+/// use pgorm_query::{tests_cfg::*, *};
+///
+/// CopyFromStatement::new(Glyph::Table, CopyJson);
 /// ```
 // [spec:pgorm:def:sql.ast.copy+3]
 #[derive(Debug, Clone)]
@@ -673,15 +708,29 @@ impl TryFrom<MergeStatement> for CopySource {
 ///
 /// CopyToStatement::new(Glyph::Table, CopyCsv).header_lines(NonZeroU32::new(2).unwrap());
 /// ```
+///
+/// `CopyJson` takes no delimited-text option, and `FORCE_ARRAY` is JSON's alone:
+///
+/// ```compile_fail,E0599
+/// use pgorm_query::{tests_cfg::*, *};
+///
+/// CopyToStatement::new(Glyph::Table, CopyJson).header();
+/// ```
+///
+/// ```compile_fail,E0599
+/// use pgorm_query::{tests_cfg::*, *};
+///
+/// CopyToStatement::new(Glyph::Table, CopyCsv).force_array();
+/// ```
 // [spec:pgorm:def:sql.ast.copy+3]
 #[derive(Debug, Clone)]
-pub struct CopyToStatement<F: CopyFormat> {
+pub struct CopyToStatement<F: CopyToFormat> {
     pub(crate) source: CopySource,
     pub(crate) format: F,
     pub(crate) options: CopyOptions,
 }
 
-impl<F: CopyFormat> CopyToStatement<F> {
+impl<F: CopyToFormat> CopyToStatement<F> {
     /// COPY `source` to the client, in `format`.
     pub fn new<S>(source: S, format: F) -> Self
     where
@@ -764,7 +813,9 @@ impl<F: CopyDelimitedFormat> CopyToStatement<F> {
         self.options.header = CopyHeader::Present;
         self
     }
+}
 
+impl<F: CopyEncodedFormat> CopyToStatement<F> {
     /// `ENCODING`: the encoding to write the data in, when it is not the
     /// client encoding. It is the server's name for one (`'UTF8'`,
     /// `'LATIN1'`).
@@ -773,6 +824,15 @@ impl<F: CopyDelimitedFormat> CopyToStatement<F> {
         S: Into<String>,
     {
         self.options.encoding = Some(encoding.into());
+        self
+    }
+}
+
+impl CopyToStatement<CopyJson> {
+    /// `FORCE_ARRAY true`: wrap the JSON rows in a single JSON array (`[...]`)
+    /// rather than writing one JSON object per line.
+    pub fn force_array(&mut self) -> &mut Self {
+        self.options.force_array = true;
         self
     }
 }
@@ -813,7 +873,7 @@ impl CopyToStatement<CopyCsv> {
 /// Renders the statement with every value inlined as an escaped SQL literal.
 /// This is its only rendering: COPY takes no bind parameters.
 // [spec:pgorm:req:sql.render.copy]
-impl<F: CopyFormat> fmt::Display for CopyToStatement<F> {
+impl<F: CopyToFormat> fmt::Display for CopyToStatement<F> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut sql = String::with_capacity(256);
         QueryBuilder.prepare_copy_to_statement(self, &mut sql);
@@ -821,6 +881,6 @@ impl<F: CopyFormat> fmt::Display for CopyToStatement<F> {
     }
 }
 
-pub(crate) fn format_keyword<F: CopyFormat>(_: &F) -> &'static str {
+pub(crate) fn format_keyword<F: CopyToFormat>(_: &F) -> &'static str {
     <F as sealed::Sealed>::KEYWORD
 }

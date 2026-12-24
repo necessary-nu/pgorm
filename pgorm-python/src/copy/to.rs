@@ -39,7 +39,7 @@ impl PyCopyTo {
     /// conversion into a `CopySource` refuses it.
     #[new]
     fn new(source: &Bound<'_, PyAny>, format: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let format = super::format(format)?;
+        let format = super::to_format(format)?;
         let inner = if let Ok(table) = source.extract::<PyRef<'_, PyTable>>() {
             CopyTo::new(table_name(&table)?, format)
         } else if let Ok(query) = source.extract::<PyRef<'_, PySelect>>() {
@@ -98,9 +98,36 @@ impl PyCopyTo {
     fn encoding(&self, encoding: &Bound<'_, PyAny>) -> PyResult<Self> {
         let encoding = text(encoding, "ENCODING")?;
         let mut next = self.clone();
-        delimited!(CopyTo, &mut next.inner, "ENCODING", |s| s
-            .encoding(encoding))?;
+        match &mut next.inner {
+            CopyTo::Text(statement) => {
+                statement.encoding(encoding);
+            }
+            CopyTo::Csv(statement) => {
+                statement.encoding(encoding);
+            }
+            CopyTo::Json(statement) => {
+                statement.encoding(encoding);
+            }
+            CopyTo::Binary(_) => {
+                return Err(ConstructionError::new_err(
+                    "ENCODING is not accepted by the binary format",
+                ));
+            }
+        }
         Ok(next)
+    }
+
+    fn force_array(&self) -> PyResult<Self> {
+        let mut next = self.clone();
+        match &mut next.inner {
+            CopyTo::Json(statement) => {
+                statement.force_array();
+                Ok(next)
+            }
+            _ => Err(ConstructionError::new_err(
+                "FORCE_ARRAY requires the json format",
+            )),
+        }
     }
 
     fn quote(&self, quote: &Bound<'_, PyAny>) -> PyResult<Self> {

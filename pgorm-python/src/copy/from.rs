@@ -251,6 +251,17 @@ impl PyCopyFrom {
         ))
     }
 
+    #[pyo3(signature = (*_args, **_kwargs))]
+    fn force_array(
+        &self,
+        _args: &Bound<'_, PyTuple>,
+        _kwargs: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<()> {
+        Err(ConstructionError::new_err(
+            "FORCE_ARRAY is accepted only by COPY TO",
+        ))
+    }
+
     /// COPY takes no bind parameters: Rust renders every value inline.
     fn inspect(&self) -> Compiled {
         Compiled::new(self.inner.rendered(), Values(Vec::new()))
