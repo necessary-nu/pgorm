@@ -4,7 +4,7 @@
   "optional_features": [
     "turso"
   ],
-  "cargo_lock_sha256": "5617498a2a4ae73e2a923b67f08447aace4ea5eba5dcdad8627e75307e490ba5",
+  "cargo_lock_sha256": "9828a6fa26d0e5a96677dfb6a0fa78e9257faef0e636ea14af026f7ad9e93d81",
   "javascript_runtime_dependencies": [],
   "packages": [
     {
@@ -2523,6 +2523,23 @@
       ]
     },
     {
+      "name": "itertools",
+      "version": "0.16.0",
+      "license": "MIT OR Apache-2.0",
+      "repository": "https://github.com/rust-itertools/itertools",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "notices": [
+        {
+          "source": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+        },
+        {
+          "source": "LICENSE-MIT",
+          "sha256": "7576269ea71f767b99297934c0b2367532690f8c4badc695edf8e04ab6a1e545"
+        }
+      ]
+    },
+    {
       "name": "itoa",
       "version": "1.0.19",
       "license": "MIT OR Apache-2.0",
@@ -4539,7 +4556,7 @@
       "version": "0.13.15",
       "license": "Apache-2.0",
       "repository": "https://github.com/PRQL/prql",
-      "source": "git+https://github.com/necessary-nu/prql.git?rev=ba66e3a36c5b64872d5624f65c25f46c4afab98a#ba66e3a36c5b64872d5624f65c25f46c4afab98a",
+      "source": "git+https://github.com/necessary-nu/prql.git?rev=ea7f344d86be154ee2c756cd1aa1d4d2086cda4d#ea7f344d86be154ee2c756cd1aa1d4d2086cda4d",
       "notices": [
         {
           "source": "https://raw.githubusercontent.com/PRQL/prql/029b9c4bc7852db180e49c26db3768a5d9244c45/LICENSE",
@@ -4552,7 +4569,7 @@
       "version": "0.13.15",
       "license": "Apache-2.0",
       "repository": "https://github.com/PRQL/prql",
-      "source": "git+https://github.com/necessary-nu/prql.git?rev=ba66e3a36c5b64872d5624f65c25f46c4afab98a#ba66e3a36c5b64872d5624f65c25f46c4afab98a",
+      "source": "git+https://github.com/necessary-nu/prql.git?rev=ea7f344d86be154ee2c756cd1aa1d4d2086cda4d#ea7f344d86be154ee2c756cd1aa1d4d2086cda4d",
       "notices": [
         {
           "source": "https://raw.githubusercontent.com/PRQL/prql/029b9c4bc7852db180e49c26db3768a5d9244c45/LICENSE",

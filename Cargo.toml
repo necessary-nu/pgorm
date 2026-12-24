@@ -126,8 +126,8 @@ pgorm-sql-macro = { version = "0.2.0", path = "crates/pgorm-sql-macro" }
 # is exact: the PL AST is not a stable API, and the adapter module is
 # written against this one revision.
 #
-# It is a git dependency on the fork's pgorm/upstream-2026-11 branch: upstream
-# PRQL's main at 0d4c6efe, with fixes to its SQL generation that upstream has
+# It is a git dependency on the fork's pgorm/upstream-2026-12 branch: upstream
+# PRQL's main at 941f61ee79, with fixes to its SQL generation that upstream has
 # not taken on top:
 #   - star expansion is ordered totally, so one pipeline compiles to one
 #     projection, the tuple layout a positional decode reads (reproducer: the
@@ -164,7 +164,7 @@ pgorm-sql-macro = { version = "0.2.0", path = "crates/pgorm-sql-macro" }
 # crates.io while this stands. pgorm-sql-check names the same revision, and
 # tests/fork_pin_tests.rs holds every declaration and every committed
 # lockfile to it.
-prqlc = { git = "https://github.com/necessary-nu/prql.git", rev = "ba66e3a36c5b64872d5624f65c25f46c4afab98a", default-features = false }
+prqlc = { git = "https://github.com/necessary-nu/prql.git", rev = "ea7f344d86be154ee2c756cd1aa1d4d2086cda4d", default-features = false }
 pgorm-query.workspace = true
 strum = { version = "0.28", default-features = false }
 serde_json = { version = "1.0.157", default-features = false, optional = true }
