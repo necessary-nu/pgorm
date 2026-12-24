@@ -14,7 +14,7 @@ import { fixtureScript, TEXT_WIDTHS, WIDE_COLUMNS } from "./fixture.ts";
 import { gcExposed, measure, measureConcurrent, type Operation, settle, type Summary } from "./measure.ts";
 import { type Options, readOptions } from "./options.ts";
 import { markdown } from "./report.ts";
-import { type Prepared, SEQUENTIAL, type Session, type Side, WORKLOADS } from "./sides.ts";
+import { type Prepared, SEQUENTIAL, type Session, type Side, type Workload, WORKLOADS } from "./sides.ts";
 import { drizzleSides } from "./sides/drizzle.ts";
 import { pgClient, pgSides } from "./sides/pg.ts";
 import { pgormSides } from "./sides/pgorm.ts";
@@ -107,33 +107,43 @@ async function round(round: number, sides: readonly Side[], dsn: string, options
  * native call alone and the row objects alone.
  */
 async function attribution(round: number, sides: readonly Side[], dsn: string, options: Options, report: Report): Promise<void> {
+  const want = wanted(options);
+  const hasRows = want("rows_all") || want("wide_all") || want("rows_stream");
+  const hasPools = want("concurrent_pool");
+  if (!hasRows && !hasPools) return;
   const order = rotated(sides.filter((side) => ATTRIBUTION_SIDES.includes(side.name)), round, options.rounds);
   if (order.length === 0) return;
-  const sessions = await openAll(order, dsn, options);
-  const each = async (workload: string, pick: (session: Session) => Operation | undefined) => {
-    for (const side of order) {
-      const operation = pick(sessions.get(side) as Session);
-      if (operation !== undefined) await timed(side, workload, round, options, operation, report.attribution);
+  if (hasRows) {
+    const sessions = await openAll(order, dsn, options);
+    const each = async (workload: string, pick: (session: Session) => Operation | undefined) => {
+      for (const side of order) {
+        const operation = pick(sessions.get(side) as Session);
+        if (operation !== undefined) await timed(side, workload, round, options, operation, report.attribution);
+      }
+    };
+    try {
+      for (const count of options.attributionRows) {
+        if (want("rows_all")) await each(`rows_all@${count}`, (session) => session.counted.rows_all(count));
+        if (want("wide_all")) await each(`wide_all@${count}`, (session) => session.counted.wide_all(count));
+        if (want("rows_stream")) await each(`rows_stream@${count}`, (session) => session.counted.rows_stream?.(count));
+        const extras = order.flatMap((side) => {
+          const made = (sessions.get(side) as Session).attribution?.(count, want);
+          return made === undefined ? [] : Object.entries(made).map(([name, operation]) => ({ side, name, operation }));
+        });
+        for (const { side, name, operation } of extras) await timed(side, `${name}@${count}`, round, options, operation, report.attribution);
+      }
+      const widest = Math.max(...options.attributionRows);
+      if (want("wide_all")) {
+        for (const column of WIDE_COLUMNS) await each(`column_${column}@${widest}`, (session) => session.counted.column?.(column, widest));
+      }
+      if (want("rows_all") || want("wide_all")) {
+        for (const width of TEXT_WIDTHS) await each(`text_${width}B@256`, (session) => session.counted.texts?.(width));
+      }
+    } finally {
+      await closeAll(sessions);
     }
-  };
-  try {
-    for (const count of options.attributionRows) {
-      await each(`rows_all@${count}`, (session) => session.counted.rows_all(count));
-      await each(`wide_all@${count}`, (session) => session.counted.wide_all(count));
-      await each(`rows_stream@${count}`, (session) => session.counted.rows_stream?.(count));
-      const extras = order.flatMap((side) => {
-        const made = (sessions.get(side) as Session).attribution?.(count);
-        return made === undefined ? [] : Object.entries(made).map(([name, operation]) => ({ side, name, operation }));
-      });
-      for (const { side, name, operation } of extras) await timed(side, `${name}@${count}`, round, options, operation, report.attribution);
-    }
-    await pools(round, order, dsn, options, report);
-    const widest = Math.max(...options.attributionRows);
-    for (const column of WIDE_COLUMNS) await each(`column_${column}@${widest}`, (session) => session.counted.column?.(column, widest));
-    for (const width of TEXT_WIDTHS) await each(`text_${width}B@256`, (session) => session.counted.texts?.(width));
-  } finally {
-    await closeAll(sessions);
   }
+  if (hasPools) await pools(round, order, dsn, options, report);
 }
 
 /**
@@ -163,7 +173,7 @@ async function pools(round: number, order: readonly Side[], dsn: string, options
 }
 
 function wanted(options: Options) {
-  return (workload: string) => options.workloads.length === 0 || options.workloads.includes(workload);
+  return (workload: Workload) => options.workloads.length === 0 || options.workloads.includes(workload);
 }
 
 interface Report {
@@ -247,7 +257,11 @@ async function main(argv: readonly string[]): Promise<number> {
     packages: packageVersions(),
     pgorm: { version, features, addon },
     sides: sides.map((side) => ({ name: side.name, library: side.library, absent: side.absent, sql: side.sql })),
-    absent: sides.flatMap((side) => Object.entries(side.absent).map(([workload, reason]) => ({ side: side.name, workload, reason }))),
+    absent: sides.flatMap((side) =>
+      Object.entries(side.absent)
+        .filter(([workload]) => wanted(options)(workload as Workload))
+        .map(([workload, reason]) => ({ side: side.name, workload, reason })),
+    ),
     rounds: [],
     order: [],
     prepared: [],

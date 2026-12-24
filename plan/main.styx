@@ -15045,6 +15045,14 @@ children (
                 id napi.drizzle-rerun
                 title "docs/performance/drizzle-results.md records the Drizzle comparison rerun on an idle machine after the pool, row and stream fixes, its findings and limitations restated, with the harness's attribution narrowed to the workloads a run selects"
                 kind @docs
+                log (
+                    {
+                        at 2026-12-24T01:19:20.109961Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {

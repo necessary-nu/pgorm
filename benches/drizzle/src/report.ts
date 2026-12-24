@@ -92,27 +92,32 @@ function attributionTables(report: Reported): string {
   const groups = grouped(report.attribution);
   const workloads = [...new Set(report.attribution.map((summary) => summary.workload))];
   const sides = [...new Set(report.attribution.map((summary) => summary.side))];
-  const out: string[] = ["### Rows: per call and per row", ""];
-  out.push("Per row is the slope between the smallest and largest row counts, (p50 at the largest − p50 at the smallest) ÷ the rows between them; per value divides it by the columns.", "");
-  out.push("| Side | Workload | " + "p50 µs at each count | per row µs | per value µs |");
-  out.push("| --- | --- | --- | ---: | ---: |");
-  const bases = [...new Set(workloads.filter((workload) => /@\d+$/.test(workload)).map((workload) => workload.replace(/@\d+$/, "")))].filter((base) => !base.startsWith("column_") && !base.startsWith("text_"));
-  const columns: Record<string, number> = { rows_all: 3, rows_stream: 3, wide_all: 7, native_rows_all: 3, native_rows_stream: 3, native_wide_all: 7, row_objects: 3, loop_objects: 3, wide_row_objects: 7, wide_loop_objects: 7 };
-  for (const base of bases) {
-    for (const side of sides) {
-      const at = counts(workloads, base).filter((count) => groups.has(`${side} ${base}@${count}`));
-      if (at.length === 0) continue;
-      const values = at.map((count) => p50(groups, side, `${base}@${count}`) as number);
-      const first = at[0] as number;
-      const last = at[at.length - 1] as number;
-      const perRow = at.length > 1 ? ((values[values.length - 1] as number) - (values[0] as number)) / (last - first) : NaN;
-      const width = columns[base] ?? NaN;
-      out.push(
-        `| ${side} | ${base} | ${at.map((count, index) => `${count}: ${us(values[index] as number)}`).join(", ")} | ${Number.isNaN(perRow) ? "" : (perRow / 1000).toFixed(3)} | ${Number.isNaN(perRow / width) ? "" : (perRow / width / 1000).toFixed(3)} |`,
-      );
+  const out: string[] = [];
+  const bases = [...new Set(workloads.filter((workload) => /@\d+$/.test(workload)).map((workload) => workload.replace(/@\d+$/, "")))].filter(
+    (base) => !base.startsWith("column_") && !base.startsWith("text_") && !base.startsWith("pool_query"),
+  );
+  if (bases.length > 0) {
+    out.push("### Rows: per call and per row", "");
+    out.push("Per row is the slope between the smallest and largest row counts, (p50 at the largest − p50 at the smallest) ÷ the rows between them; per value divides it by the columns.", "");
+    out.push("| Side | Workload | " + "p50 µs at each count | per row µs | per value µs |");
+    out.push("| --- | --- | --- | ---: | ---: |");
+    const columns: Record<string, number> = { rows_all: 3, rows_stream: 3, wide_all: 7, native_rows_all: 3, native_rows_stream: 3, native_wide_all: 7, row_objects: 3, loop_objects: 3, wide_row_objects: 7, wide_loop_objects: 7 };
+    for (const base of bases) {
+      for (const side of sides) {
+        const at = counts(workloads, base).filter((count) => groups.has(`${side} ${base}@${count}`));
+        if (at.length === 0) continue;
+        const values = at.map((count) => p50(groups, side, `${base}@${count}`) as number);
+        const first = at[0] as number;
+        const last = at[at.length - 1] as number;
+        const perRow = at.length > 1 ? ((values[values.length - 1] as number) - (values[0] as number)) / (last - first) : NaN;
+        const width = columns[base] ?? NaN;
+        out.push(
+          `| ${side} | ${base} | ${at.map((count, index) => `${count}: ${us(values[index] as number)}`).join(", ")} | ${Number.isNaN(perRow) ? "" : (perRow / 1000).toFixed(3)} | ${Number.isNaN(perRow / width) ? "" : (perRow / width / 1000).toFixed(3)} |`,
+        );
+      }
     }
+    out.push("");
   }
-  out.push("");
   const poolWorkloads = workloads.filter((workload) => workload.startsWith("pool_query") || workload.startsWith("concurrent_pool"));
   if (poolWorkloads.length > 0) {
     out.push("### Pools", "", "Each side's pool-level query with one operation in flight (`@1worker`), and the pool configurations a side offers beside its default.", "");
