@@ -60,7 +60,7 @@
     "values": [["i64","1"],["i32","8"]]
   },
   "join-roles": {
-    "sql": "WITH table_0 AS (SELECT id, category, amount FROM items WHERE id > $1), table_1 AS (SELECT id, category, amount FROM items WHERE id < $2) SELECT table_0.id, table_0.category, table_0.amount, table_1.id FROM table_0 FULL JOIN table_1 ON table_0.id = table_1.id",
+    "sql": "WITH table_0 AS (SELECT id, category, amount FROM items WHERE id > $1), table_1 AS (SELECT id, category, amount FROM items WHERE id < $2) SELECT table_0.id, table_0.category, table_0.amount, table_1.id, table_1.category, table_1.amount FROM table_0 FULL JOIN table_1 ON table_0.id = table_1.id",
     "values": [["i32","1"],["i32","8"]]
   },
   "append": {
