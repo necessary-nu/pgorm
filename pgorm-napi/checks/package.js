@@ -125,11 +125,15 @@ function run(command, args, { cwd = checkout, env = process.env, capture = false
 // [spec:pgorm:req:napi.support]
 function manifests() {
   const pkg = readJson(join(napi, "package.json"));
+  const rootPkg = readJson(join(checkout, "package.json"));
   const support = readJson(join(napi, "support.json"));
   const crate = cargoManifest(join(napi, "Cargo.toml")).get("package.version");
   ensure(pkg.version === crate, `package.json is version ${pkg.version} and Cargo.toml ${crate}: the npm version is the crate's`);
   ensure(pkg.private === true, "pgorm-napi/package.json must stay private: the packages are made by this check, never by packing the checkout");
   ensure(pkg.name === support.npm_package, `support.json names the package ${support.npm_package}, package.json ${pkg.name}`);
+  ensure(rootPkg.version === crate, `root package.json is version ${rootPkg.version} and Cargo.toml ${crate}: the npm version is the crate's`);
+  ensure(rootPkg.private === true, "root package.json must stay private: it exists for git installs, never for publishing the monorepo");
+  ensure(rootPkg.name === pkg.name, `root package.json names ${rootPkg.name}, pgorm-napi/package.json ${pkg.name}`);
   /** @type {Set<string>} */
   const seen = new Set();
   for (const entry of support.platforms) {

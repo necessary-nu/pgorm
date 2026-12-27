@@ -19,7 +19,15 @@ PostgreSQL-native features and benchmarks side by side.
 
 ## Installing
 
-Nothing is published to npm yet; until it is, build the addon from a checkout:
+Nothing is published to npm yet; until it is, you can install directly from
+Git in Node.js (requires a Rust toolchain; `prepare` compiles the release
+addon):
+
+```sh
+npm install github:necessary-nu/pgorm
+```
+
+Or build the addon from a checkout:
 
 ```sh
 node pgorm-napi/scripts/build.mjs            # a debug build
