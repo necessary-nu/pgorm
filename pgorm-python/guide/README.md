@@ -48,7 +48,7 @@ started](01-getting-started.md) introduces and the module
 | 26. [PostgreSQL 19](26-postgres-releases.md) | The one release pgorm targets, and its grammar. |
 | 27. [Python and JavaScript](27-bindings.md) | How the Python package relates to Rust and to JavaScript. |
 | 28. [Packaging and distribution](28-distribution.md) | *Python only.* Wheels, source distributions, platforms and notices. |
-| 29. [Personal data](29-personal-data.md) | What the package lacks of the inventory of personal data, until it comes. |
+| 29. [Personal data](29-personal-data.md) | Declare personal and classified data once, and run GDPR, UK GDPR, CCPA and APP exports, records, consent gates, erasure and retention sweeps. |
 
 The reference beside the guide is the package's type stubs, the `.pyi` files
 under [`python/pgorm`](../python/pgorm): they give each function's and
