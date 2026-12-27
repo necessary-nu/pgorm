@@ -71,7 +71,17 @@ PostgreSQL, and why `--allow-net` does not limit what it can reach. Granting
 does. [DISTRIBUTION.md](../DISTRIBUTION.md) covers the packages, the
 platforms and what is compiled into the addon.
 
-### Building from a checkout
+### Installing from Git or building from a checkout
+
+Until `@necessary/pgorm` is published to npm, a Node.js project with a Rust
+toolchain can install directly from Git (the root `package.json`'s `prepare`
+script compiles the release addon):
+
+```sh
+npm install github:necessary-nu/pgorm
+```
+
+Or build from a local checkout:
 
 ```sh
 node pgorm-napi/scripts/build.mjs            # a debug build

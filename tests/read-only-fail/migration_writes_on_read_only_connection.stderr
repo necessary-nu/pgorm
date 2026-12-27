@@ -63,5 +63,7 @@ error[E0308]: mismatched types
 note: method defined here
   --> crates/pgorm-migration/src/migrator.rs
    |
+   | pub trait Migrator: Send + Sync {
+...
    |     async fn up(&self, db: DatabasePool, mut steps: Option<u32>) -> Result<(), Error> {
    |              ^^

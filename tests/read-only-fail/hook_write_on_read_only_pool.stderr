@@ -97,5 +97,7 @@ error[E0308]: mismatched types
 note: method defined here
   --> src/database/read_only.rs
    |
+   | impl ReadOnlyPoolBuilder {
+...
    |     pub fn post_create(self, hook: ReadOnlyHook) -> Self {
    |            ^^^^^^^^^^^

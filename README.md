@@ -36,8 +36,16 @@ pinned engine revision, supported operations and known differences.
 - [Experimental native Turso](docs/turso.md) covers file and memory databases,
   package choices, compatibility, performance and engine upgrades.
 - [Coming from SeaORM](COMING_FROM_SEAORM.md) maps each SeaORM API to what
-  replaces it, for porting an application. pgorm began as a fork of SeaORM
+  replaces it, for porting a Rust application. pgorm began as a fork of SeaORM
   and keeps its shape: entities, models, active models and relations.
+- [Coming from Drizzle](pgorm-napi/guide/30-coming-from-drizzle.md) compares
+  Drizzle ORM with `@necessary/pgorm` for Node.js and Deno applications, with
+  runnable examples and [benchmark results](docs/performance/drizzle-results.md).
+- **Personal data & privacy regimes (GDPR, UK GDPR, CCPA, APP)**: declared
+  once on entities/models and compiled into PostgreSQL functions — see
+  [Rust](docs/guide/25-personal-data.md),
+  [JavaScript](pgorm-napi/guide/29-personal-data.md), and
+  [Python](pgorm-python/guide/29-personal-data.md).
 - The API reference is `cargo doc`.
 
 ```toml

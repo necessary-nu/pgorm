@@ -1,0 +1,32 @@
+{
+  "name": "@necessary/pgorm",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Asynchronous PostgreSQL access through pgorm from Node.js and Deno, over Node-API",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/necessary-nu/pgorm.git"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "exports": {
+    ".": {
+      "types": "./pgorm-napi/lib/index.d.ts",
+      "default": "./pgorm-napi/lib/index.js"
+    }
+  },
+  "files": [
+    "pgorm-napi/lib/",
+    "pgorm-napi/lib/pgorm_napi.node",
+    "pgorm-napi/package.json",
+    "pgorm-napi/DISTRIBUTION.md",
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
+  ],
+  "scripts": {
+    "prepare": "node pgorm-napi/scripts/build.mjs --release"
+  }
+}

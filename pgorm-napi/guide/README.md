@@ -62,7 +62,12 @@ guide says what the exports are for and how they fit together.
 | 26. [TypeScript](26-typescript.md) | *JavaScript only.* How the declarations type records, writes and keys, and what they refuse. |
 | 27. [PostgreSQL 19](27-postgres-releases.md) | The one release pgorm targets, and its grammar. |
 | 28. [Python and JavaScript](28-bindings.md) | How this package relates to pgorm and to its Python binding. |
-| 29. [Personal data](29-personal-data.md) | What the package lacks of the inventory of personal data, until it comes. |
+| 29. [Personal data](29-personal-data.md) | Declare personal and classified data once, and run GDPR, UK GDPR, CCPA and APP exports, records, consent gates, erasure and retention sweeps. |
+| 30. [Coming from Drizzle](30-coming-from-drizzle.md) | *JavaScript only.* Side-by-side comparison and migration guide from Drizzle ORM to `@necessary/pgorm`. |
+
+Porting an application from Drizzle ORM? [Coming from Drizzle](30-coming-from-drizzle.md)
+maps Drizzle's schema, queries, relations, transactions and raw SQL to
+`@necessary/pgorm`, alongside the benchmark report and honest trade-offs.
 
 [DISTRIBUTION.md](../DISTRIBUTION.md) covers the npm packages themselves:
 their platforms, what the addon contains, and how they are built and checked.

@@ -8,12 +8,26 @@ pool, its query builder and pipeline, its models, transactions, `COPY` and
 global: Node.js 26 or later, or Deno 2.9.5 or later.
 
 **[The guide](guide/README.md)** teaches the package from a first query to
-every feature it has. It is the JavaScript dialect of pgorm's Rust guide,
+every feature it has, including [Personal data](guide/29-personal-data.md)
+(GDPR, UK GDPR, CCPA and APP inventory, export, portability, records, consent
+gates and erasure). It is the JavaScript dialect of pgorm's Rust guide,
 chapter for chapter, and every example in it runs in both runtimes.
+
+Porting from Drizzle ORM? **[Coming from Drizzle](guide/30-coming-from-drizzle.md)**
+compares schemas, queries, relations, transactions, raw SQL, types,
+PostgreSQL-native features and benchmarks side by side.
 
 ## Installing
 
-Nothing is published to npm yet; until it is, build the addon from a checkout:
+Nothing is published to npm yet; until it is, you can install directly from
+Git in Node.js (requires a Rust toolchain; `prepare` compiles the release
+addon):
+
+```sh
+npm install github:necessary-nu/pgorm
+```
+
+Or build the addon from a checkout:
 
 ```sh
 node pgorm-napi/scripts/build.mjs            # a debug build
