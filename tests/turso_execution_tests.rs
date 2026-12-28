@@ -216,20 +216,77 @@ async fn unsigned_hints_check_the_signed_native_limit() -> Result<(), Error> {
 async fn unsupported_values_fail_before_mutating() -> Result<(), Error> {
     let client = native().await?;
     let db = HookConnection::new(&client);
-    db.batch_execute("CREATE TABLE refusal_probe(id INTEGER PRIMARY KEY, value TEXT)")
+    db.batch_execute(
+        "CREATE TABLE rich_orm (
+            id INTEGER PRIMARY KEY,
+            doc JSONB,
+            uid UUID,
+            amount NUMERIC(18,4),
+            day DATE,
+            tags INTEGER[]
+        )",
+    )
+    .await?;
+    let doc = serde_json::json!({"a": 1, "ok": true});
+    let uid = uuid::Uuid::parse_str("550e8400-e29b-41d4-a716-446655440000").unwrap();
+    let amount = rust_decimal::Decimal::new(123456789, 4);
+    let day = jiff::civil::date(2026, 12, 28);
+    let tags = vec![10_i32, 20, 30];
+    let inserted = (
+        "INSERT INTO rich_orm(id, doc, uid, amount, day, tags) VALUES ($1,$2,$3,$4,$5,$6) \
+         RETURNING id, doc, uid, amount, day, tags",
+        Values(vec![
+            1_i32.into(),
+            doc.clone().into(),
+            uid.into(),
+            amount.into(),
+            day.into(),
+            Value::Array(
+                ArrayType::Int,
+                Some(Box::new(tags.iter().copied().map(Value::from).collect())),
+            ),
+        ]),
+    )
+        .into_tuple::<(
+            i32,
+            serde_json::Value,
+            uuid::Uuid,
+            rust_decimal::Decimal,
+            jiff::civil::Date,
+            Vec<i32>,
+        )>()
+        .one(&db)
         .await?;
-    let unsupported = [
-        Value::Json(Some(Box::new(serde_json::json!({"a": 1})))),
-        Value::Json(None),
-        Value::Uuid(None),
-        Value::Decimal(None),
-        Value::Date(None),
-        Value::Array(ArrayType::Int, None),
-    ];
+    assert_eq!(inserted, (1, doc, uid, amount, day, tags));
+
+    let null_row = (
+        "INSERT INTO rich_orm(id, doc, uid, amount, day, tags) VALUES ($1,$2,$3,$4,$5,$6) \
+         RETURNING doc, uid, amount, day, tags",
+        Values(vec![
+            2_i32.into(),
+            Value::Json(None),
+            Value::Uuid(None),
+            Value::Decimal(None),
+            Value::Date(None),
+            Value::Array(ArrayType::Int, None),
+        ]),
+    )
+        .into_tuple::<(
+            Option<serde_json::Value>,
+            Option<uuid::Uuid>,
+            Option<rust_decimal::Decimal>,
+            Option<jiff::civil::Date>,
+            Option<Vec<i32>>,
+        )>()
+        .one(&db)
+        .await?;
+    assert_eq!(null_row, (None, None, None, None, None));
+
+    let unsupported = [Value::Vector(None), Value::Array(ArrayType::Vector, None)];
     for (index, value) in unsupported.into_iter().enumerate() {
         let error = (
-            "INSERT INTO refusal_probe(id,value) VALUES ($1,$2) RETURNING id",
-            Values(vec![(index as i32).into(), value]),
+            "INSERT INTO rich_orm(id, doc) VALUES ($1,$2) RETURNING id",
+            Values(vec![(100 + index as i32).into(), value]),
         )
             .into_tuple::<i32>()
             .one(&db)
@@ -246,10 +303,10 @@ async fn unsupported_values_fail_before_mutating() -> Result<(), Error> {
         assert!(error.sql_error().is_none());
     }
     assert_eq!(
-        db.query_one("SELECT count(*) FROM refusal_probe", &[])
+        db.query_one("SELECT count(*) FROM rich_orm", &[])
             .await?
             .get::<_, i64>(0),
-        0
+        2
     );
     Ok(())
 }
@@ -316,14 +373,20 @@ async fn native_cache_keys_keep_ordered_parameter_types() -> Result<(), Error> {
     Ok(())
 }
 
-// [spec:pgorm:req:turso.parameters/test]
 #[tokio::test]
-async fn raw_parameters_require_explicit_typed_preparation() -> Result<(), Error> {
+async fn raw_parameters_infer_or_use_typed_preparation() -> Result<(), Error> {
     let client = native().await?;
     let db = HookConnection::new(&client);
+    // Untyped `SELECT $1` resolves `$1` as TEXT (matching PostgreSQL), so binding
+    // an i32 fails type-checking before execution.
     let error = db.query_one("SELECT $1", &[&7i32]).await.unwrap_err();
     assert!(error.sql_error().is_none());
-    assert_eq!(client.statement_cache.size(), 0);
+    assert_eq!(
+        db.query_one("SELECT $1::integer", &[&7i32])
+            .await?
+            .get::<_, i32>(0),
+        7
+    );
     let prepared = client
         .prepare_typed_cached("SELECT $1", &[Type::INT4])
         .await?;
@@ -334,7 +397,6 @@ async fn raw_parameters_require_explicit_typed_preparation() -> Result<(), Error
             .get::<_, i32>(0),
         7
     );
-    assert_eq!(client.statement_cache.size(), 1);
     Ok(())
 }
 

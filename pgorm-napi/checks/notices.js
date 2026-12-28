@@ -89,7 +89,7 @@ function noticePaths(pkg) {
 const PGSQL_RS = "git+https://github.com/necessary-nu/pgsql-rs.git";
 const PGSQL_RS_FILES = ["LICENSE", "LICENSE-PostgreSQL"];
 const PGSQL_RS_LICENSE = "BSD-3-Clause AND PostgreSQL";
-const TURSO = "git+https://github.com/tursodatabase/turso";
+const TURSO = "git+https://github.com/necessary-nu/turso";
 
 /** @param {{ source: string | null }} pkg */
 function fromPgsqlRs(pkg) {
@@ -193,9 +193,9 @@ export function generate() {
       license: "see aws-lc-sys notices",
     },
     {
-      name: "pg_query libpg_query (PostgreSQL parser, upb and utf8_range)",
-      owner: owner("pg_query"),
-      license: "see pg_query notices",
+      name: "turso_pg_parser bundled libpg_query (PostgreSQL parser, upb and utf8_range)",
+      owner: owner("turso_pg_parser"),
+      license: "see turso_pg_parser notices",
     },
   ];
   const report = {

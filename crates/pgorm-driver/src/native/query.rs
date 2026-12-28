@@ -1,5 +1,5 @@
 use super::{
-    codecs,
+    codecs::{self, NativeParam},
     rows::{BATCH_BYTES, BATCH_ROWS, Output},
     statement_store::{Entry, Store},
     worker::{
@@ -12,22 +12,24 @@ use tokio::{
     runtime::Handle,
     sync::{oneshot, watch},
 };
-use turso_core::Value;
 use turso_pg::{PgConnection, StatementResultKind};
 
-fn bind(entry: &mut Entry, params: Vec<Value>) -> Result<(), Error> {
-    let count = entry.statement.parameters_count();
+fn bind(entry: &mut Entry, params: Vec<NativeParam>) -> Result<(), Error> {
+    let count = entry.parameter_slots.len();
     if params.len() != count {
         return Err(Error::parameters(params.len(), count));
     }
-    // Move owned values into native slots; clearing first avoids a second
-    // string/blob copy into the preceding execution's retained binding.
-    entry.statement.clear_bindings();
-    for (index, value) in params.into_iter().enumerate() {
-        entry
-            .statement
-            .bind_at((index + 1).try_into().unwrap(), value)
-            .map_err(Error::turso)?;
+    for (position, param) in entry.parameter_slots.iter().copied().zip(params) {
+        match param {
+            NativeParam::Value(value) => entry
+                .statement
+                .bind_at(position, value)
+                .map_err(Error::turso)?,
+            NativeParam::Binary(bytes) => entry
+                .statement
+                .bind_binary_at(position, &bytes)
+                .map_err(Error::turso)?,
+        }
     }
     Ok(())
 }
@@ -76,7 +78,9 @@ fn run(
             }
             Ok(true) => continue,
             Ok(false) => {
-                let affected = if entry.statement.get_program().change_cnt_on {
+                let affected = if returns_rows {
+                    returned
+                } else {
                     match u64::try_from(entry.statement.n_change()) {
                         Ok(changes) => changes,
                         Err(_) => {
@@ -85,8 +89,6 @@ fn run(
                             )));
                         }
                     }
-                } else {
-                    returned
                 };
                 break Ok(affected);
             }
@@ -101,7 +103,6 @@ fn run(
         control,
         outcome.map(|_| ()),
     )?;
-    entry.statement.clear_bindings();
     Ok(affected.expect("successful execution has an affected-row count"))
 }
 
@@ -109,7 +110,7 @@ fn run(
 pub(super) fn execute(
     connection: &PgConnection,
     entry: &mut Entry,
-    params: Vec<Value>,
+    params: Vec<NativeParam>,
     operation: &Arc<Operation>,
     control: &Control,
 ) -> Result<u64, Failure> {
@@ -131,7 +132,7 @@ pub(super) fn execute(
 
 pub(super) struct Request {
     pub(super) statement: Statement,
-    pub(super) params: Vec<Value>,
+    pub(super) params: Vec<NativeParam>,
     pub(super) ready: oneshot::Sender<Result<(), Error>>,
     pub(super) output: Output,
 }
@@ -216,7 +217,12 @@ pub(super) fn query(id: u64, request: Request, context: Context<'_>) -> bool {
     // row values remain borrowed until each ordinary Row owns its bytes.
     let result_codecs = std::mem::take(&mut entry.result_codecs);
     let result = run(connection, entry, operation, control, |native| {
-        let row = codecs::encode_row(statement.clone(), &result_codecs, native)?;
+        let row = codecs::encode_row(
+            statement.clone(),
+            &result_codecs,
+            native,
+            connection.inner(),
+        )?;
         bytes += row.raw_size_bytes();
         batch.push(row);
         if batch.len() >= BATCH_ROWS || bytes >= BATCH_BYTES {

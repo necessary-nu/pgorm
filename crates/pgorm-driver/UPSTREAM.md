@@ -26,11 +26,14 @@ after provisioning that fixture. pgorm's existing integration suite exercises
 the driver with its normal test database.
 
 The optional experimental `turso` feature adds native execution inside this
-driver. Its engine dependencies are unmodified upstream sources from
-https://github.com/tursodatabase/turso at
-`cefc142df65f59f48ce58c97dc7f661d32855a75` (`0.9.0-pre.8`): `turso_pg` in
-`postgres/frontend` and `turso_core` in `core`. Both dependencies name the same
+driver. Its engine dependencies come from the fork
+https://github.com/necessary-nu/turso (`replace-chrono-with-jiff` branch) at
+`0c314b28e5ce63b6a8d579356a0b6a798aeccf0a` (`0.9.0-pre.10`): `turso_pg` in
+`postgres/frontend` and `turso_core` in `core`. Relative to upstream
+`tursodatabase/turso`, the fork replaces `chrono` with `jiff` (eliminating
+`RUSTSEC-2026-0543`) and exposes `PgConnection::prepare_with_types` for
+declared PostgreSQL parameter OIDs. Both dependencies name the same
 revision directly so detached workspaces resolve the same engine. The native
 worker, lifecycle integration and error conversion are pgorm changes; no
-engine patch or pgwire transport is involved. The compatibility contract is
+pgwire transport is involved. The compatibility contract is
 in `docs/spec/turso.md` at the repository root.

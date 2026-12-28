@@ -187,6 +187,14 @@ test("native parameters preserve values across row streams", { skip: !native }, 
     assert.deepEqual(notes, ["updated"]);
   });
   assert.equal((await pool.one("SELECT note FROM scalar_items")).note, "updated");
+
+  await pool.execute("CREATE TABLE rich_items(id INTEGER PRIMARY KEY, doc JSONB, tags INTEGER[])");
+  await pool.execute("INSERT INTO rich_items VALUES($1, $2, $3)", [
+    new Value(1, "i32"), Value.json({ ok: true, n: 3 }), Value.array("i32", [10, 20]),
+  ]);
+  const rich = await pool.one("SELECT doc, tags FROM rich_items WHERE id = $1", [new Value(1, "i32")]);
+  assert.deepEqual(rich.doc, { ok: true, n: 3 });
+  assert.deepEqual(rich.tags, [10, 20]);
 });
 
 // [spec:pgorm:req:turso.javascript+1/test]
@@ -298,19 +306,30 @@ test("native refusals retain errors and permit reuse", { skip: !native }, async 
   });
   await assert.rejects(pool.notify("native_events", "message"), (error: unknown) => {
     assert.ok(error instanceof DatabaseError, `${error}`);
-    assert.equal(error.sqlstate, "42883");
-    assert.match(error.message, /no such function: pg_notify/);
+    assert.equal(error.sqlstate, "0A000");
+    assert.match(error.message, /pg_notify/);
     return true;
   });
   assert.equal((await pool.one("SELECT id FROM native_errors")).id, 1);
 });
 
 // [spec:pgorm:req:turso.javascript+1/test]
-test("native read-only transaction mode refusal reports metrics begin error", { skip: !native }, async () => {
+test("native read-only transaction enforces access and unsupported deferrable reports metrics begin error", { skip: !native }, async () => {
   assert.throws(() => new ReadOnlyPool(":memory:"), ConnectionError);
   await assert.rejects(connectReadOnly(":memory:"), ConnectionError);
 
   await using pool = await connect(":memory:", { maxSize: 1 });
+  await pool.execute("CREATE TABLE ro_tx_items(id INTEGER PRIMARY KEY)");
+  await pool.transaction(async (tx) => {
+    assert.equal((await tx.one("SELECT count(*) AS n FROM ro_tx_items")).n, 0n);
+  }, { mode: "readOnly" });
+  await assert.rejects(
+    pool.transaction(async (tx) => {
+      await tx.execute("INSERT INTO ro_tx_items VALUES(1)");
+    }, { mode: "readOnly" }),
+    (error: unknown) => error instanceof DatabaseError && error.sqlstate === "25006",
+  );
+
   const events: [string, ...unknown[]][] = [];
   class BeginRecorder extends NoOpMetrics {
     override recordQueryError(query: QueryContext, _duration: number, error: PgormError) {
@@ -321,8 +340,8 @@ test("native read-only transaction mode refusal reports metrics begin error", { 
     }
   }
   const metered = new InstrumentedPool(pool, new BeginRecorder());
-  await assert.rejects(pool.transaction(async () => {}, { mode: "readOnly" }), unsupported("transaction"));
-  await assert.rejects(metered.transaction(async () => {}, { mode: "readOnly" }), unsupported("transaction"));
+  await assert.rejects(pool.transaction(async () => {}, { mode: "deferrable" }), unsupported("transaction"));
+  await assert.rejects(metered.transaction(async () => {}, { mode: "deferrable" }), unsupported("transaction"));
   assert.ok(
     events.some((e) => e[0] === "error" && e[1] === "begin" && e[2] === null && e[3] === "ConnectionError"),
     `expected begin error in metrics, got ${JSON.stringify(events)}`,

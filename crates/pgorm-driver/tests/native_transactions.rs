@@ -275,11 +275,56 @@ async fn repeatable_read_keeps_its_snapshot_until_commit() {
     finish(second, second_task).await;
 }
 
+#[tokio::test]
+async fn read_only_and_read_write_enforce_access() {
+    let (mut client, task) = session().await;
+    client
+        .batch_execute(
+            "CREATE TABLE tx_values(id INTEGER PRIMARY KEY); INSERT INTO tx_values VALUES(1)",
+        )
+        .await
+        .unwrap();
+
+    let ro = client
+        .build_transaction()
+        .read_only(true)
+        .start()
+        .await
+        .unwrap();
+    assert_eq!(
+        ro.query_one("SELECT id FROM tx_values", &[])
+            .await
+            .unwrap()
+            .get::<_, i32>(0),
+        1
+    );
+    let write_err = ro
+        .execute("INSERT INTO tx_values VALUES(2)", &[])
+        .await
+        .unwrap_err();
+    assert_eq!(write_err.code(), Some(&SqlState::READ_ONLY_SQL_TRANSACTION));
+    ro.rollback().await.unwrap();
+
+    let rw = client
+        .build_transaction()
+        .isolation_level(IsolationLevel::RepeatableRead)
+        .read_only(false)
+        .start()
+        .await
+        .unwrap();
+    rw.execute("INSERT INTO tx_values VALUES(2)", &[])
+        .await
+        .unwrap();
+    rw.commit().await.unwrap();
+    assert_eq!(ids(&client).await, [1, 2]);
+    finish(client, task).await;
+}
+
 // [spec:pgorm:sem:turso.transactions/test]
 #[tokio::test]
 async fn unsupported_builder_modes_are_refused_before_begin() {
     let (mut client, task) = session().await;
-    for mode in 0..7 {
+    for mode in 0..5 {
         {
             let builder = client.build_transaction();
             let result = match mode {
@@ -301,10 +346,8 @@ async fn unsupported_builder_modes_are_refused_before_begin() {
                         .start()
                         .await
                 }
-                3 => builder.read_only(true).start().await,
-                4 => builder.read_only(false).start().await,
-                5 => builder.deferrable(true).start().await,
-                6 => builder.deferrable(false).start().await,
+                3 => builder.deferrable(true).start().await,
+                4 => builder.deferrable(false).start().await,
                 _ => unreachable!(),
             };
             let error = result.err().expect("unsupported request must be refused");

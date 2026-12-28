@@ -98,7 +98,7 @@ def check_wheel(path: Path) -> None:
             assert {"pgsql-rs/LICENSE", "pgsql-rs/LICENSE-PostgreSQL"} <= sources
         assert dependencies["optional_features"] == ["turso"]
         engine = [package for package in dependencies["packages"]
-                  if package["source"].startswith("git+https://github.com/tursodatabase/turso")]
+                  if package["source"].startswith("git+https://github.com/necessary-nu/turso")]
         assert any(package["name"] == "turso_pg" for package in engine)
         for package in engine:
             assert "turso/LICENSE.md" in {notice["source"] for notice in package["notices"]}

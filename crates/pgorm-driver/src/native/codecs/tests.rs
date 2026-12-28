@@ -1,11 +1,18 @@
 use super::*;
 use crate::Column;
-use crate::types::{FromSql, ToSql, to_sql_checked};
+use crate::types::{FromSql, Kind, ToSql, to_sql_checked};
 
-fn encode(ty: Type, value: &(dyn ToSql + Sync)) -> Result<Value, Error> {
+fn encode_param(ty: Type, value: &(dyn ToSql + Sync)) -> Result<NativeParam, Error> {
     let codecs = parameter_codecs(std::slice::from_ref(&ty))?;
     let mut values = encode_params(&[ty], &codecs, [value], &mut BytesMut::new())?;
     Ok(values.pop().unwrap())
+}
+
+fn encode(ty: Type, value: &(dyn ToSql + Sync)) -> Result<Value, Error> {
+    match encode_param(ty, value)? {
+        NativeParam::Value(value) => Ok(value),
+        NativeParam::Binary(_) => panic!("expected scalar fast-path Value"),
+    }
 }
 
 fn row(types: &[Type], values: &[Value]) -> Result<Row, Error> {
@@ -21,9 +28,12 @@ fn row(types: &[Type], values: &[Value]) -> Result<Row, Error> {
         })
         .collect();
     let statement = Statement::unnamed(Vec::new(), columns);
-    let codecs = parameter_codecs(types)?;
-    let size = row_size(&codecs, values.iter())?;
-    encode_values(statement, &codecs, values.iter(), size)
+    let codecs: Vec<ColumnCodec> = types
+        .iter()
+        .map(|ty| ColumnCodec::Scalar(ScalarCodec::for_type(ty).expect("scalar test type")))
+        .collect();
+    let size = scalar_row_size(&codecs, values.iter())?;
+    encode_scalar_values(statement, &codecs, values.iter(), size)
 }
 
 // [spec:pgorm:req:turso.values/test]
@@ -157,6 +167,31 @@ fn custom_codecs_are_checked_without_trial_encoding() {
     };
     let encoded = encode(Type::INT4, &value).unwrap();
     assert_eq!(row(&[Type::INT4], &[encoded]).unwrap().get::<_, i32>(0), 42);
+
+    match encode_param(Type::UUID, &value).unwrap() {
+        NativeParam::Binary(bytes) => assert_eq!(bytes, &[0, 0, 0, 42]),
+        NativeParam::Value(_) => panic!("expected Binary param for UUID"),
+    }
+    match encode_param(
+        Type::NUMERIC,
+        &Custom {
+            bytes: &[],
+            text: false,
+            null: true,
+        },
+    )
+    .unwrap()
+    {
+        NativeParam::Value(Value::Null) => {}
+        other => panic!("expected Null for null NUMERIC, got {other:?}"),
+    }
+
+    let domain = Type::new(
+        "custom_integer".into(),
+        90_001,
+        Kind::Domain(Type::INT4),
+        "public".into(),
+    );
     for (ty, value) in [
         (
             Type::INT4,
@@ -191,6 +226,14 @@ fn custom_codecs_are_checked_without_trial_encoding() {
             },
         ),
         (
+            Type::NUMERIC,
+            Custom {
+                bytes: b"1.25",
+                text: true,
+                null: false,
+            },
+        ),
+        (
             Type::INT4,
             Custom {
                 bytes: &[1],
@@ -199,7 +242,7 @@ fn custom_codecs_are_checked_without_trial_encoding() {
             },
         ),
         (
-            Type::NUMERIC,
+            domain.clone(),
             Custom {
                 bytes: &[],
                 text: false,
@@ -207,20 +250,33 @@ fn custom_codecs_are_checked_without_trial_encoding() {
             },
         ),
     ] {
-        let error = encode(ty, &value).unwrap_err();
+        let error = encode_param(ty, &value).unwrap_err();
         assert_eq!(error.to_string(), "error serializing parameter 0");
         assert!(error.code().is_none());
     }
     assert!(encode(Type::INT8, &42i32).is_err());
-    let unsupported = [
+
+    for ty in [domain, Type::UNKNOWN, Type::VOID] {
+        assert!(parameter_codecs(&[ty]).is_err());
+    }
+    for ty in [
         Type::UUID,
+        Type::JSON,
         Type::JSONB,
         Type::NUMERIC,
+        Type::DATE,
+        Type::TIME,
         Type::TIMESTAMP,
+        Type::TIMESTAMPTZ,
+        Type::INTERVAL,
+        Type::INET,
+        Type::MACADDR,
         Type::INT4_ARRAY,
-    ];
-    for ty in unsupported {
-        assert!(parameter_codecs(&[ty]).is_err());
+    ] {
+        assert_eq!(
+            parameter_codecs(&[ty]).unwrap().as_ref(),
+            &[ParamCodec::Binary]
+        );
     }
 }
 

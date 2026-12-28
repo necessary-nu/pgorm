@@ -168,31 +168,11 @@
       "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
     }
   ],
-  "pg_query@18.1.0": [
+  "turso_pg_parser@0.9.0-pre.10": [
     {
       "file": "pg-query-MIT.txt",
-      "source": "https://raw.githubusercontent.com/pganalyze/pg_query.rs/20f3a182dc74ef0406752548bc6fb79fbfb591b1/LICENSE",
+      "source": "https://raw.githubusercontent.com/necessary-nu/turso/0c314b28e5ce63b6a8d579356a0b6a798aeccf0a/licenses/pg_query-mit-license.md",
       "sha256": "39fac7e7daa7cf3173d96f9e8a167f980b93b90386b83c342de70db3bc7bbb68"
-    },
-    {
-      "file": "libpg-query-BSD.txt",
-      "source": "https://raw.githubusercontent.com/pganalyze/libpg_query/c1546e7e97edc93fe8474d7a59881e91fbf48cfc/LICENSE",
-      "sha256": "f9352c20940619a380a5e9f23cebe34d8f797cfbd747fc236a7a3e5fc8ef9b41"
-    },
-    {
-      "file": "libpg-query-PostgreSQL.txt",
-      "source": "https://raw.githubusercontent.com/pganalyze/libpg_query/c1546e7e97edc93fe8474d7a59881e91fbf48cfc/src/postgres/COPYRIGHT",
-      "sha256": "3d6af92ff8a4c2cdf69afb1cf44edea727922f5cd0cf8b5f72b11cdecac8fdfd"
-    },
-    {
-      "file": "libpg-query-upb-BSD.txt",
-      "source": "https://raw.githubusercontent.com/pganalyze/libpg_query/c1546e7e97edc93fe8474d7a59881e91fbf48cfc/vendor/upb/LICENSE",
-      "sha256": "6e5e117324afd944dcf67f36cf329843bc1a92229a8cd9bb573d7a83130fea7d"
-    },
-    {
-      "file": "libpg-query-utf8-range-MIT.txt",
-      "source": "https://raw.githubusercontent.com/pganalyze/libpg_query/c1546e7e97edc93fe8474d7a59881e91fbf48cfc/vendor/upb/third_party/utf8_range/LICENSE",
-      "sha256": "02de69b64fc36d9e938f418e52723e42f0b2b226d58a9cb3c8dcbdf7059f5074"
     }
   ],
   "simsimd@6.5.16": [

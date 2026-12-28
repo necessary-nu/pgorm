@@ -218,15 +218,66 @@ async fn caught_savepoint_abort_preserves_outer_work() -> Result<(), Error> {
 async fn unsupported_modes_never_enter_the_closure() -> Result<(), Error> {
     let (pool, _) = pool(RecyclingMethod::Fast).await;
     let mut db = acquire(&pool).await;
-    let modes = [
+    db.transaction_with(TransactionMode::Default, async |txn| insert(txn, 1).await)
+        .await?;
+
+    db.transaction_with(
         TransactionMode::ReadWrite { isolation: None },
+        async |txn| insert(txn, 2).await,
+    )
+    .await?;
+    db.transaction_with(
         TransactionMode::ReadWrite {
             isolation: Some(IsolationLevel::RepeatableRead),
         },
-        TransactionMode::ReadOnly { isolation: None },
+        async |txn| insert(txn, 3).await,
+    )
+    .await?;
+    assert_eq!(ids(&db).await?, [1, 2, 3]);
+
+    let read_ids = db
+        .read_only_transaction(None, async |txn| {
+            let rows = txn
+                .unchecked()
+                .query_all("SELECT id FROM tx_values ORDER BY id", &[])
+                .await?;
+            Ok::<_, Error>(
+                rows.iter()
+                    .map(|row| row.get::<_, i32>(0))
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .await?;
+    assert_eq!(read_ids, [1, 2, 3]);
+
+    let write_refused = db
+        .transaction_with(TransactionMode::ReadOnly { isolation: None }, async |txn| {
+            let err = insert(txn, 4)
+                .await
+                .expect_err("read-only must refuse write");
+            assert!(err.read_only_refusal().is_some(), "{err}");
+            Err::<(), _>(err)
+        })
+        .await;
+    assert!(matches!(
+        write_refused,
+        Err(TransactionError::Transaction(_))
+    ));
+    assert_eq!(ids(&db).await?, [1, 2, 3]);
+
+    let unsupported = [
+        TransactionMode::ReadWrite {
+            isolation: Some(IsolationLevel::ReadCommitted),
+        },
+        TransactionMode::ReadWrite {
+            isolation: Some(IsolationLevel::Serializable),
+        },
+        TransactionMode::ReadOnly {
+            isolation: Some(IsolationLevel::Serializable),
+        },
         TransactionMode::Snapshot,
     ];
-    for mode in modes {
+    for mode in unsupported {
         let mut calls = 0;
         let result = db
             .transaction_with(mode, async |_| {
@@ -236,9 +287,11 @@ async fn unsupported_modes_never_enter_the_closure() -> Result<(), Error> {
             .await;
         assert!(matches!(result, Err(TransactionError::Connection(_))));
         assert_eq!(calls, 0);
-        assert!(ids(&db).await?.is_empty());
     }
-    for isolation in [None, Some(IsolationLevel::Serializable)] {
+    for isolation in [
+        Some(IsolationLevel::ReadCommitted),
+        Some(IsolationLevel::Serializable),
+    ] {
         let mut calls = 0;
         let result = db
             .read_only_transaction(isolation, async |_| {
@@ -258,9 +311,7 @@ async fn unsupported_modes_never_enter_the_closure() -> Result<(), Error> {
         .await;
     assert!(matches!(result, Err(TransactionError::Connection(_))));
     assert_eq!(calls, 0);
-    db.transaction_with(TransactionMode::Default, async |txn| insert(txn, 1).await)
-        .await?;
-    assert_eq!(ids(&db).await?, [1]);
+    assert_eq!(ids(&db).await?, [1, 2, 3]);
     Ok(())
 }
 

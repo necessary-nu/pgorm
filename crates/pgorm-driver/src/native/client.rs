@@ -1,4 +1,5 @@
 use super::{
+    codecs::NativeParam,
     commands::Command,
     rows,
     worker::{Client, RequestGuard},
@@ -103,7 +104,7 @@ impl Client {
     pub(crate) async fn query_prepared(
         &self,
         statement: crate::Statement,
-        params: Vec<turso_core::Value>,
+        params: Vec<NativeParam>,
     ) -> Result<rows::Rows, Error> {
         let id = statement.native_id(self)?;
         let guard = self.request_guard()?;
@@ -129,7 +130,7 @@ impl Client {
     pub(crate) async fn execute_prepared(
         &self,
         statement: crate::Statement,
-        params: Vec<turso_core::Value>,
+        params: Vec<NativeParam>,
     ) -> Result<u64, Error> {
         let id = statement.native_id(self)?;
         let mut guard = self.request_guard()?;

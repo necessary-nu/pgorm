@@ -94,9 +94,9 @@ impl<'a> TransactionBuilder<'a> {
                 "requested transaction isolation level",
             ));
         }
-        if self.read_only.is_some() || self.deferrable.is_some() {
+        if self.deferrable.is_some() {
             return Err(Error::turso_unsupported(
-                "explicit transaction access or deferrability mode",
+                "explicit transaction deferrability mode",
             ));
         }
         Ok(())

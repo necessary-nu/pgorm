@@ -1,4 +1,4 @@
-use super::{rows::Output, transaction::End, worker::Operation};
+use super::{codecs::NativeParam, rows::Output, transaction::End, worker::Operation};
 use crate::{Error, Statement, types::Type};
 use std::sync::{Arc, Weak};
 use tokio::sync::oneshot;
@@ -19,14 +19,14 @@ pub(super) enum Command {
     Query {
         id: u64,
         statement: Statement,
-        params: Vec<turso_core::Value>,
+        params: Vec<NativeParam>,
         operation: Arc<Operation>,
         ready: oneshot::Sender<Result<(), Error>>,
         output: Output,
     },
     Execute {
         id: u64,
-        params: Vec<turso_core::Value>,
+        params: Vec<NativeParam>,
         operation: Arc<Operation>,
         reply: oneshot::Sender<Result<u64, Error>>,
         // Keep the public statement alive until the operation completes.

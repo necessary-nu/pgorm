@@ -15,7 +15,7 @@ import subprocess
 PGSQL_RS = "git+https://github.com/necessary-nu/pgsql-rs.git"
 PGSQL_RS_FILES = ("LICENSE", "LICENSE-PostgreSQL")
 PGSQL_RS_LICENSE = "BSD-3-Clause AND PostgreSQL"
-TURSO = "git+https://github.com/tursodatabase/turso"
+TURSO = "git+https://github.com/necessary-nu/turso"
 
 
 def digest(data):
@@ -145,9 +145,9 @@ def generate(root):
             "license": "see aws-lc-sys notices",
         },
         {
-            "name": "pg_query bundled libpg_query, PostgreSQL, upb and utf8_range sources",
-            "owner": owner("pg_query"),
-            "license": "see pg_query notices",
+            "name": "turso_pg_parser bundled libpg_query, PostgreSQL, upb and utf8_range sources",
+            "owner": owner("turso_pg_parser"),
+            "license": "see turso_pg_parser notices",
         },
     ]
     report = {

@@ -621,7 +621,7 @@ pub(super) fn execute_script(
     install_progress(connection, operation, control);
     // Native parsing supplies script boundaries. Native scripts are sequential:
     // this does not manufacture PostgreSQL's implicit script transaction.
-    for statement in connection.query_runner(sql.as_bytes()) {
+    for statement in connection.query_runner(sql) {
         if control.cancelled(operation) {
             connection.abort_transaction_block_on_error();
             return Err(Failure::recoverable(cancelled()));

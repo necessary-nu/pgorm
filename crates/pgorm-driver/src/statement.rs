@@ -10,7 +10,7 @@ use std::sync::{Arc, Weak};
 #[cfg(feature = "turso")]
 struct NativeStatement {
     id: u64,
-    parameter_codecs: Arc<[crate::native::codecs::ScalarCodec]>,
+    parameter_codecs: Arc<[crate::native::codecs::ParamCodec]>,
     invalidated: AtomicBool,
 }
 
@@ -165,7 +165,7 @@ impl Statement {
     }
 
     #[cfg(feature = "turso")]
-    pub(crate) fn native_codecs(&self) -> Option<&[crate::native::codecs::ScalarCodec]> {
+    pub(crate) fn native_codecs(&self) -> Option<&[crate::native::codecs::ParamCodec]> {
         self.0
             .native
             .as_ref()

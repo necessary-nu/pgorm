@@ -256,17 +256,17 @@ including the optional Turso graph, build and platform-conditional dependencies,
 any one addon contains, with its licence and the hashes of its notice texts.
 `notices/THIRD_PARTY_NOTICES.txt` holds those texts. Both files are copied
 into every platform package. The inventory also names aws-lc-sys's bundled
-cryptography and the optional `pg_query` C parser components. The ordinary
-addon uses a Rust PostgreSQL parser:
+cryptography and the optional `turso_pg_parser` bundled `libpg_query` C parser
+components. The ordinary addon uses a Rust PostgreSQL parser:
 pgsql-syntax (MIT) and pgsql-parser with the other `pgsql-*` crates beneath them
 (BSD-3-Clause AND PostgreSQL, libpg_query's licence and the PostgreSQL
 License), ordinary packages in the inventory, each carrying the pgsql-rs
 workspace's `LICENSE` and `LICENSE-PostgreSQL` as its notices. Building the
 ordinary addon needs no LLVM, libclang or bindgen. The optional native Turso
-frontend also depends on `pg_query`, which builds its bundled C parser and
-uses bindgen; that build requires a C compiler and libclang. The inventory
-includes its notices and the pinned Turso workspace's `LICENSE.md`. After a
-dependency update, run:
+frontend also depends on `turso_pg_parser`, which builds its vendored C
+`libpg_query` parser and uses bindgen; that build requires a C compiler and
+libclang. The inventory includes its notices and the pinned Turso workspace's
+`LICENSE.md`. After a dependency update, run:
 
 ```sh
 node pgorm-napi/checks/notices.js --write

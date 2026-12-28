@@ -1,5 +1,8 @@
 use crate::client::InnerClient;
-use crate::native::{self, codecs};
+use crate::native::{
+    self,
+    codecs::{self, NativeParam},
+};
 use crate::types::{BorrowToSql, Type};
 use crate::{Error, RowStream, Statement, prepare};
 use std::sync::Arc;
@@ -9,7 +12,7 @@ fn parameters<P, I>(
     actor: &native::Client,
     statement: &Statement,
     params: I,
-) -> Result<Vec<turso_core::Value>, Error>
+) -> Result<Vec<NativeParam>, Error>
 where
     P: BorrowToSql,
     I: IntoIterator<Item = P>,
@@ -93,7 +96,7 @@ where
 fn typed_parameters<P, I>(
     client: &InnerClient,
     params: I,
-) -> Result<(Vec<Type>, Vec<turso_core::Value>), Error>
+) -> Result<(Vec<Type>, Vec<NativeParam>), Error>
 where
     P: BorrowToSql,
     I: IntoIterator<Item = (P, Type)>,

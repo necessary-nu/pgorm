@@ -2,8 +2,7 @@
 
 `supplemental.json` records exact source URLs and SHA-256 hashes for files
 omitted from dependency archives. Upstream revisions come from each published
-crate's `.cargo_vcs_info.json`; bundled libpg_query files come from the gitlink
-in pg_query 18.1.0's published revision.
+crate's `.cargo_vcs_info.json` or pinned git revision.
 
 Two dependencies declare licenses without including license text, in either
 the archive or that upstream revision:
@@ -21,6 +20,7 @@ the archive or that upstream revision:
 notice generators retain that notice, narrowly classify this exact package,
 and supplement it with the full Apache-2.0 text.
 
-`pg_query` 18.1.0's Rust wrapper is MIT. Its supplements also preserve the
-separate licenses for its bundled libpg_query, PostgreSQL, upb, and utf8_range
-sources; the wrapper's declared license does not replace those notices.
+`turso_pg_parser` 0.9.0-pre.10 vendors `pg_query` and `libpg_query` directly
+(carrying the `libpg_query`, PostgreSQL, `upb`, and `utf8_range` notices inside
+`pg_query/libpg_query/`). Its supplement preserves the vendored `pg_query.rs`
+MIT license (`licenses/pg_query-mit-license.md` in the pinned Turso checkout).

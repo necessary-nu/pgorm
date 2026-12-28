@@ -69,15 +69,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c880a97d28a3681c0267bd29cff89621202715b065127cd445fa0f0fe0aa2880"
 
 [[package]]
-name = "android_system_properties"
-version = "0.1.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "204ddd8b860c1ff4b89d3cef1d23180caa4d0c34d34c9c2b009bc441ffb94d0f"
-dependencies = [
- "libc",
-]
-
-[[package]]
 name = "anodized"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -445,6 +436,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
+name = "castaway"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dec551ab6e7578819132c713a93c022a05d60159dc86e7a7050223577484c55a"
+dependencies = [
+ "rustversion",
+]
+
+[[package]]
 name = "cc"
 version = "1.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -492,19 +492,6 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
  "rand_core 0.10.1",
-]
-
-[[package]]
-name = "chrono"
-version = "0.4.45"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327"
-dependencies = [
- "iana-time-zone",
- "js-sys",
- "num-traits",
- "wasm-bindgen",
- "windows-link 0.2.1",
 ]
 
 [[package]]
@@ -561,6 +548,20 @@ name = "colorchoice"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f7f11958434c85b6efac08f8299dc08bd263184ce080232e2168940cda4368e"
+
+[[package]]
+name = "compact_str"
+version = "0.8.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7fd622ebbb56a5b2ccb651b32b911cdeb2a9b4b11776b2473bf26a26a286244e"
+dependencies = [
+ "castaway",
+ "cfg-if",
+ "itoa",
+ "rustversion",
+ "ryu",
+ "static_assertions",
+]
 
 [[package]]
 name = "concurrent-queue"
@@ -875,7 +876,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1042,7 +1043,7 @@ checksum = "66831419d9074e766421508dff218bf79d99616bc5e56e34599d3b433714a4a4"
 dependencies = [
  "libc",
  "log",
- "windows-core 0.100.0",
+ "windows-core",
  "windows-sys 0.61.2",
 ]
 
@@ -1173,30 +1174,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "27f864f10dfb56725ce5ce5472bc52252c8f93a4ab86327122cebf62c5f59a17"
 dependencies = [
  "typenum",
-]
-
-[[package]]
-name = "iana-time-zone"
-version = "0.1.65"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e31bc9ad994ba00e440a8aa5c9ef0ec67d5cb5e5cb0cc7f8b744a35b389cc470"
-dependencies = [
- "android_system_properties",
- "core-foundation-sys",
- "iana-time-zone-haiku",
- "js-sys",
- "log",
- "wasm-bindgen",
- "windows-core 0.62.2",
-]
-
-[[package]]
-name = "iana-time-zone-haiku"
-version = "0.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f31827a206f56af32e590ba56d5d2d085f558508192593743f16b2306495269f"
-dependencies = [
- "cc",
 ]
 
 [[package]]
@@ -1443,15 +1420,6 @@ checksum = "a6cb138bb79a146c1bd460005623e142ef0181e3d0219cb493e02f7d08a35695"
 
 [[package]]
 name = "itertools"
-version = "0.10.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b0fd2260e829bddf4cb6ea802289de2f86d6a7a690192fbe91b3f46e0f2c8473"
-dependencies = [
- "either",
-]
-
-[[package]]
-name = "itertools"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2b192c782037fadd9cfa75548310488aabdbf3d2da73885b31bd0abd03351285"
@@ -1505,10 +1473,14 @@ checksum = "379ed44bd4e16d3926160e2b3a78b79ca0952ef5c037f124f554842ba272ef92"
 dependencies = [
  "jiff-core 1.1.0",
  "jiff-static 1.1.0",
+ "jiff-tzdb-platform",
+ "js-sys",
  "log",
  "portable-atomic",
  "portable-atomic-util",
  "serde_core",
+ "wasm-bindgen",
+ "windows-link 0.2.1",
 ]
 
 [[package]]
@@ -1551,6 +1523,21 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "jiff-tzdb"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "12e71a1b68a875a44a33bb7a1dd84392cb77145a3367a552a3cfe6a4f5cf3afc"
+
+[[package]]
+name = "jiff-tzdb-platform"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc65b284afcfa8f6cf189c7274c805505314a7ab975c60e1f548bff56525420e"
+dependencies = [
+ "jiff-tzdb",
 ]
 
 [[package]]
@@ -1987,24 +1974,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pg_query"
-version = "18.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "457bfe74085c505ecaf5468416450969e2e52a66d26bc1a4b2f6944a2daee73f"
-dependencies = [
- "bindgen",
- "cc",
- "fs_extra",
- "glob",
- "itertools 0.10.5",
- "prost 0.13.5",
- "prost-build",
- "serde",
- "serde_json",
- "thiserror 1.0.69",
-]
-
-[[package]]
 name = "pgorm"
 version = "0.2.0"
 dependencies = [
@@ -2417,48 +2386,6 @@ checksum = "3673cba5b9a124916096a423b806a9f29620972c6c97b08db5f2053e9428b481"
 dependencies = [
  "bytes",
  "postgres-types",
-]
-
-[[package]]
-name = "phf"
-version = "0.11.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1fd6780a80ae0c52cc120a26a1a42c1ae51b247a253e4e06113d23d2c2edd078"
-dependencies = [
- "phf_macros",
- "phf_shared",
-]
-
-[[package]]
-name = "phf_generator"
-version = "0.11.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3c80231409c20246a13fddb31776fb942c38553c51e871f8cbd687a4cfb5843d"
-dependencies = [
- "phf_shared",
- "rand 0.8.8",
-]
-
-[[package]]
-name = "phf_macros"
-version = "0.11.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f84ac04429c13a7ff43785d75ad27569f2951ce0ffd30a3321230db2fc727216"
-dependencies = [
- "phf_generator",
- "phf_shared",
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "phf_shared"
-version = "0.11.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67eabc2ef2a60eb7faa00097bd1ffdb5bd28e62bf39990626a582201b7a754e5"
-dependencies = [
- "siphasher",
 ]
 
 [[package]]
@@ -3081,7 +3008,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.4.15",
- "windows-sys 0.59.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3094,7 +3021,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3452,6 +3379,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
+name = "static_assertions"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
+
+[[package]]
 name = "stringprep"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3572,7 +3505,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.6",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3862,10 +3795,11 @@ dependencies = [
 
 [[package]]
 name = "turso_ast"
-version = "0.9.0-pre.8"
-source = "git+https://github.com/tursodatabase/turso.git?rev=cefc142df65f59f48ce58c97dc7f661d32855a75#cefc142df65f59f48ce58c97dc7f661d32855a75"
+version = "0.9.0-pre.10"
+source = "git+https://github.com/necessary-nu/turso.git?rev=0c314b28e5ce63b6a8d579356a0b6a798aeccf0a#0c314b28e5ce63b6a8d579356a0b6a798aeccf0a"
 dependencies = [
  "bitflags",
+ "compact_str",
  "miette",
  "strum 0.26.3",
  "strum_macros 0.26.4",
@@ -3875,8 +3809,8 @@ dependencies = [
 
 [[package]]
 name = "turso_core"
-version = "0.9.0-pre.8"
-source = "git+https://github.com/tursodatabase/turso.git?rev=cefc142df65f59f48ce58c97dc7f661d32855a75#cefc142df65f59f48ce58c97dc7f661d32855a75"
+version = "0.9.0-pre.10"
+source = "git+https://github.com/necessary-nu/turso.git?rev=0c314b28e5ce63b6a8d579356a0b6a798aeccf0a#0c314b28e5ce63b6a8d579356a0b6a798aeccf0a"
 dependencies = [
  "aegis",
  "aes",
@@ -3892,7 +3826,7 @@ dependencies = [
  "bytemuck",
  "cfg_aliases",
  "cfg_block",
- "chrono",
+ "compact_str",
  "crc32c",
  "crossbeam-epoch",
  "crossbeam-utils",
@@ -3905,10 +3839,12 @@ dependencies = [
  "icu_collator",
  "icu_locale",
  "intrusive-collections",
+ "jiff 1.1.0",
  "libc",
  "libloading",
  "libm",
  "loom",
+ "memchr",
  "miette",
  "num-traits",
  "pack1",
@@ -3945,18 +3881,18 @@ dependencies = [
 
 [[package]]
 name = "turso_ext"
-version = "0.9.0-pre.8"
-source = "git+https://github.com/tursodatabase/turso.git?rev=cefc142df65f59f48ce58c97dc7f661d32855a75#cefc142df65f59f48ce58c97dc7f661d32855a75"
+version = "0.9.0-pre.10"
+source = "git+https://github.com/necessary-nu/turso.git?rev=0c314b28e5ce63b6a8d579356a0b6a798aeccf0a#0c314b28e5ce63b6a8d579356a0b6a798aeccf0a"
 dependencies = [
- "chrono",
  "getrandom 0.4.3",
+ "jiff 1.1.0",
  "turso_macros",
 ]
 
 [[package]]
 name = "turso_macros"
-version = "0.9.0-pre.8"
-source = "git+https://github.com/tursodatabase/turso.git?rev=cefc142df65f59f48ce58c97dc7f661d32855a75#cefc142df65f59f48ce58c97dc7f661d32855a75"
+version = "0.9.0-pre.10"
+source = "git+https://github.com/necessary-nu/turso.git?rev=0c314b28e5ce63b6a8d579356a0b6a798aeccf0a#0c314b28e5ce63b6a8d579356a0b6a798aeccf0a"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3965,8 +3901,8 @@ dependencies = [
 
 [[package]]
 name = "turso_parser"
-version = "0.9.0-pre.8"
-source = "git+https://github.com/tursodatabase/turso.git?rev=cefc142df65f59f48ce58c97dc7f661d32855a75#cefc142df65f59f48ce58c97dc7f661d32855a75"
+version = "0.9.0-pre.10"
+source = "git+https://github.com/necessary-nu/turso.git?rev=0c314b28e5ce63b6a8d579356a0b6a798aeccf0a#0c314b28e5ce63b6a8d579356a0b6a798aeccf0a"
 dependencies = [
  "memchr",
  "turso_ast",
@@ -3975,13 +3911,15 @@ dependencies = [
 
 [[package]]
 name = "turso_pg"
-version = "0.9.0-pre.8"
-source = "git+https://github.com/tursodatabase/turso.git?rev=cefc142df65f59f48ce58c97dc7f661d32855a75#cefc142df65f59f48ce58c97dc7f661d32855a75"
+version = "0.9.0-pre.10"
+source = "git+https://github.com/necessary-nu/turso.git?rev=0c314b28e5ce63b6a8d579356a0b6a798aeccf0a#0c314b28e5ce63b6a8d579356a0b6a798aeccf0a"
 dependencies = [
+ "anodized",
  "bitflags",
- "chrono",
+ "getrandom 0.4.3",
  "hex",
  "parking_lot 0.12.5",
+ "postgres-types",
  "rustc-hash 2.1.4",
  "ryu",
  "serde",
@@ -3989,40 +3927,53 @@ dependencies = [
  "strum 0.26.3",
  "tempfile",
  "tracing",
+ "turso_ast",
  "turso_core",
  "turso_ext",
  "turso_macros",
  "turso_parser",
  "turso_pg_catalog",
  "turso_pg_parser",
+ "turso_pg_tz",
  "turso_sqlite",
 ]
 
 [[package]]
 name = "turso_pg_catalog"
-version = "0.9.0-pre.8"
-source = "git+https://github.com/tursodatabase/turso.git?rev=cefc142df65f59f48ce58c97dc7f661d32855a75#cefc142df65f59f48ce58c97dc7f661d32855a75"
+version = "0.9.0-pre.10"
+source = "git+https://github.com/necessary-nu/turso.git?rev=0c314b28e5ce63b6a8d579356a0b6a798aeccf0a#0c314b28e5ce63b6a8d579356a0b6a798aeccf0a"
 dependencies = [
  "ryu",
- "turso_core",
 ]
 
 [[package]]
 name = "turso_pg_parser"
-version = "0.9.0-pre.8"
-source = "git+https://github.com/tursodatabase/turso.git?rev=cefc142df65f59f48ce58c97dc7f661d32855a75#cefc142df65f59f48ce58c97dc7f661d32855a75"
+version = "0.9.0-pre.10"
+source = "git+https://github.com/necessary-nu/turso.git?rev=0c314b28e5ce63b6a8d579356a0b6a798aeccf0a#0c314b28e5ce63b6a8d579356a0b6a798aeccf0a"
 dependencies = [
- "miette",
- "pg_query",
- "phf",
+ "bindgen",
+ "cc",
+ "fs_extra",
+ "glob",
+ "itertools 0.14.0",
+ "prost 0.13.5",
+ "prost-build",
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
  "turso_ast",
+ "turso_pg_catalog",
 ]
 
 [[package]]
+name = "turso_pg_tz"
+version = "0.9.0-pre.10"
+source = "git+https://github.com/necessary-nu/turso.git?rev=0c314b28e5ce63b6a8d579356a0b6a798aeccf0a#0c314b28e5ce63b6a8d579356a0b6a798aeccf0a"
+
+[[package]]
 name = "turso_sqlite"
-version = "0.9.0-pre.8"
-source = "git+https://github.com/tursodatabase/turso.git?rev=cefc142df65f59f48ce58c97dc7f661d32855a75#cefc142df65f59f48ce58c97dc7f661d32855a75"
+version = "0.9.0-pre.10"
+source = "git+https://github.com/necessary-nu/turso.git?rev=0c314b28e5ce63b6a8d579356a0b6a798aeccf0a#0c314b28e5ce63b6a8d579356a0b6a798aeccf0a"
 dependencies = [
  "turso_core",
  "turso_parser",
@@ -4349,39 +4300,15 @@ dependencies = [
 
 [[package]]
 name = "windows-core"
-version = "0.62.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b8e83a14d34d0623b51dce9581199302a221863196a1dde71a7663a4c2be9deb"
-dependencies = [
- "windows-implement 0.60.2",
- "windows-interface 0.59.3",
- "windows-link 0.2.1",
- "windows-result 0.4.1",
- "windows-strings 0.5.1",
-]
-
-[[package]]
-name = "windows-core"
 version = "0.100.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "803590c6856f51d15fa2e9fabe4f4703122c8737f72ef2741b4ac09d4c2192f5"
 dependencies = [
- "windows-implement 0.100.0",
- "windows-interface 0.100.0",
+ "windows-implement",
+ "windows-interface",
  "windows-link 0.100.0",
- "windows-result 0.100.0",
- "windows-strings 0.100.0",
-]
-
-[[package]]
-name = "windows-implement"
-version = "0.60.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "053e2e040ab57b9dc951b72c264860db7eb3b0200ba345b4e4c3b14f67855ddf"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
+ "windows-result",
+ "windows-strings",
 ]
 
 [[package]]
@@ -4389,17 +4316,6 @@ name = "windows-implement"
 version = "0.100.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1bc1bc82e5a1b1a4d7255861b07881a0407b552f50a4d8543c0c7276fa96f6e8"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "windows-interface"
-version = "0.59.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3f316c4a2570ba26bbec722032c4099d8c8bc095efccdc15688708623367e358"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4437,29 +4353,11 @@ checksum = "f4e57b2aae53a240c62b65069a63eaf8d5fa747f5d0d8e670c5210a98847bce4"
 
 [[package]]
 name = "windows-result"
-version = "0.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7781fa89eaf60850ac3d2da7af8e5242a5ea78d1a11c49bf2910bb5a73853eb5"
-dependencies = [
- "windows-link 0.2.1",
-]
-
-[[package]]
-name = "windows-result"
 version = "0.100.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "44873a1ef61c85d5e2991db91fe656cfcf0731097e00dff1ac860f1cb3b752a0"
 dependencies = [
  "windows-link 0.100.0",
-]
-
-[[package]]
-name = "windows-strings"
-version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7837d08f69c77cf6b07689544538e017c1bfcf57e34b4c0ff58e6c2cd3b37091"
-dependencies = [
- "windows-link 0.2.1",
 ]
 
 [[package]]
@@ -4476,15 +4374,6 @@ name = "windows-sys"
 version = "0.52.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "282be5f36a8ce781fad8c8ae18fa3f9beff57ec1b52cb3de0789201425d9a33d"
-dependencies = [
- "windows-targets",
-]
-
-[[package]]
-name = "windows-sys"
-version = "0.59.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e38bc4d79ed67fd075bcc251a1c39b32a1776bbe92e5bef1f0bf1f8c531853b"
 dependencies = [
  "windows-targets",
 ]

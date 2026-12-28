@@ -94,18 +94,24 @@ lifecycle; closing a pool does not promise that every native worker has exited.
 Creation hooks must leave the client idle: an open transaction, closed client
 or retained unfinished work refuses acquisition.
 
-Native parameters need known types. ORM-built queries and binding values retain
-their supported type information, including typed nulls. Direct driver code
-uses `prepare_typed` or the typed query methods. Arbitrary erased `dyn ToSql`
-parameters cannot rely on PostgreSQL's contextual inference. Unsupported types
-remain unsupported when their value is null.
+Native preparation supports both PostgreSQL contextual parameter inference
+(via `prepare` / `query` / `execute`) and explicit declared parameter types
+(via `prepare_typed` / `query_typed` / `execute_typed`). ORM-built queries and
+binding values retain their supported type information, including typed nulls.
+For untyped target expressions such as `SELECT $1`, supply an explicit cast or
+`prepare_typed`, matching PostgreSQL's `PREPARE` behavior. Unsupported
+parameter kinds (such as domains, `unknown`, `void`, or pgvector `vector`) fail
+before execution, including when null.
 
-The initial codecs cover booleans, signed integer representations, text, bytes
-and finite floats. Result metadata is established before reading rows. Native
-compiler erasure can change identities or precision, including REAL, serial
-aliases and unparameterized NUMERIC. Consult the
-[scalar and metadata tables](turso-compatibility.md#scalar-codecs) before choosing
-stored types; a successful cast does not establish PostgreSQL type fidelity.
+Codecs use a zero-allocation fast path for core scalar types (`bool`, `int2`,
+`int4`, `int8`, finite `float4`/`float8`, `text`/`varchar`/`bpchar`, `bytea`)
+and PostgreSQL wire binary I/O (`typreceive`/`typsend`) for rich PostgreSQL
+types (`numeric`, `uuid`, `json`, `jsonb`, `date`, `time`, `timestamp`,
+`timestamptz`, `interval`, `inet`/`cidr`/`macaddr`, arrays, ranges,
+multiranges, enums, `name`, `"char"`, `oid`, `regclass`, etc.). Result metadata
+is established from Turso's PostgreSQL typer before reading rows. Consult the
+[value and metadata tables](turso-compatibility.md#value-codecs) for exact
+boundaries.
 
 Transactions, savepoints, prepared statements, cancellation and bounded streams
 use the existing APIs. Unsupported operations fail explicitly. In particular,
@@ -122,9 +128,13 @@ failed write. The matrix gives the transaction and cleanup boundaries.
 
 ## Provenance and upgrades
 
-The native dependencies are unmodified Turso `0.9.0-pre.8` sources pinned to
-[`cefc142df65f59f48ce58c97dc7f661d32855a75`](https://github.com/tursodatabase/turso/tree/cefc142df65f59f48ce58c97dc7f661d32855a75):
+The native dependencies come from the Turso `0.9.0-pre.10` fork
+(`replace-chrono-with-jiff`) pinned to
+[`0c314b28e5ce63b6a8d579356a0b6a798aeccf0a`](https://github.com/necessary-nu/turso/tree/0c314b28e5ce63b6a8d579356a0b6a798aeccf0a):
 `turso_pg` in `postgres/frontend` and `turso_core` in `core`, both declaring MIT.
+Relative to upstream `tursodatabase/turso`, the fork replaces `chrono` with
+`jiff` (eliminating `RUSTSEC-2026-0543`) and exposes
+`PgConnection::prepare_with_types` for declared PostgreSQL parameter OIDs.
 The driver is a maintained fork of tokio-postgres; its separate upstream
 revision and update procedure are in [UPSTREAM.md](../crates/pgorm-driver/UPSTREAM.md).
 

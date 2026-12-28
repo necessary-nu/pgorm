@@ -105,6 +105,18 @@ class NativeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([row["id"] async for row in stream], [1, 2])
         null = await self.pool.one(p.RawSQL("SELECT note FROM items WHERE id=$1", [2]))
         self.assertIsNone(null["note"])
+        await self.pool.batch_execute(
+            "CREATE TABLE rich_items(id bigint PRIMARY KEY, doc jsonb, tags integer[])"
+        )
+        await self.pool.execute(
+            p.RawSQL(
+                "INSERT INTO rich_items VALUES($1, $2, $3)",
+                [1, p.Value.json({"ok": True, "n": 3}), p.Value.array("i32", [10, 20])],
+            )
+        )
+        rich = await self.pool.one(p.RawSQL("SELECT doc, tags FROM rich_items WHERE id=$1", [1]))
+        self.assertEqual(rich["doc"], {"ok": True, "n": 3})
+        self.assertEqual(rich["tags"], [10, 20])
 
     # [spec:pgorm:req:turso.python+1/test]
     async def test_file_reopen_and_hooks(self):
@@ -164,8 +176,9 @@ class NativeTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(p.PgormError):
             p.ReadOnlyPool(":memory:")
 
-        # Read-only transaction modes on native Turso are refused and, with
-        # metrics enabled, report a "begin" query error without recording begin.
+        # Read-only transactions on native Turso succeed for reads and refuse
+        # writes with SQLSTATE 25006; snapshot (SERIALIZABLE DEFERRABLE) is
+        # refused and reports a "begin" query error without recording begin.
         class Recorder(p.NoOpMetrics):
             def __init__(self) -> None:
                 self.events: list[tuple[object, ...]] = []
@@ -178,23 +191,26 @@ class NativeTests(unittest.IsolatedAsyncioTestCase):
 
         recorder = Recorder()
         metered = p.InstrumentedPool(self.pool, recorder)
-        for open_tx in (
-            lambda: metered.transaction(mode="read_only"),
-            lambda: metered.read_only_transaction(),
-            lambda: metered.snapshot(),
-        ):
-            recorder.events.clear()
-            entered = False
-            with self.assertRaises(p.PgormError):
-                async with open_tx():
-                    entered = True
-            self.assertFalse(entered)
-            self.assertEqual(
-                [e for e in recorder.events if e[0] == "begin"],
-                [],
-            )
-            begin_errors = [e for e in recorder.events if e[0] == "query_error" and e[1] == "begin"]
-            self.assertEqual(len(begin_errors), 1)
+        async with metered.read_only_transaction() as tx:
+            row = await tx.one(p.sql(t"SELECT count(*) AS n FROM items"))
+            self.assertEqual(row["n"], 0)
+        with self.assertRaises(p.DatabaseError) as ro_err:
+            async with metered.transaction(mode="read_only") as tx:
+                await tx.execute(p.RawSQL("INSERT INTO items VALUES(99, 'ro')"))
+        self.assertEqual(ro_err.exception.sqlstate, "25006")
+
+        recorder.events.clear()
+        entered = False
+        with self.assertRaises(p.PgormError):
+            async with metered.snapshot():
+                entered = True
+        self.assertFalse(entered)
+        self.assertEqual(
+            [e for e in recorder.events if e[0] == "begin"],
+            [],
+        )
+        begin_errors = [e for e in recorder.events if e[0] == "query_error" and e[1] == "begin"]
+        self.assertEqual(len(begin_errors), 1)
 
         # ReadOnlyPool on a persisted native file reads cleanly and refuses writes;
         # opening the same path read-only while this process holds it read-write is refused.
