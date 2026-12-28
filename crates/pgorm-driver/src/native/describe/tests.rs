@@ -1,5 +1,4 @@
 use super::*;
-use std::error::Error as _;
 
 fn connection() -> turso_pg::PgConnection {
     let (_, database) = turso_pg::open_database(
@@ -13,8 +12,9 @@ fn connection() -> turso_pg::PgConnection {
 }
 
 fn types(connection: &turso_pg::PgConnection, sql: &str, params: &[Type]) -> Vec<Type> {
-    let statement = connection.prepare(sql).unwrap();
-    let (columns, codecs) = describe_columns(&statement, params).unwrap();
+    let oids: Vec<u32> = params.iter().map(Type::oid).collect();
+    let statement = connection.prepare_with_types(sql, &oids).unwrap();
+    let (columns, codecs) = describe_columns(&statement).unwrap();
     assert_eq!(columns.len(), codecs.len());
     columns.into_iter().map(|column| column.r#type).collect()
 }
@@ -44,9 +44,8 @@ fn declared_types_do_not_depend_on_rows() {
     assert_eq!(types(&connection, "SELECT * FROM typed", &[]), expected);
 }
 
-// [spec:pgorm:req:turso.rows/test]
 #[test]
-fn count_and_predicates_use_compiled_expressions() {
+fn count_predicates_and_arithmetic_use_pg_typer() {
     let connection = connection();
     connection
         .execute("CREATE TABLE typed(i integer, flag boolean)")
@@ -54,10 +53,10 @@ fn count_and_predicates_use_compiled_expressions() {
     assert_eq!(
         types(
             &connection,
-            "SELECT count(*) AS misleading, count(i) FROM typed",
+            "SELECT count(*) AS misleading, count(i), sum(i) FROM typed",
             &[]
         ),
-        vec![Type::INT8, Type::INT8],
+        vec![Type::INT8, Type::INT8, Type::INT8],
     );
     assert_eq!(
         types(
@@ -70,16 +69,23 @@ fn count_and_predicates_use_compiled_expressions() {
     assert_eq!(
         types(
             &connection,
-            "SELECT 2147483648, 1 AS bool, $1 AS bigint",
+            "SELECT 2147483648, 1 AS bool, $1 AS bigint, 1 + 2, i + 1, 1.25, NULL FROM typed",
             &[Type::BYTEA]
         ),
-        vec![Type::INT8, Type::INT4, Type::BYTEA]
+        vec![
+            Type::INT8,
+            Type::INT4,
+            Type::BYTEA,
+            Type::INT4,
+            Type::INT4,
+            Type::NUMERIC,
+            Type::TEXT,
+        ]
     );
 }
 
-// [spec:pgorm:req:turso.rows/test]
 #[test]
-fn erased_cast_types_use_documented_mapping() {
+fn cast_and_rich_pg_types_preserve_exact_identities() {
     let connection = connection();
     assert_eq!(
         types(
@@ -98,35 +104,36 @@ fn erased_cast_types_use_documented_mapping() {
             Type::INT8
         ],
     );
-    connection.execute("CREATE TABLE typed(c bpchar)").unwrap();
+    connection
+        .execute(
+            "CREATE TABLE typed(c bpchar, a integer[], n numeric(18,4), u uuid, j json, jb jsonb, d date, ts timestamptz)",
+        )
+        .unwrap();
     assert_eq!(
-        types(&connection, "SELECT c FROM typed", &[]),
-        vec![Type::BPCHAR]
+        types(
+            &connection,
+            "SELECT c, a, n, u, j, jb, d, ts FROM typed WHERE false",
+            &[]
+        ),
+        vec![
+            Type::BPCHAR,
+            Type::INT4_ARRAY,
+            Type::NUMERIC,
+            Type::UUID,
+            Type::JSON,
+            Type::JSONB,
+            Type::DATE,
+            Type::TIMESTAMPTZ,
+        ]
     );
-    // Unsupported PostgreSQL types retain their custom identities and are
-    // refused during column description rather than masquerading as TEXT/FLOAT8.
-    for sql in [
-        "SELECT NULL::uuid",
-        "SELECT NULL::json",
-        "SELECT NULL::jsonb",
-        "SELECT NULL::numeric",
-    ] {
-        let statement = connection.prepare(sql).unwrap();
-        let error = describe_columns(&statement, &[]).unwrap_err();
-        assert!(error.code().is_none(), "{sql}");
-        assert!(error.to_string().contains("result column typing"), "{sql}");
-    }
-}
-
-// [spec:pgorm:req:turso.rows/test]
-#[test]
-fn erased_uuid_cast_refuses_uuid_decoding() {
-    let connection = connection();
-    let native = connection.prepare("SELECT NULL::uuid").unwrap();
-    let error = describe_columns(&native, &[]).unwrap_err();
-    assert!(error.code().is_none());
-    assert!(error.to_string().contains("result column typing"));
-    assert!(error.source().unwrap().to_string().contains("uuid"));
+    assert_eq!(
+        types(
+            &connection,
+            "SELECT NULL::uuid, NULL::json, NULL::jsonb, NULL::numeric",
+            &[]
+        ),
+        vec![Type::UUID, Type::JSON, Type::JSONB, Type::NUMERIC]
+    );
 }
 
 // [spec:pgorm:req:turso.rows/test]
@@ -134,29 +141,8 @@ fn erased_uuid_cast_refuses_uuid_decoding() {
 #[test]
 fn unresolved_types_fail_before_consuming_rows() {
     let connection = connection();
-    connection
-        .execute(
-            "CREATE TABLE typed(i integer, a integer[], n numeric(18,4), u uuid, j json, jb jsonb)",
-        )
-        .unwrap();
-    for sql in [
-        "SELECT NULL",
-        "SELECT 1+2 AS int4",
-        "SELECT 1.25",
-        "SELECT i+1 FROM typed",
-        "SELECT a FROM typed",
-        "SELECT n FROM typed",
-        "SELECT u FROM typed",
-        "SELECT j FROM typed",
-        "SELECT jb FROM typed",
-    ] {
-        let statement = connection.prepare(sql).unwrap();
-        let error = describe_columns(&statement, &[]).unwrap_err();
-        assert!(error.code().is_none(), "{sql}");
-        assert!(error.to_string().contains("result column typing"), "{sql}");
-        assert!(
-            error.source().unwrap().to_string().contains("column 1"),
-            "{sql}"
-        );
-    }
+    let statement = connection.prepare("SELECT ''::void").unwrap();
+    let error = describe_columns(&statement).unwrap_err();
+    assert!(error.code().is_none());
+    assert!(error.to_string().contains("result column typing"));
 }

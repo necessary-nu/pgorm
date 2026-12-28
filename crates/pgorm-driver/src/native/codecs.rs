@@ -1,7 +1,15 @@
-//! Checked scalar conversion at the native boundary. Prepared statements keep
-//! these codec plans; returned rows contain only ordinary PostgreSQL binary data.
+//! Checked value conversion at the native boundary. Prepared statements keep
+//! codec plans; returned rows contain only ordinary PostgreSQL binary data.
+//!
+//! Core scalar types (`bool`, `int2`, `int4`, `int8`, `float4`, `float8`,
+//! `text`, `varchar`, `bpchar`, `bytea`) use direct zero-allocation conversions
+//! against `turso_core::Value`. All other PostgreSQL types (`numeric`, `uuid`,
+//! `json`, `jsonb`, temporal types, `inet`/`cidr`/`macaddr`, arrays, enums,
+//! ranges, multiranges, composites, `name`, `"char"`, `oid`, `regclass`, etc.)
+//! pass PostgreSQL wire binary payloads through `turso_pg`'s native `typreceive`
+//! (`Statement::bind_binary_at`) and `typsend` (`turso_pg::value_binary`).
 
-use crate::types::{BorrowToSql, Format, IsNull, Type};
+use crate::types::{BorrowToSql, Format, IsNull, Kind, Type};
 use crate::{Error, Row, Statement};
 use bytes::{BufMut, BytesMut};
 use std::error::Error as StdError;
@@ -24,6 +32,24 @@ pub(crate) enum ScalarCodec {
     Bytes,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ParamCodec {
+    Scalar(ScalarCodec),
+    Binary,
+}
+
+#[derive(Debug)]
+pub(crate) enum NativeParam {
+    Value(Value),
+    Binary(Vec<u8>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ColumnCodec {
+    Scalar(ScalarCodec),
+    Binary(turso_pg::TextType),
+}
+
 #[derive(Debug)]
 enum CodecError {
     UnsupportedType(Type),
@@ -35,7 +61,7 @@ enum CodecError {
 impl fmt::Display for CodecError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::UnsupportedType(ty) => write!(f, "native Turso has no scalar codec for {ty}"),
+            Self::UnsupportedType(ty) => write!(f, "native Turso has no parameter codec for {ty}"),
             Self::TextFormat => f.write_str("native Turso requires a binary ToSql encoding"),
             Self::BinaryLength { expected, actual } => {
                 write!(f, "expected {expected} binary bytes, received {actual}")
@@ -46,6 +72,18 @@ impl fmt::Display for CodecError {
 }
 
 impl StdError for CodecError {}
+
+impl ParamCodec {
+    pub(crate) fn for_type(ty: &Type) -> Option<Self> {
+        if *ty == Type::UNKNOWN || matches!(ty.kind(), Kind::Domain(_) | Kind::Pseudo) {
+            return None;
+        }
+        Some(match ScalarCodec::for_type(ty) {
+            Some(scalar) => Self::Scalar(scalar),
+            None => Self::Binary,
+        })
+    }
+}
 
 impl ScalarCodec {
     pub(crate) fn for_type(ty: &Type) -> Option<Self> {
@@ -187,12 +225,12 @@ fn exact_float(value: Numeric) -> Result<f64, Cause> {
     Ok(value)
 }
 
-pub(crate) fn parameter_codecs(types: &[Type]) -> Result<Arc<[ScalarCodec]>, Error> {
+pub(crate) fn parameter_codecs(types: &[Type]) -> Result<Arc<[ParamCodec]>, Error> {
     types
         .iter()
         .enumerate()
         .map(|(index, ty)| {
-            ScalarCodec::for_type(ty).ok_or_else(|| {
+            ParamCodec::for_type(ty).ok_or_else(|| {
                 Error::to_sql(Box::new(CodecError::UnsupportedType(ty.clone())), index)
             })
         })
@@ -203,10 +241,10 @@ pub(crate) fn parameter_codecs(types: &[Type]) -> Result<Arc<[ScalarCodec]>, Err
 // [spec:pgorm:req:turso.errors]
 pub(crate) fn encode_params<P, I>(
     types: &[Type],
-    codecs: &[ScalarCodec],
+    codecs: &[ParamCodec],
     params: I,
     scratch: &mut BytesMut,
-) -> Result<Vec<Value>, Error>
+) -> Result<Vec<NativeParam>, Error>
 where
     P: BorrowToSql,
     I: IntoIterator<Item = P>,
@@ -232,16 +270,21 @@ where
             .to_sql_checked(ty, scratch)
             .map_err(|error| Error::to_sql(error, index))?;
         let value = match null {
-            IsNull::Yes if scratch.is_empty() => Value::Null,
+            IsNull::Yes if scratch.is_empty() => NativeParam::Value(Value::Null),
             IsNull::Yes => {
                 return Err(Error::to_sql(
                     CodecError::Value("a null ToSql value wrote binary data").into(),
                     index,
                 ));
             }
-            IsNull::No => codec
-                .decode(scratch)
-                .map_err(|error| Error::to_sql(error, index))?,
+            IsNull::No => match codec {
+                ParamCodec::Scalar(scalar) => NativeParam::Value(
+                    scalar
+                        .decode(scratch)
+                        .map_err(|error| Error::to_sql(error, index))?,
+                ),
+                ParamCodec::Binary => NativeParam::Binary(scratch.to_vec()),
+            },
         };
         values.push(value);
     }
@@ -254,18 +297,47 @@ where
 // [spec:pgorm:req:turso.errors]
 pub(crate) fn encode_row(
     statement: Statement,
-    codecs: &[ScalarCodec],
+    codecs: &[ColumnCodec],
     native: &turso_core::Row,
+    connection: &Arc<turso_core::Connection>,
 ) -> Result<Row, Error> {
     if native.len() != statement.columns().len() || codecs.len() != native.len() {
         return Err(Error::column_count());
     }
-    let size = row_size(codecs, native.get_values())?;
-    encode_values(statement, codecs, native.get_values(), size)
+    if codecs
+        .iter()
+        .all(|codec| matches!(codec, ColumnCodec::Scalar(_)))
+    {
+        let size = scalar_row_size(codecs, native.get_values())?;
+        return encode_scalar_values(statement, codecs, native.get_values(), size);
+    }
+    let mut bytes = BytesMut::new();
+    let mut ranges = Vec::with_capacity(codecs.len());
+    for (index, (codec, value)) in codecs.iter().zip(native.get_values()).enumerate() {
+        let range = match codec {
+            ColumnCodec::Scalar(scalar) => scalar
+                .append(value, &mut bytes)
+                .map_err(|error| Error::from_sql(error, index))?,
+            ColumnCodec::Binary(text_type) => {
+                match turso_pg::value_binary(value, text_type, connection)
+                    .map_err(|error| Error::from_sql(Box::new(error), index))?
+                {
+                    None => None,
+                    Some(encoded) => {
+                        let start = bytes.len();
+                        bytes.extend_from_slice(&encoded);
+                        Some(start..bytes.len())
+                    }
+                }
+            }
+        };
+        ranges.push(range);
+    }
+    Ok(Row::from_native(statement, bytes.freeze(), ranges))
 }
 
-fn row_size<'a>(
-    codecs: &[ScalarCodec],
+fn scalar_row_size<'a>(
+    codecs: &[ColumnCodec],
     values: impl Iterator<Item = &'a Value>,
 ) -> Result<usize, Error> {
     codecs
@@ -273,23 +345,29 @@ fn row_size<'a>(
         .zip(values)
         .enumerate()
         .try_fold(0usize, |size, (index, (codec, value))| {
-            size.checked_add(codec.size(value)).ok_or_else(|| {
+            let ColumnCodec::Scalar(scalar) = codec else {
+                unreachable!("scalar_row_size only called for all-scalar rows");
+            };
+            size.checked_add(scalar.size(value)).ok_or_else(|| {
                 Error::from_sql(CodecError::Value("native row is too large").into(), index)
             })
         })
 }
 
-fn encode_values<'a>(
+fn encode_scalar_values<'a>(
     statement: Statement,
-    codecs: &[ScalarCodec],
+    codecs: &[ColumnCodec],
     values: impl Iterator<Item = &'a Value>,
     size: usize,
 ) -> Result<Row, Error> {
     let mut bytes = BytesMut::with_capacity(size);
     let mut ranges = Vec::with_capacity(codecs.len());
     for (index, (codec, value)) in codecs.iter().zip(values).enumerate() {
+        let ColumnCodec::Scalar(scalar) = codec else {
+            unreachable!("encode_scalar_values only called for all-scalar rows");
+        };
         ranges.push(
-            codec
+            scalar
                 .append(value, &mut bytes)
                 .map_err(|error| Error::from_sql(error, index))?,
         );

@@ -178,7 +178,7 @@ notices inside the package:
 - `pgorm/DEPENDENCIES.json`, an inventory of every package in the locked
   Cargo graph, with its version, licence, source and the notices it ships,
   and the native components compiled in: aws-lc-sys's bundled cryptography, and,
-  under the optional `turso` feature, pg_query's bundled libpg_query and
+  under the optional `turso` feature, `turso_pg_parser`'s bundled libpg_query and
   PostgreSQL sources, which Turso's engine parses with.
 
 The parser's packages, pgsql-syntax and pgsql-parser with the other
@@ -205,7 +205,7 @@ assert inventory["python_runtime_dependencies"] == []
 assert inventory["optional_features"] == ["turso"]
 assert {component["owner"].split("@")[0] for component in inventory["bundled_native_components"]} == {
     "aws-lc-sys",
-    "pg_query",
+    "turso_pg_parser",
 }
 
 parser = [entry for entry in inventory["packages"] if entry["name"].startswith("pgsql-")]

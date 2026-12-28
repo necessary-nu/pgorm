@@ -211,17 +211,27 @@ mod tests {
     #[test]
     // [spec:pgorm:req:turso.errors/test]
     fn native_constraint_fields_are_retained() {
-        let mut violation = ConstraintViolation::new(ConstraintKind::NotNull, "missing".to_owned());
-        violation.table_name = Some("widgets".to_owned());
-        violation.column_names = vec!["name".to_owned()];
-        violation.constraint_name = Some("required_name".to_owned());
-        let native: turso_pg::Error = LimboError::ConstraintViolation(Box::new(violation)).into();
+        let mut not_null = ConstraintViolation::new(ConstraintKind::NotNull, "missing".to_owned());
+        not_null.table_name = Some("widgets".to_owned());
+        not_null.column_names = vec!["name".to_owned()];
+        not_null.constraint_name = Some("required_name".to_owned());
+        let native: turso_pg::Error = LimboError::ConstraintViolation(Box::new(not_null)).into();
         let error = Error::turso(native);
         let database = error.as_db_error().unwrap();
         assert_eq!(error.code(), Some(&SqlState::NOT_NULL_VIOLATION));
         assert_eq!(database.table(), Some("widgets"));
         assert_eq!(database.column(), Some("name"));
-        assert_eq!(database.constraint(), Some("required_name"));
+        assert_eq!(database.constraint(), None);
+
+        let mut check = ConstraintViolation::new(ConstraintKind::Check, "bad".to_owned());
+        check.table_name = Some("widgets".to_owned());
+        check.constraint_name = Some("widgets_positive".to_owned());
+        let native: turso_pg::Error = LimboError::ConstraintViolation(Box::new(check)).into();
+        let error = Error::turso(native);
+        let database = error.as_db_error().unwrap();
+        assert_eq!(error.code(), Some(&SqlState::CHECK_VIOLATION));
+        assert_eq!(database.table(), Some("widgets"));
+        assert_eq!(database.constraint(), Some("widgets_positive"));
     }
 
     #[test]

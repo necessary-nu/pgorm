@@ -9,7 +9,7 @@ use toml::{Table, Value};
 const DRIVER: &str = "crates/pgorm-driver/Cargo.toml";
 const BENCHMARK: &str = "benches/native/Cargo.toml";
 const ENGINE: [&str; 2] = ["turso_pg", "turso_core"];
-const REPOSITORY: &str = "https://github.com/tursodatabase/turso.git";
+const REPOSITORY: &str = "https://github.com/necessary-nu/turso.git";
 const FEATURE_EDGES: &[(&str, &[&str])] = &[
     ("Cargo.toml", &["pgorm-driver/turso", "pgorm-pool/turso"]),
     ("crates/pgorm-pool/Cargo.toml", &["pgorm-driver/turso"]),

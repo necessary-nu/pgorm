@@ -44,12 +44,13 @@ fn native_query(
     let kind = statement.result_kind();
     let columns = (0..statement.num_columns())
         .map(|index| {
-            Ok((
-                statement.get_column_name(index).to_string(),
-                statement
-                    .get_column_type_info(index)?
-                    .map(|info| info.declared_name),
-            ))
+            let ty = statement
+                .get_column_type_info(index)?
+                .and_then(|info| info.dialect_type)
+                .map(|dialect| turso_pg::client_type(dialect.id.0, statement.connection()))
+                .transpose()?
+                .map(|ty| ty.name().to_owned());
+            Ok((statement.get_column_name(index).to_string(), ty))
         })
         .collect::<Result<_, turso_pg::Error>>()?;
     for (index, value) in params.iter().enumerate() {
@@ -83,7 +84,7 @@ fn native_catalog_queries_preserve_fixture_values() -> TestResult {
         ),
         (
             ATTRIBUTE,
-            vec![("attname", "name"), ("attnum", "INTEGER")],
+            vec![("attname", "name"), ("attnum", "int2")],
             vec![
                 vec![Value::build_text("id"), Value::from_i64(1)],
                 vec![Value::build_text("label"), Value::from_i64(2)],
@@ -99,7 +100,7 @@ fn native_catalog_queries_preserve_fixture_values() -> TestResult {
         ),
         (
             TABLES,
-            vec![("table_schema", "TEXT"), ("table_name", "TEXT")],
+            vec![("table_schema", "name"), ("table_name", "name")],
             vec![vec![
                 Value::build_text("public"),
                 Value::build_text("cap_probe"),
@@ -107,7 +108,7 @@ fn native_catalog_queries_preserve_fixture_values() -> TestResult {
         ),
         (
             COLUMNS,
-            vec![("column_name", "TEXT"), ("data_type", "TEXT")],
+            vec![("column_name", "name"), ("data_type", "varchar")],
             vec![
                 vec![Value::build_text("id"), Value::build_text("integer")],
                 vec![Value::build_text("label"), Value::build_text("text")],
@@ -140,9 +141,8 @@ fn native_catalog_queries_preserve_fixture_values() -> TestResult {
     Ok(())
 }
 
-// [spec:pgorm:req:turso.capabilities/test]
 #[test]
-fn native_migration_functions_fail_before_binding() -> TestResult {
+fn native_migration_functions_report_exact_engine_status() -> TestResult {
     let connection = native_connection()?;
     connection.execute("CREATE TABLE cap_probe(id INTEGER)")?;
     for (sql, function) in [
@@ -150,16 +150,42 @@ fn native_migration_functions_fail_before_binding() -> TestResult {
         ("SELECT pg_notify($1, $2)", "pg_notify"),
         ("SELECT pg_advisory_xact_lock(7)", "pg_advisory_xact_lock"),
         ("SELECT pg_advisory_xact_lock($1)", "pg_advisory_xact_lock"),
-        ("SELECT to_regclass('public.cap_probe')", "to_regclass"),
-        ("SELECT to_regclass($1)", "to_regclass"),
-        (ADOPT, "to_regclass"),
-        (LEDGER, "to_regclass"),
     ] {
-        // These native preparation errors precede parameter binding and driver inference.
-        let error = native_query(&connection, sql, &[]).expect_err("native function missing");
-        assert_eq!(error.sqlstate, "42883", "{sql}");
-        assert_eq!(error.to_string(), format!("no such function: {function}"));
+        let error = native_query(&connection, sql, &[]).expect_err("native function unsupported");
+        assert_eq!(error.sqlstate, "0A000", "{sql}");
+        assert!(
+            error.to_string().contains(function),
+            "{sql}: unexpected message {error}"
+        );
     }
+    let found = native_query(
+        &connection,
+        "SELECT to_regclass('public.cap_probe') IS NOT NULL",
+        &[],
+    )?;
+    assert_eq!(found.rows, vec![vec![Value::from_i64(1)]]);
+    let adopt = native_query(
+        &connection,
+        ADOPT,
+        &[
+            Value::build_text("missing_ledger"),
+            Value::build_text("cap_probe"),
+        ],
+    )?;
+    assert_eq!(adopt.rows, vec![vec![Value::from_i64(1)]]);
+    let ledger = native_query(
+        &connection,
+        LEDGER,
+        &[
+            Value::Null,
+            Value::build_text("cap_probe"),
+            Value::build_text("missing_ledger"),
+        ],
+    )?;
+    assert_eq!(
+        ledger.rows,
+        vec![vec![Value::from_i64(1), Value::from_i64(0)]]
+    );
     connection.close()?;
     Ok(())
 }
@@ -198,24 +224,29 @@ fn native_command_kinds_expose_internal_metadata() -> TestResult {
     Ok(())
 }
 
-// [spec:pgorm:req:turso.capabilities/test]
 #[test]
-fn native_lock_accepts_a_missing_relation() -> TestResult {
+fn native_lock_validates_transaction_and_relation_existence() -> TestResult {
     let connection = native_connection()?;
     let sql = "LOCK TABLE missing_relation IN ACCESS SHARE MODE";
     let error = native_query(&connection, sql, &[]).expect_err("lock requires transaction");
-    assert_eq!(error.sqlstate, "22000");
+    assert_eq!(error.sqlstate, "25P01");
     assert_eq!(
         error.to_string(),
         "LOCK TABLE can only be used in transaction blocks"
     );
     connection.execute("BEGIN")?;
-    let result = native_query(&connection, sql, &[])?;
+    let missing = native_query(&connection, sql, &[]).expect_err("locked table does not exist");
+    assert_eq!(missing.sqlstate, "42P01");
+    connection.execute("ROLLBACK")?;
+    connection.execute("CREATE TABLE existing_relation(id INTEGER)")?;
+    connection.execute("BEGIN")?;
+    let result = native_query(
+        &connection,
+        "LOCK TABLE existing_relation IN ACCESS SHARE MODE",
+        &[],
+    )?;
     assert_eq!(result.kind, StatementResultKind::Command);
     assert!(result.rows.is_empty());
-    let missing = native_query(&connection, "SELECT * FROM missing_relation", &[])
-        .expect_err("locked table does not exist");
-    assert_eq!(missing.sqlstate, "42P01");
     connection.execute("ROLLBACK")?;
     connection.close()?;
     Ok(())
@@ -249,47 +280,26 @@ async fn driver_catalog_uses_native_type_metadata() -> TestResult {
     client
         .batch_execute("CREATE TABLE cap_probe(id INTEGER, label TEXT)")
         .await?;
-    // pg_catalog exposes PostgreSQL's `name` and `"char"` types, which are
-    // outside the scalar subset; explicit `::text` casts project them through
-    // the driver, while `information_schema.tables` and `.columns` expose TEXT.
-    for sql in [CLASS, ATTRIBUTE, TYPES] {
-        let error = client
-            .query(sql, &[])
-            .await
-            .expect_err("uncast pg_catalog `name`/`char` columns are outside the scalar subset");
-        assert!(error.code().is_none(), "{sql}");
-    }
-    let rows = client
-        .query(
-            "SELECT relname::text, relkind::text FROM pg_catalog.pg_class WHERE relname = 'cap_probe'",
-            &[],
-        )
-        .await?;
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].try_get::<_, &str>(0)?, "cap_probe");
-    assert_eq!(rows[0].try_get::<_, &str>(1)?, "r");
-    let rows = client
-        .query(
-            "SELECT attname::text, attnum FROM pg_catalog.pg_attribute WHERE attrelid = (SELECT oid FROM pg_catalog.pg_class WHERE relname = 'cap_probe') AND attnum > 0 ORDER BY attnum",
-            &[],
-        )
-        .await?;
+    let class = client.query(CLASS, &[]).await?;
+    assert_eq!(class.len(), 1);
+    assert_eq!(class[0].columns()[0].type_(), &Type::NAME);
+    assert_eq!(class[0].columns()[1].type_(), &Type::CHAR);
+    assert_eq!(class[0].try_get::<_, &str>(0)?, "cap_probe");
+    assert_eq!(class[0].try_get::<_, i8>(1)?, b'r' as i8);
+
+    let rows = client.query(ATTRIBUTE, &[]).await?;
     assert_eq!(rows.len(), 2);
-    for (row, (name, number)) in rows.iter().zip([("id", 1_i32), ("label", 2_i32)]) {
+    for (row, (name, number)) in rows.iter().zip([("id", 1_i16), ("label", 2_i16)]) {
         assert_eq!(row.try_get::<_, &str>(0)?, name);
-        assert_eq!(row.try_get::<_, i32>(1)?, number);
-        assert_eq!(row.columns()[1].type_(), &Type::INT4);
+        assert_eq!(row.try_get::<_, i16>(1)?, number);
+        assert_eq!(row.columns()[0].type_(), &Type::NAME);
+        assert_eq!(row.columns()[1].type_(), &Type::INT2);
     }
-    let rows = client
-        .query(
-            "SELECT typname::text, typtype::text FROM pg_catalog.pg_type WHERE typname IN ('int4', 'text') ORDER BY typname",
-            &[],
-        )
-        .await?;
+    let rows = client.query(TYPES, &[]).await?;
     assert_eq!(rows.len(), 2);
     for (row, name) in rows.iter().zip(["int4", "text"]) {
         assert_eq!(row.try_get::<_, &str>(0)?, name);
-        assert_eq!(row.try_get::<_, &str>(1)?, "b");
+        assert_eq!(row.try_get::<_, i8>(1)?, b'b' as i8);
     }
     let tables = client.query(TABLES, &[]).await?;
     assert_eq!(tables.len(), 1);
@@ -315,18 +325,30 @@ async fn driver_preserves_native_function_refusals() -> TestResult {
     for (sql, function) in [
         ("SELECT pg_notify('cap_topic', 'payload')", "pg_notify"),
         ("SELECT pg_advisory_xact_lock(7)", "pg_advisory_xact_lock"),
-        ("SELECT to_regclass('public.cap_probe')", "to_regclass"),
     ] {
         let error = client
             .query(sql, &[])
             .await
             .expect_err("native function gap");
-        assert_eq!(error.code(), Some(&SqlState::UNDEFINED_FUNCTION));
         assert_eq!(
-            error.as_db_error().map(|error| error.message()),
-            Some(format!("no such function: {function}").as_str())
+            error.code(),
+            Some(&SqlState::FEATURE_NOT_SUPPORTED),
+            "{sql}"
+        );
+        assert!(
+            error
+                .as_db_error()
+                .is_some_and(|error| error.message().contains(function)),
+            "{sql}: {error}"
         );
     }
+    client
+        .batch_execute("CREATE TABLE cap_probe(id INTEGER)")
+        .await?;
+    let found = client
+        .query_one("SELECT to_regclass('public.cap_probe') IS NOT NULL", &[])
+        .await?;
+    assert!(found.try_get::<_, bool>(0)?);
     drop(client);
     tokio::time::timeout(Duration::from_secs(5), task).await???;
     Ok(())
@@ -342,9 +364,10 @@ async fn typed_parameters_do_not_repair_missing_functions() -> TestResult {
         .batch_execute("CREATE TABLE cap_probe(id INTEGER, label TEXT)")
         .await?;
     let missing: Option<&str> = None;
-    for (sql, params) in [
+    for (sql, function, params) in [
         (
             "SELECT pg_notify($1, $2)",
+            "pg_notify",
             vec![
                 (
                     &"cap_topic" as &(dyn pgorm_driver::types::ToSql + Sync),
@@ -355,38 +378,11 @@ async fn typed_parameters_do_not_repair_missing_functions() -> TestResult {
         ),
         (
             "SELECT pg_advisory_xact_lock($1)",
+            "pg_advisory_xact_lock",
             vec![(
                 &7_i64 as &(dyn pgorm_driver::types::ToSql + Sync),
                 Type::INT8,
             )],
-        ),
-        (
-            "SELECT to_regclass($1)",
-            vec![(
-                &"public.cap_probe" as &(dyn pgorm_driver::types::ToSql + Sync),
-                Type::TEXT,
-            )],
-        ),
-        (
-            ADOPT,
-            vec![
-                (
-                    &"missing_ledger" as &(dyn pgorm_driver::types::ToSql + Sync),
-                    Type::TEXT,
-                ),
-                (&"cap_probe", Type::TEXT),
-            ],
-        ),
-        (
-            LEDGER,
-            vec![
-                (
-                    &missing as &(dyn pgorm_driver::types::ToSql + Sync),
-                    Type::TEXT,
-                ),
-                (&"cap_probe", Type::TEXT),
-                (&missing, Type::TEXT),
-            ],
         ),
     ] {
         let untyped: Vec<_> = params.iter().map(|(value, _)| *value).collect();
@@ -394,30 +390,30 @@ async fn typed_parameters_do_not_repair_missing_functions() -> TestResult {
             ("untyped", client.query(sql, &untyped).await),
             ("typed", client.query_typed(sql, &params).await),
         ] {
-            let error = result.expect_err("native preparation must refuse missing objects");
-            let (code, message) = if sql.contains("pg_notify") {
-                (SqlState::UNDEFINED_FUNCTION, "no such function: pg_notify")
-            } else if sql.contains("pg_advisory_xact_lock") {
-                (
-                    SqlState::UNDEFINED_FUNCTION,
-                    "no such function: pg_advisory_xact_lock",
-                )
-            } else {
-                (
-                    SqlState::UNDEFINED_FUNCTION,
-                    "no such function: to_regclass",
-                )
-            };
-            assert_eq!(error.code(), Some(&code), "{route} {sql}");
+            let error = result.expect_err("native preparation must refuse unsupported functions");
             assert_eq!(
-                error.as_db_error().map(|error| error.message()),
-                Some(message)
+                error.code(),
+                Some(&SqlState::FEATURE_NOT_SUPPORTED),
+                "{route} {sql}"
+            );
+            assert!(
+                error
+                    .as_db_error()
+                    .is_some_and(|error| error.message().contains(function)),
+                "{route} {sql}: {error}"
             );
             assert!(error.source().is_some());
         }
     }
-    // `information_schema.columns` is exposed by the native frontend, so typed
-    // parameters evaluate the checksum column probe directly.
+    let adopt = client
+        .query_one(ADOPT, &[&"missing_ledger", &"cap_probe"])
+        .await?;
+    assert!(adopt.try_get::<_, bool>(0)?);
+    let ledger = client
+        .query_one(LEDGER, &[&missing, &"cap_probe", &"missing_ledger"])
+        .await?;
+    assert!(ledger.try_get::<_, bool>(0)?);
+    assert!(!ledger.try_get::<_, bool>(1)?);
     let present = client
         .query_typed(
             CHECKSUM,

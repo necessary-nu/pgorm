@@ -1,7 +1,7 @@
 use super::connection::{SqlText, Writes, private};
 use crate::ValueHolder;
 use pgorm_driver::{Error, types::Type};
-use pgorm_query::Value;
+use pgorm_query::{ArrayType, RangeType, Value};
 
 /// Borrow the values before ToSql erases their variants. PostgreSQL never
 /// resolves these hints, retaining its context inference and cache keys.
@@ -77,20 +77,78 @@ fn native_type(value: &Value) -> Result<Type, &'static str> {
         Value::Double(_) => Type::FLOAT8,
         Value::String(_) | Value::Char(_) => Type::TEXT,
         Value::Bytes(_) => Type::BYTEA,
-        Value::Json(_) => return Err("JSON"),
-        Value::Date(_) => return Err("DATE"),
-        Value::Time(_) => return Err("TIME"),
-        Value::DateTime(_) => return Err("TIMESTAMP"),
-        Value::DateTimeWithTimeZone(_) => return Err("TIMESTAMPTZ"),
-        Value::Uuid(_) => return Err("UUID"),
-        Value::Decimal(_) => return Err("NUMERIC"),
-        Value::Array(..) => return Err("array"),
+        Value::Json(_) => Type::JSONB,
+        Value::Date(_) => Type::DATE,
+        Value::Time(_) => Type::TIME,
+        Value::DateTime(_) => Type::TIMESTAMP,
+        Value::DateTimeWithTimeZone(_) => Type::TIMESTAMPTZ,
+        Value::Uuid(_) => Type::UUID,
+        Value::Decimal(_) => Type::NUMERIC,
+        Value::IpNetwork(_) => Type::INET,
+        Value::MacAddress(_) => Type::MACADDR,
+        Value::Interval(_) => Type::INTERVAL,
+        Value::Array(array_type, _) => native_array_type(array_type)?,
+        Value::Range(range_type, _) => native_range_type(*range_type)?,
+        Value::Multirange(range_type, _) => native_multirange_type(*range_type)?,
         Value::Vector(_) => return Err("vector"),
-        Value::IpNetwork(_) => return Err("INET"),
-        Value::MacAddress(_) => return Err("MACADDR"),
-        Value::Interval(_) => return Err("INTERVAL"),
-        Value::Range(..) => return Err("range"),
-        Value::Multirange(..) => return Err("multirange"),
         _ => return Err("unknown Value"),
+    })
+}
+
+fn native_array_type(array_type: &ArrayType) -> Result<Type, &'static str> {
+    Ok(match array_type {
+        ArrayType::Bool => Type::BOOL_ARRAY,
+        ArrayType::TinyInt | ArrayType::SmallInt => Type::INT2_ARRAY,
+        ArrayType::Int => Type::INT4_ARRAY,
+        ArrayType::BigInt | ArrayType::Unsigned | ArrayType::BigUnsigned => Type::INT8_ARRAY,
+        ArrayType::Float => Type::FLOAT4_ARRAY,
+        ArrayType::Double => Type::FLOAT8_ARRAY,
+        ArrayType::String | ArrayType::Char => Type::TEXT_ARRAY,
+        ArrayType::Bytes => Type::BYTEA_ARRAY,
+        ArrayType::Json => Type::JSONB_ARRAY,
+        ArrayType::Date => Type::DATE_ARRAY,
+        ArrayType::Time => Type::TIME_ARRAY,
+        ArrayType::DateTime => Type::TIMESTAMP_ARRAY,
+        ArrayType::DateTimeWithTimeZone => Type::TIMESTAMPTZ_ARRAY,
+        ArrayType::Uuid => Type::UUID_ARRAY,
+        ArrayType::Decimal => Type::NUMERIC_ARRAY,
+        ArrayType::IpNetwork => Type::INET_ARRAY,
+        ArrayType::MacAddress => Type::MACADDR_ARRAY,
+        ArrayType::Interval => Type::INTERVAL_ARRAY,
+        ArrayType::Range(range_type) => match range_type {
+            RangeType::Int4 => Type::INT4_RANGE_ARRAY,
+            RangeType::Int8 => Type::INT8_RANGE_ARRAY,
+            RangeType::Numeric => Type::NUM_RANGE_ARRAY,
+            RangeType::Date => Type::DATE_RANGE_ARRAY,
+            RangeType::Timestamp => Type::TS_RANGE_ARRAY,
+            RangeType::TimestampTz => Type::TSTZ_RANGE_ARRAY,
+            _ => return Err("unknown range array"),
+        },
+        ArrayType::Vector => return Err("vector array"),
+        _ => return Err("unknown array"),
+    })
+}
+
+fn native_range_type(range_type: RangeType) -> Result<Type, &'static str> {
+    Ok(match range_type {
+        RangeType::Int4 => Type::INT4_RANGE,
+        RangeType::Int8 => Type::INT8_RANGE,
+        RangeType::Numeric => Type::NUM_RANGE,
+        RangeType::Date => Type::DATE_RANGE,
+        RangeType::Timestamp => Type::TS_RANGE,
+        RangeType::TimestampTz => Type::TSTZ_RANGE,
+        _ => return Err("unknown range"),
+    })
+}
+
+fn native_multirange_type(range_type: RangeType) -> Result<Type, &'static str> {
+    Ok(match range_type {
+        RangeType::Int4 => Type::INT4MULTI_RANGE,
+        RangeType::Int8 => Type::INT8MULTI_RANGE,
+        RangeType::Numeric => Type::NUMMULTI_RANGE,
+        RangeType::Date => Type::DATEMULTI_RANGE,
+        RangeType::Timestamp => Type::TSMULTI_RANGE,
+        RangeType::TimestampTz => Type::TSTZMULTI_RANGE,
+        _ => return Err("unknown multirange"),
     })
 }

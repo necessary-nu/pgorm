@@ -343,26 +343,95 @@ async fn metadata_mismatches_remain_explicit() -> Result {
                 assert_eq!(column.column_id().is_some(), backend == Backend::Postgres);
             }
             assert!(client.query(&statement, &[]).await?.is_empty());
-            match backend {
-                Backend::Postgres => {
-                    let numeric = client
-                        .prepare("SELECT n FROM numeric_only WHERE false")
-                        .await?;
-                    assert_eq!(numeric.columns()[0].type_(), &Type::NUMERIC);
-                }
-                Backend::Memory | Backend::File => {
-                    let error = client
-                        .prepare("SELECT n FROM numeric_only WHERE false")
-                        .await
-                        .expect_err("unparameterized numeric retains its unsupported identity");
-                    assert!(error.code().is_none(), "{error}");
-                }
-            }
+            let numeric = client
+                .prepare("SELECT n FROM numeric_only WHERE false")
+                .await?;
+            assert_eq!(numeric.columns()[0].type_(), &Type::NUMERIC, "{backend:?}");
             Ok(())
         })
         .await;
     fixture.finish().await?;
     outcomes?;
+    Ok(())
+}
+
+#[derive(Debug, PartialEq)]
+struct RichRow {
+    amount: rust_decimal::Decimal,
+    uid: uuid::Uuid,
+    doc: serde_json::Value,
+    binary_doc: serde_json::Value,
+    day: jiff::civil::Date,
+    nums: Vec<i32>,
+    tags: Vec<String>,
+}
+
+async fn rich_types_snapshot(_: Backend, client: &mut Client) -> Result<RichRow> {
+    client
+        .batch_execute(
+            "CREATE TABLE rich_parity (
+                id integer PRIMARY KEY,
+                amount numeric(18,4),
+                uid uuid,
+                doc json,
+                binary_doc jsonb,
+                day date,
+                nums integer[],
+                tags text[]
+            )",
+        )
+        .await?;
+    let amount = rust_decimal::Decimal::new(-9876543210, 4);
+    let uid = uuid::Uuid::parse_str("550e8400-e29b-41d4-a716-446655440000").unwrap();
+    let doc = serde_json::json!({"nested": [1, true, "ok"]});
+    let binary_doc = serde_json::json!({"b": 2, "a": "x"});
+    let day = jiff::civil::date(2026, 12, 28);
+    let nums = vec![-10_i32, 0, 42];
+    let tags = vec!["alpha".to_owned(), "räksmörgås".to_owned()];
+
+    client
+        .execute(
+            "INSERT INTO rich_parity(id, amount, uid, doc, binary_doc, day, nums, tags) \
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+            &[&1_i32, &amount, &uid, &doc, &binary_doc, &day, &nums, &tags],
+        )
+        .await?;
+
+    let ro = client.build_transaction().read_only(true).start().await?;
+    let row = ro
+        .query_one(
+            "SELECT amount, uid, doc, binary_doc, day, nums, tags FROM rich_parity WHERE id = $1",
+            &[&1_i32],
+        )
+        .await?;
+    let write_err = ro
+        .execute("DELETE FROM rich_parity", &[])
+        .await
+        .expect_err("read-only transaction must refuse DELETE");
+    assert_eq!(write_err.code(), Some(&SqlState::READ_ONLY_SQL_TRANSACTION));
+    ro.rollback().await?;
+
+    Ok(RichRow {
+        amount: row.try_get(0)?,
+        uid: row.try_get(1)?,
+        doc: row.try_get(2)?,
+        binary_doc: row.try_get(3)?,
+        day: row.try_get(4)?,
+        nums: row.try_get(5)?,
+        tags: row.try_get(6)?,
+    })
+}
+
+#[tokio::test]
+async fn rich_types_and_read_only_match_postgres() -> Result {
+    let fixture = Fixture::new("turso_rich_oracle").await?;
+    let outcomes = fixture.clients(rich_types_snapshot).await;
+    fixture.finish().await?;
+    let outcomes = outcomes?;
+    let expected = &outcomes[0].1;
+    for (backend, actual) in &outcomes[1..] {
+        assert_eq!(actual, expected, "{backend:?}");
+    }
     Ok(())
 }
 

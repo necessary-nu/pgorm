@@ -309,7 +309,16 @@ async fn empty_and_null_results_have_prepared_metadata() {
         columns(&casts),
         vec![("i", Type::INT4), ("b", Type::BOOL), ("t", Type::TEXT)]
     );
-    driver_refusal(client.prepare("SELECT NULL AS unresolved").await);
+    let untyped_null = client.prepare("SELECT NULL AS unresolved").await.unwrap();
+    assert_eq!(columns(&untyped_null), vec![("unresolved", Type::TEXT)]);
+    assert_eq!(
+        client
+            .query_one(&untyped_null, &[])
+            .await
+            .unwrap()
+            .get::<_, Option<&str>>(0),
+        None
+    );
     finish(client, task).await;
 }
 
@@ -359,7 +368,15 @@ async fn compiled_metadata_distinguishes_counts_booleans_and_aliases() {
     );
     assert!(rows[1].get::<_, bool>(4));
     assert_eq!(rows[1].get::<_, i32>(5), 1);
-    driver_refusal(client.prepare("SELECT sum(id) FROM predicate_values").await);
+    let sum = client
+        .prepare("SELECT sum(id) AS total FROM predicate_values")
+        .await
+        .unwrap();
+    assert_eq!(columns(&sum), vec![("total", Type::INT8)]);
+    assert_eq!(
+        client.query_one(&sum, &[]).await.unwrap().get::<_, i64>(0),
+        1
+    );
     finish(client, task).await;
 }
 
@@ -471,24 +488,60 @@ async fn nonfinite_parameters_are_explicit_refusals() {
 async fn unsupported_types_do_not_bypass_checks_with_nulls() {
     let (client, task) = connect().await;
     client
-        .batch_execute("CREATE TABLE unsupported_values (amount numeric(18,4), numbers integer[], identifier uuid, document json, binary_document jsonb)")
+        .batch_execute(
+            "CREATE TABLE rich_values (
+                amount numeric(18,4),
+                numbers integer[],
+                identifier uuid,
+                document json,
+                binary_document jsonb,
+                created date
+            )",
+        )
         .await
         .unwrap();
-    for column in [
-        "amount",
-        "numbers",
-        "identifier",
-        "document",
-        "binary_document",
-    ] {
-        driver_refusal(
-            client
-                .prepare(&format!(
-                    "SELECT {column} FROM unsupported_values WHERE false"
-                ))
-                .await,
-        );
-    }
+    let prepared = client
+        .prepare("SELECT amount, numbers, identifier, document, binary_document, created FROM rich_values WHERE false")
+        .await
+        .unwrap();
+    assert_eq!(
+        columns(&prepared),
+        vec![
+            ("amount", Type::NUMERIC),
+            ("numbers", Type::INT4_ARRAY),
+            ("identifier", Type::UUID),
+            ("document", Type::JSON),
+            ("binary_document", Type::JSONB),
+            ("created", Type::DATE),
+        ]
+    );
+    let nums = vec![1_i32, -2, 42];
+    client
+        .execute(
+            "INSERT INTO rich_values(amount, numbers, identifier, document, binary_document, created) \
+             VALUES ('12345.6789'::numeric(18,4), $1, '550e8400-e29b-41d4-a716-446655440000'::uuid, \
+             '{\"ok\":true}'::json, '{\"k\":1}'::jsonb, '2026-12-28'::date)",
+            &[&nums],
+        )
+        .await
+        .unwrap();
+    let row = client
+        .query_one(
+            "SELECT amount::text, numbers, identifier::text, document::text, binary_document::text, created::text FROM rich_values",
+            &[],
+        )
+        .await
+        .unwrap();
+    assert_eq!(row.get::<_, &str>(0), "12345.6789");
+    assert_eq!(row.get::<_, Vec<i32>>(1), nums);
+    assert_eq!(
+        row.get::<_, &str>(2),
+        "550e8400-e29b-41d4-a716-446655440000"
+    );
+    assert_eq!(row.get::<_, &str>(3), "{\"ok\":true}");
+    assert_eq!(row.get::<_, &str>(4), "{\"k\": 1}");
+    assert_eq!(row.get::<_, &str>(5), "2026-12-28");
+
     let null = Encoded {
         bytes: None,
         format: Format::Binary,
@@ -500,13 +553,14 @@ async fn unsupported_types_do_not_bypass_checks_with_nulls() {
         Kind::Domain(Type::INT4),
         "public".into(),
     );
-    for ty in [Type::NUMERIC, Type::UUID, Type::INT4_ARRAY, domain] {
+    for ty in [domain, Type::UNKNOWN, Type::VOID] {
         let result = match client.prepare_typed("SELECT $1::integer", &[ty]).await {
             Ok(statement) => client.query_one(&statement, &[&null]).await.map(|_| ()),
             Err(error) => Err(error),
         };
         driver_refusal(result);
     }
+    driver_refusal(client.prepare("SELECT ''::void").await);
     client.check_connection().await.unwrap();
     finish(client, task).await;
 }

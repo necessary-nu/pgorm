@@ -1,10 +1,11 @@
 use super::{
-    codecs::{self, ScalarCodec},
+    codecs::{self, ColumnCodec, ParamCodec},
     describe,
 };
 use crate::{Column, Error, Statement, client::InnerClient, statement::WeakStatement, types::Type};
 use std::{
     collections::HashMap,
+    num::NonZeroUsize,
     sync::{Arc, Weak},
 };
 use turso_pg::{PgConnection, StatementResultKind};
@@ -13,13 +14,14 @@ pub(crate) struct Prepared {
     pub(crate) id: u64,
     pub(crate) params: Vec<Type>,
     pub(crate) columns: Vec<Column>,
-    pub(crate) parameter_codecs: Arc<[ScalarCodec]>,
+    pub(crate) parameter_codecs: Arc<[ParamCodec]>,
 }
 
 pub(super) struct Entry {
     handle: WeakStatement,
     pub(super) statement: turso_pg::Statement,
-    pub(super) result_codecs: Box<[ScalarCodec]>,
+    pub(super) parameter_slots: Box<[NonZeroUsize]>,
+    pub(super) result_codecs: Box<[ColumnCodec]>,
     pub(super) transaction_boundary: bool,
     // Retain the exact compiled program described to the public Statement.
     // Keeping the Arc also prevents pointer reuse from hiding a reprepare.
@@ -61,10 +63,9 @@ impl Entry {
 pub(super) struct Store {
     entries: HashMap<u64, Entry>,
     next_id: u64,
-    context: Option<(turso_core::PrepareContext, u32)>,
 }
 impl Store {
-    // [spec:pgorm:req:turso.parameters] explicit native types are established before client codecs run
+    // [spec:pgorm:req:turso.parameters] declared or natively inferred types are established before client codecs run
     // [spec:pgorm:sem:turso.execution] native parsing enforces one command and retained handles avoid reparsing
     // [spec:pgorm:req:turso.capabilities] native result semantics govern public metadata and COPY refusal
     pub(super) fn prepare(
@@ -79,7 +80,14 @@ impl Store {
                 "native prepared statements accept exactly one SQL command",
             ));
         }
-        let statement = connection.prepare(sql).map_err(Error::turso)?;
+        // Validate any explicitly declared types before preparing so unsupported
+        // parameter types (such as domains or unknown) fail cleanly without
+        // inventing a database SQLSTATE.
+        let _ = codecs::parameter_codecs(&types)?;
+        let declared_oids: Vec<u32> = types.iter().map(Type::oid).collect();
+        let statement = connection
+            .prepare_with_types(sql, &declared_oids)
+            .map_err(Error::turso)?;
         if statement.result_kind() == StatementResultKind::CopyOut {
             return Err(Error::turso_unsupported("COPY TO STDOUT"));
         }
@@ -87,16 +95,36 @@ impl Store {
         if types.len() > count {
             return Err(Error::parameters(types.len(), count));
         }
-        if types.len() < count {
-            return Err(Error::turso_unsupported(
-                "native parameter inference is unavailable; supply every parameter type with prepare_typed",
-            ));
-        }
-        let parameter_codecs = codecs::parameter_codecs(&types)?;
+        let resolved_types = if types.len() == count {
+            types
+        } else {
+            let inferred = turso_pg::TextType::of_parameters(&statement);
+            if inferred.len() < count {
+                return Err(Error::turso_unsupported(
+                    "native parameter inference could not determine every parameter type; supply types with prepare_typed",
+                ));
+            }
+            let mut resolved = types;
+            resolved.reserve(count - resolved.len());
+            for dialect in &inferred[resolved.len()..count] {
+                let ty = turso_pg::client_type(dialect.id.0, statement.connection())
+                    .map_err(|error| Error::turso(error.into()))?;
+                resolved.push(ty);
+            }
+            resolved
+        };
+        let parameter_codecs = codecs::parameter_codecs(&resolved_types)?;
+        let parameter_slots: Box<[NonZeroUsize]> = (1..=count)
+            .map(|position| {
+                statement
+                    .parameter_index(&format!("${position}"))
+                    .unwrap_or_else(|| NonZeroUsize::new(position).expect("1-based index"))
+            })
+            .collect();
         let (columns, result_codecs) = if statement.result_kind() == StatementResultKind::Command {
             (Vec::new(), Box::default())
         } else {
-            describe::describe_columns(&statement, &types)?
+            describe::describe_columns(&statement)?
         };
         let described_program = Arc::clone(statement.get_program().prepared());
         let transaction_boundary = super::transaction::is_boundary(&statement);
@@ -111,7 +139,7 @@ impl Store {
             owner,
             Prepared {
                 id,
-                params: types,
+                params: resolved_types,
                 columns,
                 parameter_codecs,
             },
@@ -121,6 +149,7 @@ impl Store {
             Entry {
                 handle: WeakStatement::new(&handle),
                 statement,
+                parameter_slots,
                 result_codecs,
                 transaction_boundary,
                 described_program,
@@ -132,18 +161,15 @@ impl Store {
 
     // [spec:pgorm:sem:turso.cleanup] context changes invalidate public handles before completion or rollback handoff
     pub(super) fn publish_invalidations(&mut self, connection: &PgConnection) {
-        let current = (
-            turso_core::PrepareContext::from_connection(connection.inner()),
-            connection
-                .inner()
-                .with_schema(turso_core::MAIN_DB_ID, |schema| schema.schema_version),
-        );
-        if self.context.as_ref() == Some(&current) {
+        if self.entries.is_empty() {
             return;
         }
+        let schema_version = connection
+            .inner()
+            .with_schema(turso_core::MAIN_DB_ID, |schema| schema.schema_version);
         for entry in self.entries.values() {
             if !entry.metadata_is_current()
-                || entry.described_schema_version != current.1
+                || entry.described_schema_version != schema_version
                 || !entry
                     .described_program
                     .is_compatible_with(connection.inner())
@@ -151,7 +177,6 @@ impl Store {
                 entry.handle.mark_invalidated();
             }
         }
-        self.context = Some(current);
     }
 
     // [spec:pgorm:sem:turso.execution] reject stale context before binding or stepping a cached handle

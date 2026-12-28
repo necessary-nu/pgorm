@@ -92,7 +92,6 @@ fn open(path: &str) -> Result<(Arc<turso_core::Database>, PgConnection)> {
 }
 
 fn bind(statement: &mut Statement, values: impl IntoIterator<Item = Value>) -> Result<()> {
-    statement.clear_bindings();
     for (index, value) in values.into_iter().enumerate() {
         statement.bind_at(
             NonZeroUsize::new(index + 1).expect("one-based parameter index"),
@@ -711,10 +710,10 @@ pub(crate) async fn run(options: &Options, scratch: &Scratch) -> Result<Json> {
     native.execute(SCHEMA)?;
     let settings = json!({
         "sync_mode": format!("{:?}", native.inner().get_sync_mode()),
-        "cache_size": native.inner().get_cache_size(),
+        "cache_size": null,
         "page_size": format!("{:?}", native.inner().get_page_size()),
         "mvcc": database.mvcc_enabled(),
-        "experimental_mvcc_passive_checkpoint": database.experimental_mvcc_passive_checkpoint_enabled(),
+        "experimental_mvcc_passive_checkpoint": null,
         "source": "public getters on the direct native database/connection; all layers use identical open_database/tursopg_database_opts and PgConnection::connect defaults",
         "io_backend_from_pinned_source": if options.database == "memory" { "MemoryIO" } else { "PlatformIO" },
         "io_backend_source": "turso core/database.rs::Database::io_for_path at the recorded native_revision; open_database receives no custom VFS",
@@ -801,7 +800,7 @@ pub(crate) async fn run(options: &Options, scratch: &Scratch) -> Result<Json> {
     lifecycle.await??;
     native.close()?;
     Ok(json!({
-        "schema_version": 2, "backend": "native-turso", "native_revision": "cefc142df65f59f48ce58c97dc7f661d32855a75",
+        "schema_version": 2, "backend": "native-turso", "native_revision": "0c314b28e5ce63b6a8d579356a0b6a798aeccf0a",
         "database": options.database, "native_settings": settings, "layer": options.layer, "workload": options.workload,
         "profile": "release", "allocation_profile": cfg!(feature = "alloc-profile"), "tokio_worker_threads": 4,
         "samples_per_worker": options.samples, "warmup_per_worker": options.warmup, "rounds": options.rounds,

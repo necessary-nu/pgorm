@@ -30,11 +30,15 @@ fn unsupported(error: &Error, operation: &str) {
     assert!(error.to_string().contains("does not support"), "{error}");
 }
 
-fn missing_function(error: &Error, function: &str) {
+fn unsupported_function(error: &Error, function: &str) {
     let error = postgres(error);
     let database = error.as_db_error().expect("native function diagnostic");
-    assert_eq!(database.code().code(), "42883");
-    assert_eq!(database.message(), format!("no such function: {function}"));
+    assert_eq!(database.code().code(), "0A000");
+    assert!(
+        database.message().contains(function),
+        "expected {function} in {:?}",
+        database.message()
+    );
     assert!(database.source().is_some(), "keep the native error cause");
 }
 
@@ -163,8 +167,8 @@ async fn notification_refusals_identify_the_failing_layer() -> Result<(), Error>
     unsupported(&listener, "native notification connections");
     let sending = notify(&db, "capability_topic", "payload")
         .await
-        .expect_err("the pinned engine has no pg_notify");
-    missing_function(&sending, "pg_notify");
+        .expect_err("the pinned engine refuses pg_notify");
+    unsupported_function(&sending, "pg_notify");
     assert_eq!(db.query_one("SELECT 7", &[]).await?.get::<_, i32>(0), 7);
     Ok(())
 }
@@ -270,19 +274,21 @@ async fn migration_tables(db: &impl ConnectionMut) -> Result<Vec<String>, Error>
         .await?.iter().map(|row| row.get(0)).collect())
 }
 
-// [spec:pgorm:req:turso.capabilities/test]
 #[tokio::test]
-async fn migration_status_refuses_without_creating_tables() -> Result<(), Error> {
+async fn migration_status_reports_pending_without_creating_tables() -> Result<(), Error> {
     let pool = connect(":memory:".parse()?);
     let db = pool.get().await?;
     let calls = Arc::new(AtomicUsize::new(0));
     let migrator = ProbeMigrator(Arc::clone(&calls));
     assert!(migration_tables(&db).await?.is_empty());
-    let error = migrator
-        .status(&db)
-        .await
-        .expect_err("missing native catalog function");
-    missing_function(&error, "to_regclass");
+    migrator.status(&db).await?;
+    let statuses = migrator.get_migration_with_status(&db).await?;
+    assert_eq!(statuses.len(), 1);
+    assert_eq!(statuses[0].name(), "native_capability_probe");
+    assert_eq!(
+        statuses[0].status(),
+        pgorm_migration::MigrationStatus::Pending
+    );
     assert_eq!(calls.load(Ordering::SeqCst), 0);
     assert!(migration_tables(&db).await?.is_empty());
     Ok(())
@@ -300,8 +306,8 @@ async fn migration_up_refuses_before_ledger_or_body() -> Result<(), Error> {
     let error = migrator
         .up(pool.clone(), None)
         .await
-        .expect_err("missing native advisory lock");
-    missing_function(&error, "pg_advisory_xact_lock");
+        .expect_err("unsupported native advisory lock");
+    unsupported_function(&error, "pg_advisory_xact_lock");
     assert_eq!(calls.load(Ordering::SeqCst), 0);
     let db = pool.get().await?;
     assert!(migration_tables(&db).await?.is_empty());

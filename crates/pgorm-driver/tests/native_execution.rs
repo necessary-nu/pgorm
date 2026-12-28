@@ -77,15 +77,23 @@ async fn explicit_types_precede_codec_calls() {
     let sql = "INSERT INTO typed VALUES($1) RETURNING id";
     let calls = Arc::new(AtomicUsize::new(0));
     let value = Counted(Arc::clone(&calls));
-    let error = refusal(client.prepare(sql).await);
-    assert!(error.to_string().contains("prepare_typed"), "{error}");
-    refusal(client.query(sql, &[&value]).await);
+
+    let inferred = client.prepare(sql).await.unwrap();
+    assert_eq!(inferred.params(), &[Type::INT4]);
     assert_eq!(calls.load(Ordering::SeqCst), 0);
-    let count = client
-        .query_one("SELECT count(*) FROM typed", &[])
+    refusal(client.query(&inferred, &[]).await);
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    let swapped = client
+        .prepare_typed(
+            "SELECT $2 AS second, $1 AS first",
+            &[Type::TEXT, Type::INT4],
+        )
         .await
         .unwrap();
-    assert_eq!(count.get::<_, i64>(0), 0);
+    let row = client.query_one(&swapped, &[&"one", &2_i32]).await.unwrap();
+    assert_eq!(row.get::<_, i32>(0), 2);
+    assert_eq!(row.get::<_, &str>(1), "one");
+
     let statement = client.prepare_typed(sql, &[Type::INT4]).await.unwrap();
     assert_eq!(statement.params(), &[Type::INT4]);
     for expected in 1..=3 {
