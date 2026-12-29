@@ -25116,6 +25116,14 @@ children (
                     main ([spec:pgorm:def:n-plus-one.wire-pipeline] [spec:pgorm:sem:n-plus-one.wire-pipeline.execution] [spec:pgorm:sem:n-plus-one.wire-pipeline.errors])
                 }
                 deps (n-plus-one.spec)
+                log (
+                    {
+                        at 2026-12-29T14:22:43.942776Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {

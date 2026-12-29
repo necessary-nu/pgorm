@@ -6,6 +6,7 @@ mod database_ref;
 mod db_connection;
 mod lifecycle;
 mod listen;
+mod read_batch;
 mod read_only;
 mod transaction;
 #[cfg(all(test, feature = "turso"))]
@@ -25,6 +26,7 @@ pub use copy_rows::{CopyColumn, CopyRowDecoder, CopyRowEncoder, CopyRowSink, Cop
 pub use database_ref::DatabaseRef;
 pub use db_connection::*;
 pub use listen::{Listener, Notifications, connect_listener, notify};
+pub use read_batch::{BatchResults, ReadBatch, ReadHandle};
 pub(crate) use read_only::pool as pool_sealed;
 pub use read_only::{
     ConnectionPool, HookFuture, HookResult, ReadOnly, ReadOnlyConnection, ReadOnlyHook,

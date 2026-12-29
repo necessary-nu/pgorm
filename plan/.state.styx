@@ -3315,6 +3315,19 @@ impl_evidence (
         {id pgorm:def:n-plus-one.budget, version 0}
         {id pgorm:sem:n-plus-one.budget.enforcement, version 0}
     )}
+    {id n-plus-one.wire-pipeline, covered_rules (
+        pgorm:def:n-plus-one.wire-pipeline
+        pgorm:sem:n-plus-one.wire-pipeline.errors
+        pgorm:sem:n-plus-one.wire-pipeline.execution
+    ), covered_claims (
+        {impl_name main, rule pgorm:def:n-plus-one.wire-pipeline}
+        {impl_name main, rule pgorm:sem:n-plus-one.wire-pipeline.errors}
+        {impl_name main, rule pgorm:sem:n-plus-one.wire-pipeline.execution}
+    ), rule_versions_seen (
+        {id pgorm:def:n-plus-one.wire-pipeline, version 0}
+        {id pgorm:sem:n-plus-one.wire-pipeline.errors, version 0}
+        {id pgorm:sem:n-plus-one.wire-pipeline.execution, version 0}
+    )}
     {id napi-codegen, covered_rules (
         pgorm:req:napi.codegen-types
     ), covered_claims (
