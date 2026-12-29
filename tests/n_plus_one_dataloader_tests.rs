@@ -9,7 +9,7 @@ use std::{
 
 use pgorm::{
     ActiveModel, BatchConfig, BatchLoader, BatchWindow, Connection, Entity, Error, Linked,
-    QueryOrder, Relation, RelationDef, Schema, Scope, ScopeContext, connect_read_only,
+    QueryOrder, Relation, RelationDef, Schema, Scope, ScopeContext, ValueType, connect_read_only,
     metric::{BudgetedConnection, BudgetedPool, InstrumentedPool, NPlusOneDetector, QueryBudget},
     set,
 };
@@ -19,8 +19,8 @@ use crate::common::{
     bakery_chain::{baker, bakery, create_baker_table, create_bakery_table},
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Scope)]
-struct TenantId(i32);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, ValueType, Scope)]
+pub struct TenantId(pub i32);
 
 #[derive(Clone, Copy, Debug, ScopeContext)]
 struct TenantCx {

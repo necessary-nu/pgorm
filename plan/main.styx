@@ -25203,6 +25203,14 @@ children (
                     main ([spec:pgorm:def:n-plus-one.tree] [spec:pgorm:sem:n-plus-one.tree.batched])
                 }
                 deps (n-plus-one.per-parent-limit n-plus-one.wire-pipeline)
+                log (
+                    {
+                        at 2026-12-29T14:46:19.70032Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {

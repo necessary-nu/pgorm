@@ -2201,6 +2201,7 @@ assertions (
     {id window-frame-bounds, kind @complete, author "brendan@necessary.nu", at 2026-09-15T17:28:37.183269Z}
     {id napi.drizzle-rerun, kind @complete, author "brendan@necessary.nu", at 2026-12-24T11:21:42.175006Z}
     {id n-plus-one.spec, kind @complete, author "brendan@necessary.nu", at 2026-12-29T12:27:17.093144Z}
+    {id n-plus-one.tree, kind @doing, author "brendan@necessary.nu", at 2026-12-29T14:46:19.70032Z}
 )
 
 impl_evidence (
