@@ -1,6 +1,6 @@
 use pgorm::{
-    ActiveModel, Column, Entity, Error, Every, Include, Linked, QueryFilter, QueryOrder,
-    QuerySelect, Relation, RelationDef, Schema, connect_read_only,
+    ActiveModel, Column, Connection, Entity, Error, Every, Include, Linked, QueryFilter,
+    QueryOrder, QuerySelect, Relation, RelationDef, Schema, connect_read_only,
     metric::{BudgetedConnection, QueryBudget},
     set,
     tests_cfg::scoped::{CompanyAdmin, CompanyId, Member, UserId, company, note},

@@ -25243,6 +25243,14 @@ children (
                     main ([spec:pgorm:sem:n-plus-one.tree.lateral-json])
                 }
                 deps (n-plus-one.tree)
+                log (
+                    {
+                        at 2026-12-29T15:04:58.873538Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {
