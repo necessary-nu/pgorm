@@ -1,5 +1,6 @@
 use super::join::{Joined, join_side};
 use super::loader::{extract_key, key_casts, prepare_condition, root_graph, unmatched_key_err};
+use super::loader_lateral::{load_linked_lateral, validate_per_parent};
 use crate::personal::PurposeAllowed;
 use crate::{
     Connection, DynScopeContext, Entity, EntityOrSelect, Error, Iterable, Key, Linked, LinkedAlias,
@@ -120,7 +121,7 @@ where
     }
 }
 
-fn primary_key_spec<E: Entity>() -> Key {
+pub(super) fn primary_key_spec<E: Entity>() -> Key {
     let cols: Vec<Name> = <E::PrimaryKey as Iterable>::iter()
         .map(|pk| pk.into_column().into_name())
         .collect();
@@ -239,9 +240,23 @@ where
     L: Linked<FromEntity = M::Entity>,
     <L::ToEntity as Entity>::Model: Send + Sync,
 {
-    let prepared = prepare_linked_load::<M, L>(models, link, select, cx);
+    let (lateral_fut, prepared) = if select.per_parent.is_active() {
+        (
+            Some(load_linked_lateral::<M, L, C>(models, link, select, cx, db)),
+            Ok(None),
+        )
+    } else {
+        (
+            None,
+            validate_per_parent(&select)
+                .and_then(|()| prepare_linked_load::<M, L>(models, link, select, cx)),
+        )
+    };
     let model_count = models.len();
     async move {
+        if let Some(fut) = lateral_fut {
+            return fut.await;
+        }
         let Some((graph, pk_key, keys, non_null_keys)) = prepared? else {
             return Ok(vec![Vec::new(); model_count]);
         };

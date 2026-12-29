@@ -1,3 +1,4 @@
+use super::loader_lateral::{load_direct_lateral, load_via_lateral, validate_per_parent};
 use super::loader_linked::{load_linked_inner, zip_loaded};
 use crate::entity::compared_enum;
 use crate::personal::PurposeAllowed;
@@ -295,6 +296,7 @@ where
             entity: std::marker::PhantomData,
             refused: self.refused,
             purpose: self.purpose,
+            per_parent: self.per_parent,
         }
     }
 }
@@ -317,6 +319,12 @@ where
         S: EntityOrSelect<R>,
         <<Self as LoadRelated>::Model as Model>::Entity: Related<R>,
     {
+        let select = stmt.into_select();
+        if select.per_parent.is_active() {
+            return Err(query_err(
+                "limit_per_parent() and offset_per_parent() are only supported on to-many loaders",
+            ));
+        }
         // we verify that is HasOne relation
         if <<<Self as LoadRelated>::Model as Model>::Entity as Related<R>>::via().is_some() {
             return Err(query_err("Relation is ManytoMany instead of HasOne"));
@@ -331,7 +339,7 @@ where
         }
 
         let from_col = rel_def.columns.from_key();
-        let (keys, buckets) = load_related(self, stmt.into_select(), rel_def, db).await?;
+        let (keys, buckets) = load_related(self, select, rel_def, db).await?;
 
         keys.iter()
             .zip(buckets)
@@ -349,6 +357,8 @@ where
         S: EntityOrSelect<R>,
         <<Self as LoadRelated>::Model as Model>::Entity: Related<R>,
     {
+        let select = stmt.into_select();
+        validate_per_parent(&select)?;
         // we verify that is HasMany relation
 
         if <<<Self as LoadRelated>::Model as Model>::Entity as Related<R>>::via().is_some() {
@@ -359,11 +369,14 @@ where
             return Err(query_err("Relation is HasOne instead of HasMany"));
         }
 
+        if select.per_parent.is_active() {
+            return load_direct_lateral(self, select, rel_def, db).await;
+        }
         if self.is_empty() {
             return Ok(Vec::new());
         }
 
-        Ok(load_related(self, stmt.into_select(), rel_def, db).await?.1)
+        Ok(load_related(self, select, rel_def, db).await?.1)
     }
 
     // [spec:pgorm:sem:query.loader.many-to-many+3]
@@ -375,6 +388,8 @@ where
         S: EntityOrSelect<R>,
         <<Self as LoadRelated>::Model as Model>::Entity: Related<R>,
     {
+        let select = stmt.into_select();
+        validate_per_parent(&select)?;
         let Some(via_rel) = <<<Self as LoadRelated>::Model as Model>::Entity as Related<R>>::via()
         else {
             return Err(query_err("Relation is not ManyToMany"));
@@ -385,6 +400,9 @@ where
             return Err(query_err("Relation to is not HasOne"));
         }
 
+        if select.per_parent.is_active() {
+            return load_via_lateral(self, select, via_rel, rel_def, db).await;
+        }
         if self.is_empty() {
             return Ok(Vec::new());
         }
@@ -405,7 +423,7 @@ where
         // the slot's ON references the junction's columns, and NULLs do not
         // satisfy it.
         let graph = join_source::<R, <M as Model>::Entity>(
-            root_graph::<R>(stmt.into_select()).keyed_hop(rel_def.rev()),
+            root_graph::<R>(select).keyed_hop(rel_def.rev()),
             via_rel,
         );
 
@@ -492,7 +510,7 @@ const LOADER_SOURCE_ALIAS: AliasName = alias("pgorm_loader_src");
 
 /// The identifier the input entity's table is bound to inside a loader read.
 // [spec:pgorm:sem:query.loader.batching+8]
-fn source_alias() -> Name {
+pub(super) fn source_alias() -> Name {
     Name::new(LOADER_SOURCE_ALIAS)
 }
 
@@ -694,7 +712,7 @@ pub(super) fn unmatched_key_err(
 /// target would name a table the statement does not have, so it is reported
 /// on the terms [`table_column`] states rather than rendered.
 // [spec:pgorm:req:query.loader.table-ref-limitation+4]
-fn check_target_ref(rel: &RelationDef) -> Result<(), Error> {
+pub(super) fn check_target_ref(rel: &RelationDef) -> Result<(), Error> {
     for col in rel.columns.to_key().iter() {
         table_column(&rel.to_tbl, col)?;
     }
@@ -801,7 +819,7 @@ fn compared_key_predicate(
 }
 
 // [spec:pgorm:req:query.loader.table-ref-limitation+4]
-fn table_column(tbl: &FromItem, col: &Name) -> Result<ColumnRef, Error> {
+pub(super) fn table_column(tbl: &FromItem, col: &Name) -> Result<ColumnRef, Error> {
     match tbl.to_owned() {
         FromItem::Table(NamedTable {
             name: TableName::Table(tbl),

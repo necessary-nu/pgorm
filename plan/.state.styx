@@ -3315,6 +3315,19 @@ impl_evidence (
         {id pgorm:def:n-plus-one.budget, version 0}
         {id pgorm:sem:n-plus-one.budget.enforcement, version 0}
     )}
+    {id n-plus-one.per-parent-limit, covered_rules (
+        pgorm:req:n-plus-one.per-parent-limit
+        pgorm:req:n-plus-one.per-parent-turso
+        pgorm:sem:n-plus-one.per-parent-lateral
+    ), covered_claims (
+        {impl_name main, rule pgorm:req:n-plus-one.per-parent-limit}
+        {impl_name main, rule pgorm:req:n-plus-one.per-parent-turso}
+        {impl_name main, rule pgorm:sem:n-plus-one.per-parent-lateral}
+    ), rule_versions_seen (
+        {id pgorm:req:n-plus-one.per-parent-limit, version 0}
+        {id pgorm:req:n-plus-one.per-parent-turso, version 0}
+        {id pgorm:sem:n-plus-one.per-parent-lateral, version 0}
+    )}
     {id n-plus-one.wire-pipeline, covered_rules (
         pgorm:def:n-plus-one.wire-pipeline
         pgorm:sem:n-plus-one.wire-pipeline.errors

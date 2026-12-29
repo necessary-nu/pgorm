@@ -9,6 +9,7 @@ mod insert;
 mod insert_select;
 pub(crate) mod join;
 mod loader;
+mod loader_lateral;
 mod loader_linked;
 mod select;
 mod traits;

@@ -46,6 +46,12 @@ impl crate::SelectStatement {
             .as_mut()
             .is_some_and(|cond| cond.replace_expr(target, &mut slot))
     }
+
+    /// Whether this statement carries a whole-query `LIMIT` or `OFFSET`.
+    #[doc(hidden)]
+    pub fn has_limit_or_offset(&self) -> bool {
+        self.limit.is_some() || self.offset.is_some()
+    }
 }
 
 impl Condition {

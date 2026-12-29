@@ -25134,6 +25134,14 @@ children (
                     main ([spec:pgorm:req:n-plus-one.per-parent-limit] [spec:pgorm:sem:n-plus-one.per-parent-lateral] [spec:pgorm:req:n-plus-one.per-parent-turso])
                 }
                 deps (n-plus-one.batch-primitives)
+                log (
+                    {
+                        at 2026-12-29T14:30:04.455494Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {
