@@ -1,6 +1,6 @@
 schema_version 8
 
-last_sync_at 2026-12-23T23:56:24.125746Z
+last_sync_at 2026-12-29T12:27:22.187755Z
 
 rule_versions (
     {id pgorm:def:app.activity, version 0}
@@ -64,6 +64,10 @@ rule_versions (
     {id pgorm:def:migration.runner, version 6}
     {id pgorm:def:migration.runtime, version 1}
     {id pgorm:def:migration.sql-file, version 2}
+    {id pgorm:def:n-plus-one.budget, version 0}
+    {id pgorm:def:n-plus-one.dataloader, version 0}
+    {id pgorm:def:n-plus-one.tree, version 0}
+    {id pgorm:def:n-plus-one.wire-pipeline, version 0}
     {id pgorm:def:napi.api, version 1}
     {id pgorm:def:personal.activity, version 0}
     {id pgorm:def:personal.as-data, version 0}
@@ -350,6 +354,17 @@ rule_versions (
     {id pgorm:req:migration.sql-file.read, version 0}
     {id pgorm:req:migration.unknown-applied, version 1}
     {id pgorm:req:migration.up-only, version 1}
+    {id pgorm:req:n-plus-one.batch-primitives.bindings, version 0}
+    {id pgorm:req:n-plus-one.budget.bindings, version 0}
+    {id pgorm:req:n-plus-one.dataloader.bindings, version 0}
+    {id pgorm:req:n-plus-one.documentation, version 0}
+    {id pgorm:req:n-plus-one.find-by-ids, version 0}
+    {id pgorm:req:n-plus-one.paired-loaders, version 0}
+    {id pgorm:req:n-plus-one.per-parent-limit, version 0}
+    {id pgorm:req:n-plus-one.per-parent-limit.bindings, version 0}
+    {id pgorm:req:n-plus-one.per-parent-turso, version 0}
+    {id pgorm:req:n-plus-one.tree.bindings, version 0}
+    {id pgorm:req:n-plus-one.wire-pipeline.bindings, version 0}
     {id pgorm:req:napi.application, version 2}
     {id pgorm:req:napi.cancellation, version 2}
     {id pgorm:req:napi.codegen, version 1}
@@ -645,6 +660,15 @@ rule_versions (
     {id pgorm:sem:metric.layer.tx, version 8}
     {id pgorm:sem:migration.name, version 5}
     {id pgorm:sem:migration.up, version 7}
+    {id pgorm:sem:n-plus-one.budget.enforcement, version 0}
+    {id pgorm:sem:n-plus-one.dataloader.coalesce, version 0}
+    {id pgorm:sem:n-plus-one.dataloader.isolation, version 0}
+    {id pgorm:sem:n-plus-one.load-linked, version 0}
+    {id pgorm:sem:n-plus-one.per-parent-lateral, version 0}
+    {id pgorm:sem:n-plus-one.tree.batched, version 0}
+    {id pgorm:sem:n-plus-one.tree.lateral-json, version 0}
+    {id pgorm:sem:n-plus-one.wire-pipeline.errors, version 0}
+    {id pgorm:sem:n-plus-one.wire-pipeline.execution, version 0}
     {id pgorm:sem:personal.derived-consent, version 0}
     {id pgorm:sem:personal.erase-function, version 0}
     {id pgorm:sem:personal.erasure, version 0}
@@ -1041,6 +1065,21 @@ derived_priorities (
     {id minimal-feature-build, priority 2, derived_at 2026-09-06T16:36:02.710141Z}
     {id money-beyond-entities, priority 1, derived_at 2026-11-02T23:02:57.694884Z}
     {id multi-pool-constructor, priority 0, derived_at 2026-11-05T15:00:37.202811Z}
+    {id n-plus-one.batch-primitives, priority 1, derived_at 2026-12-29T12:27:22.187755Z}
+    {id n-plus-one.batch-primitives-bindings, priority 2, derived_at 2026-12-29T12:27:22.187755Z}
+    {id n-plus-one.budget, priority 1, derived_at 2026-12-29T12:27:22.187755Z}
+    {id n-plus-one.budget-bindings, priority 2, derived_at 2026-12-29T12:27:22.187755Z}
+    {id n-plus-one.dataloader, priority 2, derived_at 2026-12-29T12:27:22.187755Z}
+    {id n-plus-one.dataloader-bindings, priority 3, derived_at 2026-12-29T12:27:22.187755Z}
+    {id n-plus-one.docs, priority 6, derived_at 2026-12-29T12:27:22.187755Z}
+    {id n-plus-one.per-parent-limit, priority 2, derived_at 2026-12-29T12:27:22.187755Z}
+    {id n-plus-one.per-parent-limit-bindings, priority 3, derived_at 2026-12-29T12:27:22.187755Z}
+    {id n-plus-one.spec, priority 0, derived_at 2026-12-29T12:27:22.187755Z}
+    {id n-plus-one.tree, priority 3, derived_at 2026-12-29T12:27:22.187755Z}
+    {id n-plus-one.tree-bindings, priority 5, derived_at 2026-12-29T12:27:22.187755Z}
+    {id n-plus-one.tree-lateral-json, priority 4, derived_at 2026-12-29T12:27:22.187755Z}
+    {id n-plus-one.wire-pipeline, priority 1, derived_at 2026-12-29T12:27:22.187755Z}
+    {id n-plus-one.wire-pipeline-bindings, priority 2, derived_at 2026-12-29T12:27:22.187755Z}
     {id napi-addon-size, priority 3, derived_at 2026-10-24T06:20:32.099314Z}
     {id napi-binding-decisions, priority 1, derived_at 2026-10-30T14:41:04.802037Z}
     {id napi-codegen, priority 3, derived_at 2026-10-09T14:17:42.819993Z}
@@ -2161,6 +2200,7 @@ assertions (
     {id view-check-rule-callers, kind @complete, author "brendan@necessary.nu", at 2026-11-01T14:08:08.366707Z}
     {id window-frame-bounds, kind @complete, author "brendan@necessary.nu", at 2026-09-15T17:28:37.183269Z}
     {id napi.drizzle-rerun, kind @complete, author "brendan@necessary.nu", at 2026-12-24T11:21:42.175006Z}
+    {id n-plus-one.spec, kind @complete, author "brendan@necessary.nu", at 2026-12-29T12:27:17.093144Z}
 )
 
 impl_evidence (
@@ -4754,6 +4794,8 @@ impl_evidence (
         pgorm:req:turso.documentation
     ), covered_claims (
         {impl_name main, rule pgorm:req:turso.documentation}
+    ), rule_versions_seen (
+        {id pgorm:req:turso.documentation, version 0}
     )}
     {id turso.execution, covered_rules (
         pgorm:req:turso.parameters
@@ -4789,6 +4831,8 @@ impl_evidence (
         pgorm:req:turso.performance
     ), covered_claims (
         {impl_name main, rule pgorm:req:turso.performance}
+    ), rule_versions_seen (
+        {id pgorm:req:turso.performance, version 0}
     )}
     {id turso.python, covered_rules (
         pgorm:req:turso.python
