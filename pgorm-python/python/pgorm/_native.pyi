@@ -251,7 +251,8 @@ from ._one_of import (
 )
 from ._writes import (
     Insert as Insert, Update as Update, Delete as Delete, RawSQL as RawSQL,
-    sql as sql, prql as prql, _raw_select as _raw_select, _batch_execute as _batch_execute,
+    sql as sql, prql as prql, _raw_select as _raw_select,
+    _batch_execute as _batch_execute, _batch_run as _batch_run,
     _describe as _describe,
     Conflict as Conflict, ConflictSelect as ConflictSelect, ConflictTarget as ConflictTarget, ConflictUpdate as ConflictUpdate,
 )

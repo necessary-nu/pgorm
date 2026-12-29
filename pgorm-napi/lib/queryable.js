@@ -172,6 +172,78 @@ export class ReadOnlyQueryable {
       return abortable(signal, (token) => this[JOB](job, token), () => this[LATE]());
     }, statement, model, options);
   }
+
+  /**
+   * Execute `operations` over a single connection or transaction via pgorm's
+   * wire pipelining, returning results in submission order.
+   * [spec:pgorm:req:n-plus-one.wire-pipeline.bindings]
+   *
+   * @param {readonly unknown[]} operations
+   * @param {{ tagged?: boolean, signal?: AbortSignal }} [options]
+   * @returns {Promise<unknown[]>}
+   */
+  async batch(operations, options = {}) {
+    if (!Array.isArray(operations)) throw new TypeError("batch takes an array of operations");
+    const { tagged, signal } = queryOptions(options);
+    const readOnly = !(this instanceof Queryable);
+    /** @type {[string, unknown, readonly unknown[]][]} */
+    const entries = [];
+    for (const op of operations) {
+      let statement = op;
+      /** @type {unknown} */
+      let params = undefined;
+      /** @type {unknown} */
+      let mode = "all";
+      if (Array.isArray(op)) {
+        if (op.length < 1 || op.length > 3) {
+          throw new TypeError("a batch tuple is [statement, params?, mode?]");
+        }
+        statement = op[0];
+        params = op[1];
+        if (op.length === 3) mode = op[2];
+      } else if (
+        typeof op === "object" && op !== null &&
+        Object.getPrototypeOf(op) === Object.prototype
+      ) {
+        const spec = /** @type {Record<string, unknown>} */ (op);
+        for (const key of Object.keys(spec)) {
+          if (key !== "query" && key !== "sql" && key !== "params" && key !== "mode") {
+            throw new TypeError(`${JSON.stringify(key)} is no batch operation option`);
+          }
+        }
+        statement = spec.query !== undefined ? spec.query : spec.sql;
+        params = spec.params;
+        if (spec.mode !== undefined) mode = spec.mode;
+      } else if (
+        typeof op === "object" && op !== null &&
+        typeof (/** @type {{ statement?: unknown }} */ (op)).statement === "object" &&
+        (/** @type {{ statement?: unknown }} */ (op)).statement !== null
+      ) {
+        statement = (/** @type {{ statement: unknown }} */ (op)).statement;
+      }
+      if (typeof mode !== "string") throw new TypeError("batch operation mode must be a string");
+      if (readOnly) {
+        if (mode === "execute") {
+          throw new TypeError("read-only handle cannot execute write statements in batch");
+        }
+        assertReadStatement(statement);
+      }
+      const [sql, values] = statementArgs(statement, params, undefined);
+      entries.push([mode, sql, values]);
+    }
+    const job = native.batchJob(entries, tagged);
+    const raw = /** @type {[string, any][]} */ (
+      await abortable(signal, (token) => this[JOB](job, token), () => this[LATE]())
+    );
+    return raw.map(([kind, payload]) => {
+      if (kind === "execute") return payload;
+      if (kind === "optional_none") return null;
+      const [names, columns, , count] = payload;
+      const rows = records(names, columns, count);
+      if (kind === "all") return rows;
+      return rows[0] ?? null;
+    });
+  }
 }
 
 /**

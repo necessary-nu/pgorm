@@ -4,16 +4,21 @@
 //! pgorm's own: `batch_execute`, `pgorm::sql_check`, `VerifyStatement::describe`
 //! and `raw_select`.
 
-use pgorm::{CopyColumn, Error, sql_check};
-use pyo3::{exceptions::PyTypeError, prelude::*, types::PyString};
+use pgorm::{CopyColumn, Error, ValueHolder, sql_check};
+use pgorm_bindings::{BatchItem, BatchMode, BatchResult, parse_batch_mode};
+use pyo3::{
+    exceptions::PyTypeError,
+    prelude::*,
+    types::{PyList, PyString, PyTuple},
+};
 use pyo3_async_runtimes::tokio::future_into_py;
 
 use crate::{
-    errors::{ConstructionError, InternalError},
+    errors::{ConstructionError, InternalError, Raise as _},
     execution::Executor,
     raw_templates,
-    results::{self, Field},
-    statements::{PySelect, RawSQL},
+    results::{self, Field, Layout, PyRecord},
+    statements::{self, PySelect, RawSQL},
     transactions::work::{Output, Work},
     values::PyValue,
 };
@@ -23,6 +28,7 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(prql, module)?)?;
     module.add_function(wrap_pyfunction!(raw_select, module)?)?;
     module.add_function(wrap_pyfunction!(batch_execute, module)?)?;
+    module.add_function(wrap_pyfunction!(batch_run, module)?)?;
     module.add_function(wrap_pyfunction!(describe, module)?)?;
     Ok(())
 }
@@ -127,6 +133,133 @@ fn batch_execute<'py>(
             Output::Finished => Ok(()),
             _ => Err(InternalError::new_err("unexpected script result")),
         }
+    })
+}
+
+/// Execute a sequence of `(statement, mode)` operations on a single connection
+/// or transaction via `pgorm_bindings::execute_batch`, pipelining read batches
+/// on the wire.
+// [spec:pgorm:req:n-plus-one.wire-pipeline.bindings]
+#[pyfunction(name = "_batch_run")]
+fn batch_run<'py>(
+    py: Python<'py>,
+    db: &Bound<'_, PyAny>,
+    operations: &Bound<'_, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let executor = Executor::extract(py, db)?;
+    executor.check(py)?;
+    let read_only = executor.is_read_only();
+    let seq: Vec<Bound<'_, PyAny>> = operations
+        .try_iter()
+        .map_err(|_| PyTypeError::new_err("batch operations must be a sequence"))?
+        .collect::<PyResult<_>>()?;
+
+    let mut items = Vec::with_capacity(seq.len());
+    for entry in seq {
+        let pair = entry
+            .cast::<PyTuple>()
+            .map_err(|_| PyTypeError::new_err("each batch entry must be a (statement, mode) pair"))?;
+        if pair.len() != 2 {
+            return Err(PyTypeError::new_err(
+                "each batch entry must be a (statement, mode) pair",
+            ));
+        }
+        let stmt_obj = pair.get_item(0)?;
+        let mode_str = pair
+            .get_item(1)?
+            .cast::<PyString>()
+            .map_err(|_| PyTypeError::new_err("batch operation mode must be a str"))?
+            .to_str()?
+            .to_owned();
+        let mode = parse_batch_mode(&mode_str).py()?;
+        if read_only && mode == BatchMode::Execute {
+            return Err(PyTypeError::new_err(
+                "read-only handle cannot execute write statements in batch",
+            ));
+        }
+        let compiled = if read_only {
+            statements::compile_read(&stmt_obj)?
+        } else {
+            statements::compile(&stmt_obj)?
+        };
+        let params: Vec<ValueHolder> = compiled.values.0.into_iter().map(ValueHolder).collect();
+        items.push(BatchItem {
+            sql: compiled.sql,
+            params,
+            mode,
+        });
+    }
+
+    future_into_py(py, async move {
+        let Output::BatchResults(results) = executor.run(Work::PipelinedBatch(items)).await? else {
+            return Err(InternalError::new_err("unexpected batch result"));
+        };
+        enum DecodedBatchItem {
+            Rows(Vec<PyRecord>),
+            Row(PyRecord),
+            OptionalRow(Option<PyRecord>),
+            Affected(u64),
+        }
+        let mut decoded = Vec::with_capacity(results.len());
+        for outcome in results {
+            match outcome {
+                BatchResult::Rows(rows) => {
+                    let records = if let Some(first) = rows.first() {
+                        let layout = Layout::of(first);
+                        rows.iter()
+                            .map(|row| PyRecord::decode(&layout, row))
+                            .collect::<PyResult<Vec<_>>>()?
+                    } else {
+                        Vec::new()
+                    };
+                    decoded.push(DecodedBatchItem::Rows(records));
+                }
+                BatchResult::Row(row) => {
+                    let layout = Layout::of(&row);
+                    decoded.push(DecodedBatchItem::Row(PyRecord::decode(&layout, &row)?));
+                }
+                BatchResult::OptionalRow(opt) => {
+                    let rec = match opt {
+                        Some(row) => {
+                            let layout = Layout::of(&row);
+                            Some(PyRecord::decode(&layout, &row)?)
+                        }
+                        None => None,
+                    };
+                    decoded.push(DecodedBatchItem::OptionalRow(rec));
+                }
+                BatchResult::Affected(count) => {
+                    decoded.push(DecodedBatchItem::Affected(count));
+                }
+            }
+        }
+        Python::attach(|py| {
+            let out = PyList::empty(py);
+            for item in decoded {
+                match item {
+                    DecodedBatchItem::Rows(records) => {
+                        let py_rows = PyList::empty(py);
+                        for rec in records {
+                            py_rows.append(Py::new(py, rec)?)?;
+                        }
+                        out.append(py_rows)?;
+                    }
+                    DecodedBatchItem::Row(rec) => {
+                        out.append(Py::new(py, rec)?)?;
+                    }
+                    DecodedBatchItem::OptionalRow(Some(rec)) => {
+                        out.append(Py::new(py, rec)?)?;
+                    }
+                    DecodedBatchItem::OptionalRow(None) => {
+                        out.append(py.None())?;
+                    }
+                    DecodedBatchItem::Affected(count) => {
+                        out.append(count)?;
+                    }
+                }
+            }
+            Ok(out.into_any().unbind())
+        })
     })
 }
 

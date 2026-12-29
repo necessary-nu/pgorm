@@ -12,6 +12,7 @@
 // [spec:pgorm:req:bindings.shared-runtime]
 
 mod array;
+mod batch;
 pub mod budget;
 mod connection;
 mod copy;
@@ -40,6 +41,7 @@ mod types;
 mod verify;
 
 pub use array::one_dimensional;
+pub use batch::{BatchItem, BatchMode, BatchResult, execute_batch, parse_batch_mode};
 pub use budget::{
     BudgetReportData, FingerprintSummary, SharedBudget, ViolationSummary, parse_policy,
     policy_name, require_positive_limit, validate_limit, violation_kind_name,

@@ -25209,6 +25209,14 @@ children (
                     python ([spec:pgorm:req:n-plus-one.wire-pipeline.bindings])
                 }
                 deps (n-plus-one.wire-pipeline)
+                log (
+                    {
+                        at 2026-12-29T15:51:12.489857Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {

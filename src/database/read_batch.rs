@@ -361,6 +361,24 @@ impl<'a, C: Connection> ReadBatch<'a, C> {
         self.push_read(move |ro| async move { ro.query_opt(statement, params).await })
     }
 
+    /// Queue a dynamically validated read SQL statement for language bindings.
+    #[doc(hidden)]
+    pub fn push_verified_read_sql<P>(
+        &mut self,
+        sql: String,
+        params: Vec<P>,
+    ) -> ReadHandle<Vec<Row>>
+    where
+        P: ToSql + Sync + Send + 'static,
+    {
+        self.push_read(move |ro| async move {
+            let refs: Vec<&(dyn ToSql + Sync)> =
+                params.iter().map(|p| p as &(dyn ToSql + Sync)).collect();
+            ro.query_all(&crate::database::connection::Kinded::read(sql.as_str()), &refs)
+                .await
+        })
+    }
+
     /// Execute all queued reads over `db`, pipelining concurrently on
     /// PostgreSQL and executing sequentially in submission order on native
     /// Turso.

@@ -9,7 +9,7 @@ use pgorm_bindings::entity::{
 };
 use pgorm_bindings::personal::{ScrubbedSql, SubjectExport};
 use pgorm_bindings::scope::Scoping;
-use pgorm_bindings::{Failure, Redactions, classify};
+use pgorm_bindings::{BatchItem, BatchResult, Failure, Redactions, classify, execute_batch};
 use pgorm_driver::{Row, types::ToSql};
 use pgorm_migration::Migrator;
 use std::sync::Arc;
@@ -37,6 +37,8 @@ pub(crate) enum Work {
     Notify(String, String),
     /// A script run through `batch_execute`.
     Batch(String),
+    /// Pipelined batch operations executed via `pgorm_bindings::execute_batch`.
+    PipelinedBatch(Vec<BatchItem<ValueHolder>>),
     /// A statement described through `VerifyStatement::describe`.
     Describe(String),
     /// pgorm-migration's `install`, or its reading of every migration's
@@ -75,6 +77,8 @@ pub(crate) enum Output {
     Json(String),
     /// A subject export, kept typed for `pgorm.gdpr.portable`.
     Export(Box<SubjectExport>),
+    /// Outcomes of a pipelined `batch(...)` call in submission order.
+    BatchResults(Vec<BatchResult>),
     Finished,
 }
 
@@ -88,6 +92,9 @@ impl Work {
     ) -> Result<Output, Failure> {
         match self {
             Self::Personal(call) => call(db, secrets).await,
+            Self::PipelinedBatch(items) => execute_batch(db, items, secrets, DIALECT)
+                .await
+                .map(Output::BatchResults),
             other => other
                 .run(db)
                 .await
@@ -161,8 +168,8 @@ impl Work {
                     .await
                     .map(Output::Migrations)
             }
-            Self::Personal(_) => Err(Error::Custom(
-                "personal-data work must execute through run_classified".to_owned(),
+            Self::Personal(_) | Self::PipelinedBatch(_) => Err(Error::Custom(
+                "classified work must execute through run_classified".to_owned(),
             )),
         }
     }

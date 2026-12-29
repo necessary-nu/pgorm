@@ -11,6 +11,7 @@
 //! a handle releases it, and a handle that is collected unclosed releases
 //! what it holds only as a backstop.
 
+mod batch;
 mod config;
 mod copy;
 pub(crate) use config::DIALECT;
@@ -78,6 +79,7 @@ pub(crate) fn export(cx: &mut ModuleContext) -> NeonResult<()> {
     copy::export(cx)?;
     listen::export(cx)?;
     job::export(cx)?;
+    batch::export(cx)?;
     migrations::export(cx)?;
     Ok(())
 }

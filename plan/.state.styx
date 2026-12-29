@@ -3395,6 +3395,14 @@ impl_evidence (
         {id pgorm:sem:n-plus-one.wire-pipeline.errors, version 0}
         {id pgorm:sem:n-plus-one.wire-pipeline.execution, version 0}
     )}
+    {id n-plus-one.wire-pipeline-bindings, covered_rules (
+        pgorm:req:n-plus-one.wire-pipeline.bindings
+    ), covered_claims (
+        {impl_name javascript, rule pgorm:req:n-plus-one.wire-pipeline.bindings}
+        {impl_name python, rule pgorm:req:n-plus-one.wire-pipeline.bindings}
+    ), rule_versions_seen (
+        {id pgorm:req:n-plus-one.wire-pipeline.bindings, version 0}
+    )}
     {id napi-codegen, covered_rules (
         pgorm:req:napi.codegen-types
     ), covered_claims (

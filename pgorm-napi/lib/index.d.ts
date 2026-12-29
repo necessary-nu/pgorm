@@ -828,11 +828,35 @@ export declare class SelectorRaw<R, ReadOnly extends boolean = true> {
 export declare function fromStatement(statement: SqlTemplate): SelectorRaw<Row, true>;
 export declare function fromStatement(sql: string, params?: readonly Param[]): SelectorRaw<Row, false>;
 
+/** One operation accepted by `ReadOnlyQueryable.batch(...)`. */
+export type ReadOnlyBatchOperation =
+  | ReadStatement
+  | { readonly statement: ReadStatement }
+  | { readonly query: ReadStatement; readonly mode?: "all" | "one" | "optional" };
+
+/** One operation accepted by `Queryable.batch(...)`. */
+export type BatchOperation =
+  | ReadOnlyBatchOperation
+  | Statement
+  | { readonly statement: Statement }
+  | string
+  | readonly [string]
+  | readonly [string, readonly Param[]]
+  | readonly [string, readonly Param[], "all" | "one" | "optional" | "execute"]
+  | {
+      readonly query?: Statement | string;
+      readonly sql?: string;
+      readonly params?: readonly Param[];
+      readonly mode?: "all" | "one" | "optional" | "execute";
+    };
+
 /**
  * What every pool, connection and transaction (read-only or writable) runs
  * read statements and COPY TO through. Write terminals require {@link Queryable}.
  */
 export declare abstract class ReadOnlyQueryable {
+  /** Execute `operations` over a single connection via pgorm's wire pipelining. */
+  batch(operations: readonly ReadOnlyBatchOperation[], options?: QueryOptions): Promise<unknown[]>;
   /** Every row. */
   query<O extends QueryOptions = QueryOptions>(statement: ReadStatement, options?: O): Promise<RowFor<O>[]>;
   /** Exactly one row; any other count is a {@link DecodeError}. */
@@ -869,6 +893,8 @@ export declare abstract class ReadOnlyQueryable {
  * reads, writes, raw SQL text, COPY IN/OUT, `batchExecute` and `notify`.
  */
 export declare abstract class Queryable extends ReadOnlyQueryable {
+  /** Execute `operations` over a single connection via pgorm's wire pipelining. */
+  batch(operations: readonly BatchOperation[], options?: QueryOptions): Promise<unknown[]>;
   /** Run a statement and resolve with the number of rows it affected. */
   execute(statement: Statement, options?: OperationOptions): Promise<number>;
   execute(sql: string, params?: readonly Param[], options?: OperationOptions): Promise<number>;
