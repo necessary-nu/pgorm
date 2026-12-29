@@ -1,3 +1,4 @@
+mod by_ids;
 mod delete;
 mod disjoint;
 mod disjoint_bounds;
@@ -8,10 +9,12 @@ mod insert;
 mod insert_select;
 pub(crate) mod join;
 mod loader;
+mod loader_linked;
 mod select;
 mod traits;
 mod update;
 
+pub use by_ids::*;
 pub use delete::*;
 pub(crate) use disjoint::BASE_SOURCE;
 pub use disjoint::SelectDisjoint;

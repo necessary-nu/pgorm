@@ -1,3 +1,4 @@
+mod backend;
 mod connection;
 mod copy;
 mod copy_rows;

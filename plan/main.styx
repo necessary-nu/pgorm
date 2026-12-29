@@ -25090,6 +25090,14 @@ children (
                     main ([spec:pgorm:req:n-plus-one.find-by-ids] [spec:pgorm:sem:n-plus-one.load-linked] [spec:pgorm:req:n-plus-one.paired-loaders])
                 }
                 deps (n-plus-one.spec)
+                log (
+                    {
+                        at 2026-12-29T13:08:33.473293Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {

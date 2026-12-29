@@ -392,7 +392,7 @@ impl<K> SqlText for Sql<K> {
 // [spec:pgorm:def:conn.pool.conn-trait+13]
 // [spec:pgorm:def:read-only.traits]
 #[async_trait::async_trait]
-pub trait Connection: Sync {
+pub trait Connection: Sync + super::backend::BackendKind {
     /// Execute a SQL statement with its bound parameters, returning the number
     /// of rows it affected
     async fn execute<T>(&self, statement: &T, params: &[&(dyn ToSql + Sync)]) -> Result<u64, Error>

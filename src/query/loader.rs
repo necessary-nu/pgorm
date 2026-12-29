@@ -1,8 +1,10 @@
+use super::loader_linked::{load_linked_inner, zip_loaded};
 use crate::entity::compared_enum;
+use crate::personal::PurposeAllowed;
 use crate::{
-    Column, Condition, Connection, Entity, EntityName, Error, Iterable, Key, Model, NoContext,
-    PrimaryKeyToColumn, QueryFilter, Related, RelationDef, RelationType, Req, ScopedIn, Select,
-    SelectGraph, error::*,
+    Column, Condition, Connection, Entity, EntityName, Error, Iterable, Key, Linked, Model,
+    NoContext, PrimaryKeyToColumn, QueryFilter, Related, RelationDef, RelationType, Req,
+    ScopeContext, ScopedIn, Select, SelectGraph, error::*,
 };
 use async_trait::async_trait;
 use pgorm_query::{
@@ -62,6 +64,213 @@ pub trait LoadRelated {
         R::Model: Send + Sync,
         S: EntityOrSelect<R>,
         <<Self as LoadRelated>::Model as Model>::Entity: Related<R>;
+
+    /// Batched counterpart to [`Model::find_linked`]: walks a multi-hop
+    /// [`Linked`] chain backwards in one SQL query and returns results aligned
+    /// positionally with the input models.
+    // [spec:pgorm:sem:n-plus-one.load-linked]
+    async fn load_linked<L, C>(
+        &self,
+        link: L,
+        db: &C,
+    ) -> Result<Vec<Vec<<L::ToEntity as Entity>::Model>>, Error>
+    where
+        C: Connection,
+        L: Linked<FromEntity = <Self::Model as Model>::Entity> + Send,
+        L::ToEntity: ScopedIn<NoContext>,
+        <L::ToEntity as Entity>::Model: Send + Sync;
+
+    /// [`load_linked`](Self::load_linked) with a caller-supplied target
+    /// selector (`Select<L::ToEntity>`) carrying filters, ordering, or joins.
+    // [spec:pgorm:sem:n-plus-one.load-linked]
+    async fn load_linked_with<L, S, C>(
+        &self,
+        link: L,
+        stmt: S,
+        db: &C,
+    ) -> Result<Vec<Vec<<L::ToEntity as Entity>::Model>>, Error>
+    where
+        C: Connection,
+        L: Linked<FromEntity = <Self::Model as Model>::Entity> + Send,
+        S: EntityOrSelect<L::ToEntity>,
+        <L::ToEntity as Entity>::Model: Send + Sync;
+
+    /// [`load_linked`](Self::load_linked) under the scope context `cx`: scopes
+    /// every scoped intermediate hop and the target entity without re-scoping
+    /// the already-loaded starting rows.
+    // [spec:pgorm:sem:n-plus-one.load-linked]
+    async fn load_linked_for<Cx, L, C>(
+        &self,
+        cx: &Cx,
+        link: L,
+        db: &C,
+    ) -> Result<Vec<Vec<<L::ToEntity as Entity>::Model>>, Error>
+    where
+        C: Connection,
+        Cx: ScopeContext + Sync,
+        L: Linked<FromEntity = <Self::Model as Model>::Entity> + Send,
+        L::ToEntity: ScopedIn<Cx> + PurposeAllowed<Cx::Activity>,
+        <L::ToEntity as Entity>::Model: Send + Sync;
+
+    /// [`load_linked_with`](Self::load_linked_with) under the scope context `cx`.
+    // [spec:pgorm:sem:n-plus-one.load-linked]
+    async fn load_linked_with_for<Cx, L, C>(
+        &self,
+        cx: &Cx,
+        link: L,
+        stmt: Select<L::ToEntity, Cx::Activity>,
+        db: &C,
+    ) -> Result<Vec<Vec<<L::ToEntity as Entity>::Model>>, Error>
+    where
+        C: Connection,
+        Cx: ScopeContext + Sync,
+        L: Linked<FromEntity = <Self::Model as Model>::Entity> + Send,
+        L::ToEntity: ScopedIn<Cx> + PurposeAllowed<Cx::Activity>,
+        <L::ToEntity as Entity>::Model: Send + Sync;
+
+    /// Convert the receiver into an owned `Vec` of parent models in input order.
+    #[doc(hidden)]
+    fn into_parents(self) -> Vec<Self::Model>
+    where
+        Self: Sized;
+
+    /// Paired counterpart to [`load_one`](Self::load_one), returning
+    /// `(parent, Option<child>)` pairs in input order.
+    // [spec:pgorm:req:n-plus-one.paired-loaders]
+    async fn load_one_paired<R, S, C>(
+        self,
+        stmt: S,
+        db: &C,
+    ) -> Result<Vec<(Self::Model, Option<R::Model>)>, Error>
+    where
+        Self: Sized + Send + Sync,
+        C: Connection,
+        R: Entity,
+        R::Model: Send + Sync,
+        S: EntityOrSelect<R>,
+        <<Self as LoadRelated>::Model as Model>::Entity: Related<R>,
+    {
+        let rows = self.load_one(stmt, db).await?;
+        zip_loaded(self.into_parents(), rows)
+    }
+
+    /// Paired counterpart to [`load_many`](Self::load_many), returning
+    /// `(parent, Vec<child>)` pairs in input order.
+    // [spec:pgorm:req:n-plus-one.paired-loaders]
+    async fn load_many_paired<R, S, C>(
+        self,
+        stmt: S,
+        db: &C,
+    ) -> Result<Vec<(Self::Model, Vec<R::Model>)>, Error>
+    where
+        Self: Sized + Send + Sync,
+        C: Connection,
+        R: Entity,
+        R::Model: Send + Sync,
+        S: EntityOrSelect<R>,
+        <<Self as LoadRelated>::Model as Model>::Entity: Related<R>,
+    {
+        let rows = self.load_many(stmt, db).await?;
+        zip_loaded(self.into_parents(), rows)
+    }
+
+    /// Paired counterpart to [`load_many_via`](Self::load_many_via), returning
+    /// `(parent, Vec<child>)` pairs in input order.
+    // [spec:pgorm:req:n-plus-one.paired-loaders]
+    async fn load_many_via_paired<R, S, C>(
+        self,
+        stmt: S,
+        db: &C,
+    ) -> Result<Vec<(Self::Model, Vec<R::Model>)>, Error>
+    where
+        Self: Sized + Send + Sync,
+        C: Connection,
+        R: Entity,
+        R::Model: Send + Sync,
+        S: EntityOrSelect<R>,
+        <<Self as LoadRelated>::Model as Model>::Entity: Related<R>,
+    {
+        let rows = self.load_many_via(stmt, db).await?;
+        zip_loaded(self.into_parents(), rows)
+    }
+
+    /// Paired counterpart to [`load_linked`](Self::load_linked).
+    // [spec:pgorm:req:n-plus-one.paired-loaders]
+    async fn load_linked_paired<L, C>(
+        self,
+        link: L,
+        db: &C,
+    ) -> Result<Vec<(Self::Model, Vec<<L::ToEntity as Entity>::Model>)>, Error>
+    where
+        Self: Sized + Send + Sync,
+        C: Connection,
+        L: Linked<FromEntity = <Self::Model as Model>::Entity> + Send,
+        L::ToEntity: ScopedIn<NoContext>,
+        <L::ToEntity as Entity>::Model: Send + Sync,
+    {
+        let rows = self.load_linked(link, db).await?;
+        zip_loaded(self.into_parents(), rows)
+    }
+
+    /// Paired counterpart to [`load_linked_with`](Self::load_linked_with).
+    // [spec:pgorm:req:n-plus-one.paired-loaders]
+    async fn load_linked_with_paired<L, S, C>(
+        self,
+        link: L,
+        stmt: S,
+        db: &C,
+    ) -> Result<Vec<(Self::Model, Vec<<L::ToEntity as Entity>::Model>)>, Error>
+    where
+        Self: Sized + Send + Sync,
+        C: Connection,
+        L: Linked<FromEntity = <Self::Model as Model>::Entity> + Send,
+        S: EntityOrSelect<L::ToEntity>,
+        <L::ToEntity as Entity>::Model: Send + Sync,
+    {
+        let rows = self.load_linked_with(link, stmt, db).await?;
+        zip_loaded(self.into_parents(), rows)
+    }
+
+    /// Paired counterpart to [`load_linked_for`](Self::load_linked_for).
+    // [spec:pgorm:req:n-plus-one.paired-loaders]
+    async fn load_linked_for_paired<Cx, L, C>(
+        self,
+        cx: &Cx,
+        link: L,
+        db: &C,
+    ) -> Result<Vec<(Self::Model, Vec<<L::ToEntity as Entity>::Model>)>, Error>
+    where
+        Self: Sized + Send + Sync,
+        C: Connection,
+        Cx: ScopeContext + Sync,
+        L: Linked<FromEntity = <Self::Model as Model>::Entity> + Send,
+        L::ToEntity: ScopedIn<Cx> + PurposeAllowed<Cx::Activity>,
+        <L::ToEntity as Entity>::Model: Send + Sync,
+    {
+        let rows = self.load_linked_for(cx, link, db).await?;
+        zip_loaded(self.into_parents(), rows)
+    }
+
+    /// Paired counterpart to [`load_linked_with_for`](Self::load_linked_with_for).
+    // [spec:pgorm:req:n-plus-one.paired-loaders]
+    async fn load_linked_with_for_paired<Cx, L, C>(
+        self,
+        cx: &Cx,
+        link: L,
+        stmt: Select<L::ToEntity, Cx::Activity>,
+        db: &C,
+    ) -> Result<Vec<(Self::Model, Vec<<L::ToEntity as Entity>::Model>)>, Error>
+    where
+        Self: Sized + Send + Sync,
+        C: Connection,
+        Cx: ScopeContext + Sync,
+        L: Linked<FromEntity = <Self::Model as Model>::Entity> + Send,
+        L::ToEntity: ScopedIn<Cx> + PurposeAllowed<Cx::Activity>,
+        <L::ToEntity as Entity>::Model: Send + Sync,
+    {
+        let rows = self.load_linked_with_for(cx, link, stmt, db).await?;
+        zip_loaded(self.into_parents(), rows)
+    }
 }
 
 /// The entity alone is its every row, read with no context, so a scoped
@@ -87,47 +296,6 @@ where
             refused: self.refused,
             purpose: self.purpose,
         }
-    }
-}
-
-#[async_trait]
-impl<M> LoadRelated for Vec<M>
-where
-    M: Model + Sync,
-{
-    type Model = M;
-
-    async fn load_one<R, S, C>(&self, stmt: S, db: &C) -> Result<Vec<Option<R::Model>>, Error>
-    where
-        C: Connection,
-        R: Entity,
-        R::Model: Send + Sync,
-        S: EntityOrSelect<R>,
-        <<Self as LoadRelated>::Model as Model>::Entity: Related<R>,
-    {
-        self.as_slice().load_one(stmt, db).await
-    }
-
-    async fn load_many<R, S, C>(&self, stmt: S, db: &C) -> Result<Vec<Vec<R::Model>>, Error>
-    where
-        C: Connection,
-        R: Entity,
-        R::Model: Send + Sync,
-        S: EntityOrSelect<R>,
-        <<Self as LoadRelated>::Model as Model>::Entity: Related<R>,
-    {
-        self.as_slice().load_many(stmt, db).await
-    }
-
-    async fn load_many_via<R, S, C>(&self, stmt: S, db: &C) -> Result<Vec<Vec<R::Model>>, Error>
-    where
-        C: Connection,
-        R: Entity,
-        R::Model: Send + Sync,
-        S: EntityOrSelect<R>,
-        <<Self as LoadRelated>::Model as Model>::Entity: Related<R>,
-    {
-        self.as_slice().load_many_via(stmt, db).await
     }
 }
 
@@ -242,6 +410,78 @@ where
         );
 
         collect_buckets(graph, &keys, &via_from_col, db).await
+    }
+
+    // [spec:pgorm:sem:n-plus-one.load-linked]
+    async fn load_linked<L, C>(
+        &self,
+        link: L,
+        db: &C,
+    ) -> Result<Vec<Vec<<L::ToEntity as Entity>::Model>>, Error>
+    where
+        C: Connection,
+        L: Linked<FromEntity = <Self::Model as Model>::Entity> + Send,
+        L::ToEntity: ScopedIn<NoContext>,
+        <L::ToEntity as Entity>::Model: Send + Sync,
+    {
+        load_linked_inner::<M, L, C>(self, link, L::ToEntity::find(), None, db).await
+    }
+
+    // [spec:pgorm:sem:n-plus-one.load-linked]
+    async fn load_linked_with<L, S, C>(
+        &self,
+        link: L,
+        stmt: S,
+        db: &C,
+    ) -> Result<Vec<Vec<<L::ToEntity as Entity>::Model>>, Error>
+    where
+        C: Connection,
+        L: Linked<FromEntity = <Self::Model as Model>::Entity> + Send,
+        S: EntityOrSelect<L::ToEntity>,
+        <L::ToEntity as Entity>::Model: Send + Sync,
+    {
+        load_linked_inner::<M, L, C>(self, link, stmt.into_select(), None, db).await
+    }
+
+    // [spec:pgorm:sem:n-plus-one.load-linked]
+    async fn load_linked_for<Cx, L, C>(
+        &self,
+        cx: &Cx,
+        link: L,
+        db: &C,
+    ) -> Result<Vec<Vec<<L::ToEntity as Entity>::Model>>, Error>
+    where
+        C: Connection,
+        Cx: ScopeContext + Sync,
+        L: Linked<FromEntity = <Self::Model as Model>::Entity> + Send,
+        L::ToEntity: ScopedIn<Cx> + PurposeAllowed<Cx::Activity>,
+        <L::ToEntity as Entity>::Model: Send + Sync,
+    {
+        let select =
+            Select::<L::ToEntity, Cx::Activity>::scoped(&L::ToEntity::default(), cx).into_select();
+        load_linked_inner::<M, L, C>(self, link, select, Some(cx), db).await
+    }
+
+    // [spec:pgorm:sem:n-plus-one.load-linked]
+    async fn load_linked_with_for<Cx, L, C>(
+        &self,
+        cx: &Cx,
+        link: L,
+        stmt: Select<L::ToEntity, Cx::Activity>,
+        db: &C,
+    ) -> Result<Vec<Vec<<L::ToEntity as Entity>::Model>>, Error>
+    where
+        C: Connection,
+        Cx: ScopeContext + Sync,
+        L: Linked<FromEntity = <Self::Model as Model>::Entity> + Send,
+        L::ToEntity: ScopedIn<Cx> + PurposeAllowed<Cx::Activity>,
+        <L::ToEntity as Entity>::Model: Send + Sync,
+    {
+        load_linked_inner::<M, L, C>(self, link, stmt.into_select(), Some(cx), db).await
+    }
+
+    fn into_parents(self) -> Vec<Self::Model> {
+        self.to_vec()
     }
 }
 
@@ -406,7 +646,7 @@ where
 /// the same one.
 // [spec:pgorm:sem:query.loader.batching+8]
 // [spec:pgorm:sem:query.loader.many-to-many+3]
-fn root_graph<R: Entity>(select: Select<R>) -> SelectGraph<R, ()> {
+pub(super) fn root_graph<R: Entity>(select: Select<R>) -> SelectGraph<R, ()> {
     let mut query = select.query;
     query.clear_selects();
     SelectGraph::rooted(
@@ -427,7 +667,11 @@ fn key_columns(identity: &Key) -> String {
 }
 
 // [spec:pgorm:sem:query.loader.regroup+6]
-fn unmatched_key_err(key: &ValueTuple, input_keys: &[ValueTuple], from_col: &Key) -> Error {
+pub(super) fn unmatched_key_err(
+    key: &ValueTuple,
+    input_keys: &[ValueTuple],
+    from_col: &Key,
+) -> Error {
     let sample = match input_keys.first() {
         Some(sample) => format!("{sample:?}"),
         None => "none".to_owned(),
@@ -473,7 +717,7 @@ where
 }
 
 // [spec:pgorm:sem:query.loader.batching+8]
-fn extract_key<M>(target_col: &Key, model: &M) -> Result<ValueTuple, Error>
+pub(super) fn extract_key<M>(target_col: &Key, model: &M) -> Result<ValueTuple, Error>
 where
     M: Model,
 {
@@ -489,7 +733,7 @@ where
 /// name the entity does not resolve is `None` here, [`extract_key`] having
 /// already refused it.
 // [spec:pgorm:sem:entity.traits.column.enum-cast+19]
-fn key_casts<F: Entity>(from_col: &Key) -> Vec<Option<TypeName>> {
+pub(super) fn key_casts<F: Entity>(from_col: &Key) -> Vec<Option<TypeName>> {
     from_col
         .iter()
         .map(|name| {
@@ -501,7 +745,7 @@ fn key_casts<F: Entity>(from_col: &Key) -> Vec<Option<TypeName>> {
 }
 
 // [spec:pgorm:sem:query.loader.batching+8]
-fn prepare_condition(
+pub(super) fn prepare_condition(
     table: &FromItem,
     col: &Key,
     casts: &[Option<TypeName>],

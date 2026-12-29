@@ -3292,6 +3292,19 @@ impl_evidence (
         {impl_name main, rule pgorm:req:migration.unknown-applied}
         {impl_name python, rule pgorm:req:bindings.migrations.unknown-applied}
     )}
+    {id n-plus-one.batch-primitives, covered_rules (
+        pgorm:req:n-plus-one.find-by-ids
+        pgorm:req:n-plus-one.paired-loaders
+        pgorm:sem:n-plus-one.load-linked
+    ), covered_claims (
+        {impl_name main, rule pgorm:req:n-plus-one.find-by-ids}
+        {impl_name main, rule pgorm:req:n-plus-one.paired-loaders}
+        {impl_name main, rule pgorm:sem:n-plus-one.load-linked}
+    ), rule_versions_seen (
+        {id pgorm:req:n-plus-one.find-by-ids, version 0}
+        {id pgorm:req:n-plus-one.paired-loaders, version 0}
+        {id pgorm:sem:n-plus-one.load-linked, version 0}
+    )}
     {id napi-codegen, covered_rules (
         pgorm:req:napi.codegen-types
     ), covered_claims (

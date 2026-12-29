@@ -625,7 +625,7 @@ impl ConnectionMut for &DatabaseConnection {
 /// ```
 // [spec:pgorm:def:conn.pool.hook-connection+2]
 #[derive(Debug, Clone, Copy)]
-pub struct HookConnection<'a>(&'a pgorm_pool::ClientWrapper);
+pub struct HookConnection<'a>(pub(super) &'a pgorm_pool::ClientWrapper);
 
 impl<'a> HookConnection<'a> {
     /// The connection `client`, a hook's, as a [`Connection`].
