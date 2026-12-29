@@ -3315,6 +3315,14 @@ impl_evidence (
         {id pgorm:def:n-plus-one.budget, version 0}
         {id pgorm:sem:n-plus-one.budget.enforcement, version 0}
     )}
+    {id n-plus-one.budget-bindings, covered_rules (
+        pgorm:req:n-plus-one.budget.bindings
+    ), covered_claims (
+        {impl_name javascript, rule pgorm:req:n-plus-one.budget.bindings}
+        {impl_name python, rule pgorm:req:n-plus-one.budget.bindings}
+    ), rule_versions_seen (
+        {id pgorm:req:n-plus-one.budget.bindings, version 0}
+    )}
     {id n-plus-one.dataloader, covered_rules (
         pgorm:def:n-plus-one.dataloader
         pgorm:sem:n-plus-one.dataloader.coalesce

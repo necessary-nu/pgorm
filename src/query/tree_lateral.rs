@@ -360,7 +360,7 @@ where
     } else {
         let mut child_obj_args: Vec<SimpleExpr> = Vec::with_capacity(compiled_children.len() * 2);
         for c in &compiled_children {
-            child_obj_args.push(Expr::val(c.out_col.as_str()).into());
+            child_obj_args.push(Expr::val(c.out_col.as_str()).cast_as(Name::runtime("text")));
             child_obj_args.push(Expr::col((c.lateral_alias.clone(), Name::runtime("data"))).into());
         }
         let child_obj: SimpleExpr = Func::named(Name::runtime("jsonb_build_object"))
@@ -368,9 +368,9 @@ where
             .into();
         Func::named(Name::runtime("jsonb_build_object"))
             .args([
-                Expr::val("m").into(),
+                Expr::val("m").cast_as(Name::runtime("text")),
                 row_to_json,
-                Expr::val("c").into(),
+                Expr::val("c").cast_as(Name::runtime("text")),
                 child_obj,
             ])
             .into()

@@ -1,10 +1,18 @@
 use crate::errors::{ConstructionError, Raise as _, Redactions};
-use std::{collections::BTreeMap, num::NonZeroUsize, sync::Arc, time::Duration};
+use std::{
+    collections::BTreeMap,
+    num::NonZeroUsize,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 use crate::panics::future_into_py;
 use pgorm::{
     Config, Connection, ManagerConfig, NoTls, RecyclingMethod, Runtime, StatementCacheSize,
-    metric::InstrumentedPool,
+    metric::{InstrumentedPool, QueryBudget},
 };
 use pgorm_bindings::{Built, Connector, HookEvent, Metrics, PoolOptions};
 use pyo3::{exceptions::PyTypeError, prelude::*};
@@ -75,6 +83,8 @@ pub(crate) struct NativePool {
     /// An instrumented pool's pgorm wrapper, which every connection this
     /// pool lends is checked out through.
     pub(crate) metered: Option<InstrumentedPool<Metrics>>,
+    pub(crate) budget: Option<QueryBudget>,
+    pub(crate) detached: Arc<AtomicBool>,
     closer: Arc<Closer>,
     pub(crate) read_only: bool,
 }
@@ -87,7 +97,17 @@ impl NativePool {
             closer: Arc::new(Closer(state.clone())),
             state,
             metered: None,
+            budget: None,
+            detached: Arc::new(AtomicBool::new(false)),
             read_only,
+        }
+    }
+
+    pub(crate) fn ensure_attached(&self) -> PyResult<()> {
+        if self.detached.load(Ordering::SeqCst) {
+            Err(LifecycleError::new_err("the budgeted pool scope is closed"))
+        } else {
+            Ok(())
         }
     }
 }
@@ -406,9 +426,35 @@ impl NativePool {
         Ok(Self {
             state: self.state.clone(),
             metered: Some(InstrumentedPool::new(self.state.pool.clone(), metrics)),
+            budget: self.budget.clone(),
+            detached: self.detached.clone(),
             closer: self.closer.clone(),
             read_only: self.read_only,
         })
+    }
+
+    /// A scoped view over this pool enforcing `budget` without mutating the
+    /// underlying pool.
+    fn with_budget(
+        &self,
+        py: Python<'_>,
+        budget: &crate::budget::NativeQueryBudget,
+    ) -> PyResult<Self> {
+        self.state.check_owner(py)?;
+        self.ensure_attached()?;
+        self.state.ensure_open().py()?;
+        Ok(Self {
+            state: self.state.clone(),
+            metered: self.metered.clone(),
+            budget: Some(budget.inner.inner().clone()),
+            detached: Arc::new(AtomicBool::new(false)),
+            closer: self.closer.clone(),
+            read_only: self.read_only,
+        })
+    }
+
+    fn detach(&self) {
+        self.detached.store(true, Ordering::SeqCst);
     }
 
     /// A read-only view over this pool, sharing its connections and lifecycle.
@@ -416,6 +462,8 @@ impl NativePool {
         Self {
             state: self.state.clone(),
             metered: self.metered.clone(),
+            budget: self.budget.clone(),
+            detached: self.detached.clone(),
             closer: self.closer.clone(),
             read_only: true,
         }
@@ -423,13 +471,17 @@ impl NativePool {
 
     fn acquire<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         self.state.check_owner(py)?;
+        self.ensure_attached()?;
         self.state.ensure_open().py()?;
         let pool = self.state.clone();
         let metered = self.metered.clone();
+        let budget = self.budget.clone();
         let read_only = self.read_only;
         future_into_py(py, async move {
             Ok(NativeConnection {
                 state: pool.lend(metered.as_ref()).await.py()?,
+                budget,
+                detached: Arc::new(AtomicBool::new(false)),
                 read_only,
                 owned: true,
             })
@@ -446,7 +498,7 @@ impl NativePool {
     }
 
     fn closed(&self) -> bool {
-        self.state.closed.is_cancelled()
+        self.detached.load(Ordering::SeqCst) || self.state.closed.is_cancelled()
     }
 
     /// Open a dedicated listening connection with this pool's configuration.
@@ -489,8 +541,22 @@ impl NativePool {
 #[pyclass(name = "_Connection", module = "pgorm._native", frozen)]
 pub(crate) struct NativeConnection {
     pub(crate) state: Arc<ConnectionState>,
+    pub(crate) budget: Option<QueryBudget>,
+    pub(crate) detached: Arc<AtomicBool>,
     pub(crate) read_only: bool,
     pub(crate) owned: bool,
+}
+
+impl NativeConnection {
+    pub(crate) fn ensure_attached(&self) -> PyResult<()> {
+        if self.detached.load(Ordering::SeqCst) {
+            Err(LifecycleError::new_err(
+                "the budgeted connection scope is closed",
+            ))
+        } else {
+            Ok(())
+        }
+    }
 }
 
 #[pymethods]
@@ -500,9 +566,34 @@ impl NativeConnection {
     fn as_read_only(&self) -> Self {
         Self {
             state: self.state.clone(),
+            budget: self.budget.clone(),
+            detached: self.detached.clone(),
             read_only: true,
             owned: false,
         }
+    }
+
+    /// A non-owning budgeted view of this connection: dropping or detaching it
+    /// never closes the underlying connection.
+    fn with_budget(
+        &self,
+        py: Python<'_>,
+        budget: &crate::budget::NativeQueryBudget,
+    ) -> PyResult<Self> {
+        self.state.pool.check_owner(py)?;
+        self.ensure_attached()?;
+        self.state.ensure_open().py()?;
+        Ok(Self {
+            state: self.state.clone(),
+            budget: Some(budget.inner.inner().clone()),
+            detached: Arc::new(AtomicBool::new(false)),
+            read_only: self.read_only,
+            owned: false,
+        })
+    }
+
+    fn detach(&self) {
+        self.detached.store(true, Ordering::SeqCst);
     }
 
     #[pyo3(signature=(*, mode="default", isolation=None, read_only=false))]
@@ -514,6 +605,7 @@ impl NativeConnection {
         read_only: bool,
     ) -> PyResult<Bound<'py, PyAny>> {
         self.state.pool.check_owner(py)?;
+        self.ensure_attached()?;
         self.state.ensure_open().py()?;
         let effective_read_only = self.read_only || read_only;
         if effective_read_only && mode == "read_write" {
@@ -523,9 +615,12 @@ impl NativeConnection {
         }
         let mode = crate::transactions::mode(mode, isolation)?;
         let state = self.state.clone();
+        let budget = self.budget.clone();
         future_into_py(py, async move {
             Ok(crate::transactions::NativeTransaction {
                 state: crate::transactions::begin(state, mode).await?,
+                budget,
+                detached: Arc::new(AtomicBool::new(false)),
                 read_only: effective_read_only,
                 owned: true,
             })
@@ -545,6 +640,7 @@ impl NativeConnection {
         read_only: bool,
     ) -> PyResult<Bound<'py, PyAny>> {
         self.state.pool.check_owner(py)?;
+        self.ensure_attached()?;
         self.state.ensure_open().py()?;
         let effective_read_only = self.read_only || read_only;
         if effective_read_only && mode == "read_write" {
@@ -554,9 +650,11 @@ impl NativeConnection {
         }
         let mode = crate::transactions::mode(mode, isolation)?;
         let state = self.state.clone();
+        let budget = self.budget.clone();
         future_into_py(py, async move {
             Ok(crate::transactions::NativeRetrying {
                 inner: crate::transactions::begin_retrying(state, mode, retries)?,
+                budget,
                 read_only: effective_read_only,
             })
         })
@@ -567,6 +665,7 @@ impl NativeConnection {
         py: Python<'py>,
         query: &Bound<'_, PyAny>,
     ) -> PyResult<Bound<'py, PyAny>> {
+        self.ensure_attached()?;
         if self.read_only {
             return Err(PyTypeError::new_err(
                 "read-only connection cannot execute write statements",
@@ -574,7 +673,7 @@ impl NativeConnection {
         }
         crate::results::execute(
             py,
-            crate::execution::Target::Connection(self.state.clone(), false),
+            crate::execution::Target::Connection(self.state.clone(), false, self.budget.clone()),
             query,
         )
     }
@@ -585,11 +684,13 @@ impl NativeConnection {
         query: &Bound<'_, PyAny>,
         mode: &str,
     ) -> PyResult<Bound<'py, PyAny>> {
+        self.ensure_attached()?;
         crate::results::fetch(
             py,
             crate::execution::Executor::Held(crate::execution::Target::Connection(
                 self.state.clone(),
                 self.read_only,
+                self.budget.clone(),
             )),
             query,
             mode,
@@ -605,9 +706,14 @@ impl NativeConnection {
         query: &Bound<'_, PyAny>,
         decoder: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
+        self.ensure_attached()?;
         crate::results::open(
             py,
-            crate::results::Source::Connection(self.state.clone(), self.read_only),
+            crate::results::Source::Connection(
+                self.state.clone(),
+                self.read_only,
+                self.budget.clone(),
+            ),
             query,
             crate::results::row_decoder(decoder)?,
         )
@@ -619,6 +725,7 @@ impl NativeConnection {
         channel: &Bound<'_, PyAny>,
         payload: &Bound<'_, PyAny>,
     ) -> PyResult<Bound<'py, PyAny>> {
+        self.ensure_attached()?;
         if self.read_only {
             return Err(PyTypeError::new_err(
                 "read-only connection cannot send notifications",
@@ -626,7 +733,7 @@ impl NativeConnection {
         }
         crate::listen::notify(
             py,
-            crate::execution::Target::Connection(self.state.clone(), false),
+            crate::execution::Target::Connection(self.state.clone(), false, self.budget.clone()),
             channel,
             payload,
         )
@@ -634,12 +741,18 @@ impl NativeConnection {
 
     fn ping<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         self.state.pool.check_owner(py)?;
+        self.ensure_attached()?;
         let state = self.state.clone();
+        let budget = self.budget.clone();
         future_into_py(py, async move {
             let operation = Operation::begin(state.clone()).py()?;
             ConnectionState::run(operation, &CancellationToken::new(), async |db| {
-                let row = db
-                    .database()
+                let base = db.database();
+                let exec = match &budget {
+                    Some(b) => pgorm_bindings::Database::Budgeted(&base, b),
+                    None => base,
+                };
+                let row = exec
                     .query_one("SELECT TRUE", &[])
                     .await
                     .map_err(|error| state.pool.failure(&error))?;
@@ -685,7 +798,7 @@ impl NativeConnection {
     }
 
     fn closed(&self) -> bool {
-        self.state.is_closed()
+        self.detached.load(Ordering::SeqCst) || self.state.is_closed()
     }
 
     fn __repr__(&self) -> String {

@@ -7,6 +7,7 @@
 //! process ([`runtime`]), and each result crosses back to JavaScript by
 //! settling a promise on the instance's JavaScript thread.
 
+mod budget;
 mod codec;
 mod codegen;
 mod connect;
@@ -56,6 +57,7 @@ pub fn install(cx: &mut ModuleContext, registry: Registry) -> NeonResult<()> {
     cx.export_function("setErrorFactory", errors::set_error_factory)?;
     cx.export_function("setCodec", codec::set_codec)?;
     connect::export(cx)?;
+    budget::export(cx)?;
     values::export(cx)?;
     statements::export(cx)?;
     models::export(cx)?;

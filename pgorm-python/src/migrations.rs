@@ -175,6 +175,8 @@ impl Host for Call {
         let running = Python::attach(|py| {
             let native = NativeTransaction {
                 state,
+                budget: None,
+                detached: Arc::new(std::sync::atomic::AtomicBool::new(false)),
                 read_only: false,
                 owned: true,
             };

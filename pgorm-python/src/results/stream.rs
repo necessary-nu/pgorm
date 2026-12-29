@@ -133,21 +133,31 @@ pub(crate) fn row_decoder(decoder: Option<&Bound<'_, PyAny>>) -> PyResult<Option
 
 /// What a stream reads from.
 pub(crate) enum Source {
-    Connection(Arc<ConnectionState>, bool),
-    Transaction(Arc<State>, bool),
+    Connection(
+        Arc<ConnectionState>,
+        bool,
+        Option<pgorm::metric::QueryBudget>,
+    ),
+    Transaction(Arc<State>, bool, Option<pgorm::metric::QueryBudget>),
 }
 
 impl Source {
     fn connection(&self) -> &Arc<ConnectionState> {
         match self {
-            Self::Connection(connection, _) => connection,
-            Self::Transaction(state, _) => state.connection(),
+            Self::Connection(connection, _, _) => connection,
+            Self::Transaction(state, _, _) => state.connection(),
         }
     }
 
     fn is_read_only(&self) -> bool {
         match self {
-            Self::Connection(_, read_only) | Self::Transaction(_, read_only) => *read_only,
+            Self::Connection(_, read_only, _) | Self::Transaction(_, read_only, _) => *read_only,
+        }
+    }
+
+    fn budget(&self) -> Option<&pgorm::metric::QueryBudget> {
+        match self {
+            Self::Connection(_, _, budget) | Self::Transaction(_, _, budget) => budget.as_ref(),
         }
     }
 }
@@ -162,19 +172,26 @@ pub(crate) fn open<'py>(
     let connection = source.connection().clone();
     connection.pool.check_owner(py)?;
     match &source {
-        Source::Connection(connection, _) => connection.ensure_open().py()?,
-        Source::Transaction(state, _) => state.check_owner(py)?,
+        Source::Connection(connection, _, _) => connection.ensure_open().py()?,
+        Source::Transaction(state, _, _) => state.check_owner(py)?,
     }
     let compiled = if source.is_read_only() {
         statements::compile_read(query)?
     } else {
         statements::compile(query)?
     };
+    let budget = source.budget().cloned();
+    let secrets = connection.pool.secrets.clone();
     future_into_py(py, async move {
+        if let Some(budget) = &budget {
+            budget
+                .check_statement("query_raw", Some(&compiled.sql))
+                .map_err(|err| crate::errors::database_error(err, &secrets))?;
+        }
         let values: Vec<_> = compiled.values.0.into_iter().map(ValueHolder).collect();
         let never = CancellationToken::new();
         let state = match source {
-            Source::Connection(connection, _) => {
+            Source::Connection(connection, _, _) => {
                 let operation = Operation::begin(connection).py()?;
                 pgorm_bindings::StreamState::on_connection(
                     operation,
@@ -185,7 +202,7 @@ pub(crate) fn open<'py>(
                 )
                 .await
             }
-            Source::Transaction(state, _) => {
+            Source::Transaction(state, _, _) => {
                 let lock = state.lock().py()?;
                 pgorm_bindings::StreamState::in_transaction(
                     &state,

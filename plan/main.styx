@@ -25171,6 +25171,14 @@ children (
                     python ([spec:pgorm:req:n-plus-one.budget.bindings])
                 }
                 deps (n-plus-one.budget)
+                log (
+                    {
+                        at 2026-12-29T15:12:06.082309Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {

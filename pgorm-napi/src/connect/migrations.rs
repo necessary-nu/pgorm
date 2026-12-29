@@ -136,7 +136,7 @@ impl Host for Call {
         written: &Arc<Written>,
         state: Arc<pgorm_bindings::transaction::State<()>>,
     ) -> Result<(), Failed<Root<JsObject>>> {
-        let handle = TransactionHandle(state);
+        let handle = TransactionHandle::new(state, None);
         let (settled, settlement) = oneshot::channel::<Settlement>();
         let call = self.clone();
         let written = written.clone();

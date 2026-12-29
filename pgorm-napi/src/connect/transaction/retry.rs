@@ -16,6 +16,7 @@
 use std::sync::Arc;
 
 use neon::{prelude::*, types::Finalize};
+use pgorm::metric::QueryBudget;
 use pgorm_bindings::transaction::Retrying;
 
 use super::{Abort, ConnectionHandle, Operation, TransactionHandle, abort_argument, mode, settle};
@@ -29,13 +30,16 @@ pub(super) fn export(cx: &mut ModuleContext) -> NeonResult<()> {
 
 /// A retrying transaction as JavaScript holds it. Collected, it ends the
 /// whole transaction, whichever attempt it is on.
-pub(crate) struct RetryingHandle(Arc<Retrying>);
+pub(crate) struct RetryingHandle {
+    state: Arc<Retrying>,
+    budget: Option<QueryBudget>,
+}
 
 impl Finalize for RetryingHandle {}
 
 impl Drop for RetryingHandle {
     fn drop(&mut self) {
-        self.0.abort();
+        self.state.abort();
     }
 }
 
@@ -49,7 +53,12 @@ impl std::fmt::Debug for RetryingHandle {
 /// retrying transaction on `connection`, its first `BEGIN` sent at once
 /// and each attempt handed out by `retryingAttempt`.
 fn connection_begin_retrying(mut cx: FunctionContext) -> JsResult<JsPromise> {
-    let connection = cx.argument::<JsBox<ConnectionHandle>>(0)?.0.clone();
+    let handle = cx.argument::<JsBox<ConnectionHandle>>(0)?;
+    if let Err(failure) = handle.ensure_attached() {
+        return settle::rejected(&mut cx, failure);
+    }
+    let connection = handle.state.clone();
+    let budget = handle.budget.clone();
     let mode = mode(&mut cx, 1)?;
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let retries = cx.argument::<JsNumber>(3)?.value(&mut cx) as u32;
@@ -58,25 +67,27 @@ fn connection_begin_retrying(mut cx: FunctionContext) -> JsResult<JsPromise> {
         Err(failure) => return settle::rejected(&mut cx, failure),
     };
     let work = async move { Ok(Retrying::begin(operation, mode, retries)) };
-    settle::promise(&mut cx, work, |cx, state| {
-        Ok(cx.boxed(RetryingHandle(state)).upcast())
+    settle::promise(&mut cx, work, move |cx, state| {
+        Ok(cx.boxed(RetryingHandle { state, budget }).upcast())
     })
 }
 
 /// `retryingAttempt(retrying, abort)`: the next attempt's transaction, once
 /// pgorm has opened it.
 fn retrying_attempt(mut cx: FunctionContext) -> JsResult<JsPromise> {
-    let state = cx.argument::<JsBox<RetryingHandle>>(0)?.0.clone();
+    let handle = cx.argument::<JsBox<RetryingHandle>>(0)?;
+    let state = handle.state.clone();
+    let budget = handle.budget.clone();
     let abort: Abort = abort_argument(&mut cx, 1)?;
     let work = async move { state.attempt(abort.token()).await };
-    settle::promise(&mut cx, work, |cx, attempt| {
-        Ok(cx.boxed(TransactionHandle(attempt)).upcast())
+    settle::promise(&mut cx, work, move |cx, attempt| {
+        Ok(cx.boxed(TransactionHandle::new(attempt, budget)).upcast())
     })
 }
 
 /// `retryingAbort(retrying)`: end the whole transaction, whichever attempt
 /// it is on, discarding its connection.
 fn retrying_abort(mut cx: FunctionContext) -> JsResult<JsUndefined> {
-    cx.argument::<JsBox<RetryingHandle>>(0)?.0.abort();
+    cx.argument::<JsBox<RetryingHandle>>(0)?.state.abort();
     Ok(cx.undefined())
 }

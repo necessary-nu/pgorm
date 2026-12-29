@@ -107,6 +107,7 @@ impl<M: MetricsCollector> BackendKind for DatabaseRef<'_, M> {
             DatabaseRef::InstrumentedConnection(connection) => connection.is_turso(),
             DatabaseRef::InstrumentedTransaction(transaction) => transaction.is_turso(),
             DatabaseRef::Hook(connection) => connection.is_turso(),
+            DatabaseRef::Budgeted(inner, _) => inner.is_turso(),
         }
     }
 }

@@ -23,11 +23,25 @@ mod pools;
 pub(crate) mod stream;
 mod transaction;
 
+pub(crate) use transaction::TransactionHandle;
+
 use crate::errors::FailureJs as _;
-use std::{future::Future, ops::Deref, sync::Arc};
+use std::{
+    future::Future,
+    ops::Deref,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 use neon::{prelude::*, types::Finalize};
-use pgorm::{Connection, ConnectionMut, metric::InstrumentedPool, pgorm_query::Mask, types::ToSql};
+use pgorm::{
+    Connection, ConnectionMut,
+    metric::{InstrumentedPool, QueryBudget},
+    pgorm_query::Mask,
+    types::ToSql,
+};
 use pgorm_bindings::personal::ScrubbedSql;
 use tokio_util::sync::CancellationToken;
 
@@ -340,7 +354,9 @@ pub(crate) use pgorm_bindings::Held;
 #[derive(Debug, Clone)]
 pub(crate) struct Lender {
     pub(crate) state: Arc<PoolState>,
-    metered: Option<InstrumentedPool<Metrics>>,
+    pub(crate) metered: Option<InstrumentedPool<Metrics>>,
+    pub(crate) budget: Option<QueryBudget>,
+    pub(crate) detached: Arc<AtomicBool>,
 }
 
 impl Deref for Lender {
@@ -357,19 +373,32 @@ impl Lender {
         Self {
             state: PoolState::new(built, (), config::DIALECT),
             metered: None,
+            budget: None,
+            detached: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    pub(crate) fn ensure_attached(&self) -> Result<(), Failure> {
+        if self.detached.load(Ordering::SeqCst) {
+            Err(Failure::Lifecycle(
+                "the budgeted pool scope is closed".to_owned(),
+            ))
+        } else {
+            Ok(())
         }
     }
 
     /// A connection, within the acquire budget, unless the pool closes
     /// first.
     async fn get(&self) -> Result<Held, Failure> {
+        self.ensure_attached()?;
         self.state.acquire(self.metered.as_ref()).await
     }
 }
 
 /// The JavaScript `Pool`'s native half.
 #[derive(Debug)]
-pub(crate) struct PoolHandle(Lender);
+pub(crate) struct PoolHandle(pub(crate) Lender);
 
 impl Finalize for PoolHandle {}
 
@@ -378,13 +407,50 @@ impl Finalize for PoolHandle {}
 /// alone one an operation still holds, which goes back when that operation's
 /// last reference to it is gone: collection never cuts work short.
 #[derive(Debug)]
-pub(crate) struct ConnectionHandle(Arc<ConnectionState>);
+pub(crate) struct ConnectionHandle {
+    pub(crate) state: Arc<ConnectionState>,
+    pub(crate) budget: Option<QueryBudget>,
+    pub(crate) detached: Arc<AtomicBool>,
+    pub(crate) owned: bool,
+}
+
+impl ConnectionHandle {
+    pub(crate) fn new(state: Arc<ConnectionState>, budget: Option<QueryBudget>) -> Self {
+        Self {
+            state,
+            budget,
+            detached: Arc::new(AtomicBool::new(false)),
+            owned: true,
+        }
+    }
+
+    pub(crate) fn budgeted(state: Arc<ConnectionState>, budget: QueryBudget) -> Self {
+        Self {
+            state,
+            budget: Some(budget),
+            detached: Arc::new(AtomicBool::new(false)),
+            owned: false,
+        }
+    }
+
+    pub(crate) fn ensure_attached(&self) -> Result<(), Failure> {
+        if self.detached.load(Ordering::SeqCst) {
+            Err(Failure::Lifecycle(
+                "the budgeted connection scope is closed".to_owned(),
+            ))
+        } else {
+            Ok(())
+        }
+    }
+}
 
 impl Finalize for ConnectionHandle {}
 
 impl Drop for ConnectionHandle {
     fn drop(&mut self) {
-        self.0.abandon();
+        if self.owned {
+            self.state.abandon();
+        }
     }
 }
 
@@ -392,8 +458,23 @@ fn pool<'cx>(cx: &mut FunctionContext<'cx>) -> NeonResult<Lender> {
     Ok(cx.argument::<JsBox<PoolHandle>>(0)?.0.clone())
 }
 
+fn connection_handle<'cx>(
+    cx: &mut FunctionContext<'cx>,
+) -> NeonResult<(
+    Arc<ConnectionState>,
+    Option<QueryBudget>,
+    Result<(), Failure>,
+)> {
+    let handle = cx.argument::<JsBox<ConnectionHandle>>(0)?;
+    Ok((
+        handle.state.clone(),
+        handle.budget.clone(),
+        handle.ensure_attached(),
+    ))
+}
+
 fn connection<'cx>(cx: &mut FunctionContext<'cx>) -> NeonResult<Arc<ConnectionState>> {
-    Ok(cx.argument::<JsBox<ConnectionHandle>>(0)?.0.clone())
+    Ok(cx.argument::<JsBox<ConnectionHandle>>(0)?.state.clone())
 }
 
 /// `poolClose(pool)`: refuse new work, cancel what runs, and resolve once
@@ -412,7 +493,8 @@ fn pool_close(mut cx: FunctionContext) -> JsResult<JsPromise> {
 }
 
 fn pool_closed(mut cx: FunctionContext) -> JsResult<JsBoolean> {
-    let closed = pool(&mut cx)?.closed.is_cancelled();
+    let lender = pool(&mut cx)?;
+    let closed = lender.detached.load(Ordering::SeqCst) || lender.closed.is_cancelled();
     Ok(cx.boolean(closed))
 }
 
@@ -421,10 +503,14 @@ fn pool_closed(mut cx: FunctionContext) -> JsResult<JsBoolean> {
 // [spec:pgorm:req:bindings.connections+5]
 fn pool_acquire(mut cx: FunctionContext) -> JsResult<JsPromise> {
     let state = pool(&mut cx)?;
+    if let Err(failure) = state.ensure_attached() {
+        return settle::rejected(&mut cx, failure);
+    }
     let abort = abort_argument(&mut cx, 1)?;
+    let budget = state.budget.clone();
     let work = async move { abort.guard(state.state.lend(state.metered.as_ref())).await };
-    settle::promise(&mut cx, work, |cx, lent| {
-        Ok(cx.boxed(ConnectionHandle(lent)).upcast())
+    settle::promise(&mut cx, work, move |cx, lent| {
+        Ok(cx.boxed(ConnectionHandle::new(lent, budget)).upcast())
     })
 }
 
@@ -434,11 +520,20 @@ fn pool_acquire(mut cx: FunctionContext) -> JsResult<JsPromise> {
 // [spec:pgorm:req:bindings.connections+5]
 fn pool_run(mut cx: FunctionContext) -> JsResult<JsPromise> {
     let state = pool(&mut cx)?;
+    if let Err(failure) = state.ensure_attached() {
+        return settle::rejected(&mut cx, failure);
+    }
     let statement = Statement::read_with_masks(&mut cx, 1, 6)?;
     let abort = abort_argument(&mut cx, 5)?;
+    let budget = state.budget.clone();
     let work = async move {
         on_pool(&state, &abort, async |db| {
-            statement.run(&db.database(), &state.secrets).await
+            let base = db.database();
+            let exec = match &budget {
+                Some(b) => pgorm_bindings::Database::Budgeted(&base, b),
+                None => base,
+            };
+            statement.run(&exec, &state.secrets).await
         })
         .await
     };
@@ -452,6 +547,7 @@ pub(crate) async fn on_pool<T, W>(pool: &Lender, abort: &Abort, work: W) -> Resu
 where
     W: AsyncFnOnce(&mut Held) -> Result<T, Failure>,
 {
+    pool.ensure_attached()?;
     pool.state
         .run(pool.metered.as_ref(), abort.token(), work)
         .await
@@ -476,7 +572,10 @@ where
 /// `connectionRun(connection, terminal, sql, params, tagged, abort)`.
 // [spec:pgorm:req:bindings.connections+5]
 fn connection_run(mut cx: FunctionContext) -> JsResult<JsPromise> {
-    let state = connection(&mut cx)?;
+    let (state, budget, attached) = connection_handle(&mut cx)?;
+    if let Err(failure) = attached {
+        return settle::rejected(&mut cx, failure);
+    }
     let statement = Statement::read_with_masks(&mut cx, 1, 6)?;
     let abort = abort_argument(&mut cx, 5)?;
     let secrets = state.pool.secrets.clone();
@@ -486,7 +585,12 @@ fn connection_run(mut cx: FunctionContext) -> JsResult<JsPromise> {
     };
     let work = async move {
         on_connection(operation, &abort, async |db| {
-            statement.run(&db.database(), &secrets).await
+            let base = db.database();
+            let exec = match &budget {
+                Some(b) => pgorm_bindings::Database::Budgeted(&base, b),
+                None => base,
+            };
+            statement.run(&exec, &secrets).await
         })
         .await
     };
@@ -495,7 +599,10 @@ fn connection_run(mut cx: FunctionContext) -> JsResult<JsPromise> {
 
 /// `connectionPing(connection, abort)`: whether the server answers.
 fn connection_ping(mut cx: FunctionContext) -> JsResult<JsPromise> {
-    let state = connection(&mut cx)?;
+    let (state, budget, attached) = connection_handle(&mut cx)?;
+    if let Err(failure) = attached {
+        return settle::rejected(&mut cx, failure);
+    }
     let abort = abort_argument(&mut cx, 1)?;
     let secrets = state.pool.secrets.clone();
     let operation = match Operation::begin(state) {
@@ -504,8 +611,12 @@ fn connection_ping(mut cx: FunctionContext) -> JsResult<JsPromise> {
     };
     let work = async move {
         on_connection(operation, &abort, async |db| {
-            let row = db
-                .database()
+            let base = db.database();
+            let exec = match &budget {
+                Some(b) => pgorm_bindings::Database::Budgeted(&base, b),
+                None => base,
+            };
+            let row = exec
                 .query_one("SELECT TRUE", &[])
                 .await
                 .map_err(|error| failure(&error, &secrets))?;
@@ -562,7 +673,7 @@ fn connection_discard(mut cx: FunctionContext) -> JsResult<JsPromise> {
 }
 
 fn connection_closed(mut cx: FunctionContext) -> JsResult<JsBoolean> {
-    let state = connection(&mut cx)?;
-    let closed = state.is_closed();
+    let handle = cx.argument::<JsBox<ConnectionHandle>>(0)?;
+    let closed = handle.detached.load(Ordering::SeqCst) || handle.state.is_closed();
     Ok(cx.boolean(closed))
 }

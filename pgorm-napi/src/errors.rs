@@ -104,6 +104,38 @@ impl FailureJs for Failure {
             let reason = text(cx, reason);
             details.prop(cx, "reason").set(reason)?;
         }
+        // [spec:pgorm:req:n-plus-one.budget.bindings]
+        if let Self::QueryBudget {
+            kind,
+            observed,
+            limit,
+            operation,
+            fingerprint,
+            ..
+        } = &self
+        {
+            let kind = cx.string(kind);
+            details.prop(cx, "kind").set(kind)?;
+            let obs: Handle<JsValue> = match observed {
+                #[allow(clippy::cast_precision_loss)]
+                Some(n) => cx.number(*n as f64).upcast(),
+                None => cx.null().upcast(),
+            };
+            details.prop(cx, "observed").set(obs)?;
+            let lim: Handle<JsValue> = match limit {
+                #[allow(clippy::cast_precision_loss)]
+                Some(n) => cx.number(*n as f64).upcast(),
+                None => cx.null().upcast(),
+            };
+            details.prop(cx, "limit").set(lim)?;
+            let op = text(cx, operation);
+            details.prop(cx, "operation").set(op)?;
+            let fp: Handle<JsValue> = match fingerprint {
+                Some(f) => cx.string(f.to_string()).upcast(),
+                None => cx.null().upcast(),
+            };
+            details.prop(cx, "fingerprintHex").set(fp)?;
+        }
         let factory = ERROR_FACTORY.get(cx).and_then(|slot| {
             slot.lock()
                 .unwrap_or_else(PoisonError::into_inner)

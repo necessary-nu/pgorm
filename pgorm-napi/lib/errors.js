@@ -69,6 +69,56 @@ export class LifecycleError extends PgormError {}
 /** No connection came free within the pool's acquire budget. */
 export class TimeoutError extends PgormError {}
 
+/**
+ * A `QueryBudget` limit or assertion was exceeded.
+ * [spec:pgorm:req:n-plus-one.budget.bindings]
+ */
+export class QueryBudgetError extends PgormError {
+  /**
+   * @param {string} message
+   * @param {{
+   *   kind?: string | null,
+   *   observed?: number | null,
+   *   limit?: number | null,
+   *   operation?: string | null,
+   *   fingerprint?: unknown,
+   *   fingerprintHex?: string | null,
+   * }} [details]
+   */
+  constructor(message, details = {}) {
+    super(message);
+    /** @type {string | null} */
+    this.kind = details.kind ?? null;
+    /** @type {number | null} */
+    this.observed = details.observed ?? null;
+    /** @type {number | null} */
+    this.limit = details.limit ?? null;
+    /** @type {string | null} */
+    this.operation = details.operation ?? null;
+    /** @type {import("./metrics.js").QueryFingerprint | null} */
+    this.fingerprint = /** @type {any} */ (
+      details.fingerprint ?? (
+        typeof details.fingerprintHex === "string" && fingerprintBuilder
+          ? fingerprintBuilder(details.fingerprintHex)
+          : null
+      )
+    );
+  }
+}
+
+/** @type {((hex: string) => unknown) | null} */
+let fingerprintBuilder = null;
+
+/**
+ * Register a builder turning a 16-hex-digit fingerprint string into a
+ * `QueryFingerprint` instance (avoids a circular import with `metrics.js`).
+ *
+ * @param {(hex: string) => unknown} build
+ */
+export function registerFingerprintBuilder(build) {
+  fingerprintBuilder = build;
+}
+
 /** PostgreSQL rejected the statement. */
 export class DatabaseError extends PgormError {
   /**
@@ -121,6 +171,7 @@ for (
     InternalError,
     LifecycleError,
     TimeoutError,
+    QueryBudgetError,
     DatabaseError,
     UniqueViolationError,
     ForeignKeyViolationError,
@@ -144,6 +195,7 @@ const classes = {
   InternalError,
   LifecycleError,
   TimeoutError,
+  QueryBudgetError,
   DatabaseError,
   UniqueViolationError,
   ForeignKeyViolationError,

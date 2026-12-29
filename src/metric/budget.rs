@@ -458,6 +458,12 @@ impl QueryBudget {
     /// `Err(Error::QueryBudgetExceeded(_))` before any count is incremented so
     /// the offending statement never reaches the server.
     // [spec:pgorm:sem:n-plus-one.budget.enforcement]
+    /// Check and record one statement for language-binding stream and ref wrappers.
+    #[doc(hidden)]
+    pub fn check_statement(&self, operation: &str, sql: Option<&str>) -> Result<(), Error> {
+        self.check_and_record(QueryContext::new(operation, sql))
+    }
+
     pub(crate) fn check_and_record(&self, query: QueryContext<'_>) -> Result<(), Error> {
         self.evaluate(query, true)
     }

@@ -737,7 +737,7 @@ async fn tree_lateral_json_matches_batched_output() -> Result<(), String> {
 
             #[cfg(feature = "turso")]
             let turso_refused = {
-                let pool = pgorm::connect("turso://:memory:")?;
+                let pool = pgorm::connect(":memory:".parse()?);
                 let tconn = pool.get().await?;
                 let err = bakery::Entity::find()
                     .tree()

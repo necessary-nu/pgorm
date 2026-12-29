@@ -183,7 +183,7 @@ fn pool_copy_columns(mut cx: FunctionContext) -> JsResult<JsPromise> {
 /// connection, which it holds as a statement does.
 // [spec:pgorm:req:bindings.copy-rows+3]
 fn connection_copy_columns(mut cx: FunctionContext) -> JsResult<JsPromise> {
-    let connection = cx.argument::<JsBox<ConnectionHandle>>(0)?.0.clone();
+    let connection = cx.argument::<JsBox<ConnectionHandle>>(0)?.state.clone();
     let copy = copy_at(&mut cx, 1)?;
     let abort = abort_argument(&mut cx, 2)?;
     let secrets = connection.pool.secrets.clone();

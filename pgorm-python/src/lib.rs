@@ -6,6 +6,7 @@
 // The capability manifest is one `json!` literal, deeper than the default limit.
 #![recursion_limit = "256"]
 
+mod budget;
 mod capabilities;
 mod codegen;
 mod config;
@@ -86,6 +87,7 @@ pub fn install(module: &Bound<'_, PyModule>, registry: entities::Registry) -> Py
     copy::register(module)?;
     listen::register(module)?;
     metrics::register(module)?;
+    budget::register(module)?;
     migrations::register(module)?;
     codegen::register(module)?;
     results::register(module)?;

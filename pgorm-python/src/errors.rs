@@ -7,6 +7,7 @@ pyo3::create_exception!(pgorm, ConnectionError, PgormError);
 pyo3::create_exception!(pgorm, DatabaseError, PgormError);
 pyo3::create_exception!(pgorm, DecodeError, PgormError);
 pyo3::create_exception!(pgorm, TimeoutError, PgormError);
+pyo3::create_exception!(pgorm, QueryBudgetError, PgormError);
 pyo3::create_exception!(pgorm, LifecycleError, PgormError);
 pyo3::create_exception!(pgorm, InternalError, PgormError);
 pyo3::create_exception!(pgorm, UniqueViolationError, DatabaseError);
@@ -61,6 +62,25 @@ pub(crate) fn raised(failure: Failure) -> PyErr {
         Failure::Internal(message) => InternalError::new_err(message),
         Failure::Lifecycle(message) => LifecycleError::new_err(message),
         Failure::Timeout(message) => TimeoutError::new_err(message),
+        // [spec:pgorm:req:n-plus-one.budget.bindings]
+        Failure::QueryBudget {
+            message,
+            kind,
+            observed,
+            limit,
+            operation,
+            fingerprint,
+        } => decorated(QueryBudgetError::new_err(message), |value| {
+            value.setattr("kind", kind)?;
+            value.setattr("observed", observed)?;
+            value.setattr("limit", limit)?;
+            value.setattr("operation", operation)?;
+            match fingerprint {
+                Some(fp) => value.setattr("fingerprint", crate::metrics::Fingerprint::new(fp))?,
+                None => value.setattr("fingerprint", value.py().None())?,
+            }
+            Ok(())
+        }),
         Failure::Cancelled => pyo3::exceptions::asyncio::CancelledError::new_err(
             Failure::Cancelled.message().to_owned(),
         ),
@@ -216,6 +236,11 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("ConnectionError", py.get_type::<ConnectionError>())?;
     module.add("DatabaseError", database_error)?;
     module.add("DecodeError", py.get_type::<DecodeError>())?;
+    let query_budget_error = py.get_type::<QueryBudgetError>();
+    for field in ["kind", "observed", "limit", "operation", "fingerprint"] {
+        query_budget_error.setattr(field, py.None())?;
+    }
+    module.add("QueryBudgetError", query_budget_error)?;
     module.add("TimeoutError", py.get_type::<TimeoutError>())?;
     module.add("LifecycleError", py.get_type::<LifecycleError>())?;
     module.add("InternalError", py.get_type::<InternalError>())?;

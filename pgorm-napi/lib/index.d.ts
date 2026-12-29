@@ -112,6 +112,84 @@ export declare class LifecycleError extends PgormError {}
 /** No connection came free within the pool's `acquireTimeout`. */
 export declare class TimeoutError extends PgormError {}
 
+export declare class QueryBudgetError extends PgormError {
+  readonly kind: string | null;
+  readonly observed: number | null;
+  readonly limit: number | null;
+  readonly operation: string | null;
+  readonly fingerprint: import("./metrics.d.ts").QueryFingerprint | null;
+}
+
+export declare class BudgetPolicy {
+  readonly value: string;
+  toString(): string;
+  static readonly warn: BudgetPolicy;
+  static readonly error: BudgetPolicy;
+  static readonly record: BudgetPolicy;
+}
+
+export interface BudgetFingerprintEntry {
+  readonly fingerprint: import("./metrics.d.ts").QueryFingerprint | null;
+  readonly sqlPreview: string;
+  readonly count: number;
+}
+
+export interface BudgetViolationEntry {
+  readonly kind: string;
+  readonly observed: number;
+  readonly limit: number;
+  readonly operation: string;
+  readonly fingerprint: import("./metrics.d.ts").QueryFingerprint | null;
+  readonly sqlPreview: string | null;
+}
+
+export interface BudgetBounds {
+  readonly maxQueries?: number | null;
+  readonly maxRepeatedFingerprint?: number | null;
+}
+
+export interface QueryBudgetOptions extends BudgetBounds {
+  readonly policy?: BudgetPolicy | "warn" | "error" | "record";
+}
+
+export interface BudgetExemption {
+  release(): void;
+  [Symbol.dispose](): void;
+}
+
+export declare class BudgetReport {
+  readonly totalQueries: number;
+  readonly fingerprints: readonly BudgetFingerprintEntry[];
+  readonly violations: readonly BudgetViolationEntry[];
+  assertWithin(options?: BudgetBounds): void;
+}
+
+export type BudgetTarget =
+  | Pool
+  | ReadOnlyPool
+  | Connection
+  | ReadOnlyConnection
+  | Transaction
+  | ReadOnlyTransaction;
+
+export declare class QueryBudget {
+  constructor(options?: QueryBudgetOptions);
+  static warn(options?: BudgetBounds): QueryBudget;
+  static error(options?: BudgetBounds): QueryBudget;
+  static record(options?: BudgetBounds): QueryBudget;
+  readonly policy: BudgetPolicy;
+  readonly maxQueries: number | null;
+  readonly maxRepeatedFingerprint: number | null;
+  attach<T extends BudgetTarget>(target: T): T;
+  scope<T extends BudgetTarget, R>(target: T, fn: (db: T) => Promise<R> | R): Promise<R>;
+  allowRepeated(maxRepeated: number): BudgetExemption;
+  allowRepeated<R>(maxRepeated: number, fn: () => Promise<R> | R): Promise<R>;
+  withHigherBudget(options: BudgetBounds): BudgetExemption;
+  withHigherBudget<R>(options: BudgetBounds, fn: () => Promise<R> | R): Promise<R>;
+  report(): BudgetReport;
+  assertWithin(options?: BudgetBounds): void;
+}
+
 /** The diagnostic fields of an error PostgreSQL reported. */
 export interface DatabaseErrorDetails {
   /** The five-character SQLSTATE, e.g. `"22003"` for numeric_value_out_of_range. */

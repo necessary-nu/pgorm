@@ -199,6 +199,12 @@ impl Context {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct Fingerprint(QueryFingerprint);
 
+impl Fingerprint {
+    pub(crate) fn new(fp: QueryFingerprint) -> Self {
+        Self(fp)
+    }
+}
+
 #[pymethods]
 impl Fingerprint {
     #[getter]

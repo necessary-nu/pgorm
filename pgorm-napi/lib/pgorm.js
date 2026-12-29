@@ -10,7 +10,9 @@
 
 import { loadAddon } from "./native.js";
 import { installConnections } from "./operations.js";
-import { makeError } from "./errors.js";
+import { makeError, registerFingerprintBuilder } from "./errors.js";
+import { QueryFingerprint } from "./metrics.js";
+import { TRUSTED } from "./operations.js";
 import { finish, gather } from "./value-columns.js";
 import { install } from "./values.js";
 
@@ -25,6 +27,7 @@ if (typeof globalThis.Temporal !== "object") {
 const native = loadAddon();
 
 native.setErrorFactory(makeError);
+registerFingerprintBuilder((hex) => new QueryFingerprint(BigInt(`0x${hex}`), TRUSTED));
 install(native, gather, finish);
 installConnections(native);
 
@@ -37,6 +40,11 @@ export { HookConnection } from "./hooks.js";
 export { MultiPool } from "./multi-pool.js";
 export { RowStream } from "./streams.js";
 export { connectListener, Listener } from "./listen.js";
+export {
+  BudgetPolicy,
+  BudgetReport,
+  QueryBudget,
+} from "./budget.js";
 export {
   InstrumentedPool,
   InstrumentedReadOnlyPool,
@@ -257,6 +265,7 @@ export {
   LifecycleError,
   NotNullViolationError,
   PgormError,
+  QueryBudgetError,
   TimeoutError,
   UniqueViolationError,
 } from "./errors.js";

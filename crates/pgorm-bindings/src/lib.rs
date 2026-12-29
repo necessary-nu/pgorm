@@ -12,6 +12,7 @@
 // [spec:pgorm:req:bindings.shared-runtime]
 
 mod array;
+pub mod budget;
 mod connection;
 mod copy;
 mod decimal;
@@ -39,6 +40,10 @@ mod types;
 mod verify;
 
 pub use array::one_dimensional;
+pub use budget::{
+    BudgetReportData, FingerprintSummary, SharedBudget, ViolationSummary, parse_policy,
+    policy_name, require_positive_limit, validate_limit, violation_kind_name,
+};
 pub use connection::{Closed, ConnectionState, Held, Operation, PoolState, cancellable};
 pub use copy::{CopyFrom, CopyTo, CopyToFormat, DataFormat, builtin_type, copy_column};
 pub use decimal::ExactDecimalText;
