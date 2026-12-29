@@ -187,6 +187,7 @@ from ._models import (
     _model_result_names as _model_result_names, _model_count as _model_count,
     _model_linked_hop_aliases as _model_linked_hop_aliases,
     _model_validate_attach_attr as _model_validate_attach_attr,
+    _model_validate_per_parent as _model_validate_per_parent,
     _check_immutable_upsert as _check_immutable_upsert,
     _ScopeContext as _ScopeContext, _ModelScopes as _ModelScopes,
 )

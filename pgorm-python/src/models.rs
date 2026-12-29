@@ -7,16 +7,54 @@
 //! counting a query's rows.
 
 use pgorm::pgorm_query::{Asterisk, Expr, Func, Name, Query};
-use pyo3::prelude::*;
+use pyo3::{exceptions::PyTypeError, prelude::*};
 
-use crate::{errors::Raise as _, statements::PySelect};
+use crate::{config::DIALECT, errors::Raise as _, statements::PySelect};
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(result_names, module)?)?;
     module.add_function(wrap_pyfunction!(count, module)?)?;
     module.add_function(wrap_pyfunction!(linked_hop_aliases, module)?)?;
     module.add_function(wrap_pyfunction!(validate_attach_attr, module)?)?;
+    module.add_function(wrap_pyfunction!(validate_per_parent, module)?)?;
     Ok(())
+}
+
+fn optional_py_int(value: Option<&Bound<'_, PyAny>>, name: &str) -> PyResult<Option<i64>> {
+    let Some(val) = value else {
+        return Ok(None);
+    };
+    if val.is_none() {
+        return Ok(None);
+    }
+    if val.is_instance_of::<pyo3::types::PyBool>() || !val.is_instance_of::<pyo3::types::PyInt>() {
+        return Err(PyTypeError::new_err(format!("{name} must be an int")));
+    }
+    val.extract::<i64>()
+        .map(Some)
+        .map_err(|_| PyTypeError::new_err(format!("{name} must be an int")))
+}
+
+/// Validate per-parent `limit_per_parent` and `offset_per_parent` options via
+/// `pgorm-bindings`.
+// [spec:pgorm:req:n-plus-one.per-parent-limit.bindings]
+#[pyfunction(name = "_model_validate_per_parent")]
+fn validate_per_parent(
+    limit_per_parent: Option<&Bound<'_, PyAny>>,
+    offset_per_parent: Option<&Bound<'_, PyAny>>,
+    has_whole_batch_slice: bool,
+    is_to_many: bool,
+) -> PyResult<(Option<u64>, Option<u64>)> {
+    let limit = optional_py_int(limit_per_parent, "limit_per_parent")?;
+    let offset = optional_py_int(offset_per_parent, "offset_per_parent")?;
+    pgorm_bindings::validate_per_parent_slice(
+        limit,
+        offset,
+        has_whole_batch_slice,
+        is_to_many,
+        DIALECT,
+    )
+    .py()
 }
 
 /// Canonical SQL aliases (`r0`, `r1`, ...) for a `Linked` chain.

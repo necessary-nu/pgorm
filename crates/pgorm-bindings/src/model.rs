@@ -5,7 +5,7 @@ use pgorm::{
     pgorm_query::{ForeignKeyAction, Name, TableName},
 };
 
-use crate::Failure;
+use crate::{Dialect, Failure};
 
 /// One `belongs_to` relation of a declared model, as a binding read it: the
 /// columns it pairs at each end, the table it reaches, its actions and its
@@ -79,6 +79,54 @@ pub fn validate_attach_attribute(name: &str) -> Result<&str, Failure> {
     Ok(name)
 }
 
+/// Validate `limit_per_parent` and `offset_per_parent` bounds and conflict
+/// rules for batched loaders across Python and JavaScript.
+// [spec:pgorm:req:n-plus-one.per-parent-limit.bindings]
+pub fn validate_per_parent_slice(
+    limit_per_parent: Option<i64>,
+    offset_per_parent: Option<i64>,
+    has_whole_batch_slice: bool,
+    is_to_many: bool,
+    dialect: Dialect,
+) -> Result<(Option<u64>, Option<u64>), Failure> {
+    let limit_name = dialect.option("limit_per_parent");
+    let offset_name = dialect.option("offset_per_parent");
+    let limit = match limit_per_parent {
+        None => None,
+        Some(v) if v < 0 => {
+            return Err(Failure::Construction(format!(
+                "{limit_name} must be a non-negative integer, got {v}"
+            )));
+        }
+        #[allow(clippy::cast_sign_loss)]
+        Some(v) => Some(v as u64),
+    };
+    let offset = match offset_per_parent {
+        None => None,
+        Some(v) if v < 0 => {
+            return Err(Failure::Construction(format!(
+                "{offset_name} must be a non-negative integer, got {v}"
+            )));
+        }
+        #[allow(clippy::cast_sign_loss)]
+        Some(v) => Some(v as u64),
+    };
+    if limit.is_none() && offset.is_none() {
+        return Ok((None, None));
+    }
+    if !is_to_many {
+        return Err(Failure::Construction(format!(
+            "{limit_name} and {offset_name} apply only to to-many or linked loaders"
+        )));
+    }
+    if has_whole_batch_slice {
+        return Err(Failure::Construction(format!(
+            "cannot combine whole-batch limit/offset on query with {limit_name} or {offset_name}"
+        )));
+    }
+    Ok((limit, offset))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -94,6 +142,30 @@ mod tests {
         ));
         assert!(matches!(
             validate_attach_attribute("bad\0name"),
+            Err(Failure::Construction(_))
+        ));
+    }
+
+    #[test]
+    fn per_parent_slice_validation() {
+        assert_eq!(
+            validate_per_parent_slice(Some(0), Some(2), false, true, Dialect::Python),
+            Ok((Some(0), Some(2)))
+        );
+        assert!(matches!(
+            validate_per_parent_slice(Some(-1), None, false, true, Dialect::JavaScript),
+            Err(Failure::Construction(msg)) if msg.contains("limitPerParent")
+        ));
+        assert!(matches!(
+            validate_per_parent_slice(None, Some(-5), false, true, Dialect::Python),
+            Err(Failure::Construction(msg)) if msg.contains("offset_per_parent")
+        ));
+        assert!(matches!(
+            validate_per_parent_slice(Some(2), None, true, true, Dialect::Python),
+            Err(Failure::Construction(_))
+        ));
+        assert!(matches!(
+            validate_per_parent_slice(Some(2), None, false, false, Dialect::JavaScript),
             Err(Failure::Construction(_))
         ));
     }

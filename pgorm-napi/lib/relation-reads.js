@@ -9,7 +9,7 @@
 
 import { Condition } from "./conditions.js";
 import { ConstructionError, DecodeError } from "./errors.js";
-import { any, tuple } from "./expressions.js";
+import { any, col, literal, tuple } from "./expressions.js";
 import { columnValue } from "./model-columns.js";
 import { decodeAll } from "./model-decode.js";
 import { recipeOf } from "./model-clauses.js";
@@ -32,6 +32,8 @@ import { Decimal, Interval, Uuid } from "./values.js";
  * the input entity; a find joins it under its own name unless that is taken.
  */
 const SOURCE = "pgorm_loader_src";
+const LATERAL = "pgorm_lateral";
+const LOAD_OPTIONS = new Set(["query", "signal", "limitPerParent", "offsetPerParent"]);
 
 /**
  * The values of `fields` in `row`, or null when one of them is null.
@@ -201,16 +203,107 @@ function loader(recipe, first, hops, keys) {
 }
 
 /**
+ * Correlated PostgreSQL `INNER JOIN LATERAL` loader statement for per-parent
+ * `limitPerParent` / `offsetPerParent` slicing.
+ * [spec:pgorm:req:n-plus-one.per-parent-limit.bindings]
+ *
+ * @param {import("./model-queries.js").Recipe} recipe
+ * @param {Relation} first
+ * @param {readonly Relation[]} hops
+ * @param {unknown[][]} keys
+ * @param {number | null} limit
+ * @param {number | null} offset
+ */
+function lateralLoader(recipe, first, hops, keys, limit, offset) {
+  const root = recipe.shape;
+  const joins = [...recipe.joins];
+  const taken = new Set([root.qualifier, ...joins.map((join) => join.qualifier)]);
+  let right = root.qualifier;
+  for (const relation of [...hops].reverse()) {
+    let left = partsOf(relation).from.qualifier;
+    if (taken.has(left)) left = "pgorm_loader_via";
+    joins.push(scoped(recipe.held, back(relation, left, right, "inner")));
+    taken.add(left);
+    right = left;
+  }
+  if (taken.has(SOURCE)) throw new ConstructionError(`a loaded query cannot read a table called ${JSON.stringify(SOURCE)}`);
+  if (taken.has(LATERAL)) throw new ConstructionError(`a loaded query cannot read a table called ${JSON.stringify(LATERAL)}`);
+
+  const { from, fromFields } = partsOf(first);
+  const targetNames = recipe.fields.map((field) => native.modelResultName("s0_", field.sql));
+  const sourceNames = fromFields.map((field) => native.modelResultName("s1_", field.sql));
+
+  let lateralSub = select(
+    ...recipe.fields.map((field, index) => projected(field, qualified(field, root.qualifier), /** @type {string} */ (targetNames[index]))),
+  ).from(root.table);
+  for (const join of joins) lateralSub = lateralSub.join(join.table, join.on, { kind: join.kind });
+  for (const where of [...recipe.wheres, relationOn(first, SOURCE, right)]) {
+    lateralSub = lateralSub.where(where);
+  }
+  if (recipe.orders.length > 0) lateralSub = lateralSub.orderBy(...recipe.orders);
+  if (limit !== null) lateralSub = lateralSub.limit(limit);
+  if (offset !== null) lateralSub = lateralSub.offset(offset);
+
+  const distinctCols = fromFields.map((field) => qualified(field, from.qualifier));
+  const srcSub = select()
+    .distinctOn(...distinctCols)
+    .from(from.table)
+    .where(among(fromFields, from.qualifier, keys));
+
+  const outer = select(
+    ...targetNames.map((name) => col(name, { table: LATERAL }).as(name)),
+    ...fromFields.map((field, index) => projected(field, qualified(field, SOURCE), /** @type {string} */ (sourceNames[index]))),
+  )
+    .from(srcSub.as(SOURCE))
+    .join(lateralSub.as(LATERAL), literal(true), { kind: "inner", lateral: true });
+
+  return {
+    statement: outer,
+    sources: [
+      { fields: recipe.fields, names: targetNames, optional: false },
+      { fields: fromFields, names: sourceNames, optional: false },
+    ],
+  };
+}
+
+/**
+ * Parse and validate `LoadOptions` including `limitPerParent` and `offsetPerParent`.
+ *
+ * @param {unknown} options
+ * @param {boolean} hasWholeBatchSlice
+ * @param {boolean} isToMany
+ */
+function parseLoadOptions(options, hasWholeBatchSlice, isToMany) {
+  if (options !== undefined && (typeof options !== "object" || options === null || Array.isArray(options))) {
+    throw new TypeError("load options must be an object");
+  }
+  const opts = /** @type {{ query?: unknown, signal?: AbortSignal, limitPerParent?: unknown, offsetPerParent?: unknown }} */ (options ?? {});
+  for (const key of Object.keys(opts)) {
+    if (!LOAD_OPTIONS.has(key)) throw new TypeError(`${JSON.stringify(key)} is no load option`);
+  }
+  const [perLimit, perOffset] = /** @type {[number | null, number | null]} */ (
+    native.modelValidatePerParent(opts.limitPerParent, opts.offsetPerParent, hasWholeBatchSlice, isToMany)
+  );
+  /** @type {{ signal?: AbortSignal }} */
+  const operation = {};
+  if (opts.signal !== undefined) operation.signal = opts.signal;
+  return { perLimit, perOffset, operation };
+}
+
+/**
  * @param {unknown} db
  * @param {readonly unknown[]} rows
  * @param {Relation} first
  * @param {readonly Relation[]} hops
- * @param {{ query?: unknown, signal?: AbortSignal } | undefined} options
+ * @param {{ query?: unknown, signal?: AbortSignal, limitPerParent?: number | null, offsetPerParent?: number | null } | undefined} options
  * @param {boolean} many
  */
 export async function load(db, rows, first, hops, options, many) {
   if (!Array.isArray(rows)) throw new TypeError("load takes an array of records");
-  const { query: given, ...operation } = options ?? {};
+  if (options !== undefined && (typeof options !== "object" || options === null || Array.isArray(options))) {
+    throw new TypeError("load options must be an object");
+  }
+  const given = options?.query;
   const far = partsOf(/** @type {Relation} */ (hops.at(-1) ?? first)).to;
   let found;
   if (given === undefined) {
@@ -222,15 +315,24 @@ export async function load(db, rows, first, hops, options, many) {
     const shape = recipeOf(found).shape;
     if (!sameTable(shape, far)) throw new ConstructionError(`load reads ${far.name}, and the query reads ${shape.name}`);
   }
+  const recipe = recipeOf(found);
+  const { perLimit, perOffset, operation } = parseLoadOptions(
+    options,
+    recipe.limit !== null || recipe.offset !== null,
+    many,
+  );
   const { fromFields } = partsOf(first);
   const keys = rows.map((row) => keyValues(fromFields, row));
+  if (perLimit === 0) return keys.map(() => []);
   /** @type {Map<string, unknown[]>} */
   const wanted = new Map();
   for (const key of keys) if (key !== null) wanted.set(keyText(key), key);
   /** @type {Map<string, Record<string, unknown>[]>} */
   const buckets = new Map([...wanted.keys()].map((text) => [text, []]));
   if (wanted.size > 0) {
-    const { statement, sources } = loader(recipeOf(found), first, hops, [...wanted.values()]);
+    const { statement, sources } = (perLimit !== null || perOffset !== null)
+      ? lateralLoader(recipe, first, hops, [...wanted.values()], perLimit, perOffset)
+      : loader(recipe, first, hops, [...wanted.values()]);
     for (const [target, source] of await decodeAll(db, statement, sources, operation)) {
       const text = keyText(fromFields.map((field) => source[field.field]));
       const bucket = buckets.get(text);
@@ -411,17 +513,22 @@ export async function findByIds(shape, held, db, ids, options) {
 
 /**
  * Batched `load_linked` walking `relations` backwards under `r0`, `r1`, ...
- * aliases with intermediate-hop scope enforcement.
+ * aliases with intermediate-hop scope enforcement and optional correlated
+ * `JOIN LATERAL` per-parent slicing.
  * [spec:pgorm:req:n-plus-one.batch-primitives.bindings]
+ * [spec:pgorm:req:n-plus-one.per-parent-limit.bindings]
  *
  * @param {unknown} db
  * @param {readonly unknown[]} rows
  * @param {readonly Relation[]} relations
- * @param {{ query?: unknown, signal?: AbortSignal } | undefined} options
+ * @param {{ query?: unknown, signal?: AbortSignal, limitPerParent?: number | null, offsetPerParent?: number | null } | undefined} options
  */
 export async function loadLinked(db, rows, relations, options) {
   if (!Array.isArray(rows)) throw new TypeError("load takes an array of records");
-  const { query: given, ...operation } = options ?? {};
+  if (options !== undefined && (typeof options !== "object" || options === null || Array.isArray(options))) {
+    throw new TypeError("load options must be an object");
+  }
+  const given = options?.query;
   const far = partsOf(/** @type {Relation} */ (relations.at(-1))).to;
   let found;
   if (given === undefined) {
@@ -435,7 +542,13 @@ export async function loadLinked(db, rows, relations, options) {
   }
 
   const recipe = recipeOf(found);
-  const first = partsOf(/** @type {Relation} */ (relations[0]));
+  const { perLimit, perOffset, operation } = parseLoadOptions(
+    options,
+    recipe.limit !== null || recipe.offset !== null,
+    true,
+  );
+  const firstRel = /** @type {Relation} */ (relations[0]);
+  const first = partsOf(firstRel);
   const startFields = startKey(first.from, first.fromFields);
   const keys = rows.map((row) => keyValues(startFields, row));
 
@@ -448,17 +561,23 @@ export async function loadLinked(db, rows, relations, options) {
   /** @type {string[]} */
   const aliases = native.modelLinkedHopAliases(relations.length);
   const lastAlias = /** @type {string} */ (aliases[lastIndex]);
+  const isLateral = perLimit !== null || perOffset !== null;
   [...relations].reverse().forEach((relation, index) => {
     const left = /** @type {string} */ (aliases[index]);
     if (taken.has(left)) {
       throw new ConstructionError(`a loaded query cannot already read a table called ${JSON.stringify(left)}`);
     }
-    let hopJoin = back(relation, left, right, "inner");
-    if (index < lastIndex) hopJoin = scoped(recipe.held, hopJoin);
-    joins.push(hopJoin);
-    taken.add(left);
-    right = left;
+    if (index < lastIndex) {
+      joins.push(scoped(recipe.held, back(relation, left, right, "inner")));
+      taken.add(left);
+      right = left;
+    } else if (!isLateral) {
+      joins.push(back(relation, left, right, "inner"));
+      taken.add(left);
+    }
   });
+
+  if (perLimit === 0) return keys.map(() => []);
 
   /** @type {Map<string, unknown[]>} */
   const wanted = new Map();
@@ -469,17 +588,47 @@ export async function loadLinked(db, rows, relations, options) {
   if (wanted.size > 0) {
     const targetNames = recipe.fields.map((field) => native.modelResultName("s0_", field.sql));
     const sourceNames = startFields.map((field) => native.modelResultName("s1_", field.sql));
-    let statement = select(
-      ...recipe.fields.map((field, index) => projected(field, qualified(field, root.qualifier), /** @type {string} */ (targetNames[index]))),
-      ...startFields.map((field, index) => projected(field, qualified(field, lastAlias), /** @type {string} */ (sourceNames[index]))),
-    ).from(root.table);
-    for (const join of joins) statement = statement.join(join.table, join.on, { kind: join.kind });
-    for (const where of [...recipe.wheres, among(startFields, lastAlias, [...wanted.values()])]) {
-      statement = statement.where(where);
+    let statement;
+    if (isLateral) {
+      if (taken.has(LATERAL)) {
+        throw new ConstructionError(`a loaded query cannot read a table called ${JSON.stringify(LATERAL)}`);
+      }
+      let lateralSub = select(
+        ...recipe.fields.map((field, index) => projected(field, qualified(field, root.qualifier), /** @type {string} */ (targetNames[index]))),
+      ).from(root.table);
+      for (const join of joins) lateralSub = lateralSub.join(join.table, join.on, { kind: join.kind });
+      for (const where of [...recipe.wheres, relationOn(firstRel, lastAlias, right)]) {
+        lateralSub = lateralSub.where(where);
+      }
+      if (recipe.orders.length > 0) lateralSub = lateralSub.orderBy(...recipe.orders);
+      if (perLimit !== null) lateralSub = lateralSub.limit(perLimit);
+      if (perOffset !== null) lateralSub = lateralSub.offset(perOffset);
+
+      const distinctCols = startFields.map((field) => qualified(field, first.from.qualifier));
+      const srcSub = select()
+        .distinctOn(...distinctCols)
+        .from(first.from.table)
+        .where(among(startFields, first.from.qualifier, [...wanted.values()]));
+
+      statement = select(
+        ...targetNames.map((name) => col(name, { table: LATERAL }).as(name)),
+        ...startFields.map((field, index) => projected(field, qualified(field, lastAlias), /** @type {string} */ (sourceNames[index]))),
+      )
+        .from(srcSub.as(lastAlias))
+        .join(lateralSub.as(LATERAL), literal(true), { kind: "inner", lateral: true });
+    } else {
+      statement = select(
+        ...recipe.fields.map((field, index) => projected(field, qualified(field, root.qualifier), /** @type {string} */ (targetNames[index]))),
+        ...startFields.map((field, index) => projected(field, qualified(field, lastAlias), /** @type {string} */ (sourceNames[index]))),
+      ).from(root.table);
+      for (const join of joins) statement = statement.join(join.table, join.on, { kind: join.kind });
+      for (const where of [...recipe.wheres, among(startFields, lastAlias, [...wanted.values()])]) {
+        statement = statement.where(where);
+      }
+      if (recipe.orders.length > 0) statement = statement.orderBy(...recipe.orders);
+      if (recipe.limit !== null) statement = statement.limit(recipe.limit);
+      if (recipe.offset !== null) statement = statement.offset(recipe.offset);
     }
-    if (recipe.orders.length > 0) statement = statement.orderBy(...recipe.orders);
-    if (recipe.limit !== null) statement = statement.limit(recipe.limit);
-    if (recipe.offset !== null) statement = statement.offset(recipe.offset);
     const sources = [
       { fields: recipe.fields, names: targetNames, optional: false },
       { fields: startFields, names: sourceNames, optional: false },

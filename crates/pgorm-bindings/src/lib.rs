@@ -60,7 +60,10 @@ pub use json::{ExactJson, ExactJsonText, MAX_DEPTH as JSON_MAX_DEPTH};
 pub use kind::{CreatedKind, Tag, TypeName, labels};
 pub use listen::{ListenRequest, ListenerState, Received};
 pub use metrics::{Database, Hook, Metrics, Report, Reporter};
-pub use model::{BelongsTo, linked_hop_aliases, validate_attach_attribute, with_relation};
+pub use model::{
+    BelongsTo, linked_hop_aliases, validate_attach_attribute, validate_per_parent_slice,
+    with_relation,
+};
 pub use panic::panicked;
 pub use pool::{Built, PoolOptions, PoolSettings, connect_listener, listener_config};
 pub use stream::{Batch, StreamState};

@@ -225,47 +225,74 @@ class Relation:
         )
         return _keyed(ModelQuery(recipe), self.from_, start, _start_key(self.from_, self.from_fields), row)
 
+    # [spec:pgorm:req:n-plus-one.per-parent-limit.bindings]
     async def load(
         self,
         db: ReadDatabase,
         rows: Sequence[Mapping[str, Any]],
         query: ModelQuery | None = None,
+        *,
+        limit_per_parent: int | None = None,
+        offset_per_parent: int | None = None,
     ) -> list[Any]:
-        """The far end of each of ``rows``, read in one query, as pgorm's
-        ``load_one`` and ``load_many`` read it: ``query``, a query of the
-        far end's model, filtered and ordered as it says, with the model the
-        relation starts at joined back, so the relation is read whole, its
-        ``on_condition`` included. A list of records per row for
-        ``has_many``, in the query's order; otherwise a record per row, or
-        None where nothing matched or the row's key holds a None. Two
-        different rows for one key of a ``has_one`` or ``belongs_to``
-        relation are a ``DecodeError``."""
-        return await _load(db, rows, self, (), query, self.cardinality == "many")
+        """The far end of each of ``rows``, read in one query, with optional
+        per-parent ``limit_per_parent`` / ``offset_per_parent`` slicing for
+        ``has_many`` relations."""
+        return await _load(
+            db,
+            rows,
+            self,
+            (),
+            query,
+            self.cardinality == "many",
+            limit_per_parent=limit_per_parent,
+            offset_per_parent=offset_per_parent,
+        )
 
     # [spec:pgorm:req:n-plus-one.batch-primitives.bindings]
+    # [spec:pgorm:req:n-plus-one.per-parent-limit.bindings]
     async def load_paired(
         self,
         db: ReadDatabase,
         rows: Sequence[Mapping[str, Any]],
         query: ModelQuery | None = None,
+        *,
+        limit_per_parent: int | None = None,
+        offset_per_parent: int | None = None,
     ) -> list[tuple[Mapping[str, Any], Any]]:
         """Pair each input record in ``rows`` with its loaded related value(s)
         without mutating ``rows``."""
-        loaded = await self.load(db, rows, query)
+        loaded = await self.load(
+            db,
+            rows,
+            query,
+            limit_per_parent=limit_per_parent,
+            offset_per_parent=offset_per_parent,
+        )
         return list(zip(rows, loaded))
 
     # [spec:pgorm:req:n-plus-one.batch-primitives.bindings]
+    # [spec:pgorm:req:n-plus-one.per-parent-limit.bindings]
     async def attach(
         self,
         db: ReadDatabase,
         rows: Sequence[Mapping[str, Any]],
         attr: str,
         query: ModelQuery | None = None,
+        *,
+        limit_per_parent: int | None = None,
+        offset_per_parent: int | None = None,
     ) -> list[dict[str, Any]]:
         """Return shallow copies of ``rows`` with the loaded related value(s)
         attached under ``attr``, without mutating ``rows`` in place."""
         name = validate_attach_attr(attr)
-        loaded = await self.load(db, rows, query)
+        loaded = await self.load(
+            db,
+            rows,
+            query,
+            limit_per_parent=limit_per_parent,
+            offset_per_parent=offset_per_parent,
+        )
         return attach_loaded(rows, loaded, name)
 
 
@@ -356,45 +383,73 @@ class Related:
             ModelQuery(recipe), self.from_, start, _start_key(self.from_, self.via.from_fields), row
         )
 
+    # [spec:pgorm:req:n-plus-one.per-parent-limit.bindings]
     async def load(
         self,
         db: ReadDatabase,
         rows: Sequence[Mapping[str, Any]],
         query: ModelQuery | None = None,
+        *,
+        limit_per_parent: int | None = None,
+        offset_per_parent: int | None = None,
     ) -> list[list[ModelRecord]]:
         """The far end of each of ``rows`` through the junction, read in one
-        query, as pgorm's ``load_many_via`` reads it: ``query`` of the far
-        end with the junction and the model the path starts at joined back.
-        A list of records per row, in the query's order, an empty one where
-        nothing matched or the row's key holds a None."""
+        query, with optional per-parent slicing."""
         loaded: list[list[ModelRecord]] = await _load(
-            db, rows, self.via, (self.relation,), query, True
+            db,
+            rows,
+            self.via,
+            (self.relation,),
+            query,
+            True,
+            limit_per_parent=limit_per_parent,
+            offset_per_parent=offset_per_parent,
         )
         return loaded
 
     # [spec:pgorm:req:n-plus-one.batch-primitives.bindings]
+    # [spec:pgorm:req:n-plus-one.per-parent-limit.bindings]
     async def load_paired(
         self,
         db: ReadDatabase,
         rows: Sequence[Mapping[str, Any]],
         query: ModelQuery | None = None,
+        *,
+        limit_per_parent: int | None = None,
+        offset_per_parent: int | None = None,
     ) -> list[tuple[Mapping[str, Any], list[ModelRecord]]]:
         """Pair each input record in ``rows`` with its loaded junction targets."""
-        loaded = await self.load(db, rows, query)
+        loaded = await self.load(
+            db,
+            rows,
+            query,
+            limit_per_parent=limit_per_parent,
+            offset_per_parent=offset_per_parent,
+        )
         return list(zip(rows, loaded))
 
     # [spec:pgorm:req:n-plus-one.batch-primitives.bindings]
+    # [spec:pgorm:req:n-plus-one.per-parent-limit.bindings]
     async def attach(
         self,
         db: ReadDatabase,
         rows: Sequence[Mapping[str, Any]],
         attr: str,
         query: ModelQuery | None = None,
+        *,
+        limit_per_parent: int | None = None,
+        offset_per_parent: int | None = None,
     ) -> list[dict[str, Any]]:
         """Return shallow copies of ``rows`` with the loaded junction targets
         attached under ``attr``, without mutating ``rows`` in place."""
         name = validate_attach_attr(attr)
-        loaded = await self.load(db, rows, query)
+        loaded = await self.load(
+            db,
+            rows,
+            query,
+            limit_per_parent=limit_per_parent,
+            offset_per_parent=offset_per_parent,
+        )
         return attach_loaded(rows, loaded, name)
 
 
@@ -514,39 +569,70 @@ class Linked:
         )
 
     # [spec:pgorm:req:n-plus-one.batch-primitives.bindings]
+    # [spec:pgorm:req:n-plus-one.per-parent-limit.bindings]
     async def load(
         self,
         db: ReadDatabase,
         rows: Sequence[Mapping[str, Any]],
         query: ModelQuery | None = None,
+        *,
+        limit_per_parent: int | None = None,
+        offset_per_parent: int | None = None,
     ) -> list[list[ModelRecord]]:
         """The far end of each of ``rows`` along the linked chain, read in one
         batched query using pgorm's ``r0``, ``r1``, ... hop aliases."""
-        return await load_linked(db, rows, self.relations, query)
+        return await load_linked(
+            db,
+            rows,
+            self.relations,
+            query,
+            limit_per_parent=limit_per_parent,
+            offset_per_parent=offset_per_parent,
+        )
 
     # [spec:pgorm:req:n-plus-one.batch-primitives.bindings]
+    # [spec:pgorm:req:n-plus-one.per-parent-limit.bindings]
     async def load_paired(
         self,
         db: ReadDatabase,
         rows: Sequence[Mapping[str, Any]],
         query: ModelQuery | None = None,
+        *,
+        limit_per_parent: int | None = None,
+        offset_per_parent: int | None = None,
     ) -> list[tuple[Mapping[str, Any], list[ModelRecord]]]:
         """Pair each input record in ``rows`` with its loaded linked targets."""
-        loaded = await self.load(db, rows, query)
+        loaded = await self.load(
+            db,
+            rows,
+            query,
+            limit_per_parent=limit_per_parent,
+            offset_per_parent=offset_per_parent,
+        )
         return list(zip(rows, loaded))
 
     # [spec:pgorm:req:n-plus-one.batch-primitives.bindings]
+    # [spec:pgorm:req:n-plus-one.per-parent-limit.bindings]
     async def attach(
         self,
         db: ReadDatabase,
         rows: Sequence[Mapping[str, Any]],
         attr: str,
         query: ModelQuery | None = None,
+        *,
+        limit_per_parent: int | None = None,
+        offset_per_parent: int | None = None,
     ) -> list[dict[str, Any]]:
         """Return shallow copies of ``rows`` with the loaded linked targets
         attached under ``attr``, without mutating ``rows`` in place."""
         name = validate_attach_attr(attr)
-        loaded = await self.load(db, rows, query)
+        loaded = await self.load(
+            db,
+            rows,
+            query,
+            limit_per_parent=limit_per_parent,
+            offset_per_parent=offset_per_parent,
+        )
         return attach_loaded(rows, loaded, name)
 
 

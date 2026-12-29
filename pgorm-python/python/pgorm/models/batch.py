@@ -79,6 +79,7 @@ def _unique_key(key: object, declarations: Mapping[str, Column[Any]]) -> _Declar
 # The name a load joins its starting model back under, pgorm's loader's for
 # the input entity; a find joins it under its own name unless that is taken.
 SOURCE = "pgorm_loader_src"
+LATERAL = "pgorm_lateral"
 
 
 def _wheres(scoped: p.Condition | None) -> tuple[p.Condition, ...]:
@@ -309,6 +310,80 @@ def _loader(
     )
 
 
+def _lateral_loader(
+    recipe: Recipe,
+    first: Relation,
+    hops: tuple[Relation, ...],
+    keys: list[tuple[Any, ...]],
+    limit: int | None,
+    offset: int | None,
+) -> tuple[p.Select, tuple[Source, Source]]:
+    """Correlated PostgreSQL ``INNER JOIN LATERAL`` loader matching Rust's
+    ``build_lateral_statement``: deduplicates parent keys via ``DISTINCT ON``
+    in ``pgorm_loader_src`` and places joins, correlation, ``ORDER BY``,
+    ``LIMIT`` and ``OFFSET`` inside the ``LATERAL`` subquery."""
+    from .clauses import Joined
+    from .relations import joined_on
+
+    root = recipe.model
+    joins: list[Joined] = list(recipe.joins)
+    taken = {root.qualifier, *(join.qualifier for join in joins)}
+    right = root.qualifier
+    for relation in reversed(hops):
+        left = relation.from_.qualifier
+        if left in taken:
+            left = "pgorm_loader_via"
+        joins.append(_scoped(recipe.cx, _back(relation, left, right, p.Join.Inner)))
+        taken.add(left)
+        right = left
+    if SOURCE in taken:
+        raise p.ConstructionError(f"a loaded query cannot read a table called {SOURCE!r}")
+    if LATERAL in taken:
+        raise p.ConstructionError(f"a loaded query cannot read a table called {LATERAL!r}")
+
+    origin = first.from_
+    target_names = tuple(p._model_result_names("s0_", [root._sql(field) for field in recipe.fields]))
+    source_names = tuple(
+        p._model_result_names("s1_", [origin._sql(field) for field in first.from_fields])
+    )
+    lateral_proj = [
+        root._projected(field, root.col(field), name)
+        for field, name in zip(recipe.fields, target_names)
+    ]
+    lateral_sub = p.Select(*lateral_proj).from_(root.table)
+    for join in joins:
+        lateral_sub = lateral_sub.join(join.table, join.on, kind=join.kind)
+    for where in (*recipe.wheres, joined_on(first, SOURCE, right)):
+        lateral_sub = lateral_sub.where(where)
+    if recipe.orders:
+        lateral_sub = lateral_sub.order_by(*recipe.orders)
+    lateral_sub = lateral_sub.limit(limit).offset(offset)
+
+    distinct_cols = [origin._column(field, origin.qualifier) for field in first.from_fields]
+    src_sub = (
+        p.Select()
+        .distinct_on(*distinct_cols)
+        .from_(origin.table)
+        .where(_among(origin, origin.qualifier, first.from_fields, keys))
+    )
+    outer_proj = [
+        *(p.col(name, table=LATERAL).as_(name) for name in target_names),
+        *(
+            origin._projected(field, origin._column(field, SOURCE), name)
+            for field, name in zip(first.from_fields, source_names)
+        ),
+    ]
+    outer = (
+        p.Select(*outer_proj)
+        .from_(src_sub.as_(SOURCE))
+        .join(lateral_sub.as_(LATERAL), p.literal(True), kind=p.Join.Inner, lateral=True)
+    )
+    return outer, (
+        Source(root, recipe.fields, target_names),
+        Source(origin, first.from_fields, source_names),
+    )
+
+
 async def _load(
     db: ReadDatabase,
     rows: Sequence[Mapping[str, Any]],
@@ -316,6 +391,9 @@ async def _load(
     hops: tuple[Relation, ...],
     query: ModelQuery | None,
     many: bool,
+    *,
+    limit_per_parent: object = None,
+    offset_per_parent: object = None,
 ) -> list[Any]:
     from .queries import ModelQuery
     from .relations import hashable, same_table
@@ -331,11 +409,22 @@ async def _load(
         raise p.ConstructionError(
             f"load reads {far.table.name}, and the query reads {query.model.table.name}"
         )
+    has_slice = query.recipe.limit is not None or query.recipe.offset is not None
+    per_limit, per_offset = p._model_validate_per_parent(
+        limit_per_parent, offset_per_parent, has_slice, many
+    )
     keys = [_key_values(first.from_fields, row) for row in rows]
+    if per_limit == 0:
+        return [[] for _ in keys]
     wanted = {hashable(key): key for key in keys if key is not None}
     buckets: dict[Hashable, list[ModelRecord]] = {key: [] for key in wanted}
     if wanted:
-        statement, sources = _loader(query.recipe, first, hops, list(wanted.values()))
+        if per_limit is not None or per_offset is not None:
+            statement, sources = _lateral_loader(
+                query.recipe, first, hops, list(wanted.values()), per_limit, per_offset
+            )
+        else:
+            statement, sources = _loader(query.recipe, first, hops, list(wanted.values()))
         for target, source in await decode_all(db, statement, sources):
             key = hashable(tuple(source[field] for field in first.from_fields))
             bucket = buckets.get(key)
@@ -351,17 +440,22 @@ async def _load(
 
 
 # [spec:pgorm:req:n-plus-one.batch-primitives.bindings]
+# [spec:pgorm:req:n-plus-one.per-parent-limit.bindings]
 async def load_linked(
     db: ReadDatabase,
     rows: Sequence[Mapping[str, Any]],
     relations: tuple[Relation, ...],
     query: ModelQuery | None,
+    *,
+    limit_per_parent: object = None,
+    offset_per_parent: object = None,
 ) -> list[list[ModelRecord]]:
     """Batched ``load_linked`` walking ``relations`` backwards under ``r0``,
-    ``r1``, ... hop aliases with intermediate-hop scope enforcement."""
+    ``r1``, ... hop aliases with intermediate-hop scope enforcement and
+    optional correlated ``JOIN LATERAL`` per-parent slicing."""
     from .clauses import Joined
     from .queries import ModelQuery
-    from .relations import hashable, same_table
+    from .relations import hashable, joined_on, same_table
 
     if not isinstance(rows, (list, tuple)):
         raise TypeError("load takes a list or tuple of records")
@@ -376,6 +470,10 @@ async def load_linked(
         )
 
     recipe = query.recipe
+    has_slice = recipe.limit is not None or recipe.offset is not None
+    per_limit, per_offset = p._model_validate_per_parent(
+        limit_per_parent, offset_per_parent, has_slice, True
+    )
     first = relations[0]
     origin = first.from_
     start_fields = _start_key(origin, first.from_fields)
@@ -389,17 +487,21 @@ async def load_linked(
     last_index = len(relations) - 1
     aliases = p._model_linked_hop_aliases(len(relations))
     last_alias = aliases[last_index]
+    is_lateral = per_limit is not None or per_offset is not None
     for index, relation in enumerate(reversed(relations)):
         left = aliases[index]
         if left in taken:
             raise p.ConstructionError(f"a loaded query cannot already read a table called {left!r}")
-        hop_join = _back(relation, left, right, p.Join.Inner)
-        # Apply scopes to every intermediate hop, without re-scoping already-loaded start rows.
         if index < last_index:
-            hop_join = _scoped(recipe.cx, hop_join)
-        joins.append(hop_join)
-        taken.add(left)
-        right = left
+            joins.append(_scoped(recipe.cx, _back(relation, left, right, p.Join.Inner)))
+            taken.add(left)
+            right = left
+        elif not is_lateral:
+            joins.append(_back(relation, left, right, p.Join.Inner))
+            taken.add(left)
+
+    if per_limit == 0:
+        return [[] for _ in keys]
 
     wanted = {hashable(key): key for key in keys if key is not None}
     buckets: dict[Hashable, list[ModelRecord]] = {key: [] for key in wanted}
@@ -410,24 +512,63 @@ async def load_linked(
         source_names = tuple(
             p._model_result_names("s1_", [origin._sql(field) for field in start_fields])
         )
-        projection = [
-            *(
+        if is_lateral:
+            if LATERAL in taken:
+                raise p.ConstructionError(f"a loaded query cannot read a table called {LATERAL!r}")
+            lateral_proj = [
                 root._projected(field, root.col(field), name)
                 for field, name in zip(recipe.fields, target_names)
-            ),
-            *(
-                origin._projected(field, origin._column(field, last_alias), name)
-                for field, name in zip(start_fields, source_names)
-            ),
-        ]
-        statement = p.Select(*projection).from_(root.table)
-        for join in joins:
-            statement = statement.join(join.table, join.on, kind=join.kind)
-        for where in (*recipe.wheres, _among(origin, last_alias, start_fields, list(wanted.values()))):
-            statement = statement.where(where)
-        if recipe.orders:
-            statement = statement.order_by(*recipe.orders)
-        statement = statement.limit(recipe.limit).offset(recipe.offset)
+            ]
+            lateral_sub = p.Select(*lateral_proj).from_(root.table)
+            for join in joins:
+                lateral_sub = lateral_sub.join(join.table, join.on, kind=join.kind)
+            for where in (*recipe.wheres, joined_on(first, last_alias, right)):
+                lateral_sub = lateral_sub.where(where)
+            if recipe.orders:
+                lateral_sub = lateral_sub.order_by(*recipe.orders)
+            lateral_sub = lateral_sub.limit(per_limit).offset(per_offset)
+
+            distinct_cols = [origin._column(field, origin.qualifier) for field in start_fields]
+            src_sub = (
+                p.Select()
+                .distinct_on(*distinct_cols)
+                .from_(origin.table)
+                .where(_among(origin, origin.qualifier, start_fields, list(wanted.values())))
+            )
+            outer_proj = [
+                *(p.col(name, table=LATERAL).as_(name) for name in target_names),
+                *(
+                    origin._projected(field, origin._column(field, last_alias), name)
+                    for field, name in zip(start_fields, source_names)
+                ),
+            ]
+            statement = (
+                p.Select(*outer_proj)
+                .from_(src_sub.as_(last_alias))
+                .join(lateral_sub.as_(LATERAL), p.literal(True), kind=p.Join.Inner, lateral=True)
+            )
+        else:
+            projection = [
+                *(
+                    root._projected(field, root.col(field), name)
+                    for field, name in zip(recipe.fields, target_names)
+                ),
+                *(
+                    origin._projected(field, origin._column(field, last_alias), name)
+                    for field, name in zip(start_fields, source_names)
+                ),
+            ]
+            statement = p.Select(*projection).from_(root.table)
+            for join in joins:
+                statement = statement.join(join.table, join.on, kind=join.kind)
+            for where in (
+                *recipe.wheres,
+                _among(origin, last_alias, start_fields, list(wanted.values())),
+            ):
+                statement = statement.where(where)
+            if recipe.orders:
+                statement = statement.order_by(*recipe.orders)
+            statement = statement.limit(recipe.limit).offset(recipe.offset)
         sources = (
             Source(root, recipe.fields, target_names),
             Source(origin, start_fields, source_names),

@@ -1391,9 +1391,11 @@ export interface FindByIdsAlignedOptions extends OperationOptions {
   readonly aligned: true;
 }
 
-/** What a relation's or a path's `load` reads: a query of the far end's model, and the operation's options. */
+/** What a relation's or a path's `load` reads: a query of the far end's model, per-parent slice bounds, and operation options. */
 export interface LoadOptions<To extends Model<any>, R> extends OperationOptions {
   readonly query?: ModelQuery<ColumnsOf<To>, R>;
+  readonly limitPerParent?: number | null;
+  readonly offsetPerParent?: number | null;
 }
 
 /** The far end of a chain of relations `R`. */

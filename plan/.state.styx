@@ -3357,6 +3357,14 @@ impl_evidence (
         {id pgorm:req:n-plus-one.per-parent-turso, version 0}
         {id pgorm:sem:n-plus-one.per-parent-lateral, version 0}
     )}
+    {id n-plus-one.per-parent-limit-bindings, covered_rules (
+        pgorm:req:n-plus-one.per-parent-limit.bindings
+    ), covered_claims (
+        {impl_name javascript, rule pgorm:req:n-plus-one.per-parent-limit.bindings}
+        {impl_name python, rule pgorm:req:n-plus-one.per-parent-limit.bindings}
+    ), rule_versions_seen (
+        {id pgorm:req:n-plus-one.per-parent-limit.bindings, version 0}
+    )}
     {id n-plus-one.tree, covered_rules (
         pgorm:def:n-plus-one.tree
         pgorm:sem:n-plus-one.tree.batched

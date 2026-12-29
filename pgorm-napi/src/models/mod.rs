@@ -36,6 +36,7 @@ pub(crate) fn export(cx: &mut ModuleContext) -> NeonResult<()> {
     cx.export_function("modelCount", count)?;
     cx.export_function("modelLinkedHopAliases", linked_hop_aliases)?;
     cx.export_function("modelValidateAttachAttr", validate_attach_attr)?;
+    cx.export_function("modelValidatePerParent", validate_per_parent)?;
     cx.export_function("modelImmutableUpdate", immutable_update)?;
     cx.export_function("modelImmutableUpsert", immutable_upsert)?;
     shape::export(cx)
@@ -128,6 +129,59 @@ fn validate_attach_attr(mut cx: FunctionContext) -> JsResult<JsString> {
         Ok(valid) => Ok(cx.string(valid)),
         Err(failure) => throw(&mut cx, failure),
     }
+}
+
+fn optional_js_int(
+    cx: &mut FunctionContext,
+    value: Handle<JsValue>,
+    name: &str,
+) -> NeonResult<Option<i64>> {
+    if value.is_a::<JsUndefined, _>(cx) || value.is_a::<JsNull, _>(cx) {
+        return Ok(None);
+    }
+    if let Ok(num) = value.downcast::<JsNumber, _>(cx) {
+        let f = num.value(cx);
+        if !f.is_finite() || f.fract() != 0.0 || f < (i64::MIN as f64) || f > (i64::MAX as f64) {
+            return cx.throw_type_error(format!("{name} must be an integer"));
+        }
+        #[allow(clippy::cast_possible_truncation)]
+        return Ok(Some(f as i64));
+    }
+    cx.throw_type_error(format!("{name} must be an integer"))
+}
+
+// [spec:pgorm:req:n-plus-one.per-parent-limit.bindings]
+fn validate_per_parent(mut cx: FunctionContext) -> JsResult<JsArray> {
+    let limit_val = cx.argument::<JsValue>(0)?;
+    let offset_val = cx.argument::<JsValue>(1)?;
+    let has_whole_batch = cx.argument::<JsBoolean>(2)?.value(&mut cx);
+    let is_to_many = cx.argument::<JsBoolean>(3)?.value(&mut cx);
+    let limit = optional_js_int(&mut cx, limit_val, "limitPerParent")?;
+    let offset = optional_js_int(&mut cx, offset_val, "offsetPerParent")?;
+    let (lim, off) = match pgorm_bindings::validate_per_parent_slice(
+        limit,
+        offset,
+        has_whole_batch,
+        is_to_many,
+        pgorm_bindings::Dialect::JavaScript,
+    ) {
+        Ok(pair) => pair,
+        Err(failure) => return throw(&mut cx, failure),
+    };
+    let out = cx.empty_array();
+    #[allow(clippy::cast_precision_loss)]
+    let lim_js: Handle<JsValue> = match lim {
+        Some(v) => cx.number(v as f64).upcast(),
+        None => cx.null().upcast(),
+    };
+    #[allow(clippy::cast_precision_loss)]
+    let off_js: Handle<JsValue> = match off {
+        Some(v) => cx.number(v as f64).upcast(),
+        None => cx.null().upcast(),
+    };
+    out.set(&mut cx, 0, lim_js)?;
+    out.set(&mut cx, 1, off_js)?;
+    Ok(out)
 }
 
 fn immutable_pairs(cx: &mut FunctionContext, index: usize) -> NeonResult<Vec<(String, String)>> {
