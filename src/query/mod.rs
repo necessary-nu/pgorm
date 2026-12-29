@@ -14,6 +14,8 @@ mod loader_lateral;
 mod loader_linked;
 mod select;
 mod traits;
+mod tree;
+mod tree_batched;
 mod update;
 
 pub use by_ids::*;
@@ -29,6 +31,7 @@ pub use insert_select::*;
 pub use loader::*;
 pub use select::*;
 pub use traits::*;
+pub use tree::*;
 pub use update::*;
 
 pub use crate::{Connection, ConnectionMut, CursorSource, Transact, Value};

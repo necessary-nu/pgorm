@@ -71,7 +71,7 @@ pub(super) fn validate_per_parent<E: Entity>(select: &Select<E>) -> Result<(), E
     Ok(())
 }
 
-fn deduplicate_non_null_keys(keys: &[ValueTuple]) -> Vec<ValueTuple> {
+pub(super) fn deduplicate_non_null_keys(keys: &[ValueTuple]) -> Vec<ValueTuple> {
     let mut seen = HashSet::new();
     let mut unique = Vec::new();
     for key in keys {
@@ -86,7 +86,7 @@ fn deduplicate_non_null_keys(keys: &[ValueTuple]) -> Vec<ValueTuple> {
 /// deduplicated parent-key source (`pgorm_loader_src`) to a per-parent sliced
 /// subquery over `R`.
 // [spec:pgorm:sem:n-plus-one.per-parent-lateral]
-fn build_lateral_statement<F: Entity, R: Entity>(
+pub(super) fn build_lateral_statement<F: Entity, R: Entity>(
     mut lateral_sub: SelectStatement,
     correlation_rel: RelationDef,
     from_col: &Key,

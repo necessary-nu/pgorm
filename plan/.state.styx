@@ -2201,7 +2201,6 @@ assertions (
     {id window-frame-bounds, kind @complete, author "brendan@necessary.nu", at 2026-09-15T17:28:37.183269Z}
     {id napi.drizzle-rerun, kind @complete, author "brendan@necessary.nu", at 2026-12-24T11:21:42.175006Z}
     {id n-plus-one.spec, kind @complete, author "brendan@necessary.nu", at 2026-12-29T12:27:17.093144Z}
-    {id n-plus-one.tree, kind @doing, author "brendan@necessary.nu", at 2026-12-29T14:46:19.70032Z}
 )
 
 impl_evidence (
@@ -3341,6 +3340,16 @@ impl_evidence (
         {id pgorm:req:n-plus-one.per-parent-limit, version 0}
         {id pgorm:req:n-plus-one.per-parent-turso, version 0}
         {id pgorm:sem:n-plus-one.per-parent-lateral, version 0}
+    )}
+    {id n-plus-one.tree, covered_rules (
+        pgorm:def:n-plus-one.tree
+        pgorm:sem:n-plus-one.tree.batched
+    ), covered_claims (
+        {impl_name main, rule pgorm:def:n-plus-one.tree}
+        {impl_name main, rule pgorm:sem:n-plus-one.tree.batched}
+    ), rule_versions_seen (
+        {id pgorm:def:n-plus-one.tree, version 0}
+        {id pgorm:sem:n-plus-one.tree.batched, version 0}
     )}
     {id n-plus-one.wire-pipeline, covered_rules (
         pgorm:def:n-plus-one.wire-pipeline
