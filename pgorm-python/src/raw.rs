@@ -29,6 +29,7 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(raw_select, module)?)?;
     module.add_function(wrap_pyfunction!(batch_execute, module)?)?;
     module.add_function(wrap_pyfunction!(batch_run, module)?)?;
+    module.add_function(wrap_pyfunction!(validate_batch_loader_size, module)?)?;
     module.add_function(wrap_pyfunction!(describe, module)?)?;
     Ok(())
 }
@@ -261,6 +262,28 @@ fn batch_run<'py>(
             Ok(out.into_any().unbind())
         })
     })
+}
+
+/// Validate `max_batch_size` for `BatchLoader` via `pgorm-bindings`.
+// [spec:pgorm:req:n-plus-one.dataloader.bindings]
+#[pyfunction(name = "_validate_batch_loader_size")]
+fn validate_batch_loader_size(max_batch_size: Option<&Bound<'_, PyAny>>) -> PyResult<usize> {
+    let parsed = match max_batch_size {
+        None => None,
+        Some(val) if val.is_none() => None,
+        Some(val) => {
+            if val.is_instance_of::<pyo3::types::PyBool>()
+                || !val.is_instance_of::<pyo3::types::PyInt>()
+            {
+                return Err(PyTypeError::new_err("max_batch_size must be an int"));
+            }
+            Some(
+                val.extract::<i64>()
+                    .map_err(|_| PyTypeError::new_err("max_batch_size must be an int"))?,
+            )
+        }
+    };
+    pgorm_bindings::validate_batch_loader_size(parsed, crate::config::DIALECT).py()
 }
 
 /// The result columns the server describes for `statement`, without running

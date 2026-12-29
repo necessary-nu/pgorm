@@ -20,7 +20,30 @@ use crate::{
 
 pub(super) fn export(cx: &mut ModuleContext) -> NeonResult<()> {
     cx.export_function("batchJob", batch_job)?;
+    cx.export_function("validateBatchLoaderSize", validate_batch_loader_size)?;
     Ok(())
+}
+
+// [spec:pgorm:req:n-plus-one.dataloader.bindings]
+fn validate_batch_loader_size(mut cx: FunctionContext) -> JsResult<JsNumber> {
+    let val = cx.argument::<JsValue>(0)?;
+    let parsed = if val.is_a::<JsUndefined, _>(&mut cx) || val.is_a::<JsNull, _>(&mut cx) {
+        None
+    } else if let Ok(num) = val.downcast::<JsNumber, _>(&mut cx) {
+        let f = num.value(&mut cx);
+        if !f.is_finite() || f.fract() != 0.0 || f < (i64::MIN as f64) || f > (i64::MAX as f64) {
+            return cx.throw_type_error("maxBatchSize must be an integer");
+        }
+        #[allow(clippy::cast_possible_truncation)]
+        Some(f as i64)
+    } else {
+        return cx.throw_type_error("maxBatchSize must be an integer");
+    };
+    match pgorm_bindings::validate_batch_loader_size(parsed, DIALECT) {
+        #[allow(clippy::cast_precision_loss)]
+        Ok(size) => Ok(cx.number(size as f64)),
+        Err(failure) => throw(&mut cx, failure),
+    }
 }
 
 #[derive(Debug)]

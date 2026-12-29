@@ -3344,6 +3344,14 @@ impl_evidence (
         {id pgorm:sem:n-plus-one.dataloader.coalesce, version 0}
         {id pgorm:sem:n-plus-one.dataloader.isolation, version 0}
     )}
+    {id n-plus-one.dataloader-bindings, covered_rules (
+        pgorm:req:n-plus-one.dataloader.bindings
+    ), covered_claims (
+        {impl_name javascript, rule pgorm:req:n-plus-one.dataloader.bindings}
+        {impl_name python, rule pgorm:req:n-plus-one.dataloader.bindings}
+    ), rule_versions_seen (
+        {id pgorm:req:n-plus-one.dataloader.bindings, version 0}
+    )}
     {id n-plus-one.per-parent-limit, covered_rules (
         pgorm:req:n-plus-one.per-parent-limit
         pgorm:req:n-plus-one.per-parent-turso

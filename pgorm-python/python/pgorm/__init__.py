@@ -178,6 +178,7 @@ from .budget import (
     BudgetReport,
     QueryBudget,
 )
+from .dataloader import BatchLoader
 from .metrics import (
     InstrumentedPool,
     InstrumentedReadOnlyPool,
@@ -275,6 +276,7 @@ __all__ = [
     "BudgetPolicy",
     "BudgetReport",
     "QueryBudget",
+    "BatchLoader",
     "InstrumentedPool",
     "InstrumentedReadOnlyPool",
     "MetricsCollector",

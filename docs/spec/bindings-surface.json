@@ -5,6 +5,7 @@
       "ActiveModel": ["delete", "delete_for", "get", "insert", "insert_for", "is_changed", "not_set", "reset", "set", "set_if_not_equals", "update", "update_for"],
       "Activity": [],
       "Aliased": [],
+      "BatchLoader": ["by_id", "by_id_for", "clear", "clear_all", "close", "custom", "for_linked", "for_related", "for_relation", "load", "load_many", "prime"],
       "BudgetPolicy": ["Error", "Record", "Warn"],
       "BudgetReport": ["assert_within"],
       "CaseOperand": ["when"],

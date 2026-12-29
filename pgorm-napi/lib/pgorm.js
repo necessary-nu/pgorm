@@ -45,6 +45,7 @@ export {
   BudgetReport,
   QueryBudget,
 } from "./budget.js";
+export { BatchLoader } from "./dataloader.js";
 export {
   InstrumentedPool,
   InstrumentedReadOnlyPool,

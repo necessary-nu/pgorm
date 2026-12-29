@@ -25265,6 +25265,14 @@ children (
                     python ([spec:pgorm:req:n-plus-one.dataloader.bindings])
                 }
                 deps (n-plus-one.dataloader n-plus-one.batch-primitives-bindings n-plus-one.budget-bindings)
+                log (
+                    {
+                        at 2026-12-29T15:59:49.670766Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {

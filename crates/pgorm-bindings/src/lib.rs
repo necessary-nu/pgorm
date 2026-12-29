@@ -41,7 +41,10 @@ mod types;
 mod verify;
 
 pub use array::one_dimensional;
-pub use batch::{BatchItem, BatchMode, BatchResult, execute_batch, parse_batch_mode};
+pub use batch::{
+    BatchItem, BatchMode, BatchResult, DEFAULT_MAX_BATCH_SIZE, execute_batch, parse_batch_mode,
+    validate_batch_loader_size,
+};
 pub use budget::{
     BudgetReportData, FingerprintSummary, SharedBudget, ViolationSummary, parse_policy,
     policy_name, require_positive_limit, validate_limit, violation_kind_name,

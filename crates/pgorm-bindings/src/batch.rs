@@ -160,6 +160,34 @@ where
     Ok(out)
 }
 
+/// Default maximum number of distinct keys per `BatchLoader` batch query.
+pub const DEFAULT_MAX_BATCH_SIZE: usize = 256;
+
+/// Validate `max_batch_size` for `BatchLoader`, defaulting to
+/// [`DEFAULT_MAX_BATCH_SIZE`] when omitted and refusing `<= 0` with
+/// `ConstructionError`.
+// [spec:pgorm:req:n-plus-one.dataloader.bindings]
+pub fn validate_batch_loader_size(
+    max_batch_size: Option<i64>,
+    dialect: Dialect,
+) -> Result<usize, Failure> {
+    let Some(size) = max_batch_size else {
+        return Ok(DEFAULT_MAX_BATCH_SIZE);
+    };
+    if size <= 0 {
+        return Err(Failure::Construction(format!(
+            "{} must be a positive integer, got {size}",
+            dialect.option("max_batch_size")
+        )));
+    }
+    usize::try_from(size).map_err(|_| {
+        Failure::Construction(format!(
+            "{} is too large: {size}",
+            dialect.option("max_batch_size")
+        ))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -173,6 +201,23 @@ mod tests {
         assert!(matches!(
             parse_batch_mode("stream"),
             Err(Failure::Construction(_))
+        ));
+    }
+
+    #[test]
+    fn validates_batch_loader_size() {
+        assert_eq!(
+            validate_batch_loader_size(None, Dialect::Python),
+            Ok(DEFAULT_MAX_BATCH_SIZE)
+        );
+        assert_eq!(validate_batch_loader_size(Some(64), Dialect::JavaScript), Ok(64));
+        assert!(matches!(
+            validate_batch_loader_size(Some(0), Dialect::Python),
+            Err(Failure::Construction(msg)) if msg.contains("max_batch_size")
+        ));
+        assert!(matches!(
+            validate_batch_loader_size(Some(-3), Dialect::JavaScript),
+            Err(Failure::Construction(msg)) if msg.contains("maxBatchSize")
         ));
     }
 }
