@@ -154,6 +154,11 @@
       "title": "Coming from Drizzle",
       "file": "30-coming-from-drizzle.md",
       "javascript_only": true
+    },
+    {
+      "id": "n-plus-one",
+      "title": "Mitigating N+1 queries",
+      "file": "31-n-plus-one.md"
     }
   ]
 }

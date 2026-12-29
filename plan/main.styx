@@ -25320,6 +25320,14 @@ children (
                     main ([spec:pgorm:req:n-plus-one.documentation])
                 }
                 deps (n-plus-one.budget-bindings n-plus-one.tree-bindings n-plus-one.dataloader-bindings)
+                log (
+                    {
+                        at 2026-12-29T16:08:27.002836Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
         )
     }

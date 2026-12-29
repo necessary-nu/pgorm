@@ -85,3 +85,7 @@ pub mod bindings {}
 // [spec:pgorm:def:personal.boundary]    what stays outside pgorm, said plainly
 #[doc = include_str!("../docs/guide/25-personal-data.md")]
 pub mod personal_data {}
+
+// [spec:pgorm:req:n-plus-one.documentation]    executable guide for all six N+1 mitigations
+#[doc = include_str!("../docs/guide/26-n-plus-one.md")]
+pub mod n_plus_one {}

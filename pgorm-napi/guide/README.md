@@ -64,6 +64,7 @@ guide says what the exports are for and how they fit together.
 | 28. [Python and JavaScript](28-bindings.md) | How this package relates to pgorm and to its Python binding. |
 | 29. [Personal data](29-personal-data.md) | Declare personal and classified data once, and run GDPR, UK GDPR, CCPA and APP exports, records, consent gates, erasure and retention sweeps. |
 | 30. [Coming from Drizzle](30-coming-from-drizzle.md) | *JavaScript only.* Side-by-side comparison and migration guide from Drizzle ORM to `@necessary/pgorm`. |
+| 31. [Mitigating N+1 queries](31-n-plus-one.md) | Budgets, batch primitives, per-parent limits, eager trees, `BatchLoader` and wire pipelining. |
 
 Porting an application from Drizzle ORM? [Coming from Drizzle](30-coming-from-drizzle.md)
 maps Drizzle's schema, queries, relations, transactions and raw SQL to
