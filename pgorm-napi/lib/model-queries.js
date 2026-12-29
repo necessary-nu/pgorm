@@ -10,6 +10,8 @@ import { checkRecipePurpose, Clauses, countOf, keyedCursor, pagesOf, recipeOf, s
 import { decodeAll, decodeCount, decodeOne, decodeOptional, decodeStream } from "./model-decode.js";
 import { partialSelector, projectionOf } from "./model-projections.js";
 import { checkColumnsPurpose, checkWholeModelPurpose, heldOn, projected, qualified } from "./model-shape.js";
+import { compileLateralJsonTree, executeTree, parseIncludeBranches } from "./model-tree.js";
+import { native } from "./operations.js";
 
 /** Marks a construction from within the module. */
 const MADE = Symbol("pgorm-napi model query");
@@ -49,9 +51,47 @@ export class ModelQuery extends Clauses {
    * @param {"count"} [terminal]
    */
   inspect(terminal) {
-    if (terminal === undefined) return this.#statement.inspect();
+    if (terminal === undefined) {
+      const recipe = recipeOf(this);
+      if ((recipe.includes?.length ?? 0) > 0 && recipe.includeStrategy === "lateral_json") {
+        return compileLateralJsonTree(this, query).statement.inspect();
+      }
+      return this.#statement.inspect();
+    }
     if (terminal === "count") return countOf(this.#statement).inspect();
     throw new TypeError('a model query inspects itself, or its "count"');
+  }
+
+  /**
+   * Declare nested or multi-branch eager loading attached under each branch
+   * name, executing under `"batched"` (default) or `"lateral_json"`.
+   * [spec:pgorm:req:n-plus-one.tree.bindings]
+   *
+   * @param {Record<string, unknown>} branches
+   * @param {{ strategy?: "batched" | "lateral_json" }} [options]
+   */
+  include(branches, options) {
+    const recipe = recipeOf(this);
+    let strategy = recipe.includeStrategy ?? "batched";
+    if (options !== undefined) {
+      if (typeof options !== "object" || options === null || Array.isArray(options)) {
+        throw new TypeError("include options must be an object");
+      }
+      for (const key of Object.keys(options)) {
+        if (key !== "strategy") throw new TypeError(`${JSON.stringify(key)} is no include option`);
+      }
+      if (options.strategy !== undefined) {
+        strategy = native.modelParseTreeStrategy(options.strategy);
+      }
+    }
+    const existing = recipe.includes ?? [];
+    const existingNames = new Set(existing.map((b) => b.name));
+    const added = parseIncludeBranches(recipe.shape, recipe.held, branches, existingNames, strategy, ModelQuery);
+    return new ModelQuery(
+      { ...recipe, includes: [...existing, ...added], includeStrategy: strategy },
+      MADE,
+      this.#statement,
+    );
   }
 
   /** A projection of no items yet, the query's clauses kept: Rust's `select_only`. */
@@ -126,8 +166,12 @@ export class ModelQuery extends Clauses {
    *
    * @param {unknown} db
    * @param {{ signal?: AbortSignal }} [options]
+   * @returns {Promise<Record<string, unknown>[]>}
    */
   async all(db, options) {
+    if ((recipeOf(this).includes?.length ?? 0) > 0) {
+      return /** @type {Record<string, unknown>[]} */ (await executeTree(db, this, "all", options, query, queryOf));
+    }
     return await decodeAll(db, this.#statement, sourcesOf(recipeOf(this)), options);
   }
 
@@ -138,6 +182,9 @@ export class ModelQuery extends Clauses {
    * @param {{ signal?: AbortSignal }} [options]
    */
   async one(db, options) {
+    if ((recipeOf(this).includes?.length ?? 0) > 0) {
+      return await executeTree(db, this, "one", options, query, queryOf);
+    }
     return await decodeOne(db, this.#statement, sourcesOf(recipeOf(this)), options);
   }
 
@@ -148,6 +195,9 @@ export class ModelQuery extends Clauses {
    * @param {{ signal?: AbortSignal }} [options]
    */
   async optional(db, options) {
+    if ((recipeOf(this).includes?.length ?? 0) > 0) {
+      return await executeTree(db, this, "optional", options, query, queryOf);
+    }
     return await decodeOptional(db, this.#statement, sourcesOf(recipeOf(this)), options);
   }
 

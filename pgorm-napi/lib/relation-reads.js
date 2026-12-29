@@ -167,7 +167,7 @@ function among(fields, qualifier, keys) {
  * @param {readonly Relation[]} hops
  * @param {unknown[][]} keys
  */
-function loader(recipe, first, hops, keys) {
+export function loader(recipe, first, hops, keys) {
   const root = recipe.shape;
   const joins = [...recipe.joins];
   const taken = new Set([root.qualifier, ...joins.map((join) => join.qualifier)]);
@@ -214,7 +214,7 @@ function loader(recipe, first, hops, keys) {
  * @param {number | null} limit
  * @param {number | null} offset
  */
-function lateralLoader(recipe, first, hops, keys, limit, offset) {
+export function lateralLoader(recipe, first, hops, keys, limit, offset) {
   const root = recipe.shape;
   const joins = [...recipe.joins];
   const taken = new Set([root.qualifier, ...joins.map((join) => join.qualifier)]);
@@ -355,7 +355,7 @@ export async function load(db, rows, first, hops, options, many) {
  * @param {unknown[]} key
  * @param {Shape} far
  */
-function single(bucket, key, far) {
+export function single(bucket, key, far) {
   /** @type {Map<string, Record<string, unknown>>} */
   const distinct = new Map();
   for (const record of bucket) {

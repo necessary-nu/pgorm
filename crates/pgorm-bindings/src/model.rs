@@ -127,6 +127,64 @@ pub fn validate_per_parent_slice(
     Ok((limit, offset))
 }
 
+/// Validate a declarative `include(..., strategy=...)` execution strategy name
+/// across Python and JavaScript (`"batched"` or `"lateral_json"`).
+// [spec:pgorm:req:n-plus-one.tree.bindings]
+pub fn parse_tree_strategy(strategy: &str, dialect: Dialect) -> Result<&'static str, Failure> {
+    match strategy {
+        "batched" => Ok("batched"),
+        "lateral_json" => Ok("lateral_json"),
+        other => Err(Failure::Construction(format!(
+            "{} must be \"batched\" or \"lateral_json\", got {other:?}",
+            dialect.option("strategy")
+        ))),
+    }
+}
+
+/// Validate that every projected column in a `lateral_json` eager-load branch
+/// has a lossless JSONB round-trip and is not masked/restricted personal data.
+///
+/// Each entry is `(field_name, kind_name, is_masked_or_personal)`.
+// [spec:pgorm:req:n-plus-one.tree.bindings]
+pub fn validate_lateral_json_columns(columns: &[(String, String, bool)]) -> Result<(), Failure> {
+    const LOSSLESS: &[&str] = &[
+        "bool",
+        "i8",
+        "i16",
+        "i32",
+        "i64",
+        "u32",
+        "f32",
+        "f64",
+        "text",
+        "varchar",
+        "decimal",
+        "uuid",
+        "json",
+        "date",
+        "time",
+        "datetime",
+        "datetime_utc",
+        "timestamptz",
+        "ipnetwork",
+        "interval",
+    ];
+    for (field, kind, masked) in columns {
+        if *masked {
+            return Err(Failure::Construction(format!(
+                "lateral_json refuses masked, redacted, or personal-data column {field:?}: use the default \"batched\" strategy instead"
+            )));
+        }
+        let base = kind.strip_suffix("[]").unwrap_or(kind.as_str());
+        if !LOSSLESS.contains(&base) {
+            return Err(Failure::Construction(format!(
+                "lateral_json refuses column {field:?} of kind {kind:?} because JSONB cannot represent it losslessly: use the default \"batched\" strategy instead"
+            )));
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -166,6 +224,33 @@ mod tests {
         ));
         assert!(matches!(
             validate_per_parent_slice(Some(2), None, false, false, Dialect::JavaScript),
+            Err(Failure::Construction(_))
+        ));
+    }
+
+    #[test]
+    fn tree_strategy_and_lateral_json_validation() {
+        assert_eq!(parse_tree_strategy("batched", Dialect::Python), Ok("batched"));
+        assert_eq!(
+            parse_tree_strategy("lateral_json", Dialect::JavaScript),
+            Ok("lateral_json")
+        );
+        assert!(matches!(
+            parse_tree_strategy("join", Dialect::Python),
+            Err(Failure::Construction(_))
+        ));
+
+        assert!(validate_lateral_json_columns(&[
+            ("id".to_owned(), "i32".to_owned(), false),
+            ("title".to_owned(), "text".to_owned(), false),
+        ])
+        .is_ok());
+        assert!(matches!(
+            validate_lateral_json_columns(&[("blob".to_owned(), "bytes".to_owned(), false)]),
+            Err(Failure::Construction(_))
+        ));
+        assert!(matches!(
+            validate_lateral_json_columns(&[("email".to_owned(), "text".to_owned(), true)]),
             Err(Failure::Construction(_))
         ));
     }

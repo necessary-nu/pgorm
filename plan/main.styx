@@ -25302,6 +25302,14 @@ children (
                     python ([spec:pgorm:req:n-plus-one.tree.bindings])
                 }
                 deps (n-plus-one.tree-lateral-json n-plus-one.per-parent-limit-bindings n-plus-one.wire-pipeline-bindings)
+                log (
+                    {
+                        at 2026-12-29T16:03:34.313033Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {

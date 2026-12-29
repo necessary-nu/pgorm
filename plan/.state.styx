@@ -3383,6 +3383,14 @@ impl_evidence (
         {id pgorm:def:n-plus-one.tree, version 0}
         {id pgorm:sem:n-plus-one.tree.batched, version 0}
     )}
+    {id n-plus-one.tree-bindings, covered_rules (
+        pgorm:req:n-plus-one.tree.bindings
+    ), covered_claims (
+        {impl_name javascript, rule pgorm:req:n-plus-one.tree.bindings}
+        {impl_name python, rule pgorm:req:n-plus-one.tree.bindings}
+    ), rule_versions_seen (
+        {id pgorm:req:n-plus-one.tree.bindings, version 0}
+    )}
     {id n-plus-one.tree-lateral-json, covered_rules (
         pgorm:sem:n-plus-one.tree.lateral-json
     ), covered_claims (

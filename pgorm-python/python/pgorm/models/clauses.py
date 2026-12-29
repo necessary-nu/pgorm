@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from .model import Model
     from .projections import Item
     from .relations import Relation
+    from .tree import TreeBranch
 
 
 def predicate_of(predicate: object) -> p.Expr | p.Condition:
@@ -70,6 +71,8 @@ class Recipe:
     lock: Lock | None = None
     items: tuple[Item, ...] | None = None
     cx: p._ScopeContext | None = None
+    includes: tuple[TreeBranch, ...] = ()
+    include_strategy: str = "batched"
 
     def tables(self) -> tuple[tuple[Model, str], ...]:
         """Each model the query reads, with the name its table answers to."""

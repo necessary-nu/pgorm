@@ -60,6 +60,8 @@ const WAITS = ["nowait", "skipLocked"];
  * @property {readonly (Expr | Condition)[]} havings
  * @property {{ strength: string, wait: string | undefined, of: readonly unknown[] } | null} lock
  * @property {readonly Item[] | null} items
+ * @property {readonly import("./model-tree.js").TreeBranch[]} [includes]
+ * @property {string} [includeStrategy]
  */
 
 /**

@@ -66,8 +66,8 @@ pub use kind::{CreatedKind, Tag, TypeName, labels};
 pub use listen::{ListenRequest, ListenerState, Received};
 pub use metrics::{Database, Hook, Metrics, Report, Reporter};
 pub use model::{
-    BelongsTo, linked_hop_aliases, validate_attach_attribute, validate_per_parent_slice,
-    with_relation,
+    BelongsTo, linked_hop_aliases, parse_tree_strategy, validate_attach_attribute,
+    validate_lateral_json_columns, validate_per_parent_slice, with_relation,
 };
 pub use panic::panicked;
 pub use pool::{Built, PoolOptions, PoolSettings, connect_listener, listener_config};

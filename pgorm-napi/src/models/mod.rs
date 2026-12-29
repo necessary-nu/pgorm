@@ -37,6 +37,8 @@ pub(crate) fn export(cx: &mut ModuleContext) -> NeonResult<()> {
     cx.export_function("modelLinkedHopAliases", linked_hop_aliases)?;
     cx.export_function("modelValidateAttachAttr", validate_attach_attr)?;
     cx.export_function("modelValidatePerParent", validate_per_parent)?;
+    cx.export_function("modelParseTreeStrategy", parse_tree_strategy)?;
+    cx.export_function("modelValidateLateralJson", validate_lateral_json)?;
     cx.export_function("modelImmutableUpdate", immutable_update)?;
     cx.export_function("modelImmutableUpsert", immutable_upsert)?;
     shape::export(cx)
@@ -182,6 +184,36 @@ fn validate_per_parent(mut cx: FunctionContext) -> JsResult<JsArray> {
     out.set(&mut cx, 0, lim_js)?;
     out.set(&mut cx, 1, off_js)?;
     Ok(out)
+}
+
+// [spec:pgorm:req:n-plus-one.tree.bindings]
+fn parse_tree_strategy(mut cx: FunctionContext) -> JsResult<JsString> {
+    let raw = cx.argument::<JsValue>(0)?;
+    let Ok(str_val) = raw.downcast::<JsString, _>(&mut cx) else {
+        return cx.throw_type_error("strategy must be a string");
+    };
+    let name = str_val.value(&mut cx);
+    match pgorm_bindings::parse_tree_strategy(&name, pgorm_bindings::Dialect::JavaScript) {
+        Ok(valid) => Ok(cx.string(valid)),
+        Err(failure) => throw(&mut cx, failure),
+    }
+}
+
+// [spec:pgorm:req:n-plus-one.tree.bindings]
+fn validate_lateral_json(mut cx: FunctionContext) -> JsResult<JsUndefined> {
+    let entries = cx.argument::<JsArray>(0)?.to_vec(&mut cx)?;
+    let mut columns = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let arr = entry.downcast_or_throw::<JsArray, _>(&mut cx)?;
+        let field = arr.get::<JsString, _, _>(&mut cx, 0)?.value(&mut cx);
+        let kind = arr.get::<JsString, _, _>(&mut cx, 1)?.value(&mut cx);
+        let masked = arr.get::<JsBoolean, _, _>(&mut cx, 2)?.value(&mut cx);
+        columns.push((field, kind, masked));
+    }
+    match pgorm_bindings::validate_lateral_json_columns(&columns) {
+        Ok(()) => Ok(cx.undefined()),
+        Err(failure) => throw(&mut cx, failure),
+    }
 }
 
 fn immutable_pairs(cx: &mut FunctionContext, index: usize) -> NeonResult<Vec<(String, String)>> {

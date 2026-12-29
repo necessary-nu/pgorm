@@ -1046,6 +1046,29 @@ export declare function partialModel<const P extends { readonly [field: string]:
  * in a column not nullable, a label an enum column does not list — is a
  * {@link DecodeError}. `T` is a selected field list's values in order.
  */
+/** Declarative branch specification for {@link ModelQuery.include}. */
+export type IncludeBranchSpec =
+  | Relation<any, any, any>
+  | Related<any, any>
+  | Linked<any, any>
+  | {
+      readonly relation?: Relation<any, any, any>;
+      readonly related?: Related<any, any>;
+      readonly linked?: Linked<any, any>;
+      readonly where?: Predicate;
+      readonly filter?: Predicate;
+      readonly orderBy?: OrderBy | readonly OrderBy[];
+      readonly limitPerParent?: number | null;
+      readonly offsetPerParent?: number | null;
+      readonly query?: ModelQuery<any, any>;
+      readonly include?: Record<string, IncludeBranchSpec>;
+    };
+
+/** Execution strategy options for {@link ModelQuery.include}. */
+export interface IncludeOptions {
+  readonly strategy?: "batched" | "lateral_json";
+}
+
 export declare class ModelQuery<
   C extends Columns = Columns,
   R = Row<C>,
@@ -1057,6 +1080,11 @@ export declare class ModelQuery<
   readonly statement: Select<Locked>;
   /** The SQL and values it runs, or with `"count"` the ones `count` runs. */
   inspect(terminal?: "count"): Compiled;
+  /** Declare nested or multi-branch eager loading attached under each branch name. */
+  include<const B extends Record<string, IncludeBranchSpec>>(
+    branches: B,
+    options?: IncludeOptions,
+  ): ModelQuery<C, R & Record<keyof B, any>, T, Locked>;
   lock(
     strength: "update" | "noKeyUpdate" | "share" | "keyShare",
     options?: ModelLockOptions,

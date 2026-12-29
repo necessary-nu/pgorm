@@ -97,7 +97,7 @@
       "ModelInsert": ["add", "add_for", "add_many", "add_many_for", "execute", "inspect", "on_conflict", "on_conflict_do_nothing", "on_empty_do_nothing", "returning", "returning_upsert"],
       "ModelInsertMany": ["add", "add_for", "add_many", "add_many_for", "execute", "inspect", "on_conflict", "on_conflict_do_nothing", "on_empty_do_nothing", "returning", "returning_upserts"],
       "ModelProjection": ["column", "column_as", "columns", "distinct", "distinct_on", "expr_as", "group_by", "having", "inspect", "into_model", "into_tuple", "into_values", "join", "join_for", "join_rev", "join_rev_for", "limit", "lock", "offset", "order_by", "where"],
-      "ModelQuery": ["all", "column", "column_as", "columns", "count", "cursor", "distinct", "distinct_on", "expr_as", "group_by", "having", "inspect", "into_model", "into_partial_model", "into_tuple", "into_values", "join", "join_for", "join_rev", "join_rev_for", "limit", "lock", "offset", "one", "optional", "order_by", "paginate", "select_only", "stream", "where"],
+      "ModelQuery": ["all", "column", "column_as", "columns", "count", "cursor", "distinct", "distinct_on", "expr_as", "group_by", "having", "include", "inspect", "into_model", "into_partial_model", "into_tuple", "into_values", "join", "join_for", "join_rev", "join_rev_for", "limit", "lock", "offset", "one", "optional", "order_by", "paginate", "select_only", "stream", "where"],
       "ModelRows": ["all", "inspect", "one", "optional"],
       "ModelSelector": ["all", "count", "cursor", "inspect", "one", "optional", "paginate", "stream"],
       "ModelTryInsert": ["add", "add_for", "add_many", "add_many_for", "execute", "inspect", "on_conflict", "returning"],

@@ -188,6 +188,8 @@ from ._models import (
     _model_linked_hop_aliases as _model_linked_hop_aliases,
     _model_validate_attach_attr as _model_validate_attach_attr,
     _model_validate_per_parent as _model_validate_per_parent,
+    _model_parse_tree_strategy as _model_parse_tree_strategy,
+    _model_validate_lateral_json as _model_validate_lateral_json,
     _check_immutable_upsert as _check_immutable_upsert,
     _ScopeContext as _ScopeContext, _ModelScopes as _ModelScopes,
 )

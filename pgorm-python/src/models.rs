@@ -17,6 +17,8 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(linked_hop_aliases, module)?)?;
     module.add_function(wrap_pyfunction!(validate_attach_attr, module)?)?;
     module.add_function(wrap_pyfunction!(validate_per_parent, module)?)?;
+    module.add_function(wrap_pyfunction!(parse_tree_strategy, module)?)?;
+    module.add_function(wrap_pyfunction!(validate_lateral_json_columns, module)?)?;
     Ok(())
 }
 
@@ -55,6 +57,20 @@ fn validate_per_parent(
         DIALECT,
     )
     .py()
+}
+
+/// Validate a declarative `include(..., strategy=...)` strategy name.
+// [spec:pgorm:req:n-plus-one.tree.bindings]
+#[pyfunction(name = "_model_parse_tree_strategy")]
+fn parse_tree_strategy(strategy: &str) -> PyResult<&'static str> {
+    pgorm_bindings::parse_tree_strategy(strategy, DIALECT).py()
+}
+
+/// Validate projected columns for `lateral_json` eager loading.
+// [spec:pgorm:req:n-plus-one.tree.bindings]
+#[pyfunction(name = "_model_validate_lateral_json")]
+fn validate_lateral_json_columns(columns: Vec<(String, String, bool)>) -> PyResult<()> {
+    pgorm_bindings::validate_lateral_json_columns(&columns).py()
 }
 
 /// Canonical SQL aliases (`r0`, `r1`, ...) for a `Linked` chain.
