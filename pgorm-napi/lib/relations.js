@@ -10,13 +10,13 @@ import { Condition } from "./conditions.js";
 import { ConstructionError, DecodeError } from "./errors.js";
 import { recipeOf } from "./model-clauses.js";
 import { ModelQuery, query, queryOf } from "./model-queries.js";
-import { fieldOf, invalidateGate, qualified, sameTable, shapeOf } from "./model-shape.js";
-import { partsOf, registerRelation } from "./relation-parts.js";
-import { back, free, keyed, keyValues, load, scoped, startKey } from "./relation-reads.js";
+import { invalidateGate, qualified, sameTable, shapeOf } from "./model-shape.js";
+import { foreignKeyOf, keyFields, partsOf, registerRelation, relationOptionsOf } from "./relation-parts.js";
+import { attachLoaded, back, free, keyed, keyValues, load, loadLinked, scoped, startKey, validateAttachAttr } from "./relation-reads.js";
 import { heldOf } from "./scopes.js";
 import { isIdentifier } from "./values.js";
 
-export { answering, conditionOf, relationOn, shapesOf, startOf } from "./relation-parts.js";
+export { answering, conditionOf, foreignKeyOf, relationOn, shapesOf, startOf } from "./relation-parts.js";
 
 /** Marks a construction from a model's relation methods. */
 const MADE = Symbol("pgorm-napi relation");
@@ -28,38 +28,6 @@ const MADE = Symbol("pgorm-napi relation");
  * @typedef {import("./relation-parts.js").Parts} Parts
  * @typedef {import("./model-queries.js").Recipe["joins"][number]} Joined
  */
-
-/** A foreign key's referential actions, as the schema builders spell them. */
-const ACTIONS = new Set(["noAction", "restrict", "cascade", "setNull", "setDefault"]);
-
-/**
- * @param {unknown} action
- * @param {string} what
- * @returns {string | null}
- */
-function actionOf(action, what) {
-  if (action === undefined || action === null) return null;
-  if (typeof action !== "string" || !ACTIONS.has(action)) {
-    throw new TypeError(`a relation's ${what} is one of ${[...ACTIONS].join(", ")}`);
-  }
-  return action;
-}
-
-/**
- * @param {Shape} shape
- * @param {unknown} names
- * @param {string} side
- */
-function keyFields(shape, names, side) {
-  const list = typeof names === "string" ? [names] : names;
-  if (!Array.isArray(list)) throw new TypeError(`a relation's ${side} is a field or a list of fields`);
-  if (list.length === 0) throw new ConstructionError(`a relation's ${side} names at least one field`);
-  const fields = list.map((name) => fieldOf(shape, name));
-  if (new Set(fields).size !== fields.length) throw new ConstructionError(`a relation's ${side} names each field once`);
-  return fields;
-}
-
-const KEY_OPTIONS = new Set(["from", "to", "onCondition", "conditionType", "onDelete", "onUpdate", "fkName"]);
 
 /**
  * A relation from one model to another: its kind, the fields of each end
@@ -212,6 +180,35 @@ export class Relation {
   async load(db, rows, options) {
     return await load(db, rows, this, [], options, this.#kind === "hasMany");
   }
+
+  /**
+   * Pair each input record in `rows` with its loaded related value(s) without mutating `rows`.
+   * [spec:pgorm:req:n-plus-one.batch-primitives.bindings]
+   *
+   * @param {unknown} db
+   * @param {readonly unknown[]} rows
+   * @param {{ query?: unknown, signal?: AbortSignal }} [options]
+   */
+  async loadPaired(db, rows, options) {
+    const loaded = await this.load(db, rows, options);
+    return rows.map((row, index) => [row, loaded[index]]);
+  }
+
+  /**
+   * Return shallow copies of `rows` with the loaded related value(s) attached
+   * under `attr`, without mutating `rows` in place.
+   * [spec:pgorm:req:n-plus-one.batch-primitives.bindings]
+   *
+   * @param {unknown} db
+   * @param {readonly unknown[]} rows
+   * @param {string} attr
+   * @param {{ query?: unknown, signal?: AbortSignal }} [options]
+   */
+  async attach(db, rows, attr, options) {
+    const name = validateAttachAttr(attr);
+    const loaded = await this.load(db, rows, options);
+    return attachLoaded(rows, loaded, name);
+  }
 }
 
 /**
@@ -319,6 +316,35 @@ export class Related {
    */
   async load(db, rows, options) {
     return await load(db, rows, this.#via, [this.#relation], options, true);
+  }
+
+  /**
+   * Pair each input record in `rows` with its loaded junction targets.
+   * [spec:pgorm:req:n-plus-one.batch-primitives.bindings]
+   *
+   * @param {unknown} db
+   * @param {readonly unknown[]} rows
+   * @param {{ query?: unknown, signal?: AbortSignal }} [options]
+   */
+  async loadPaired(db, rows, options) {
+    const loaded = await this.load(db, rows, options);
+    return rows.map((row, index) => [row, loaded[index]]);
+  }
+
+  /**
+   * Return shallow copies of `rows` with the loaded junction targets attached
+   * under `attr`, without mutating `rows` in place.
+   * [spec:pgorm:req:n-plus-one.batch-primitives.bindings]
+   *
+   * @param {unknown} db
+   * @param {readonly unknown[]} rows
+   * @param {string} attr
+   * @param {{ query?: unknown, signal?: AbortSignal }} [options]
+   */
+  async attach(db, rows, attr, options) {
+    const name = validateAttachAttr(attr);
+    const loaded = await this.load(db, rows, options);
+    return attachLoaded(rows, loaded, name);
   }
 }
 
@@ -443,43 +469,48 @@ export class Linked {
     const first = partsOf(/** @type {Relation} */ (this.#relations[0]));
     return keyed(linked, first.from, `r${this.#relations.length - 1}`, startKey(first.from, first.fromFields), row);
   }
-}
 
-/**
- * The relation options `keys` gives: `from` and `to`; the relation's
- * `onCondition` and `conditionType`; and the actions and name of the foreign
- * key a `belongsTo` relation holds, which only it takes.
- *
- * @param {"belongsTo" | "hasOne" | "hasMany"} kind
- * @param {unknown} keys
- */
-function optionsOf(kind, keys) {
-  if (typeof keys !== "object" || keys === null) throw new TypeError("a relation's keys are { from, to }");
-  for (const option of Object.keys(keys)) {
-    if (!KEY_OPTIONS.has(option)) throw new TypeError(`${JSON.stringify(option)} is no relation option`);
+  /**
+   * The far end of each of `rows` along the linked chain, read in one batched
+   * query using pgorm's `r0`, `r1`, ... hop aliases.
+   * [spec:pgorm:req:n-plus-one.batch-primitives.bindings]
+   *
+   * @param {unknown} db
+   * @param {readonly unknown[]} rows
+   * @param {{ query?: unknown, signal?: AbortSignal }} [options]
+   */
+  async load(db, rows, options) {
+    return await loadLinked(db, rows, this.#relations, options);
   }
-  const { from, to, onCondition = null, conditionType = "all", onDelete, onUpdate, fkName = null } =
-    /** @type {{ from?: unknown, to?: unknown, onCondition?: unknown, conditionType?: unknown, onDelete?: unknown, onUpdate?: unknown, fkName?: unknown }} */ (keys);
-  if (onCondition !== null && typeof onCondition !== "function") {
-    throw new TypeError("a relation's onCondition is a function of the two ends, giving a condition");
+
+  /**
+   * Pair each input record in `rows` with its loaded linked targets.
+   * [spec:pgorm:req:n-plus-one.batch-primitives.bindings]
+   *
+   * @param {unknown} db
+   * @param {readonly unknown[]} rows
+   * @param {{ query?: unknown, signal?: AbortSignal }} [options]
+   */
+  async loadPaired(db, rows, options) {
+    const loaded = await this.load(db, rows, options);
+    return rows.map((row, index) => [row, loaded[index]]);
   }
-  if (conditionType !== "all" && conditionType !== "any") throw new TypeError('a relation\'s conditionType is "all" or "any"');
-  if (fkName !== null) {
-    if (typeof fkName !== "string") throw new TypeError("a relation's fkName is a string");
-    if (!isIdentifier(fkName)) throw new ConstructionError("an identifier is 1–63 UTF-8 bytes without NUL");
+
+  /**
+   * Return shallow copies of `rows` with the loaded linked targets attached
+   * under `attr`, without mutating `rows` in place.
+   * [spec:pgorm:req:n-plus-one.batch-primitives.bindings]
+   *
+   * @param {unknown} db
+   * @param {readonly unknown[]} rows
+   * @param {string} attr
+   * @param {{ query?: unknown, signal?: AbortSignal }} [options]
+   */
+  async attach(db, rows, attr, options) {
+    const name = validateAttachAttr(attr);
+    const loaded = await this.load(db, rows, options);
+    return attachLoaded(rows, loaded, name);
   }
-  if (kind !== "belongsTo" && (onDelete !== undefined || onUpdate !== undefined || fkName !== null)) {
-    throw new TypeError("a foreign key is the belongsTo side's: only it takes onDelete, onUpdate and fkName");
-  }
-  return {
-    from,
-    to,
-    onCondition: /** @type {OnCondition | null} */ (onCondition),
-    conditionType: /** @type {"all" | "any"} */ (conditionType),
-    onDelete: actionOf(onDelete, "onDelete"),
-    onUpdate: actionOf(onUpdate, "onUpdate"),
-    fkName: /** @type {string | null} */ (fkName),
-  };
 }
 
 /**
@@ -491,7 +522,7 @@ function optionsOf(kind, keys) {
  * @param {unknown} keys
  */
 export function relation(kind, from, to, keys) {
-  const options = optionsOf(kind, keys);
+  const options = relationOptionsOf(kind, keys);
   const origin = shapeOf(from);
   const target = shapeOf(to);
   const fromFields = keyFields(origin, options.from, "from");
@@ -576,25 +607,4 @@ export function linked(origin, relations) {
     }
   });
   return new Linked(chain, MADE);
-}
-
-// [spec:pgorm:req:bindings.schema-from-model]
-/**
- * The foreign key a `belongsTo` relation holds, as the native table shape
- * takes it: the table it reaches, the columns it pairs at each end, its
- * actions and its name.
- *
- * @param {Relation} relation
- */
-export function foreignKeyOf(relation) {
-  const { to, fromFields, toFields } = partsOf(relation);
-  return {
-    schema: to.schema,
-    table: to.name,
-    from: fromFields.map((field) => field.sql),
-    to: toFields.map((field) => field.sql),
-    onDelete: relation.onDelete,
-    onUpdate: relation.onUpdate,
-    fkName: relation.fkName,
-  };
 }

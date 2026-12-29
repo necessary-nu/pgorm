@@ -34,6 +34,8 @@ pub(crate) fn export(cx: &mut ModuleContext) -> NeonResult<()> {
     cx.export_function("modelReadText", read_text)?;
     cx.export_function("modelResultName", result_name)?;
     cx.export_function("modelCount", count)?;
+    cx.export_function("modelLinkedHopAliases", linked_hop_aliases)?;
+    cx.export_function("modelValidateAttachAttr", validate_attach_attr)?;
     cx.export_function("modelImmutableUpdate", immutable_update)?;
     cx.export_function("modelImmutableUpsert", immutable_upsert)?;
     shape::export(cx)
@@ -96,6 +98,36 @@ fn result_name(mut cx: FunctionContext) -> JsResult<JsString> {
     let prefix = cx.argument::<JsString>(0)?.value(&mut cx);
     let column = cx.argument::<JsString>(1)?.value(&mut cx);
     Ok(cx.string(pgorm::result_column_name(&prefix, &column)))
+}
+
+// [spec:pgorm:req:n-plus-one.batch-primitives.bindings]
+fn linked_hop_aliases(mut cx: FunctionContext) -> JsResult<JsArray> {
+    let raw = cx.argument::<JsNumber>(0)?.value(&mut cx);
+    if !raw.is_finite() || raw.fract() != 0.0 || raw < 0.0 {
+        return cx.throw_type_error("a hop count is a non-negative integer");
+    }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let count = raw as usize;
+    let aliases = match pgorm_bindings::linked_hop_aliases(count) {
+        Ok(list) => list,
+        Err(failure) => return throw(&mut cx, failure),
+    };
+    let out = cx.empty_array();
+    for (idx, alias) in aliases.into_iter().enumerate() {
+        let s = cx.string(alias);
+        #[allow(clippy::cast_possible_truncation)]
+        out.set(&mut cx, idx as u32, s)?;
+    }
+    Ok(out)
+}
+
+// [spec:pgorm:req:n-plus-one.batch-primitives.bindings]
+fn validate_attach_attr(mut cx: FunctionContext) -> JsResult<JsString> {
+    let name = cx.argument::<JsString>(0)?.value(&mut cx);
+    match pgorm_bindings::validate_attach_attribute(&name) {
+        Ok(valid) => Ok(cx.string(valid)),
+        Err(failure) => throw(&mut cx, failure),
+    }
 }
 
 fn immutable_pairs(cx: &mut FunctionContext, index: usize) -> NeonResult<Vec<(String, String)>> {

@@ -647,6 +647,22 @@ export declare class Model<C extends Columns = Columns> {
   findByKey(this: Unscoped<C>, values: KeyOf<Model<C>>): ModelQuery<C, Row<C>>;
   /** Rust's `find_by_id_for`: the row of the key where `cx`'s scopes hold it. */
   findByKeyFor<const Cx extends ScopeContext>(cx: Cx & Holding<ScopesOf<C>, Cx>, values: KeyOf<Model<C>>): ModelQuery<C, Row<C>>;
+  /** Batched primary-key lookup returning matched rows or input-aligned rows when `{ aligned: true }`. */
+  findByIds(this: Unscoped<C>, db: ReadOnlyQueryable, ids: readonly unknown[], options: FindByIdsAlignedOptions): Promise<(Row<C> | null)[]>;
+  findByIds(this: Unscoped<C>, db: ReadOnlyQueryable, ids: readonly unknown[], options?: FindByIdsOptions): Promise<Row<C>[]>;
+  /** Scoped batched primary-key lookup under `cx`. */
+  findByIdsFor<const Cx extends ScopeContext>(
+    cx: Cx & Holding<ScopesOf<C>, Cx>,
+    db: ReadOnlyQueryable,
+    ids: readonly unknown[],
+    options: FindByIdsAlignedOptions,
+  ): Promise<(Row<C> | null)[]>;
+  findByIdsFor<const Cx extends ScopeContext>(
+    cx: Cx & Holding<ScopesOf<C>, Cx>,
+    db: ReadOnlyQueryable,
+    ids: readonly unknown[],
+    options?: FindByIdsOptions,
+  ): Promise<Row<C>[]>;
   // [spec:pgorm:req:bindings.raw-models]
   /**
    * The rows of `statement` decoded into this model's records, as Rust's
@@ -1350,6 +1366,29 @@ export declare class Relation<
     rows: readonly Partial<RowOf<From>>[],
     options?: LoadOptions<To, R>,
   ): Promise<Card extends "many" ? R[][] : (R | null)[]>;
+  /** Pair each row in `rows` with its loaded related value(s). */
+  loadPaired<P extends Partial<RowOf<From>>, R = RowOf<To>>(
+    db: ReadOnlyQueryable,
+    rows: readonly P[],
+    options?: LoadOptions<To, R>,
+  ): Promise<[P, Card extends "many" ? R[] : R | null][]>;
+  /** Shallow-copy each row in `rows` with its loaded related value(s) attached under `attr`. */
+  attach<P extends Partial<RowOf<From>>, const A extends string, R = RowOf<To>>(
+    db: ReadOnlyQueryable,
+    rows: readonly P[],
+    attr: A,
+    options?: LoadOptions<To, R>,
+  ): Promise<(P & Record<A, Card extends "many" ? R[] : R | null>)[]>;
+}
+
+/** Options for `Model.findByIds` / `Model.findByIdsFor`. */
+export interface FindByIdsOptions extends OperationOptions {
+  readonly aligned?: false;
+}
+
+/** Options for input-aligned `Model.findByIds` / `Model.findByIdsFor`. */
+export interface FindByIdsAlignedOptions extends OperationOptions {
+  readonly aligned: true;
 }
 
 /** What a relation's or a path's `load` reads: a query of the far end's model, and the operation's options. */
@@ -1394,6 +1433,19 @@ export declare class Related<From extends Model<any> = Model<any>, To extends Mo
    * order.
    */
   load<R = RowOf<To>>(db: ReadOnlyQueryable, rows: readonly Partial<RowOf<From>>[], options?: LoadOptions<To, R>): Promise<R[][]>;
+  /** Pair each row in `rows` with its loaded junction targets. */
+  loadPaired<P extends Partial<RowOf<From>>, R = RowOf<To>>(
+    db: ReadOnlyQueryable,
+    rows: readonly P[],
+    options?: LoadOptions<To, R>,
+  ): Promise<[P, R[]][]>;
+  /** Shallow-copy each row in `rows` with its loaded junction targets attached under `attr`. */
+  attach<P extends Partial<RowOf<From>>, const A extends string, R = RowOf<To>>(
+    db: ReadOnlyQueryable,
+    rows: readonly P[],
+    attr: A,
+    options?: LoadOptions<To, R>,
+  ): Promise<(P & Record<A, R[]>)[]>;
 }
 
 /**
@@ -1419,6 +1471,21 @@ export declare class Linked<From extends Model<any> = Model<any>, To extends Mod
   find(row: Partial<RowOf<From>>): ModelQuery<ColumnsOf<To>, RowOf<To>>;
   /** `find` under `cx`, each table it reads held to its scopes. */
   findFor(cx: ScopeContext, row: Partial<RowOf<From>>): ModelQuery<ColumnsOf<To>, RowOf<To>>;
+  /** Batched load along the linked chain in one SQL query using `r0`, `r1`, ... aliases. */
+  load<R = RowOf<To>>(db: ReadOnlyQueryable, rows: readonly Partial<RowOf<From>>[], options?: LoadOptions<To, R>): Promise<R[][]>;
+  /** Pair each row in `rows` with its loaded linked targets. */
+  loadPaired<P extends Partial<RowOf<From>>, R = RowOf<To>>(
+    db: ReadOnlyQueryable,
+    rows: readonly P[],
+    options?: LoadOptions<To, R>,
+  ): Promise<[P, R[]][]>;
+  /** Shallow-copy each row in `rows` with its loaded linked targets attached under `attr`. */
+  attach<P extends Partial<RowOf<From>>, const A extends string, R = RowOf<To>>(
+    db: ReadOnlyQueryable,
+    rows: readonly P[],
+    attr: A,
+    options?: LoadOptions<To, R>,
+  ): Promise<(P & Record<A, R[]>)[]>;
 }
 
 // A declaration file with no `export {}` exports every declaration in it, so

@@ -3305,6 +3305,14 @@ impl_evidence (
         {id pgorm:req:n-plus-one.paired-loaders, version 0}
         {id pgorm:sem:n-plus-one.load-linked, version 0}
     )}
+    {id n-plus-one.batch-primitives-bindings, covered_rules (
+        pgorm:req:n-plus-one.batch-primitives.bindings
+    ), covered_claims (
+        {impl_name javascript, rule pgorm:req:n-plus-one.batch-primitives.bindings}
+        {impl_name python, rule pgorm:req:n-plus-one.batch-primitives.bindings}
+    ), rule_versions_seen (
+        {id pgorm:req:n-plus-one.batch-primitives.bindings, version 0}
+    )}
     {id n-plus-one.budget, covered_rules (
         pgorm:def:n-plus-one.budget
         pgorm:sem:n-plus-one.budget.enforcement

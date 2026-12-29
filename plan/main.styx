@@ -25190,6 +25190,14 @@ children (
                     python ([spec:pgorm:req:n-plus-one.batch-primitives.bindings])
                 }
                 deps (n-plus-one.batch-primitives)
+                log (
+                    {
+                        at 2026-12-29T15:37:13.057747Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {

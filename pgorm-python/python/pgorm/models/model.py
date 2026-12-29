@@ -22,6 +22,7 @@ from typing import (
 from .. import _native as p
 from ..scopes import Context, Scope, held
 from . import casts
+from .batch import _check_key, _unique_key
 from .class_models import (
     _ModelMethod,
     _ModelProp,
@@ -37,7 +38,7 @@ if TYPE_CHECKING:
     from .active import ModelActive, ModelHooks
     from .graphs import Graph
     from .queries import ModelQuery
-    from .record import ModelRecord
+    from .record import ModelRecord, ReadDatabase
     from .relations import (
         ConditionType,
         Linked,
@@ -87,68 +88,6 @@ class _DeclaredKey:
     name: str | None
     fields: tuple[str, ...]
     nulls_not_distinct: bool
-
-
-_UNIQUE_OPTIONS = frozenset({"fields", "name", "nulls_not_distinct"})
-
-
-# [spec:pgorm:req:bindings.model-unique-keys+2]
-# [spec:pgorm:req:bindings.schema-from-model]
-def _check_key(declarations: Mapping[str, Column[Any]], key: tuple[str, ...]) -> None:
-    """Refuse a key the serial family or a period cannot be part of: a
-    serial key is of one column, and a period is the key's last column and
-    is preceded by another, as PostgreSQL requires of ``WITHOUT OVERLAPS``."""
-    columns = [declarations[field] for field in key]
-    if any(column.auto_increment for column in columns) and len(columns) != 1:
-        raise p.ConstructionError(
-            "auto_increment draws a one-column key from the serial family"
-        )
-    periods = [index for index, column in enumerate(columns) if column.without_overlaps]
-    if periods and (periods != [len(columns) - 1] or len(columns) < 2):
-        raise p.ConstructionError(
-            "without_overlaps marks the last field of a key of two or more as its period"
-        )
-
-
-def _unique_key(key: object, declarations: Mapping[str, Column[Any]]) -> _DeclaredKey:
-    """``key`` as the model whose fields are ``declarations`` declares it:
-    refused as PostgreSQL or the Rust derive would refuse it, as the model is
-    declared."""
-    if not isinstance(key, Mapping):
-        raise TypeError("a unique key is a mapping of its fields and options")
-    unknown = sorted(str(option) for option in key if option not in _UNIQUE_OPTIONS)
-    if unknown:
-        raise TypeError(
-            f"{unknown[0]!r} is no unique key option: a key takes fields, name and "
-            "nulls_not_distinct"
-        )
-    given = key.get("fields", ())
-    if isinstance(given, str):
-        given = (given,)
-    elif not isinstance(given, (list, tuple)):
-        raise TypeError("a unique key's fields are a field or a list or tuple of them")
-    fields: list[str] = []
-    for field_name in given:
-        if type(field_name) is not str:
-            raise TypeError("a unique key's field is named by a string")
-        if field_name not in declarations:
-            raise p.ConstructionError(
-                f"a unique key names {field_name!r}, which is no field of the model"
-            )
-        if field_name in fields:
-            raise p.ConstructionError(
-                f"a unique key names {field_name!r} twice, which PostgreSQL refuses"
-            )
-        fields.append(field_name)
-    if not fields:
-        raise p.ConstructionError("a unique key names at least one field")
-    name = key.get("name")
-    if name is not None:
-        name = p._identifier(name)
-    nulls_not_distinct = key.get("nulls_not_distinct", False)
-    if type(nulls_not_distinct) is not bool:
-        raise TypeError("a unique key's nulls_not_distinct is a bool")
-    return _DeclaredKey(name, tuple(fields), nulls_not_distinct)
 
 
 if TYPE_CHECKING:
@@ -622,6 +561,36 @@ class Model[S: Scope[Any] = Any](metaclass=_ModelMeta):
         """Rust's ``find_by_id_for``: the row of the key, read only where
         ``cx``'s scopes hold it, so ``one`` finds no row outside them."""
         return self._query(held(cx), ()).where(self.key(values))
+
+    # [spec:pgorm:req:n-plus-one.batch-primitives.bindings]
+    @_model_method
+    async def find_by_ids(
+        self: type[Model[Never]],
+        db: ReadDatabase,
+        ids: Sequence[Any],
+        *,
+        aligned: bool = False,
+    ) -> list[Any]:
+        """Batched primary-key lookup, short-circuiting empty inputs and
+        optionally aligning results to ``ids`` with None for missing keys."""
+        from .batch import find_by_ids as _find_by_ids
+
+        return await _find_by_ids(cast(Model[Any], self), None, db, ids, aligned=aligned)
+
+    # [spec:pgorm:req:n-plus-one.batch-primitives.bindings]
+    @_model_method
+    async def find_by_ids_for(
+        self,
+        cx: Context,
+        db: ReadDatabase,
+        ids: Sequence[Any],
+        *,
+        aligned: bool = False,
+    ) -> list[Any]:
+        """Scoped batched primary-key lookup under ``cx``."""
+        from .batch import find_by_ids as _find_by_ids
+
+        return await _find_by_ids(cast(Model[Any], self), held(cx), db, ids, aligned=aligned)
 
     @_model_method
     def key(self, values: Mapping[str, Any]) -> p.Condition:

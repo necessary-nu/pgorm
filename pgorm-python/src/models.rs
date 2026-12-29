@@ -9,12 +9,30 @@
 use pgorm::pgorm_query::{Asterisk, Expr, Func, Name, Query};
 use pyo3::prelude::*;
 
-use crate::statements::PySelect;
+use crate::{errors::Raise as _, statements::PySelect};
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(result_names, module)?)?;
     module.add_function(wrap_pyfunction!(count, module)?)?;
+    module.add_function(wrap_pyfunction!(linked_hop_aliases, module)?)?;
+    module.add_function(wrap_pyfunction!(validate_attach_attr, module)?)?;
     Ok(())
+}
+
+/// Canonical SQL aliases (`r0`, `r1`, ...) for a `Linked` chain.
+// [spec:pgorm:req:n-plus-one.batch-primitives.bindings]
+#[pyfunction(name = "_model_linked_hop_aliases")]
+fn linked_hop_aliases(hop_count: usize) -> PyResult<Vec<String>> {
+    pgorm_bindings::linked_hop_aliases(hop_count).py()
+}
+
+/// Validate an `attach(...)` target attribute name via `pgorm-bindings`.
+// [spec:pgorm:req:n-plus-one.batch-primitives.bindings]
+#[pyfunction(name = "_model_validate_attach_attr")]
+fn validate_attach_attr(name: &str) -> PyResult<String> {
+    pgorm_bindings::validate_attach_attribute(name)
+        .map(str::to_owned)
+        .py()
 }
 
 /// The result-set name of each of `columns` under `prefix`, the plain

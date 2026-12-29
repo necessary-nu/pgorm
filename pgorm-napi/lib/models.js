@@ -23,6 +23,7 @@ import { active, hooksOf } from "./model-active.js";
 import { deleteRows, insertMany, insertOne, updateSet } from "./model-writes.js";
 import { native } from "./operations.js";
 import { linked, related, relation } from "./relations.js";
+import { findByIds as batchFindByIds } from "./relation-reads.js";
 import { Table } from "./select.js";
 import { CreatedMultirange, CreatedRange, isIdentifier, TypeName } from "./values.js";
 
@@ -401,6 +402,32 @@ export class Model {
    */
   findByKeyFor(cx, values) {
     return this.findFor(cx).where(keyMatch(shapeOf(this), values));
+  }
+
+  /**
+   * Batched primary-key lookup supporting unary and composite keys,
+   * empty-input short-circuiting, and optional input alignment (`{ aligned: true }`).
+   * [spec:pgorm:req:n-plus-one.batch-primitives.bindings]
+   *
+   * @param {unknown} db
+   * @param {readonly unknown[]} ids
+   * @param {{ aligned?: boolean, signal?: AbortSignal }} [options]
+   */
+  async findByIds(db, ids, options) {
+    return await batchFindByIds(shapeOf(this), null, db, ids, options);
+  }
+
+  /**
+   * Scoped batched primary-key lookup under `cx`.
+   * [spec:pgorm:req:n-plus-one.batch-primitives.bindings]
+   *
+   * @param {unknown} cx
+   * @param {unknown} db
+   * @param {readonly unknown[]} ids
+   * @param {{ aligned?: boolean, signal?: AbortSignal }} [options]
+   */
+  async findByIdsFor(cx, db, ids, options) {
+    return await batchFindByIds(shapeOf(this), heldOf(cx), db, ids, options);
   }
 
   /**
