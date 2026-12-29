@@ -3305,6 +3305,16 @@ impl_evidence (
         {id pgorm:req:n-plus-one.paired-loaders, version 0}
         {id pgorm:sem:n-plus-one.load-linked, version 0}
     )}
+    {id n-plus-one.budget, covered_rules (
+        pgorm:def:n-plus-one.budget
+        pgorm:sem:n-plus-one.budget.enforcement
+    ), covered_claims (
+        {impl_name main, rule pgorm:def:n-plus-one.budget}
+        {impl_name main, rule pgorm:sem:n-plus-one.budget.enforcement}
+    ), rule_versions_seen (
+        {id pgorm:def:n-plus-one.budget, version 0}
+        {id pgorm:sem:n-plus-one.budget.enforcement, version 0}
+    )}
     {id napi-codegen, covered_rules (
         pgorm:req:napi.codegen-types
     ), covered_claims (

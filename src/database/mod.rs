@@ -13,6 +13,7 @@ mod turso_transaction_tests;
 #[cfg(feature = "turso")]
 mod value_sql;
 
+pub(crate) use backend::BackendKind;
 pub(crate) use connection::Kinded;
 #[cfg(feature = "with-json")]
 pub(crate) use connection::LayerSql;
@@ -24,6 +25,7 @@ pub use copy_rows::{CopyColumn, CopyRowDecoder, CopyRowEncoder, CopyRowSink, Cop
 pub use database_ref::DatabaseRef;
 pub use db_connection::*;
 pub use listen::{Listener, Notifications, connect_listener, notify};
+pub(crate) use read_only::pool as pool_sealed;
 pub use read_only::{
     ConnectionPool, HookFuture, HookResult, ReadOnly, ReadOnlyConnection, ReadOnlyHook,
     ReadOnlyHookConnection, ReadOnlyPool, ReadOnlyPoolBuilder, ReadOnlyTransaction, Unchecked,

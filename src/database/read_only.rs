@@ -548,9 +548,9 @@ impl<C: Connection> RunsText for Unchecked<'_, C> {}
 /// lends them: a [`DatabasePool`] lends connections that may write, a
 /// [`ReadOnlyPool`] ones that may only read. The trait is sealed.
 // [spec:pgorm:req:read-only.metrics]
-pub trait ConnectionPool: pool::Sealed {
+pub trait ConnectionPool: pool::Sealed + Sync {
     /// The connection the pool lends.
-    type Connection: Connection;
+    type Connection: Connection + Send;
 
     /// Take a connection from the pool, waiting for one to become available.
     fn get(&self) -> impl Future<Output = Result<Self::Connection, Error>> + Send;
@@ -565,7 +565,7 @@ pub trait ConnectionPool: pool::Sealed {
     fn clear_statement_caches(&self);
 }
 
-mod pool {
+pub(crate) mod pool {
     pub trait Sealed {}
 }
 

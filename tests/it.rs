@@ -113,6 +113,7 @@ pub mod merge_returning_tests;
 pub mod merge_tests;
 pub mod metric_tests;
 pub mod n_plus_one_batch_primitives_tests;
+pub mod n_plus_one_budget_tests;
 pub mod named_window_tests;
 pub mod not_enforced_constraint_tests;
 pub mod not_null_constraint_tests;

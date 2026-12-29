@@ -25080,6 +25080,14 @@ children (
                     main ([spec:pgorm:def:n-plus-one.budget] [spec:pgorm:sem:n-plus-one.budget.enforcement])
                 }
                 deps (n-plus-one.spec)
+                log (
+                    {
+                        at 2026-12-29T14:10:26.149117Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {

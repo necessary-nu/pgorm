@@ -124,6 +124,12 @@ pub enum Error {
     // [spec:pgorm:def:personal.inventory]
     #[error("Personal Data Error: {0}")]
     Personal(#[from] crate::personal::PersonalError),
+    /// A statement exceeded a configured [`QueryBudget`](crate::metric::QueryBudget)
+    /// under [`BudgetPolicy::Error`](crate::metric::BudgetPolicy::Error) and
+    /// was refused before being sent to the database.
+    // [spec:pgorm:def:n-plus-one.budget]
+    #[error("Query budget exceeded: {0}")]
+    QueryBudgetExceeded(Box<crate::metric::BudgetViolation>),
     /// A custom error
     #[error("Custom Error: {0}")]
     Custom(String),
