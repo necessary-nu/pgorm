@@ -524,7 +524,10 @@ pub(super) fn source_alias() -> Name {
 /// composed by the same `join_condition` every other join goes through. The
 /// loader reconstructs no part of a relation and so can drop no part of one.
 // [spec:pgorm:sem:query.loader.batching+8]
-fn join_source<R, F>(graph: SelectGraph<R, ()>, rel: RelationDef) -> SelectGraph<R, (Req<F>,)>
+pub(super) fn join_source<R, F>(
+    graph: SelectGraph<R, ()>,
+    rel: RelationDef,
+) -> SelectGraph<R, (Req<F>,)>
 where
     R: Entity,
     F: Entity,
@@ -540,7 +543,7 @@ where
 /// re-derived from the target — which is what lets a relation whose
 /// `condition_type` is `Any` file one target under several keys.
 // [spec:pgorm:sem:query.loader.regroup+6]
-async fn collect_buckets<R, F, C>(
+pub(super) async fn collect_buckets<R, F, C>(
     graph: SelectGraph<R, (Req<F>,)>,
     keys: &[ValueTuple],
     from_col: &Key,
@@ -620,7 +623,7 @@ where
 /// rather than resolved, because the row a discard would keep is the join's
 /// choice, not the caller's.
 // [spec:pgorm:sem:query.loader.regroup+6]
-fn single_target<R>(
+pub(super) fn single_target<R>(
     bucket: Vec<R::Model>,
     key: &ValueTuple,
     from_col: &Key,

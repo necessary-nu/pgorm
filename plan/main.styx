@@ -25152,6 +25152,14 @@ children (
                     main ([spec:pgorm:def:n-plus-one.dataloader] [spec:pgorm:sem:n-plus-one.dataloader.coalesce] [spec:pgorm:sem:n-plus-one.dataloader.isolation])
                 }
                 deps (n-plus-one.batch-primitives n-plus-one.budget)
+                log (
+                    {
+                        at 2026-12-29T14:41:20.789177Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {

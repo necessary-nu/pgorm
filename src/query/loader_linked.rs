@@ -133,7 +133,7 @@ pub(super) fn primary_key_spec<E: Entity>() -> Key {
 /// hop (the starting entity) as the single required slot `r{n-1}` without
 /// re-scoping it.
 // [spec:pgorm:sem:n-plus-one.load-linked]
-fn build_linked_graph<F: Entity, R: Entity>(
+pub(super) fn build_linked_graph<F: Entity, R: Entity>(
     mut select: Select<R>,
     hops: Vec<RelationDef>,
     cx: Option<&dyn DynScopeContext>,
@@ -274,6 +274,76 @@ where
             bucket.push(target);
         }
 
+        Ok(keys
+            .iter()
+            .map(|key| {
+                if key.iter().any(Value::is_null) {
+                    Vec::new()
+                } else {
+                    buckets.get(key).cloned().unwrap_or_default()
+                }
+            })
+            .collect())
+    }
+}
+
+pub(super) fn load_linked_by_keys<'a, F, L, C>(
+    keys: Vec<ValueTuple>,
+    link: L,
+    select: Select<L::ToEntity>,
+    cx: Option<&dyn DynScopeContext>,
+    db: &'a C,
+) -> impl Future<Output = Result<Vec<Vec<<L::ToEntity as Entity>::Model>>, Error>> + Send + 'a
+where
+    C: Connection,
+    F: Entity,
+    L: Linked<FromEntity = F>,
+    <L::ToEntity as Entity>::Model: Send + Sync,
+{
+    let prepared = (|| -> Result<_, Error> {
+        let hops = link.link();
+        if hops.is_empty() {
+            return Err(query_err("Linked chain must contain at least one relation"));
+        }
+        if keys.is_empty() {
+            return Ok(None);
+        }
+        let pk_key = primary_key_spec::<F>();
+        let mut seen = HashSet::new();
+        let mut non_null_keys = Vec::new();
+        for key in &keys {
+            if !key.iter().any(Value::is_null) && seen.insert(key.clone()) {
+                non_null_keys.push(key.clone());
+            }
+        }
+        if non_null_keys.is_empty() {
+            if let Some(refused) = select.refused {
+                return Err(Error::Scope(refused));
+            }
+            return Ok(None);
+        }
+        let (graph, last_alias) = build_linked_graph::<F, L::ToEntity>(select, hops, cx)?;
+        let src_tbl = FromItem::from(TableName::Table(last_alias));
+        let condition =
+            prepare_condition(&src_tbl, &pk_key, &key_casts::<F>(&pk_key), &non_null_keys)?;
+        let graph = QueryFilter::filter(graph, condition);
+        Ok(Some((graph, pk_key, keys, non_null_keys)))
+    })();
+    async move {
+        let Some((graph, pk_key, keys, non_null_keys)) = prepared? else {
+            return Ok(Vec::new());
+        };
+        let mut buckets: HashMap<ValueTuple, Vec<<L::ToEntity as Entity>::Model>> = non_null_keys
+            .iter()
+            .map(|key| (key.clone(), Vec::new()))
+            .collect();
+        for (target, source) in graph.all(db).await? {
+            let key = extract_key(&pk_key, &source)?;
+            let bucket = buckets
+                .get_mut(&key)
+                .ok_or_else(|| unmatched_key_err(&key, &non_null_keys, &pk_key))?;
+            bucket.push(target);
+        }
         Ok(keys
             .iter()
             .map(|key| {

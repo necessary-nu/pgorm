@@ -1,4 +1,5 @@
 mod by_ids;
+mod dataloader;
 mod delete;
 mod disjoint;
 mod disjoint_bounds;
@@ -16,6 +17,7 @@ mod traits;
 mod update;
 
 pub use by_ids::*;
+pub use dataloader::*;
 pub use delete::*;
 pub(crate) use disjoint::BASE_SOURCE;
 pub use disjoint::SelectDisjoint;

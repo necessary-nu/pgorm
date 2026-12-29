@@ -114,6 +114,7 @@ pub mod merge_tests;
 pub mod metric_tests;
 pub mod n_plus_one_batch_primitives_tests;
 pub mod n_plus_one_budget_tests;
+pub mod n_plus_one_dataloader_tests;
 pub mod n_plus_one_per_parent_limit_tests;
 pub mod n_plus_one_wire_pipeline_tests;
 pub mod named_window_tests;
