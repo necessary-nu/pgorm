@@ -30,7 +30,7 @@ and `turso.capabilities` explicit backend boundaries.
 > - `Warn`: emit a structured warning when a limit is exceeded and allow the
 >   statement to run;
 > - `Error`: refuse the offending statement before sending it to the server
->   with a typed `DbErr::QueryBudgetExceeded` variant carrying the violation
+>   with a typed `Error::QueryBudgetExceeded` variant carrying the violation
 >   kind (`TotalQueries` or `RepeatedFingerprint`), observed count, configured
 >   limit, operation kind and fingerprint (when available);
 > - `Record`: record violations in the budget's `BudgetReport` without logging
@@ -74,7 +74,7 @@ and `turso.capabilities` explicit backend boundaries.
 > `with_higher_budget`) for verified loops whose statement count is
 > legitimately bounded by caller input, restoring the prior limit when the
 > scope exits (including on early error or drop) without disabling unrelated
-> checks. Warnings, `DbErr::QueryBudgetExceeded` diagnostics and
+> checks. Warnings, `Error::QueryBudgetExceeded` diagnostics and
 > `BudgetReport` summaries MUST NEVER include raw parameter bind values or
 > unmasked personal-data literals (`personal.mask-errors`).
 
