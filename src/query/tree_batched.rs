@@ -561,6 +561,29 @@ where
             }),
         })
     }
+
+    #[cfg(feature = "with-json")]
+    fn compile_lateral(
+        self: Box<Self>,
+        parent_alias: &pgorm_query::Name,
+        counter: &mut usize,
+    ) -> Result<super::tree_lateral::CompiledLateralBranch, Error> {
+        let BranchSpec {
+            name,
+            kind,
+            select,
+            children,
+            ..
+        } = *self;
+        super::tree_lateral::compile_branch_lateral::<P, R>(
+            name,
+            kind,
+            select,
+            children,
+            parent_alias,
+            counter,
+        )
+    }
 }
 
 /// Execute `root` and its declared `branches` breadth-first, pipelining every

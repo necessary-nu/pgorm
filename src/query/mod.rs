@@ -16,6 +16,7 @@ mod select;
 mod traits;
 mod tree;
 mod tree_batched;
+mod tree_lateral;
 mod update;
 
 pub use by_ids::*;

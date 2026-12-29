@@ -153,6 +153,12 @@ pub(super) trait TreeBranch<P: Entity>: Send + Sync {
         parents: &[P::Model],
         is_turso: bool,
     ) -> Result<PlannedEdge, Error>;
+    #[cfg(feature = "with-json")]
+    fn compile_lateral(
+        self: Box<Self>,
+        parent_alias: &pgorm_query::Name,
+        counter: &mut usize,
+    ) -> Result<super::tree_lateral::CompiledLateralBranch, Error>;
 }
 
 /// Type-erased eager-load branch attached to parent entity `P`.
@@ -567,9 +573,9 @@ impl<Root: Entity> SelectTree<Root> {
         self.validate()?;
         match self.strategy {
             TreeStrategy::Batched => execute_batched_tree(self.root, self.branches, db).await,
-            TreeStrategy::LateralJson => Err(query_err(
-                "TreeStrategy::LateralJson is not enabled in this build",
-            )),
+            TreeStrategy::LateralJson => {
+                super::tree_lateral::execute_lateral_json_tree(self.root, self.branches, db).await
+            }
         }
     }
 

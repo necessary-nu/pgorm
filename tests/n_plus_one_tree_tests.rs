@@ -1,6 +1,6 @@
 use pgorm::{
     ActiveModel, Column, Connection, Entity, Error, Every, Include, Linked, QueryFilter,
-    QueryOrder, QuerySelect, Relation, RelationDef, Schema, connect_read_only,
+    QueryOrder, QuerySelect, Relation, RelationDef, Schema, TreeStrategy, connect_read_only,
     metric::{BudgetedConnection, QueryBudget},
     set,
     tests_cfg::scoped::{CompanyAdmin, CompanyId, Member, UserId, company, note},
@@ -440,6 +440,375 @@ async fn select_tree_batched_multi_branch_and_nested() -> Result<(), String> {
             "scoped tree loads only admin1 company and notes",
             scoped_notes,
             vec![("Co10".to_owned(), vec!["c10-note".to_owned()])],
+        )?;
+        Ok(())
+    }
+
+    verify(produce().await)
+}
+
+mod blob_parent {
+    use pgorm::entity::prelude::*;
+
+    #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    #[pgorm(table_name = "lj_blob_parent")]
+    pub struct Model {
+        #[pgorm(primary_key)]
+        pub id: i32,
+        pub title: String,
+    }
+
+    #[derive(Copy, Clone, Debug, Relation)]
+    pub enum Relation {
+        #[pgorm(has_many = super::blob_child::Entity)]
+        BlobChild,
+        #[pgorm(has_many = super::secret_child::Entity)]
+        SecretChild,
+    }
+}
+
+mod blob_child {
+    use pgorm::entity::prelude::*;
+
+    #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    #[pgorm(table_name = "lj_blob_child")]
+    pub struct Model {
+        #[pgorm(primary_key)]
+        pub id: i32,
+        pub parent_id: i32,
+        pub payload: Vec<u8>,
+    }
+
+    #[derive(Copy, Clone, Debug, Relation)]
+    pub enum Relation {
+        #[pgorm(
+            belongs_to = super::blob_parent::Entity,
+            from = Column::ParentId,
+            to = super::blob_parent::Column::Id
+        )]
+        Parent,
+    }
+}
+
+mod secret_child {
+    use pgorm::entity::prelude::*;
+
+    #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    #[pgorm(table_name = "lj_secret_child")]
+    pub struct Model {
+        #[pgorm(primary_key)]
+        pub id: i32,
+        pub parent_id: i32,
+        pub token: pgorm::Redacted<String>,
+    }
+
+    #[derive(Copy, Clone, Debug, Relation)]
+    pub enum Relation {
+        #[pgorm(
+            belongs_to = super::blob_parent::Entity,
+            from = Column::ParentId,
+            to = super::blob_parent::Column::Id
+        )]
+        Parent,
+    }
+}
+
+// [spec:pgorm:sem:n-plus-one.tree.lateral-json/test]
+#[tokio::test]
+async fn tree_lateral_json_matches_batched_output() -> Result<(), String> {
+    #[derive(Debug, PartialEq)]
+    struct Snapshot {
+        roots: Vec<String>,
+        bakers: Vec<Vec<String>>,
+        cakes_makers: Vec<Vec<(String, Vec<String>)>>,
+        linked_bakers: Vec<Vec<String>>,
+    }
+
+    #[derive(Debug)]
+    struct Observed {
+        batched: Snapshot,
+        lateral: Snapshot,
+        lateral_queries: usize,
+        belongs_to_bakery: Option<String>,
+        bytea_refused_before_sql: bool,
+        redacted_refused_before_sql: bool,
+        refused_queries: usize,
+        turso_refused: bool,
+    }
+
+    fn build_tree(strategy: TreeStrategy) -> pgorm::SelectTree<bakery::Entity> {
+        bakery::Entity::find()
+            .order_by_asc(bakery::Column::Id)
+            .limit(2)
+            .tree()
+            .strategy(strategy)
+            .include(
+                Include::<bakery::Entity>::has_many::<baker::Entity>("bakers")
+                    .order_by_desc(baker::Column::Id)
+                    .limit_per_parent(2),
+            )
+            .include(
+                Include::<bakery::Entity>::has_many::<cake::Entity>("cakes")
+                    .order_by_asc(cake::Column::Id)
+                    .include(
+                        Include::<cake::Entity>::many_via::<baker::Entity>("makers")
+                            .order_by_asc(baker::Column::Id),
+                    ),
+            )
+            .include(
+                Include::<bakery::Entity>::linked("cake_bakers", BakeryToCakeBakers)
+                    .order_by_asc(baker::Column::Id),
+            )
+    }
+
+    fn snapshot(nodes: &[pgorm::TreeNode<bakery::Model>]) -> Result<Snapshot, Error> {
+        let roots = nodes.iter().map(|n| n.model.name.clone()).collect();
+        let mut bakers = Vec::new();
+        let mut cakes_makers = Vec::new();
+        let mut linked_bakers = Vec::new();
+        for node in nodes {
+            bakers.push(
+                node.many::<baker::Entity>("bakers")?
+                    .iter()
+                    .map(|b| b.model.name.clone())
+                    .collect(),
+            );
+            let mut cm = Vec::new();
+            for c in node.many::<cake::Entity>("cakes")? {
+                let makers = c
+                    .many::<baker::Entity>("makers")?
+                    .iter()
+                    .map(|m| m.model.name.clone())
+                    .collect();
+                cm.push((c.model.name.clone(), makers));
+            }
+            cakes_makers.push(cm);
+            linked_bakers.push(
+                node.many::<baker::Entity>("cake_bakers")?
+                    .iter()
+                    .map(|b| b.model.name.clone())
+                    .collect(),
+            );
+        }
+        Ok(Snapshot {
+            roots,
+            bakers,
+            cakes_makers,
+            linked_bakers,
+        })
+    }
+
+    async fn produce() -> Result<Observed, String> {
+        async {
+            let ctx = TestContext::new("n_plus_one_tree_lateral_json").await;
+            create_tables(&ctx.db).await?;
+            let conn = ctx.db.get().await?;
+
+            let b1 = bakery::ActiveModel {
+                name: set("North Bakery"),
+                profit_margin: set(2.0),
+                ..Default::default()
+            }
+            .insert(&conn)
+            .await?;
+            let b2 = bakery::ActiveModel {
+                name: set("South Bakery"),
+                profit_margin: set(3.0),
+                ..Default::default()
+            }
+            .insert(&conn)
+            .await?;
+            let _b3 = bakery::ActiveModel {
+                name: set("West Bakery"),
+                profit_margin: set(4.0),
+                ..Default::default()
+            }
+            .insert(&conn)
+            .await?;
+
+            let mut b1_bakers = Vec::new();
+            for name in ["Ann", "Ben", "Cid"] {
+                b1_bakers.push(
+                    baker::ActiveModel {
+                        name: set(name),
+                        contact_details: set(serde_json::json!({"role": name})),
+                        bakery_id: set(Some(b1.id)),
+                        ..Default::default()
+                    }
+                    .insert(&conn)
+                    .await?,
+                );
+            }
+            let b2_baker = baker::ActiveModel {
+                name: set("Dan"),
+                contact_details: set(serde_json::json!({"role": "Dan"})),
+                bakery_id: set(Some(b2.id)),
+                ..Default::default()
+            }
+            .insert(&conn)
+            .await?;
+
+            let c1 = cake::ActiveModel {
+                name: set("Babka"),
+                price: set(rust_dec(9)),
+                bakery_id: set(Some(b1.id)),
+                gluten_free: set(false),
+                ..Default::default()
+            }
+            .insert(&conn)
+            .await?;
+            let c2 = cake::ActiveModel {
+                name: set("Challah"),
+                price: set(rust_dec(7)),
+                bakery_id: set(Some(b1.id)),
+                gluten_free: set(false),
+                ..Default::default()
+            }
+            .insert(&conn)
+            .await?;
+            let c3 = cake::ActiveModel {
+                name: set("Eclair"),
+                price: set(rust_dec(5)),
+                bakery_id: set(Some(b2.id)),
+                gluten_free: set(true),
+                ..Default::default()
+            }
+            .insert(&conn)
+            .await?;
+
+            for (cake_id, baker_id) in [
+                (c1.id, b1_bakers[0].id),
+                (c1.id, b1_bakers[1].id),
+                (c2.id, b1_bakers[2].id),
+                (c3.id, b2_baker.id),
+            ] {
+                cakes_bakers::ActiveModel {
+                    cake_id: set(cake_id),
+                    baker_id: set(baker_id),
+                }
+                .insert(&conn)
+                .await?;
+            }
+
+            let batched_nodes = build_tree(TreeStrategy::Batched).all(&conn).await?;
+            let batched = snapshot(&batched_nodes)?;
+
+            let ro_pool = connect_read_only(ctx.config())?;
+            let ro_conn = ro_pool.get().await?;
+            let budget = QueryBudget::record(Some(1), None);
+            let bconn = BudgetedConnection::new(ro_conn, budget.clone());
+
+            let lateral_nodes = build_tree(TreeStrategy::LateralJson).all(&bconn).await?;
+            let lateral_queries = budget.report().total_queries();
+            let lateral = snapshot(&lateral_nodes)?;
+
+            // To-one belongs_to branch under LateralJson uses to_jsonb.
+            let cake_node = cake::Entity::find()
+                .filter(cake::Column::Id.eq(c3.id))
+                .tree()
+                .strategy(TreeStrategy::LateralJson)
+                .include(Include::<cake::Entity>::belongs_to::<bakery::Entity>(
+                    "bakery",
+                ))
+                .one(&conn)
+                .await?;
+            let belongs_to_bakery = cake_node
+                .one::<bakery::Entity>("bakery")?
+                .map(|b| b.model.name.clone());
+
+            // Lossy BYTEA and masked Redacted columns refused before any SQL runs.
+            let refuse_budget = QueryBudget::record(Some(0), None);
+            let refuse_conn = BudgetedConnection::new(ro_pool.get().await?, refuse_budget.clone());
+            let bytea_err = blob_parent::Entity::find()
+                .tree()
+                .strategy(TreeStrategy::LateralJson)
+                .include(Include::<blob_parent::Entity>::has_many::<blob_child::Entity>("blobs"))
+                .all(&refuse_conn)
+                .await;
+            let redacted_err = blob_parent::Entity::find()
+                .tree()
+                .strategy(TreeStrategy::LateralJson)
+                .include(Include::<blob_parent::Entity>::has_many::<
+                    secret_child::Entity,
+                >("secrets"))
+                .all(&refuse_conn)
+                .await;
+            let refused_queries = refuse_budget.report().total_queries();
+
+            #[cfg(feature = "turso")]
+            let turso_refused = {
+                let pool = pgorm::connect("turso://:memory:")?;
+                let tconn = pool.get().await?;
+                let err = bakery::Entity::find()
+                    .tree()
+                    .strategy(TreeStrategy::LateralJson)
+                    .include(Include::<bakery::Entity>::has_many::<baker::Entity>(
+                        "bakers",
+                    ))
+                    .all(&tconn)
+                    .await;
+                err.is_err()
+            };
+            #[cfg(not(feature = "turso"))]
+            let turso_refused = true;
+
+            Ok::<_, Error>(Observed {
+                batched,
+                lateral,
+                lateral_queries,
+                belongs_to_bakery,
+                bytea_refused_before_sql: bytea_err
+                    .err()
+                    .is_some_and(|e| e.to_string().contains("Bytea")),
+                redacted_refused_before_sql: redacted_err
+                    .err()
+                    .is_some_and(|e| e.to_string().contains("masked or personal-data")),
+                refused_queries,
+                turso_refused,
+            })
+        }
+        .await
+        .map_err(|err| err.to_string())
+    }
+
+    fn verify(res: Result<Observed, String>) -> Result<(), String> {
+        let Observed {
+            batched,
+            lateral,
+            lateral_queries,
+            belongs_to_bakery,
+            bytea_refused_before_sql,
+            redacted_refused_before_sql,
+            refused_queries,
+            turso_refused,
+        } = res?;
+
+        check_eq(
+            "LateralJson output matches Batched exactly",
+            lateral,
+            batched,
+        )?;
+        check_eq("LateralJson runs in 1 single query", lateral_queries, 1)?;
+        check_eq(
+            "LateralJson belongs_to branch",
+            belongs_to_bakery,
+            Some("South Bakery".to_owned()),
+        )?;
+        check_eq(
+            "BYTEA column refused before SQL",
+            bytea_refused_before_sql,
+            true,
+        )?;
+        check_eq(
+            "Redacted column refused before SQL",
+            redacted_refused_before_sql,
+            true,
+        )?;
+        check_eq("refused LateralJson sends 0 queries", refused_queries, 0)?;
+        check_eq(
+            "native Turso refuses LateralJson explicitly",
+            turso_refused,
+            true,
         )?;
         Ok(())
     }
