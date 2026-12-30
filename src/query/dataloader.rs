@@ -511,7 +511,7 @@ where
     // [spec:pgorm:sem:n-plus-one.dataloader.coalesce]
     // [spec:pgorm:sem:n-plus-one.dataloader.isolation]
     pub async fn load(&self, key: K) -> Result<V, Error> {
-        let rx = {
+        let (rx, should_yield) = {
             let mut state = self
                 .inner
                 .state
@@ -523,25 +523,38 @@ where
                 return Ok(hit.clone());
             }
             let (tx, rx) = oneshot::channel();
-            if self.inner.config.cache_enabled
+            let should_yield = if self.inner.config.cache_enabled
                 && let Some(waiters) = state.in_flight.get_mut(&key)
             {
                 waiters.push(tx);
+                false
             } else {
                 if !state.pending_waiters.contains_key(&key) {
                     state.pending_order.push(key.clone());
                 }
                 state.pending_waiters.entry(key).or_default().push(tx);
-                if !state.scheduled {
-                    state.scheduled = true;
-                    let inner = Arc::clone(&self.inner);
-                    tokio::spawn(async move {
-                        dispatch_window(inner).await;
-                    });
+                match self.inner.config.batch_window {
+                    BatchWindow::Yield => true,
+                    BatchWindow::Duration(duration) => {
+                        if !state.scheduled {
+                            state.scheduled = true;
+                            let inner = Arc::clone(&self.inner);
+                            tokio::spawn(async move {
+                                tokio::time::sleep(duration).await;
+                                dispatch_pending(&inner);
+                            });
+                        }
+                        false
+                    }
                 }
-            }
-            rx
+            };
+            (rx, should_yield)
         };
+
+        if should_yield {
+            tokio::task::yield_now().await;
+            dispatch_pending(&self.inner);
+        }
 
         match rx.await {
             Ok(Ok(val)) => Ok(val),
@@ -599,16 +612,11 @@ where
     }
 }
 
-async fn dispatch_window<K, V>(inner: Arc<LoaderInner<K, V>>)
+fn dispatch_pending<K, V>(inner: &Arc<LoaderInner<K, V>>)
 where
     K: Eq + Hash + Clone + Send + Sync + 'static,
     V: Clone + Send + Sync + 'static,
 {
-    match inner.config.batch_window {
-        BatchWindow::Yield => tokio::task::yield_now().await,
-        BatchWindow::Duration(duration) => tokio::time::sleep(duration).await,
-    }
-
     let chunks: Vec<Vec<(K, Vec<oneshot::Sender<Result<V, BatchFail>>>)>> = {
         let mut state = inner.state.lock().unwrap_or_else(PoisonError::into_inner);
         state.scheduled = false;
@@ -639,7 +647,7 @@ where
     };
 
     for chunk in chunks {
-        let inner = Arc::clone(&inner);
+        let inner = Arc::clone(inner);
         // Spawn each chunk independently so an error in one chunk never
         // poisons sibling chunks and waiter drops never cancel the DB query.
         tokio::spawn(async move {
