@@ -104,25 +104,25 @@ class ModelQuery(Clauses):
             )
         )
 
-    async def all(self, db: ReadDatabase) -> list[Any]:
+    async def all(self, db: ReadDatabase) -> list[ModelRecord]:
         if self.recipe.includes:
             from .tree import execute_tree
 
-            return cast(list[Any], await execute_tree(db, self, "all"))
+            return cast(list[ModelRecord], await execute_tree(db, self, "all"))
         return await decode_all(db, self.statement, self._sources())
 
-    async def one(self, db: ReadDatabase) -> Any:
+    async def one(self, db: ReadDatabase) -> ModelRecord:
         if self.recipe.includes:
             from .tree import execute_tree
 
-            return await execute_tree(db, self, "one")
+            return cast(ModelRecord, await execute_tree(db, self, "one"))
         return cast(ModelRecord, await decode_single(db, self.statement, self._sources(), optional=False))
 
-    async def optional(self, db: ReadDatabase) -> Any:
+    async def optional(self, db: ReadDatabase) -> ModelRecord | None:
         if self.recipe.includes:
             from .tree import execute_tree
 
-            return await execute_tree(db, self, "optional")
+            return cast(ModelRecord | None, await execute_tree(db, self, "optional"))
         return cast(ModelRecord | None, await decode_single(db, self.statement, self._sources(), optional=True))
 
     async def stream(self, db: ReadDatabase) -> RowStream[ModelRecord]:

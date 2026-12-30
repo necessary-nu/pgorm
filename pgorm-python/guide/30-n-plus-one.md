@@ -160,7 +160,7 @@ from bakery import Baker, Bakery, Cake, bakery_bakers, bakery_cakes
 
 async def main() -> None:
     async with p.Pool(os.environ["DATABASE_URL"]) as pool:
-        def tree(strategy: str):
+        def tree(strategy: str) -> p.ModelQuery:
             return (
                 Bakery.find()
                 .order_by(Bakery.col("id").asc())

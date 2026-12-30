@@ -80,7 +80,7 @@ fn read_required_int(
     name: &str,
 ) -> NeonResult<i64> {
     read_optional_int(cx, value, name)?
-        .ok_or_else(|| ())
+        .ok_or(())
         .or_else(|()| cx.throw_type_error(format!("{name} must be an integer")))
 }
 

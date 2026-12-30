@@ -460,13 +460,13 @@ fn pool<'cx>(cx: &mut FunctionContext<'cx>) -> NeonResult<Lender> {
     Ok(cx.argument::<JsBox<PoolHandle>>(0)?.0.clone())
 }
 
-fn connection_handle<'cx>(
-    cx: &mut FunctionContext<'cx>,
-) -> NeonResult<(
+type ConnHandleParts = (
     Arc<ConnectionState>,
     Option<QueryBudget>,
     Result<(), Failure>,
-)> {
+);
+
+fn connection_handle<'cx>(cx: &mut FunctionContext<'cx>) -> NeonResult<ConnHandleParts> {
     let handle = cx.argument::<JsBox<ConnectionHandle>>(0)?;
     Ok((
         handle.state.clone(),

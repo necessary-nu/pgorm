@@ -108,9 +108,9 @@ fn state(cx: &mut FunctionContext) -> NeonResult<Arc<State>> {
     Ok(cx.argument::<JsBox<TransactionHandle>>(0)?.state.clone())
 }
 
-fn tx_handle(
-    cx: &mut FunctionContext,
-) -> NeonResult<(Arc<State>, Option<QueryBudget>, Result<(), Failure>)> {
+type TxHandleParts = (Arc<State>, Option<QueryBudget>, Result<(), Failure>);
+
+fn tx_handle(cx: &mut FunctionContext) -> NeonResult<TxHandleParts> {
     let handle = cx.argument::<JsBox<TransactionHandle>>(0)?;
     Ok((
         handle.state.clone(),
