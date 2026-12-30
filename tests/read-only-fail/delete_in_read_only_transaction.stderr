@@ -11,12 +11,13 @@ error[E0277]: `ReadOnlyTransaction<'_>` may only read, so it cannot run this wri
   = help: the following other types implement trait `ConnectionMut`:
             &mut C
             &pgorm::DatabaseConnection
+            BudgetedConnection<C>
+            BudgetedTransaction<'_, T>
             DatabaseRef<'_, M>
             DatabaseTransaction<'_>
             HookConnection<'_>
             pgorm::DatabaseConnection
-            pgorm::metric::InstrumentedConnection<M, C>
-            pgorm::metric::InstrumentedTransaction<'_, M, T>
+          and $N others
 note: required by a bound in `pgorm::executor::delete::<impl DeleteMany<E>>::exec`
  --> src/executor/delete.rs
   |

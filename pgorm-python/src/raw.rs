@@ -157,9 +157,9 @@ fn batch_run<'py>(
 
     let mut items = Vec::with_capacity(seq.len());
     for entry in seq {
-        let pair = entry
-            .cast::<PyTuple>()
-            .map_err(|_| PyTypeError::new_err("each batch entry must be a (statement, mode) pair"))?;
+        let pair = entry.cast::<PyTuple>().map_err(|_| {
+            PyTypeError::new_err("each batch entry must be a (statement, mode) pair")
+        })?;
         if pair.len() != 2 {
             return Err(PyTypeError::new_err(
                 "each batch entry must be a (statement, mode) pair",

@@ -191,8 +191,14 @@ mod tests {
 
     #[test]
     fn linked_alias_and_attach_attr_validation() {
-        assert_eq!(linked_hop_aliases(3), Ok(vec!["r0".to_owned(), "r1".to_owned(), "r2".to_owned()]));
-        assert!(matches!(linked_hop_aliases(0), Err(Failure::Construction(_))));
+        assert_eq!(
+            linked_hop_aliases(3),
+            Ok(vec!["r0".to_owned(), "r1".to_owned(), "r2".to_owned()])
+        );
+        assert!(matches!(
+            linked_hop_aliases(0),
+            Err(Failure::Construction(_))
+        ));
         assert_eq!(validate_attach_attribute("posts"), Ok("posts"));
         assert!(matches!(
             validate_attach_attribute(""),
@@ -230,7 +236,10 @@ mod tests {
 
     #[test]
     fn tree_strategy_and_lateral_json_validation() {
-        assert_eq!(parse_tree_strategy("batched", Dialect::Python), Ok("batched"));
+        assert_eq!(
+            parse_tree_strategy("batched", Dialect::Python),
+            Ok("batched")
+        );
         assert_eq!(
             parse_tree_strategy("lateral_json", Dialect::JavaScript),
             Ok("lateral_json")
@@ -240,11 +249,13 @@ mod tests {
             Err(Failure::Construction(_))
         ));
 
-        assert!(validate_lateral_json_columns(&[
-            ("id".to_owned(), "i32".to_owned(), false),
-            ("title".to_owned(), "text".to_owned(), false),
-        ])
-        .is_ok());
+        assert!(
+            validate_lateral_json_columns(&[
+                ("id".to_owned(), "i32".to_owned(), false),
+                ("title".to_owned(), "text".to_owned(), false),
+            ])
+            .is_ok()
+        );
         assert!(matches!(
             validate_lateral_json_columns(&[("blob".to_owned(), "bytes".to_owned(), false)]),
             Err(Failure::Construction(_))

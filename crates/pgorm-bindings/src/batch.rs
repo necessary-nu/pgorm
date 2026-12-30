@@ -138,8 +138,11 @@ where
 
     let mut out = Vec::with_capacity(items.len());
     for item in items {
-        let refs: Vec<&(dyn ToSql + Sync)> =
-            item.params.iter().map(|p| p as &(dyn ToSql + Sync)).collect();
+        let refs: Vec<&(dyn ToSql + Sync)> = item
+            .params
+            .iter()
+            .map(|p| p as &(dyn ToSql + Sync))
+            .collect();
         match item.mode {
             BatchMode::Execute => {
                 let count = db
@@ -210,7 +213,10 @@ mod tests {
             validate_batch_loader_size(None, Dialect::Python),
             Ok(DEFAULT_MAX_BATCH_SIZE)
         );
-        assert_eq!(validate_batch_loader_size(Some(64), Dialect::JavaScript), Ok(64));
+        assert_eq!(
+            validate_batch_loader_size(Some(64), Dialect::JavaScript),
+            Ok(64)
+        );
         assert!(matches!(
             validate_batch_loader_size(Some(0), Dialect::Python),
             Err(Failure::Construction(msg)) if msg.contains("max_batch_size")

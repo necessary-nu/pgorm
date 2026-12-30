@@ -15,7 +15,7 @@ help: the trait `RunsOn<C>` is implemented for `pgorm::Reads`
 note: required by a bound in `query_one`
  --> src/database/connection.rs
   |
-  | pub trait Connection: Sync {
+  | pub trait Connection: Sync + super::backend::BackendKind {
 ...
   |     async fn query_one<T>(
 ...

@@ -116,9 +116,7 @@ fn compile_entry<'a>(
     entry: Handle<'a, JsValue>,
 ) -> NeonResult<BatchItem<Param>> {
     let arr = entry.downcast_or_throw::<JsArray, _>(cx)?;
-    let mode_str = arr
-        .get::<JsString, _, _>(cx, 0)?
-        .value(cx);
+    let mode_str = arr.get::<JsString, _, _>(cx, 0)?.value(cx);
     let mode: BatchMode = match parse_batch_mode(&mode_str) {
         Ok(m) => m,
         Err(failure) => return throw(cx, failure),
