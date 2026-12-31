@@ -1,6 +1,6 @@
 use std::{fmt, marker::PhantomData, ops::Deref};
 
-use crate::{Error, ReadOnly};
+use crate::{BatchResults, Error, ReadBatch, ReadOnly};
 use pgorm_driver::{
     Row, RowStream,
     types::{BorrowToSql, ToSql},
@@ -392,7 +392,7 @@ impl<K> SqlText for Sql<K> {
 // [spec:pgorm:def:conn.pool.conn-trait+13]
 // [spec:pgorm:def:read-only.traits]
 #[async_trait::async_trait]
-pub trait Connection: Sync {
+pub trait Connection: Sync + super::backend::BackendKind {
     /// Execute a SQL statement with its bound parameters, returning the number
     /// of rows it affected
     async fn execute<T>(&self, statement: &T, params: &[&(dyn ToSql + Sync)]) -> Result<u64, Error>
@@ -504,6 +504,23 @@ pub trait Connection: Sync {
         Self: Sized,
     {
         ReadOnly::new(self)
+    }
+
+    /// Build and execute a [`ReadBatch`] of independent read operations over
+    /// this single connection borrow, returning the decoded [`BatchResults`]
+    /// alongside whatever [`ReadHandle`](crate::ReadHandle) structure `build`
+    /// produced.
+    // [spec:pgorm:def:n-plus-one.wire-pipeline]
+    async fn pipeline_reads<'a, F, Out>(&'a self, build: F) -> Result<(BatchResults, Out), Error>
+    where
+        Self: Sized,
+        F: FnOnce(&mut ReadBatch<'a, Self>) -> Out + Send,
+        Out: Send,
+    {
+        let mut batch = ReadBatch::new();
+        let handles = build(&mut batch);
+        let results = batch.execute(self).await?;
+        Ok((results, handles))
     }
 }
 

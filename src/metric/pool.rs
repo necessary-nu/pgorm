@@ -65,3 +65,29 @@ impl<M: MetricsCollector, P: ConnectionPool> InstrumentedPool<M, P> {
         &self.metrics
     }
 }
+
+impl<M: MetricsCollector, P: ConnectionPool> crate::database::pool_sealed::Sealed
+    for InstrumentedPool<M, P>
+{
+}
+
+// [spec:pgorm:def:n-plus-one.budget]    enables BudgetedPool over InstrumentedPool
+impl<M: MetricsCollector, P: ConnectionPool> ConnectionPool for InstrumentedPool<M, P> {
+    type Connection = InstrumentedConnection<M, P::Connection>;
+
+    fn get(&self) -> impl std::future::Future<Output = Result<Self::Connection, Error>> + Send {
+        InstrumentedPool::get(self)
+    }
+
+    fn tag(&self) -> Arc<String> {
+        InstrumentedPool::tag(self)
+    }
+
+    fn status(&self) -> deadpool::Status {
+        InstrumentedPool::status(self)
+    }
+
+    fn clear_statement_caches(&self) {
+        InstrumentedPool::clear_statement_caches(self)
+    }
+}

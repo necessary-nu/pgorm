@@ -11,12 +11,13 @@ error[E0277]: `pgorm::ReadOnlyConnection` may only read, so it cannot run this w
   = help: the following other types implement trait `ConnectionMut`:
             &DatabaseConnection
             &mut C
+            BudgetedConnection<C>
+            BudgetedTransaction<'_, T>
             DatabaseConnection
             DatabaseRef<'_, M>
             DatabaseTransaction<'_>
             HookConnection<'_>
-            pgorm::metric::InstrumentedConnection<M, C>
-            pgorm::metric::InstrumentedTransaction<'_, M, T>
+          and $N others
   = note: required for `Locked` to implement `LockRunsOn<pgorm::ReadOnlyConnection>`
 note: required by a bound in `pgorm::executor::select::<impl pgorm::Select<E, Act, L>>::all`
  --> src/executor/select.rs
@@ -41,12 +42,13 @@ error[E0277]: `pgorm::ReadOnlyConnection` may only read, so it cannot run this w
    = help: the following other types implement trait `ConnectionMut`:
              &DatabaseConnection
              &mut C
+             BudgetedConnection<C>
+             BudgetedTransaction<'_, T>
              DatabaseConnection
              DatabaseRef<'_, M>
              DatabaseTransaction<'_>
              HookConnection<'_>
-             pgorm::metric::InstrumentedConnection<M, C>
-             pgorm::metric::InstrumentedTransaction<'_, M, T>
+           and $N others
    = note: required for `Locked` to implement `LockRunsOn<pgorm::ReadOnlyConnection>`
 note: required by a bound in `pgorm::executor::select::<impl pgorm::Select<E, Act, L>>::one`
   --> src/executor/select.rs
@@ -71,12 +73,13 @@ error[E0277]: `pgorm::ReadOnlyConnection` may only read, so it cannot run this w
    = help: the following other types implement trait `ConnectionMut`:
              &DatabaseConnection
              &mut C
+             BudgetedConnection<C>
+             BudgetedTransaction<'_, T>
              DatabaseConnection
              DatabaseRef<'_, M>
              DatabaseTransaction<'_>
              HookConnection<'_>
-             pgorm::metric::InstrumentedConnection<M, C>
-             pgorm::metric::InstrumentedTransaction<'_, M, T>
+           and $N others
    = note: required for `Locked` to implement `LockRunsOn<pgorm::ReadOnlyConnection>`
 note: required by a bound in `pgorm::executor::select::<impl pgorm::Select<E, Act, L>>::all`
   --> src/executor/select.rs
@@ -101,12 +104,13 @@ error[E0277]: `pgorm::ReadOnlyConnection` may only read, so it cannot run this w
    = help: the following other types implement trait `ConnectionMut`:
              &DatabaseConnection
              &mut C
+             BudgetedConnection<C>
+             BudgetedTransaction<'_, T>
              DatabaseConnection
              DatabaseRef<'_, M>
              DatabaseTransaction<'_>
              HookConnection<'_>
-             pgorm::metric::InstrumentedConnection<M, C>
-             pgorm::metric::InstrumentedTransaction<'_, M, T>
+           and $N others
    = note: required for `Locked` to implement `LockRunsOn<pgorm::ReadOnlyConnection>`
 note: required by a bound in `pgorm::executor::select::<impl pgorm::Select<E, Act, L>>::one_opt`
   --> src/executor/select.rs
@@ -131,12 +135,13 @@ error[E0277]: `pgorm::ReadOnlyConnection` may only read, so it cannot run this w
    = help: the following other types implement trait `ConnectionMut`:
              &DatabaseConnection
              &mut C
+             BudgetedConnection<C>
+             BudgetedTransaction<'_, T>
              DatabaseConnection
              DatabaseRef<'_, M>
              DatabaseTransaction<'_>
              HookConnection<'_>
-             pgorm::metric::InstrumentedConnection<M, C>
-             pgorm::metric::InstrumentedTransaction<'_, M, T>
+           and $N others
    = note: required for `Locked` to implement `LockRunsOn<pgorm::ReadOnlyConnection>`
 note: required by a bound in `pgorm::executor::select::<impl pgorm::Select<E, Act, L>>::all`
   --> src/executor/select.rs

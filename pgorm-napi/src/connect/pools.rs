@@ -94,6 +94,8 @@ fn pool_instrument(mut cx: FunctionContext) -> JsResult<JsBox<PoolHandle>> {
     let metrics = metrics::metrics(&mut cx, dispatch, hooks, lender.secrets.clone());
     Ok(cx.boxed(PoolHandle(Lender {
         metered: Some(InstrumentedPool::new(lender.pool.clone(), metrics)),
+        budget: lender.budget,
+        detached: lender.detached,
         state: lender.state,
     })))
 }

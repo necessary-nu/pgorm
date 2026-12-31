@@ -15,6 +15,7 @@ from ._native import (
     DecodeError,
     InternalError,
     LifecycleError,
+    QueryBudgetError,
     TimeoutError,
     UnsupportedCapabilityError,
     RollbackFailedError,
@@ -172,6 +173,12 @@ from .runtime import (
 )
 from .pool_options import HookConnection
 from .multi_pool import MultiPool, connect_listener
+from .budget import (
+    BudgetPolicy,
+    BudgetReport,
+    QueryBudget,
+)
+from .dataloader import BatchLoader
 from .metrics import (
     InstrumentedPool,
     InstrumentedReadOnlyPool,
@@ -252,6 +259,7 @@ __all__ = [
     "InternalError",
     "RollbackFailedError",
     "LifecycleError",
+    "QueryBudgetError",
     "TimeoutError",
     "Connection",
     "ReadOnlyConnection",
@@ -265,6 +273,10 @@ __all__ = [
     "PoolStatus",
     "MultiPool",
     "HookConnection",
+    "BudgetPolicy",
+    "BudgetReport",
+    "QueryBudget",
+    "BatchLoader",
     "InstrumentedPool",
     "InstrumentedReadOnlyPool",
     "MetricsCollector",

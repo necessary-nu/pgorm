@@ -9,13 +9,19 @@
 //! the child finishes, and refuses a second request while one runs, rather
 //! than queue or race it.
 
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 
 use neon::{prelude::*, types::Finalize};
-use pgorm::{IsolationLevel, TransactionMode};
+use pgorm::{IsolationLevel, TransactionMode, metric::QueryBudget};
 use tokio::sync::{OwnedMutexGuard, oneshot};
 
-use pgorm_bindings::transaction::{self, Flow, Job, Tx};
+use pgorm_bindings::{
+    Failure,
+    transaction::{self, Flow, Job, Tx},
+};
 
 use super::{
     Abort, ConnectionHandle, Operation, Statement, abort_argument,
@@ -51,18 +57,66 @@ pub(crate) type State = pgorm_bindings::transaction::State;
 /// The JavaScript `Transaction`'s native half. Collected unfinished, it rolls
 /// back as a backstop; `commit`, `rollback` and `close` are what end it.
 #[derive(Debug)]
-pub(crate) struct TransactionHandle(pub(crate) Arc<State>);
+pub(crate) struct TransactionHandle {
+    pub(crate) state: Arc<State>,
+    pub(crate) budget: Option<QueryBudget>,
+    pub(crate) detached: Arc<AtomicBool>,
+    pub(crate) owned: bool,
+}
+
+impl TransactionHandle {
+    pub(crate) fn new(state: Arc<State>, budget: Option<QueryBudget>) -> Self {
+        Self {
+            state,
+            budget,
+            detached: Arc::new(AtomicBool::new(false)),
+            owned: true,
+        }
+    }
+
+    pub(crate) fn budgeted(state: Arc<State>, budget: QueryBudget) -> Self {
+        Self {
+            state,
+            budget: Some(budget),
+            detached: Arc::new(AtomicBool::new(false)),
+            owned: false,
+        }
+    }
+
+    pub(crate) fn ensure_attached(&self) -> Result<(), Failure> {
+        if self.detached.load(Ordering::SeqCst) {
+            Err(Failure::Lifecycle(
+                "the budgeted transaction scope is closed".to_owned(),
+            ))
+        } else {
+            Ok(())
+        }
+    }
+}
 
 impl Finalize for TransactionHandle {}
 
 impl Drop for TransactionHandle {
     fn drop(&mut self) {
-        self.0.abandon();
+        if self.owned {
+            self.state.abandon();
+        }
     }
 }
 
 fn state(cx: &mut FunctionContext) -> NeonResult<Arc<State>> {
-    Ok(cx.argument::<JsBox<TransactionHandle>>(0)?.0.clone())
+    Ok(cx.argument::<JsBox<TransactionHandle>>(0)?.state.clone())
+}
+
+type TxHandleParts = (Arc<State>, Option<QueryBudget>, Result<(), Failure>);
+
+fn tx_handle(cx: &mut FunctionContext) -> NeonResult<TxHandleParts> {
+    let handle = cx.argument::<JsBox<TransactionHandle>>(0)?;
+    Ok((
+        handle.state.clone(),
+        handle.budget.clone(),
+        handle.ensure_attached(),
+    ))
 }
 
 /// A transaction's mode and isolation level, named as JavaScript names them.
@@ -105,7 +159,12 @@ fn mode(cx: &mut FunctionContext, at: usize) -> NeonResult<TransactionMode> {
 /// and a promise of it on a native database, whose transaction opens first.
 // [spec:pgorm:req:napi.transactions+5]
 fn connection_begin(mut cx: FunctionContext) -> JsResult<JsValue> {
-    let connection = cx.argument::<JsBox<ConnectionHandle>>(0)?.0.clone();
+    let handle = cx.argument::<JsBox<ConnectionHandle>>(0)?;
+    if let Err(failure) = handle.ensure_attached() {
+        return settle::rejected(&mut cx, failure).map(|promise| promise.upcast());
+    }
+    let connection = handle.state.clone();
+    let budget = handle.budget.clone();
     let mode = mode(&mut cx, 1)?;
     let abort = abort_argument(&mut cx, 3)?;
     let operation = match Operation::begin(connection) {
@@ -115,21 +174,24 @@ fn connection_begin(mut cx: FunctionContext) -> JsResult<JsValue> {
     let _entered = runtime(&mut cx)?.enter();
     if !operation.state.pool.is_native() {
         return match transaction::open_now(operation, mode) {
-            Ok(state) => Ok(cx.boxed(TransactionHandle(state)).upcast()),
+            Ok(state) => Ok(cx.boxed(TransactionHandle::new(state, budget)).upcast()),
             Err(failure) => settle::rejected(&mut cx, failure).map(|promise| promise.upcast()),
         };
     }
     settle::replied(
         &mut cx,
         |reply| transaction::open(operation, mode, abort.token().clone(), reply),
-        |cx, state| Ok(cx.boxed(TransactionHandle(state)).upcast()),
+        move |cx, state| Ok(cx.boxed(TransactionHandle::new(state, budget)).upcast()),
     )
     .map(|promise| promise.upcast())
 }
 
 /// `transactionRun(transaction, terminal, sql, params, tagged, abort, masks?)`.
 fn transaction_run(mut cx: FunctionContext) -> JsResult<JsPromise> {
-    let state = state(&mut cx)?;
+    let (state, budget, attached) = tx_handle(&mut cx)?;
+    if let Err(failure) = attached {
+        return settle::rejected(&mut cx, failure);
+    }
     let statement = Statement::read_with_masks(&mut cx, 1, 6)?;
     let abort = abort_argument(&mut cx, 5)?;
     let lock = match state.lock() {
@@ -142,7 +204,15 @@ fn transaction_run(mut cx: FunctionContext) -> JsResult<JsPromise> {
         |reply| {
             state.submit(
                 lock,
-                move |db| Box::pin(async move { statement.run(&db, &secrets).await }),
+                move |db| {
+                    Box::pin(async move {
+                        let exec = match &budget {
+                            Some(b) => pgorm_bindings::Database::Budgeted(&db, b),
+                            None => db,
+                        };
+                        statement.run(&exec, &secrets).await
+                    })
+                },
                 abort.token().clone(),
                 reply,
             );
@@ -153,15 +223,18 @@ fn transaction_run(mut cx: FunctionContext) -> JsResult<JsPromise> {
 
 /// `transactionBegin(transaction, abort)`: a savepoint.
 fn transaction_begin(mut cx: FunctionContext) -> JsResult<JsPromise> {
-    let state = state(&mut cx)?;
+    let (state, budget, attached) = tx_handle(&mut cx)?;
+    if let Err(failure) = attached {
+        return settle::rejected(&mut cx, failure);
+    }
     let abort = abort_argument(&mut cx, 1)?;
     let lock = match state.lock() {
         Ok(lock) => lock,
         Err(failure) => return settle::rejected(&mut cx, failure),
     };
     let work = async move { state.begin(lock, abort.token()).await };
-    settle::promise(&mut cx, work, |cx, child| {
-        Ok(cx.boxed(TransactionHandle(child)).upcast())
+    settle::promise(&mut cx, work, move |cx, child| {
+        Ok(cx.boxed(TransactionHandle::new(child, budget)).upcast())
     })
 }
 
@@ -206,7 +279,8 @@ fn transaction_wait_closed(mut cx: FunctionContext) -> JsResult<JsPromise> {
 }
 
 fn transaction_closed(mut cx: FunctionContext) -> JsResult<JsBoolean> {
-    let closed = state(&mut cx)?.closed();
+    let handle = cx.argument::<JsBox<TransactionHandle>>(0)?;
+    let closed = handle.detached.load(Ordering::SeqCst) || handle.state.closed();
     Ok(cx.boolean(closed))
 }
 
@@ -215,7 +289,10 @@ fn transaction_closed(mut cx: FunctionContext) -> JsResult<JsBoolean> {
 // [spec:pgorm:req:bindings.entities+6]
 // [spec:pgorm:req:bindings.registered-pools]
 fn transaction_job(mut cx: FunctionContext) -> JsResult<JsPromise> {
-    let state = state(&mut cx)?;
+    let (state, budget, attached) = tx_handle(&mut cx)?;
+    if let Err(failure) = attached {
+        return settle::rejected(&mut cx, failure);
+    }
     let job = match taken(&mut cx, 1)? {
         Ok(job) => job,
         Err(failure) => return settle::rejected(&mut cx, failure),
@@ -231,7 +308,15 @@ fn transaction_job(mut cx: FunctionContext) -> JsResult<JsPromise> {
         |reply| {
             state.submit(
                 lock,
-                move |db| Box::pin(async move { job(db, &secrets).await }),
+                move |db| {
+                    Box::pin(async move {
+                        let exec = match &budget {
+                            Some(b) => pgorm_bindings::Database::Budgeted(&db, b),
+                            None => db,
+                        };
+                        job(exec, &secrets).await
+                    })
+                },
                 abort.token().clone(),
                 reply,
             );

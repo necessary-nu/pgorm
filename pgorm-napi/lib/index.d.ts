@@ -112,6 +112,84 @@ export declare class LifecycleError extends PgormError {}
 /** No connection came free within the pool's `acquireTimeout`. */
 export declare class TimeoutError extends PgormError {}
 
+export declare class QueryBudgetError extends PgormError {
+  readonly kind: string | null;
+  readonly observed: number | null;
+  readonly limit: number | null;
+  readonly operation: string | null;
+  readonly fingerprint: import("./metrics.d.ts").QueryFingerprint | null;
+}
+
+export declare class BudgetPolicy {
+  readonly value: string;
+  toString(): string;
+  static readonly warn: BudgetPolicy;
+  static readonly error: BudgetPolicy;
+  static readonly record: BudgetPolicy;
+}
+
+export interface BudgetFingerprintEntry {
+  readonly fingerprint: import("./metrics.d.ts").QueryFingerprint | null;
+  readonly sqlPreview: string;
+  readonly count: number;
+}
+
+export interface BudgetViolationEntry {
+  readonly kind: string;
+  readonly observed: number;
+  readonly limit: number;
+  readonly operation: string;
+  readonly fingerprint: import("./metrics.d.ts").QueryFingerprint | null;
+  readonly sqlPreview: string | null;
+}
+
+export interface BudgetBounds {
+  readonly maxQueries?: number | null;
+  readonly maxRepeatedFingerprint?: number | null;
+}
+
+export interface QueryBudgetOptions extends BudgetBounds {
+  readonly policy?: BudgetPolicy | "warn" | "error" | "record";
+}
+
+export interface BudgetExemption {
+  release(): void;
+  [Symbol.dispose](): void;
+}
+
+export declare class BudgetReport {
+  readonly totalQueries: number;
+  readonly fingerprints: readonly BudgetFingerprintEntry[];
+  readonly violations: readonly BudgetViolationEntry[];
+  assertWithin(options?: BudgetBounds): void;
+}
+
+export type BudgetTarget =
+  | Pool
+  | ReadOnlyPool
+  | Connection
+  | ReadOnlyConnection
+  | Transaction
+  | ReadOnlyTransaction;
+
+export declare class QueryBudget {
+  constructor(options?: QueryBudgetOptions);
+  static warn(options?: BudgetBounds): QueryBudget;
+  static error(options?: BudgetBounds): QueryBudget;
+  static record(options?: BudgetBounds): QueryBudget;
+  readonly policy: BudgetPolicy;
+  readonly maxQueries: number | null;
+  readonly maxRepeatedFingerprint: number | null;
+  attach<T extends BudgetTarget>(target: T): T;
+  scope<T extends BudgetTarget, R>(target: T, fn: (db: T) => Promise<R> | R): Promise<R>;
+  allowRepeated(maxRepeated: number): BudgetExemption;
+  allowRepeated<R>(maxRepeated: number, fn: () => Promise<R> | R): Promise<R>;
+  withHigherBudget(options: BudgetBounds): BudgetExemption;
+  withHigherBudget<R>(options: BudgetBounds, fn: () => Promise<R> | R): Promise<R>;
+  report(): BudgetReport;
+  assertWithin(options?: BudgetBounds): void;
+}
+
 /** The diagnostic fields of an error PostgreSQL reported. */
 export interface DatabaseErrorDetails {
   /** The five-character SQLSTATE, e.g. `"22003"` for numeric_value_out_of_range. */
@@ -750,11 +828,35 @@ export declare class SelectorRaw<R, ReadOnly extends boolean = true> {
 export declare function fromStatement(statement: SqlTemplate): SelectorRaw<Row, true>;
 export declare function fromStatement(sql: string, params?: readonly Param[]): SelectorRaw<Row, false>;
 
+/** One operation accepted by `ReadOnlyQueryable.batch(...)`. */
+export type ReadOnlyBatchOperation =
+  | ReadStatement
+  | { readonly statement: ReadStatement }
+  | { readonly query: ReadStatement; readonly mode?: "all" | "one" | "optional" };
+
+/** One operation accepted by `Queryable.batch(...)`. */
+export type BatchOperation =
+  | ReadOnlyBatchOperation
+  | Statement
+  | { readonly statement: Statement }
+  | string
+  | readonly [string]
+  | readonly [string, readonly Param[]]
+  | readonly [string, readonly Param[], "all" | "one" | "optional" | "execute"]
+  | {
+      readonly query?: Statement | string;
+      readonly sql?: string;
+      readonly params?: readonly Param[];
+      readonly mode?: "all" | "one" | "optional" | "execute";
+    };
+
 /**
  * What every pool, connection and transaction (read-only or writable) runs
  * read statements and COPY TO through. Write terminals require {@link Queryable}.
  */
 export declare abstract class ReadOnlyQueryable {
+  /** Execute `operations` over a single connection via pgorm's wire pipelining. */
+  batch(operations: readonly ReadOnlyBatchOperation[], options?: QueryOptions): Promise<unknown[]>;
   /** Every row. */
   query<O extends QueryOptions = QueryOptions>(statement: ReadStatement, options?: O): Promise<RowFor<O>[]>;
   /** Exactly one row; any other count is a {@link DecodeError}. */
@@ -791,6 +893,8 @@ export declare abstract class ReadOnlyQueryable {
  * reads, writes, raw SQL text, COPY IN/OUT, `batchExecute` and `notify`.
  */
 export declare abstract class Queryable extends ReadOnlyQueryable {
+  /** Execute `operations` over a single connection via pgorm's wire pipelining. */
+  batch(operations: readonly BatchOperation[], options?: QueryOptions): Promise<unknown[]>;
   /** Run a statement and resolve with the number of rows it affected. */
   execute(statement: Statement, options?: OperationOptions): Promise<number>;
   execute(sql: string, params?: readonly Param[], options?: OperationOptions): Promise<number>;
@@ -1130,5 +1234,74 @@ export declare class RowStream<R = Row> implements AsyncIterableIterator<R>, Asy
   return(): Promise<IteratorResult<R, undefined>>;
   close(): Promise<void>;
   [Symbol.asyncIterator](): AsyncIterableIterator<R>;
+  [Symbol.asyncDispose](): Promise<void>;
+}
+
+/** Configuration options for {@link BatchLoader}. */
+export interface BatchLoaderOptions {
+  readonly maxBatchSize?: number | null;
+  readonly cacheEnabled?: boolean;
+}
+
+/** Configuration options for relation, related, and linked {@link BatchLoader} constructors. */
+export interface RelationBatchLoaderOptions<
+  To extends Model<any>,
+  R = import("./models.d.ts").RowOf<To>,
+> extends BatchLoaderOptions {
+  readonly query?: import("./models.d.ts").ModelQuery<import("./models.d.ts").ColumnsOf<To>, R>;
+  readonly limitPerParent?: number | null;
+  readonly offsetPerParent?: number | null;
+}
+
+/** Request-scoped batch coalescer merging concurrent `Promise.all` lookups across one microtask turn. */
+export declare class BatchLoader<K = any, V = any> implements Disposable, AsyncDisposable {
+  constructor(batchFn: (keys: K[]) => Promise<readonly V[] | Map<K, V>>, options?: BatchLoaderOptions);
+  static custom<K, V>(batchFn: (keys: K[]) => Promise<readonly V[] | Map<K, V>>, options?: BatchLoaderOptions): BatchLoader<K, V>;
+  static byId<C extends import("./models.d.ts").Columns>(
+    db: ReadOnlyQueryable,
+    model: Model<C>,
+    options?: BatchLoaderOptions,
+  ): BatchLoader<unknown, import("./models.d.ts").Row<C> | null>;
+  static byIdFor<C extends import("./models.d.ts").Columns, const Cx extends import("./scopes.d.ts").ScopeContext>(
+    db: ReadOnlyQueryable,
+    model: Model<C>,
+    cx: Cx,
+    options?: BatchLoaderOptions,
+  ): BatchLoader<unknown, import("./models.d.ts").Row<C> | null>;
+  static forRelation<
+    From extends Model<any>,
+    To extends Model<any>,
+    Card extends "one" | "many",
+    R = import("./models.d.ts").RowOf<To>,
+  >(
+    db: ReadOnlyQueryable,
+    relation: import("./models.d.ts").Relation<From, To, Card>,
+    options?: RelationBatchLoaderOptions<To, R>,
+  ): BatchLoader<Partial<import("./models.d.ts").RowOf<From>>, Card extends "many" ? R[] : R | null>;
+  static forRelated<
+    From extends Model<any>,
+    To extends Model<any>,
+    R = import("./models.d.ts").RowOf<To>,
+  >(
+    db: ReadOnlyQueryable,
+    related: import("./models.d.ts").Related<From, To>,
+    options?: RelationBatchLoaderOptions<To, R>,
+  ): BatchLoader<Partial<import("./models.d.ts").RowOf<From>>, R[]>;
+  static forLinked<
+    From extends Model<any>,
+    To extends Model<any>,
+    R = import("./models.d.ts").RowOf<To>,
+  >(
+    db: ReadOnlyQueryable,
+    linked: import("./models.d.ts").Linked<From, To>,
+    options?: RelationBatchLoaderOptions<To, R>,
+  ): BatchLoader<Partial<import("./models.d.ts").RowOf<From>>, R[]>;
+  load(key: K, options?: OperationOptions): Promise<V>;
+  loadMany(keys: readonly K[], options?: OperationOptions): Promise<V[]>;
+  prime(key: K, value: V): this;
+  clear(key: K): this;
+  clearAll(): this;
+  close(): void;
+  [Symbol.dispose](): void;
   [Symbol.asyncDispose](): Promise<void>;
 }

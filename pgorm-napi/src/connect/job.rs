@@ -12,7 +12,7 @@ use std::sync::{Mutex as SyncMutex, PoisonError};
 use futures_util::future::BoxFuture;
 use neon::{prelude::*, types::Finalize};
 
-use super::{Operation, abort_argument, connection, on_connection, on_pool, pool};
+use super::{Operation, abort_argument, connection_handle, on_connection, on_pool, pool};
 use crate::{
     errors::{Failure, Redactions},
     settle,
@@ -74,14 +74,23 @@ pub(super) fn taken(cx: &mut FunctionContext, index: usize) -> NeonResult<Result
 /// alone, discarded rather than returned if the job is cut off.
 fn pool_job(mut cx: FunctionContext) -> JsResult<JsPromise> {
     let state = pool(&mut cx)?;
+    if let Err(failure) = state.ensure_attached() {
+        return settle::rejected(&mut cx, failure);
+    }
     let job = match taken(&mut cx, 1)? {
         Ok(job) => job,
         Err(failure) => return settle::rejected(&mut cx, failure),
     };
     let abort = abort_argument(&mut cx, 2)?;
+    let budget = state.budget.clone();
     let work = async move {
         on_pool(&state, &abort, async |db| {
-            job(db.database(), &state.secrets).await
+            let base = db.database();
+            let exec = match &budget {
+                Some(b) => Database::Budgeted(&base, b),
+                None => base,
+            };
+            job(exec, &state.secrets).await
         })
         .await
     };
@@ -90,7 +99,10 @@ fn pool_job(mut cx: FunctionContext) -> JsResult<JsPromise> {
 
 /// `connectionJob(connection, job, abort)`.
 fn connection_job(mut cx: FunctionContext) -> JsResult<JsPromise> {
-    let state = connection(&mut cx)?;
+    let (state, budget, attached) = connection_handle(&mut cx)?;
+    if let Err(failure) = attached {
+        return settle::rejected(&mut cx, failure);
+    }
     let job = match taken(&mut cx, 1)? {
         Ok(job) => job,
         Err(failure) => return settle::rejected(&mut cx, failure),
@@ -103,7 +115,12 @@ fn connection_job(mut cx: FunctionContext) -> JsResult<JsPromise> {
     };
     let work = async move {
         on_connection(operation, &abort, async |db| {
-            job(db.database(), &secrets).await
+            let base = db.database();
+            let exec = match &budget {
+                Some(b) => Database::Budgeted(&base, b),
+                None => base,
+            };
+            job(exec, &secrets).await
         })
         .await
     };

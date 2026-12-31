@@ -54,13 +54,25 @@ pub(crate) fn begin_retrying(
 }
 
 /// Run `work` in the frame, its lock taken for it.
-pub(crate) async fn run(state: &Arc<State>, work: Work) -> PyResult<Output> {
+pub(crate) async fn run(
+    state: &Arc<State>,
+    budget: Option<pgorm::metric::QueryBudget>,
+    work: Work,
+) -> PyResult<Output> {
     let lock = state.lock().py()?;
     let pool = state.connection().pool.clone();
     state
         .request(
             lock,
-            move |db| Box::pin(async move { work.run_classified(db, &pool.secrets).await }),
+            move |db| {
+                Box::pin(async move {
+                    let exec = match &budget {
+                        Some(b) => pgorm_bindings::Database::Budgeted(&db, b),
+                        None => db,
+                    };
+                    work.run_classified(exec, &pool.secrets).await
+                })
+            },
             &CancellationToken::new(),
         )
         .await

@@ -36,7 +36,49 @@ pub(crate) struct ConditionHolder {
     pub contents: Option<Condition>,
 }
 
+impl crate::SelectStatement {
+    /// Replace the first `WHERE` expression equal to `target` with `replacement`.
+    #[doc(hidden)]
+    pub fn replace_where_expr(&mut self, target: &SimpleExpr, replacement: SimpleExpr) -> bool {
+        let mut slot = Some(replacement);
+        self.r#where
+            .contents
+            .as_mut()
+            .is_some_and(|cond| cond.replace_expr(target, &mut slot))
+    }
+
+    /// Whether this statement carries a whole-query `LIMIT` or `OFFSET`.
+    #[doc(hidden)]
+    pub fn has_limit_or_offset(&self) -> bool {
+        self.limit.is_some() || self.offset.is_some()
+    }
+}
+
 impl Condition {
+    pub(crate) fn replace_expr(
+        &mut self,
+        target: &SimpleExpr,
+        replacement: &mut Option<SimpleExpr>,
+    ) -> bool {
+        for item in &mut self.conditions {
+            match item {
+                ConditionExpression::SimpleExpr(expr) if expr == target => {
+                    if let Some(new_expr) = replacement.take() {
+                        *expr = new_expr;
+                        return true;
+                    }
+                }
+                ConditionExpression::Condition(nested) => {
+                    if nested.replace_expr(target, replacement) {
+                        return true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
     /// Add a condition to the set.
     ///
     /// If it's an [`Condition::any`], it will be separated from the others by an `" OR "` in the query. If it's

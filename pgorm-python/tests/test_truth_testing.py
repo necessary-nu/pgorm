@@ -6,7 +6,8 @@ import unittest
 
 import pgorm as p
 from pgorm import (
-    _native, app as app_mod, ccpa as ccpa_mod, copy_rows, gdpr as gdpr_mod,
+    _native, app as app_mod, budget as budget_mod, ccpa as ccpa_mod, copy_rows,
+    dataloader as dataloader_mod, gdpr as gdpr_mod,
     personal as personal_mod, personal_decl, pipeline as pl, pool_options,
     raw_methods, read_only_views, schema as s,
 )
@@ -22,7 +23,7 @@ from pgorm.codegen import models as codegen_models, source
 from pgorm.codegen.types import FieldType
 from pgorm.models import (
     Column, Linked, Model, ModelRecord, Related, Relation, active, class_models, clauses, cursors, disjoint_query,
-    graphs, model, one_of, projections, record, try_inserts, writes,
+    graphs, model, one_of, projections, record, tree as tree_mod, try_inserts, writes,
 )
 from pgorm.runtime import PoolStatus
 
@@ -60,6 +61,17 @@ EXEMPT = {
     # pool, and what a query hook is told about a statement that already ran:
     # `if query.fingerprint:` tests for a fingerprint.
     p.MetricsCollector, p.NoOpMetrics, p.LoggingMetrics, p.QueryContext, p.QueryFingerprint,
+    # Query budgets, scoped budgeted connection/pool/transaction handles,
+    # reports, request-scoped batch loaders, and declarative include branch
+    # descriptors: runtime resources, config/report values, and edge metadata,
+    # not executable SQL statements.
+    budget_mod.QueryBudget, budget_mod.BudgetPolicy, budget_mod.BudgetReport,
+    budget_mod._BudgetExemption, budget_mod._ScopedBudgetPool,
+    budget_mod._ScopedBudgetReadOnlyPool, budget_mod._ScopedBudgetConnection,
+    budget_mod._ScopedBudgetReadOnlyConnection, budget_mod._ScopedBudgetTransaction,
+    budget_mod._ScopedBudgetReadOnlyTransaction,
+    _native._QueryBudget, _native._BudgetReport, _native._BudgetExemption,
+    dataloader_mod.BatchLoader, tree_mod.TreeBranch,
     # The protocol a migration a program writes satisfies, as a collector
     # satisfies MetricsCollector, handed to a migrator.
     s.Migration,

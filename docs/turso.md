@@ -126,6 +126,14 @@ invalidation error after execution does not prove a write had no effects.
 The cache can prepare a later operation afresh; it does not blindly replay the
 failed write. The matrix gives the transaction and cleanup boundaries.
 
+For N+1 mitigation APIs on native Turso connections: `Entity::find_by_ids`
+compiles to a parameterized `IN (...)` predicate instead of PostgreSQL's
+`= ANY($1)`, `ReadBatch` / `Connection::pipeline_reads` executes queued reads
+sequentially in submission order over the single native handle, and
+PostgreSQL-specific `limit_per_parent` / `offset_per_parent` (`JOIN LATERAL`)
+and `SelectTree::LateralJson` refuse explicitly before execution. See the
+[compatibility matrix](turso-compatibility.md#operation-matrix) for evidence.
+
 ## Provenance and upgrades
 
 The native dependencies come from the Turso `0.9.0-pre.10` fork

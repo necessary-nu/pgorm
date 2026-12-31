@@ -7,8 +7,10 @@
 // [spec:pgorm:req:bindings.relations+3]
 
 import { Condition } from "./conditions.js";
+import { ConstructionError } from "./errors.js";
 import { Expr } from "./expressions.js";
-import { qualified } from "./model-shape.js";
+import { fieldOf, qualified } from "./model-shape.js";
+import { isIdentifier } from "./values.js";
 
 /**
  * @typedef {import("./model-shape.js").Shape} Shape
@@ -124,4 +126,85 @@ export function shapesOf(relation) {
  */
 export function startOf(relation) {
   return partsOf(relation).start;
+}
+
+const ACTIONS = new Set(["noAction", "restrict", "cascade", "setNull", "setDefault"]);
+const KEY_OPTIONS = new Set(["from", "to", "onCondition", "conditionType", "onDelete", "onUpdate", "fkName"]);
+
+/**
+ * @param {unknown} action
+ * @param {string} what
+ * @returns {string | null}
+ */
+function actionOf(action, what) {
+  if (action === undefined || action === null) return null;
+  if (typeof action !== "string" || !ACTIONS.has(action)) {
+    throw new TypeError(`a relation's ${what} is one of ${[...ACTIONS].join(", ")}`);
+  }
+  return action;
+}
+
+/**
+ * @param {Shape} shape
+ * @param {unknown} names
+ * @param {string} side
+ */
+export function keyFields(shape, names, side) {
+  const list = typeof names === "string" ? [names] : names;
+  if (!Array.isArray(list)) throw new TypeError(`a relation's ${side} is a field or a list of fields`);
+  if (list.length === 0) throw new ConstructionError(`a relation's ${side} names at least one field`);
+  const fields = list.map((name) => fieldOf(shape, name));
+  if (new Set(fields).size !== fields.length) throw new ConstructionError(`a relation's ${side} names each field once`);
+  return fields;
+}
+
+/**
+ * @param {"belongsTo" | "hasOne" | "hasMany"} kind
+ * @param {unknown} keys
+ */
+export function relationOptionsOf(kind, keys) {
+  if (typeof keys !== "object" || keys === null) throw new TypeError("a relation's keys are { from, to }");
+  for (const option of Object.keys(keys)) {
+    if (!KEY_OPTIONS.has(option)) throw new TypeError(`${JSON.stringify(option)} is no relation option`);
+  }
+  const { from, to, onCondition = null, conditionType = "all", onDelete, onUpdate, fkName = null } =
+    /** @type {{ from?: unknown, to?: unknown, onCondition?: unknown, conditionType?: unknown, onDelete?: unknown, onUpdate?: unknown, fkName?: unknown }} */ (keys);
+  if (onCondition !== null && typeof onCondition !== "function") {
+    throw new TypeError("a relation's onCondition is a function of the two ends, giving a condition");
+  }
+  if (conditionType !== "all" && conditionType !== "any") throw new TypeError('a relation\'s conditionType is "all" or "any"');
+  if (fkName !== null) {
+    if (typeof fkName !== "string") throw new TypeError("a relation's fkName is a string");
+    if (!isIdentifier(fkName)) throw new ConstructionError("an identifier is 1–63 UTF-8 bytes without NUL");
+  }
+  if (kind !== "belongsTo" && (onDelete !== undefined || onUpdate !== undefined || fkName !== null)) {
+    throw new TypeError("a foreign key is the belongsTo side's: only it takes onDelete, onUpdate and fkName");
+  }
+  return {
+    from,
+    to,
+    onCondition: /** @type {OnCondition | null} */ (onCondition),
+    conditionType: /** @type {"all" | "any"} */ (conditionType),
+    onDelete: actionOf(onDelete, "onDelete"),
+    onUpdate: actionOf(onUpdate, "onUpdate"),
+    fkName: /** @type {string | null} */ (fkName),
+  };
+}
+
+// [spec:pgorm:req:bindings.schema-from-model]
+/**
+ * @param {unknown} relation
+ */
+export function foreignKeyOf(relation) {
+  const { to, fromFields, toFields } = partsOf(relation);
+  const rel = /** @type {{ onDelete: string | null, onUpdate: string | null, fkName: string | null }} */ (relation);
+  return {
+    schema: to.schema,
+    table: to.name,
+    from: fromFields.map((field) => field.sql),
+    to: toFields.map((field) => field.sql),
+    onDelete: rel.onDelete,
+    onUpdate: rel.onUpdate,
+    fkName: rel.fkName,
+  };
 }

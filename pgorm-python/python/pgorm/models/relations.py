@@ -12,7 +12,20 @@ from typing import TYPE_CHECKING, Any, Literal, TypeAlias, cast
 
 from .. import _native as p
 from ..scopes import Context, held
-from .record import Source, decode_all
+from .batch import (
+    SOURCE,
+    _back,
+    _free,
+    _key_values,
+    _keyed,
+    _load,
+    _scoped,
+    _start_key,
+    _wheres,
+    attach_loaded,
+    load_linked,
+    validate_attach_attr,
+)
 
 if TYPE_CHECKING:
     from .model import Model, ModelLike
@@ -212,22 +225,75 @@ class Relation:
         )
         return _keyed(ModelQuery(recipe), self.from_, start, _start_key(self.from_, self.from_fields), row)
 
+    # [spec:pgorm:req:n-plus-one.per-parent-limit.bindings]
     async def load(
         self,
         db: ReadDatabase,
         rows: Sequence[Mapping[str, Any]],
         query: ModelQuery | None = None,
+        *,
+        limit_per_parent: int | None = None,
+        offset_per_parent: int | None = None,
     ) -> list[Any]:
-        """The far end of each of ``rows``, read in one query, as pgorm's
-        ``load_one`` and ``load_many`` read it: ``query``, a query of the
-        far end's model, filtered and ordered as it says, with the model the
-        relation starts at joined back, so the relation is read whole, its
-        ``on_condition`` included. A list of records per row for
-        ``has_many``, in the query's order; otherwise a record per row, or
-        None where nothing matched or the row's key holds a None. Two
-        different rows for one key of a ``has_one`` or ``belongs_to``
-        relation are a ``DecodeError``."""
-        return await _load(db, rows, self, (), query, self.cardinality == "many")
+        """The far end of each of ``rows``, read in one query, with optional
+        per-parent ``limit_per_parent`` / ``offset_per_parent`` slicing for
+        ``has_many`` relations."""
+        return await _load(
+            db,
+            rows,
+            self,
+            (),
+            query,
+            self.cardinality == "many",
+            limit_per_parent=limit_per_parent,
+            offset_per_parent=offset_per_parent,
+        )
+
+    # [spec:pgorm:req:n-plus-one.batch-primitives.bindings]
+    # [spec:pgorm:req:n-plus-one.per-parent-limit.bindings]
+    async def load_paired(
+        self,
+        db: ReadDatabase,
+        rows: Sequence[Mapping[str, Any]],
+        query: ModelQuery | None = None,
+        *,
+        limit_per_parent: int | None = None,
+        offset_per_parent: int | None = None,
+    ) -> list[tuple[Mapping[str, Any], Any]]:
+        """Pair each input record in ``rows`` with its loaded related value(s)
+        without mutating ``rows``."""
+        loaded = await self.load(
+            db,
+            rows,
+            query,
+            limit_per_parent=limit_per_parent,
+            offset_per_parent=offset_per_parent,
+        )
+        return list(zip(rows, loaded))
+
+    # [spec:pgorm:req:n-plus-one.batch-primitives.bindings]
+    # [spec:pgorm:req:n-plus-one.per-parent-limit.bindings]
+    async def attach(
+        self,
+        db: ReadDatabase,
+        rows: Sequence[Mapping[str, Any]],
+        attr: str,
+        query: ModelQuery | None = None,
+        *,
+        limit_per_parent: int | None = None,
+        offset_per_parent: int | None = None,
+    ) -> list[dict[str, Any]]:
+        """Return shallow copies of ``rows`` with the loaded related value(s)
+        attached under ``attr``, without mutating ``rows`` in place."""
+        name = validate_attach_attr(attr)
+        loaded = await self.load(
+            db,
+            rows,
+            query,
+            limit_per_parent=limit_per_parent,
+            offset_per_parent=offset_per_parent,
+        )
+        return attach_loaded(rows, loaded, name)
 
 
 # [spec:pgorm:req:bindings.related]
@@ -317,21 +383,74 @@ class Related:
             ModelQuery(recipe), self.from_, start, _start_key(self.from_, self.via.from_fields), row
         )
 
+    # [spec:pgorm:req:n-plus-one.per-parent-limit.bindings]
     async def load(
         self,
         db: ReadDatabase,
         rows: Sequence[Mapping[str, Any]],
         query: ModelQuery | None = None,
+        *,
+        limit_per_parent: int | None = None,
+        offset_per_parent: int | None = None,
     ) -> list[list[ModelRecord]]:
         """The far end of each of ``rows`` through the junction, read in one
-        query, as pgorm's ``load_many_via`` reads it: ``query`` of the far
-        end with the junction and the model the path starts at joined back.
-        A list of records per row, in the query's order, an empty one where
-        nothing matched or the row's key holds a None."""
+        query, with optional per-parent slicing."""
         loaded: list[list[ModelRecord]] = await _load(
-            db, rows, self.via, (self.relation,), query, True
+            db,
+            rows,
+            self.via,
+            (self.relation,),
+            query,
+            True,
+            limit_per_parent=limit_per_parent,
+            offset_per_parent=offset_per_parent,
         )
         return loaded
+
+    # [spec:pgorm:req:n-plus-one.batch-primitives.bindings]
+    # [spec:pgorm:req:n-plus-one.per-parent-limit.bindings]
+    async def load_paired(
+        self,
+        db: ReadDatabase,
+        rows: Sequence[Mapping[str, Any]],
+        query: ModelQuery | None = None,
+        *,
+        limit_per_parent: int | None = None,
+        offset_per_parent: int | None = None,
+    ) -> list[tuple[Mapping[str, Any], list[ModelRecord]]]:
+        """Pair each input record in ``rows`` with its loaded junction targets."""
+        loaded = await self.load(
+            db,
+            rows,
+            query,
+            limit_per_parent=limit_per_parent,
+            offset_per_parent=offset_per_parent,
+        )
+        return list(zip(rows, loaded))
+
+    # [spec:pgorm:req:n-plus-one.batch-primitives.bindings]
+    # [spec:pgorm:req:n-plus-one.per-parent-limit.bindings]
+    async def attach(
+        self,
+        db: ReadDatabase,
+        rows: Sequence[Mapping[str, Any]],
+        attr: str,
+        query: ModelQuery | None = None,
+        *,
+        limit_per_parent: int | None = None,
+        offset_per_parent: int | None = None,
+    ) -> list[dict[str, Any]]:
+        """Return shallow copies of ``rows`` with the loaded junction targets
+        attached under ``attr``, without mutating ``rows`` in place."""
+        name = validate_attach_attr(attr)
+        loaded = await self.load(
+            db,
+            rows,
+            query,
+            limit_per_parent=limit_per_parent,
+            offset_per_parent=offset_per_parent,
+        )
+        return attach_loaded(rows, loaded, name)
 
 
 # [spec:pgorm:req:bindings.linked+1]
@@ -449,35 +568,78 @@ class Linked:
             row,
         )
 
+    # [spec:pgorm:req:n-plus-one.batch-primitives.bindings]
+    # [spec:pgorm:req:n-plus-one.per-parent-limit.bindings]
+    async def load(
+        self,
+        db: ReadDatabase,
+        rows: Sequence[Mapping[str, Any]],
+        query: ModelQuery | None = None,
+        *,
+        limit_per_parent: int | None = None,
+        offset_per_parent: int | None = None,
+    ) -> list[list[ModelRecord]]:
+        """The far end of each of ``rows`` along the linked chain, read in one
+        batched query using pgorm's ``r0``, ``r1``, ... hop aliases."""
+        return await load_linked(
+            db,
+            rows,
+            self.relations,
+            query,
+            limit_per_parent=limit_per_parent,
+            offset_per_parent=offset_per_parent,
+        )
 
-def _wheres(scoped: p.Condition | None) -> tuple[p.Condition, ...]:
-    return () if scoped is None else (scoped,)
+    # [spec:pgorm:req:n-plus-one.batch-primitives.bindings]
+    # [spec:pgorm:req:n-plus-one.per-parent-limit.bindings]
+    async def load_paired(
+        self,
+        db: ReadDatabase,
+        rows: Sequence[Mapping[str, Any]],
+        query: ModelQuery | None = None,
+        *,
+        limit_per_parent: int | None = None,
+        offset_per_parent: int | None = None,
+    ) -> list[tuple[Mapping[str, Any], list[ModelRecord]]]:
+        """Pair each input record in ``rows`` with its loaded linked targets."""
+        loaded = await self.load(
+            db,
+            rows,
+            query,
+            limit_per_parent=limit_per_parent,
+            offset_per_parent=offset_per_parent,
+        )
+        return list(zip(rows, loaded))
 
-
-# [spec:pgorm:req:python.scopes]
-def _scoped(cx: p._ScopeContext | None, join: Joined) -> Joined:
-    """``join`` held to its table's scopes as ``cx`` holds them, ANDed into
-    its ``ON``: refused where its table is scoped and ``cx`` is None."""
-    scoped = join.model._held(cx, join.qualifier, join=True)
-    if scoped is None:
-        return join if cx is None else replace(join, cx=cx)
-    return replace(join, on=p.Condition.all(join.on, scoped), cx=cx)
+    # [spec:pgorm:req:n-plus-one.batch-primitives.bindings]
+    # [spec:pgorm:req:n-plus-one.per-parent-limit.bindings]
+    async def attach(
+        self,
+        db: ReadDatabase,
+        rows: Sequence[Mapping[str, Any]],
+        attr: str,
+        query: ModelQuery | None = None,
+        *,
+        limit_per_parent: int | None = None,
+        offset_per_parent: int | None = None,
+    ) -> list[dict[str, Any]]:
+        """Return shallow copies of ``rows`` with the loaded linked targets
+        attached under ``attr``, without mutating ``rows`` in place."""
+        name = validate_attach_attr(attr)
+        loaded = await self.load(
+            db,
+            rows,
+            query,
+            limit_per_parent=limit_per_parent,
+            offset_per_parent=offset_per_parent,
+        )
+        return attach_loaded(rows, loaded, name)
 
 
 def answering(model: Model, qualifier: str) -> Model:
     """``model`` answering to ``qualifier``: itself when that is its name,
     otherwise aliased to it."""
     return model if model.qualifier == qualifier else model.as_(qualifier)
-
-
-def _key_values(fields: tuple[str, ...], row: Mapping[str, Any]) -> tuple[Any, ...] | None:
-    if not isinstance(row, Mapping):
-        raise TypeError("a relation reads a record of the model it starts at")
-    for field in fields:
-        if field not in row:
-            raise p.ConstructionError(f"the record has no {field}")
-    values = tuple(row[field] for field in fields)
-    return None if any(value is None for value in values) else values
 
 
 def hashable(key: tuple[Any, ...]) -> Hashable:
@@ -527,171 +689,3 @@ def condition_of(value: object, what: str) -> p.Expr | p.Condition:
     if not isinstance(value, (p.Expr, p.Condition)):
         raise TypeError(f"{what} gives an expression or a Condition")
     return value
-
-
-def _free(qualifier: str, taken: set[str]) -> str:
-    """``qualifier``, or ``SOURCE`` where a table the read has answers to it."""
-    if qualifier not in taken:
-        return qualifier
-    if SOURCE in taken:
-        raise p.ConstructionError(f"the read already has a table called {SOURCE!r}")
-    return SOURCE
-
-
-def _back(relation: Relation, left: str, right: str, kind: p.Join) -> Joined:
-    """The relation's starting table joined under ``left`` from the table
-    answering to ``right``, its far end: the relation walked backwards, its
-    condition written in the roles it was declared with."""
-    from .clauses import Joined
-
-    model = relation.from_
-    table = model.table if left == model.qualifier else model.table.as_(left)
-    return Joined(model, table, left, joined_on(relation, left, right), kind)
-
-
-def _start_key(model: Model, fields: tuple[str, ...]) -> tuple[str, ...]:
-    """The fields a find joining its starting model keys the row by: the
-    model's primary key, as pgorm keys a model, or where it declares none,
-    the fields its path starts from."""
-    return model.primary_key or fields
-
-
-def _keyed(
-    query: ModelQuery,
-    model: Model,
-    qualifier: str,
-    fields: tuple[str, ...],
-    row: Mapping[str, Any],
-) -> ModelQuery:
-    values = _key_values(fields, row)
-    if values is None:
-        return query.where(p.Condition.any())
-    return query.where(
-        p.Condition.all(
-            *(model._column(field, qualifier).eq(value) for field, value in zip(fields, values))
-        )
-    )
-
-
-def _among(model: Model, qualifier: str, fields: tuple[str, ...], keys: list[tuple[Any, ...]]) -> p.Expr:
-    """``fields`` of ``model`` answering to ``qualifier`` among ``keys``: an
-    IN list of one column, or of a row of the key's columns."""
-    columns = [model._column(field, qualifier) for field in fields]
-    if len(columns) == 1:
-        return columns[0].is_in([key[0] for key in keys])
-    rows = [
-        p.tuple_expr(*(column.declaration._value(value) for column, value in zip(columns, key)))
-        for key in keys
-    ]
-    return p.tuple_expr(*columns).is_in(rows)
-
-
-def _loader(
-    recipe: Recipe, first: Relation, hops: tuple[Relation, ...], keys: list[tuple[Any, ...]]
-) -> tuple[p.Select, tuple[Source, Source]]:
-    """The one read a load runs, as pgorm's loader builds it: the far end's
-    query re-rooted, each hop walked backwards from it, and the model the path
-    starts at joined back under ``SOURCE`` as the one required source, whose
-    key fields carry each row's key out of the join."""
-    from .clauses import Joined
-
-    root = recipe.model
-    joins: list[Joined] = list(recipe.joins)
-    taken = {root.qualifier, *(join.qualifier for join in joins)}
-    right = root.qualifier
-    for relation in reversed(hops):
-        left = relation.from_.qualifier
-        if left in taken:
-            left = "pgorm_loader_via"
-        joins.append(_back(relation, left, right, p.Join.Left))
-        taken.add(left)
-        right = left
-    if SOURCE in taken:
-        raise p.ConstructionError(f"a loaded query cannot read a table called {SOURCE!r}")
-    joins.append(_back(first, SOURCE, right, p.Join.Inner))
-    origin = first.from_
-    target_names = tuple(p._model_result_names("s0_", [root._sql(field) for field in recipe.fields]))
-    source_names = tuple(
-        p._model_result_names("s1_", [origin._sql(field) for field in first.from_fields])
-    )
-    projection = [
-        *(
-            root._projected(field, root.col(field), name)
-            for field, name in zip(recipe.fields, target_names)
-        ),
-        *(
-            origin._projected(field, origin._column(field, SOURCE), name)
-            for field, name in zip(first.from_fields, source_names)
-        ),
-    ]
-    query = p.Select(*projection).from_(root.table)
-    for join in joins:
-        query = query.join(join.table, join.on, kind=join.kind)
-    for where in (*recipe.wheres, _among(origin, SOURCE, first.from_fields, keys)):
-        query = query.where(where)
-    if recipe.orders:
-        query = query.order_by(*recipe.orders)
-    query = query.limit(recipe.limit).offset(recipe.offset)
-    return query, (
-        Source(root, recipe.fields, target_names),
-        Source(origin, first.from_fields, source_names),
-    )
-
-
-async def _load(
-    db: ReadDatabase,
-    rows: Sequence[Mapping[str, Any]],
-    first: Relation,
-    hops: tuple[Relation, ...],
-    query: ModelQuery | None,
-    many: bool,
-) -> list[Any]:
-    from .queries import ModelQuery
-
-    if not isinstance(rows, (list, tuple)):
-        raise TypeError("load takes a list or tuple of records")
-    far = (hops[-1] if hops else first).to
-    if query is None:
-        query = far.find()
-    elif not isinstance(query, ModelQuery):
-        raise TypeError("load takes a query of the far end's model")
-    elif not same_table(query.model, far):
-        raise p.ConstructionError(
-            f"load reads {far.table.name}, and the query reads {query.model.table.name}"
-        )
-    keys = [_key_values(first.from_fields, row) for row in rows]
-    wanted = {hashable(key): key for key in keys if key is not None}
-    buckets: dict[Hashable, list[ModelRecord]] = {key: [] for key in wanted}
-    if wanted:
-        statement, sources = _loader(query.recipe, first, hops, list(wanted.values()))
-        for target, source in await decode_all(db, statement, sources):
-            key = hashable(tuple(source[field] for field in first.from_fields))
-            bucket = buckets.get(key)
-            if bucket is None:
-                raise p.DecodeError(
-                    f"a loaded row's key {key!r}, read back from {list(first.from_fields)}, "
-                    "equals none of the rows' keys"
-                )
-            bucket.append(target)
-    if many:
-        return [[] if key is None else list(buckets[hashable(key)]) for key in keys]
-    return [None if key is None else _single(buckets[hashable(key)], key, far) for key in keys]
-
-
-def _single(bucket: list[ModelRecord], key: tuple[Any, ...], far: Model) -> ModelRecord | None:
-    """The one row a key of a relation to one row reached: repeats of one row,
-    which joining the starting model back makes, collapse, counted by the far
-    end's primary key where the query reads it."""
-    distinct: dict[Hashable, ModelRecord] = {}
-    for record in bucket:
-        fields = (
-            far.primary_key
-            if far.primary_key and all(field in record for field in far.primary_key)
-            else tuple(record)
-        )
-        distinct.setdefault(hashable(tuple(record[field] for field in fields)), record)
-    if len(distinct) > 1:
-        raise p.DecodeError(
-            f"{len(distinct)} {far.table.name} rows have the key {key!r}, where one is"
-        )
-    return next(iter(distinct.values()), None)

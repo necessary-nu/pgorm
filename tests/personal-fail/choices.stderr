@@ -130,12 +130,13 @@ error[E0277]: `ReadOnlyConnection` may only read, so it cannot run this write
    = help: the following other types implement trait `ConnectionMut`:
              &DatabaseConnection
              &mut C
+             BudgetedConnection<C>
+             BudgetedTransaction<'_, T>
              DatabaseConnection
              DatabaseRef<'_, M>
              DatabaseTransaction<'_>
              HookConnection<'_>
-             pgorm::metric::InstrumentedConnection<M, C>
-             pgorm::metric::InstrumentedTransaction<'_, M, T>
+           and $N others
 note: required by a bound in `personal::inventory::calls::<impl Inventory<R, Cx>>::opt_out`
   --> src/personal/inventory/calls.rs
    |
@@ -159,12 +160,13 @@ error[E0277]: `ReadOnlyConnection` may only read, so it cannot run this write
    = help: the following other types implement trait `ConnectionMut`:
              &DatabaseConnection
              &mut C
+             BudgetedConnection<C>
+             BudgetedTransaction<'_, T>
              DatabaseConnection
              DatabaseRef<'_, M>
              DatabaseTransaction<'_>
              HookConnection<'_>
-             pgorm::metric::InstrumentedConnection<M, C>
-             pgorm::metric::InstrumentedTransaction<'_, M, T>
+           and $N others
 note: required by a bound in `personal::inventory::calls::<impl Inventory<R, Cx>>::opt_in`
   --> src/personal/inventory/calls.rs
    |

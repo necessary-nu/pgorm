@@ -428,6 +428,24 @@ const CHAPTER_NAMES: &[(&str, &[&str])] = &[
             "<classified>",
         ],
     ),
+    (
+        "n-plus-one",
+        &[
+            "QueryBudget",
+            "BudgetedConnection",
+            "NPlusOneDetector",
+            "find_by_ids",
+            "load_linked",
+            "load_many_paired",
+            "limit_per_parent",
+            "offset_per_parent",
+            "SelectTree",
+            "LateralJson",
+            "BatchLoader",
+            "ReadBatch",
+            "pipeline_reads",
+        ],
+    ),
 ];
 
 /// The names a comma-separated `{ .. }` list holds, from the line in `source`
@@ -495,7 +513,8 @@ fn clippy_configuration_bans_every_raw_text_entry() {
         .expect("src/database/connection.rs is readable");
     let mut owner = None;
     let mut declared = Vec::new();
-    for line in connection.lines().map(str::trim) {
+    let lines: Vec<&str> = connection.lines().map(str::trim).collect();
+    for (idx, line) in lines.iter().enumerate() {
         if let Some(name) = line.strip_prefix("pub trait ") {
             owner = name
                 .split(|c: char| !(c.is_alphanumeric() || c == '_'))
@@ -505,7 +524,17 @@ fn clippy_configuration_bans_every_raw_text_entry() {
             owner = None;
         }
         if let (Some(owner), Some(method)) = (&owner, async_method(line)) {
-            declared.push((owner.clone(), method));
+            let mut signature = String::new();
+            for sig_line in &lines[idx..] {
+                signature.push_str(sig_line);
+                signature.push(' ');
+                if sig_line.contains(';') || sig_line.contains('{') {
+                    break;
+                }
+            }
+            if signature.contains("SqlText") || signature.contains("sql: &str") {
+                declared.push((owner.clone(), method));
+            }
         }
     }
     let public = connection_methods(&connection);
@@ -811,6 +840,122 @@ fn personal_data_chapter_teaches_the_inventory() -> Result<(), String> {
                 return Err(format!(
                     "{path} does not teach its binding's personal-data inventory ({marker})"
                 ));
+            }
+        }
+        Ok(())
+    }
+    teaches(read())
+}
+
+// [spec:pgorm:req:n-plus-one.documentation/test]    N+1 guide chapter exists across Rust, Python and JavaScript with runnable examples covering all six mitigations and updated Turso notes
+#[test]
+fn n_plus_one_chapter_covers_all_mitigations() -> Result<(), String> {
+    struct Taught {
+        listed: bool,
+        chapter: String,
+        runnable: Vec<String>,
+        dialects: Vec<(&'static str, String, &'static [&'static str])>,
+        turso: String,
+        turso_matrix: String,
+    }
+    fn read() -> Taught {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let listed = chapters().iter().any(|chapter| chapter.id == "n-plus-one");
+        let chapter = pgorm_guide_support::n_plus_one_guide().to_owned();
+        let runnable = fences(&chapter)
+            .into_iter()
+            .filter(|(info, _)| is_rust(info) && !info.contains("compile_fail"))
+            .map(|(_, lines)| lines.join("\n"))
+            .collect();
+        let dialects = vec![
+            (
+                "pgorm-python/guide/30-n-plus-one.md",
+                std::fs::read_to_string(root.join("pgorm-python/guide/30-n-plus-one.md"))
+                    .unwrap_or_default(),
+                &[
+                    "QueryBudget",
+                    "find_by_ids",
+                    "limit_per_parent",
+                    ".include(",
+                    "lateral_json",
+                    "BatchLoader",
+                    ".batch(",
+                ][..],
+            ),
+            (
+                "pgorm-napi/guide/31-n-plus-one.md",
+                std::fs::read_to_string(root.join("pgorm-napi/guide/31-n-plus-one.md"))
+                    .unwrap_or_default(),
+                &[
+                    "QueryBudget",
+                    "findByIds",
+                    "limitPerParent",
+                    ".include(",
+                    "lateral_json",
+                    "BatchLoader",
+                    ".batch(",
+                ][..],
+            ),
+        ];
+        let turso = std::fs::read_to_string(root.join("docs/turso.md")).unwrap_or_default();
+        let turso_matrix =
+            std::fs::read_to_string(root.join("docs/turso-compatibility.md")).unwrap_or_default();
+        Taught {
+            listed,
+            chapter,
+            runnable,
+            dialects,
+            turso,
+            turso_matrix,
+        }
+    }
+    fn teaches(
+        Taught {
+            listed,
+            chapter,
+            runnable,
+            dialects,
+            turso,
+            turso_matrix,
+        }: Taught,
+    ) -> Result<(), String> {
+        if !listed {
+            return Err("chapters.json does not list n-plus-one".to_owned());
+        }
+        for marker in [
+            "QueryBudget",
+            "find_by_ids",
+            "load_linked",
+            "limit_per_parent",
+            "SelectTree",
+            "LateralJson",
+            "BatchLoader",
+            "pipeline_reads",
+        ] {
+            if !chapter.contains(marker) {
+                return Err(format!("docs/guide/26-n-plus-one.md omits {marker}"));
+            }
+            if !runnable.iter().any(|body| body.contains(marker)) {
+                return Err(format!(
+                    "no runnable example in 26-n-plus-one.md exercises {marker}"
+                ));
+            }
+        }
+        for (path, text, markers) in &dialects {
+            for marker in *markers {
+                if !text.contains(marker) {
+                    return Err(format!("{path} omits {marker}"));
+                }
+            }
+        }
+        for note in [
+            "find_by_ids",
+            "ReadBatch",
+            "limit_per_parent",
+            "LateralJson",
+        ] {
+            if !turso.contains(note) || !turso_matrix.contains(note) {
+                return Err(format!("Turso docs omit {note}"));
             }
         }
         Ok(())

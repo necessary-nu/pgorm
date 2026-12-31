@@ -101,7 +101,13 @@ pub(crate) fn decode_argument(cx: &mut FunctionContext, index: usize) -> Option<
 // [spec:pgorm:req:bindings.streams+3]
 // [spec:pgorm:req:bindings.disjoint+2]
 fn connection_stream(mut cx: FunctionContext) -> JsResult<JsPromise> {
-    let connection = cx.argument::<JsBox<ConnectionHandle>>(0)?.0.clone();
+    let handle = cx.argument::<JsBox<ConnectionHandle>>(0)?;
+    if let Err(failure) = handle.ensure_attached() {
+        return settle::rejected(&mut cx, failure);
+    }
+    let connection = handle.state.clone();
+    let budget = handle.budget.clone();
+    let secrets = connection.pool.secrets.clone();
     let (sql, params) = super::sql_and_params(&mut cx, 1)?;
     let abort = abort_argument(&mut cx, 3)?;
     let decode = decode_argument(&mut cx, 4);
@@ -110,6 +116,11 @@ fn connection_stream(mut cx: FunctionContext) -> JsResult<JsPromise> {
         Err(failure) => return settle::rejected(&mut cx, failure),
     };
     let work = async move {
+        if let Some(budget) = &budget {
+            budget
+                .check_statement("query_raw", Some(&sql))
+                .map_err(|err| crate::errors::failure(&err, &secrets))?;
+        }
         let state = StreamState::on_connection(
             operation,
             sql,

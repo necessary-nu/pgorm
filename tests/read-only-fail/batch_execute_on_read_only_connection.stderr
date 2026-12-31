@@ -9,16 +9,17 @@ error[E0277]: `ReadOnlyConnection` may only read, so it cannot run this write
   = help: the following other types implement trait `ConnectionMut`:
             &DatabaseConnection
             &mut C
+            BudgetedConnection<C>
+            BudgetedTransaction<'_, T>
             DatabaseConnection
             DatabaseRef<'_, M>
             DatabaseTransaction<'_>
             HookConnection<'_>
-            pgorm::metric::InstrumentedConnection<M, C>
-            pgorm::metric::InstrumentedTransaction<'_, M, T>
+          and $N others
 note: required by a bound in `batch_execute`
  --> src/database/connection.rs
   |
-  | pub trait Connection: Sync {
+  | pub trait Connection: Sync + super::backend::BackendKind {
 ...
   |     async fn batch_execute(&self, sql: &str) -> Result<(), Error>
   |     where

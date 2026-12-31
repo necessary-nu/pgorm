@@ -11,12 +11,13 @@ error[E0277]: `ReadOnlyHookConnection<'_>` may only read, so it cannot run this 
    = help: the following other types implement trait `ConnectionMut`:
              &DatabaseConnection
              &mut C
+             BudgetedConnection<C>
+             BudgetedTransaction<'_, T>
              DatabaseConnection
              DatabaseRef<'_, M>
              DatabaseTransaction<'_>
              HookConnection<'_>
-             pgorm::metric::InstrumentedConnection<M, C>
-             pgorm::metric::InstrumentedTransaction<'_, M, T>
+           and $N others
 note: required by a bound in `pgorm::ActiveModel::insert`
   --> src/entity/active_model.rs
    |
@@ -38,16 +39,17 @@ error[E0277]: `ReadOnlyHookConnection<'_>` may only read, so it cannot run this 
    = help: the following other types implement trait `ConnectionMut`:
              &DatabaseConnection
              &mut C
+             BudgetedConnection<C>
+             BudgetedTransaction<'_, T>
              DatabaseConnection
              DatabaseRef<'_, M>
              DatabaseTransaction<'_>
              HookConnection<'_>
-             pgorm::metric::InstrumentedConnection<M, C>
-             pgorm::metric::InstrumentedTransaction<'_, M, T>
+           and $N others
 note: required by a bound in `batch_execute`
   --> src/database/connection.rs
    |
-   | pub trait Connection: Sync {
+   | pub trait Connection: Sync + super::backend::BackendKind {
 ...
    |     async fn batch_execute(&self, sql: &str) -> Result<(), Error>
    |     where
@@ -71,7 +73,7 @@ help: the trait `RunsOn<C>` is implemented for `pgorm::Reads`
 note: required by a bound in `execute`
   --> src/database/connection.rs
    |
-   | pub trait Connection: Sync {
+   | pub trait Connection: Sync + super::backend::BackendKind {
 ...
    |     async fn execute<T>(&self, statement: &T, params: &[&(dyn ToSql + Sync)]) -> Result<u64, Error>
 ...

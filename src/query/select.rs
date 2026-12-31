@@ -47,6 +47,20 @@ impl<C: ?Sized + crate::ConnectionMut> LockRunsOn<C> for Locked {
     type SqlKind = crate::Writes;
 }
 
+/// Per-parent slicing bounds attached to a [`Select`] when executed through
+/// a batched to-many loader (`load_many`, `load_many_via`, `load_linked`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PerParentSlice {
+    pub(crate) limit: Option<u64>,
+    pub(crate) offset: Option<u64>,
+}
+
+impl PerParentSlice {
+    pub(crate) fn is_active(self) -> bool {
+        self.limit.is_some() || self.offset.is_some()
+    }
+}
+
 /// Defines a structure to perform select operations
 // [spec:pgorm:req:query.build+3]
 pub struct Select<E, Act: ?Sized = NoActivity, L = Unlocked>
@@ -61,6 +75,7 @@ where
     /// Tables with disallowed personal columns under the statement's activity,
     /// checked against the built SQL before anything is sent.
     pub(crate) purpose: PurposeCheck,
+    pub(crate) per_parent: PerParentSlice,
 }
 
 impl<E: Entity, Act: ?Sized, L> Clone for Select<E, Act, L> {
@@ -70,6 +85,7 @@ impl<E: Entity, Act: ?Sized, L> Clone for Select<E, Act, L> {
             entity: PhantomData,
             refused: self.refused.clone(),
             purpose: self.purpose.clone(),
+            per_parent: self.per_parent,
         }
     }
 }
@@ -80,6 +96,7 @@ impl<E: Entity, Act: ?Sized, L> Debug for Select<E, Act, L> {
             .field("query", &self.query)
             .field("refused", &self.refused)
             .field("purpose", &self.purpose)
+            .field("per_parent", &self.per_parent)
             .finish()
     }
 }
@@ -218,7 +235,12 @@ impl_trait!(QueryFilter);
 impl_trait!(QueryOrder);
 
 macro_rules! impl_query_select {
-    ( $selector: ident < $param: ident, $act: ident, $lock: ident >, $projected: ty, | $this: ident | $body: expr ) => {
+    (
+        $selector: ident < $param: ident, $act: ident, $lock: ident >,
+        $projected: ty,
+        | $this: ident | $body: expr,
+        | $lock_this: ident | $lock_body: expr
+    ) => {
         impl<$param, $act: ?Sized, $lock> QuerySelect for $selector<$param, $act, $lock>
         where
             $param: Entity,
@@ -237,12 +259,8 @@ macro_rules! impl_query_select {
             }
 
             fn into_locked(self) -> Self::Locked {
-                $selector {
-                    query: self.query,
-                    entity: PhantomData,
-                    refused: self.refused,
-                    purpose: self.purpose,
-                }
+                let $lock_this = self;
+                $lock_body
             }
 
             fn refuse(&mut self, refusal: ScopeError) {
@@ -264,16 +282,45 @@ macro_rules! impl_query_select {
     };
 }
 
-impl_query_select!(Select<E, Act, L>, Self, |this| this);
-impl_query_select!(SelectCustom<E, Act, L>, SelectProjected<E, Act, L>, |this| {
-    SelectProjected {
+impl_query_select!(
+    Select<E, Act, L>,
+    Self,
+    |this| this,
+    |this| Select {
+        query: this.query,
+        entity: PhantomData,
+        refused: this.refused,
+        purpose: this.purpose,
+        per_parent: this.per_parent,
+    }
+);
+impl_query_select!(
+    SelectCustom<E, Act, L>,
+    SelectProjected<E, Act, L>,
+    |this| SelectProjected {
+        query: this.query,
+        entity: PhantomData,
+        refused: this.refused,
+        purpose: this.purpose,
+    },
+    |this| SelectCustom {
         query: this.query,
         entity: PhantomData,
         refused: this.refused,
         purpose: this.purpose,
     }
-});
-impl_query_select!(SelectProjected<E, Act, L>, Self, |this| this);
+);
+impl_query_select!(
+    SelectProjected<E, Act, L>,
+    Self,
+    |this| this,
+    |this| SelectProjected {
+        query: this.query,
+        entity: PhantomData,
+        refused: this.refused,
+        purpose: this.purpose,
+    }
+);
 
 impl<C> IntoSimpleExpr for C
 where
@@ -532,6 +579,7 @@ where
             entity: PhantomData,
             refused: None,
             purpose: PurposeCheck::none(),
+            per_parent: PerParentSlice::default(),
         }
         .prepare_select()
     }

@@ -4,7 +4,9 @@ use crate::{
     Connection, ConnectionMut, DatabaseConnection, DatabaseTransaction, Error, HookConnection,
     RunsOn, SqlText,
     database::Kinded,
-    metric::{InstrumentedConnection, InstrumentedTransaction, MetricsCollector, NoOpMetrics},
+    metric::{
+        InstrumentedConnection, InstrumentedTransaction, MetricsCollector, NoOpMetrics, QueryBudget,
+    },
 };
 use pgorm_driver::{
     Row, RowStream,
@@ -43,6 +45,8 @@ pub enum DatabaseRef<'a, M: MetricsCollector = NoOpMetrics> {
     /// The connection a pool [`Hook`](crate::Hook) is about, while the hook
     /// runs (`conn.pool.hook-connection`).
     Hook(HookConnection<'a>),
+    /// Any borrowed executor guarded by a [`QueryBudget`].
+    Budgeted(&'a DatabaseRef<'a, M>, &'a QueryBudget),
 }
 
 impl<M: MetricsCollector> Clone for DatabaseRef<'_, M> {
@@ -61,6 +65,7 @@ impl<M: MetricsCollector> fmt::Debug for DatabaseRef<'_, M> {
             Self::InstrumentedConnection(_) => "DatabaseRef::InstrumentedConnection",
             Self::InstrumentedTransaction(_) => "DatabaseRef::InstrumentedTransaction",
             Self::Hook(_) => "DatabaseRef::Hook",
+            Self::Budgeted(_, _) => "DatabaseRef::Budgeted",
         })
     }
 }
@@ -96,15 +101,23 @@ impl<'a, M: MetricsCollector> From<HookConnection<'a>> for DatabaseRef<'a, M> {
 }
 
 macro_rules! delegate {
-    ($db:expr, $method:ident $(, $arg:expr)*) => {
-        match $db {
+    ($db:expr, $op:expr, $sql:expr, $method:ident $(, $arg:expr)*) => {{
+        let mut cur = $db;
+        while let DatabaseRef::Budgeted(inner, budget) = cur {
+            budget.check_statement($op, Some($sql))?;
+            cur = inner;
+        }
+        match cur {
             DatabaseRef::Connection(connection) => connection.$method($($arg),*).await,
             DatabaseRef::Transaction(transaction) => transaction.$method($($arg),*).await,
             DatabaseRef::InstrumentedConnection(connection) => connection.$method($($arg),*).await,
             DatabaseRef::InstrumentedTransaction(transaction) => transaction.$method($($arg),*).await,
             DatabaseRef::Hook(connection) => connection.$method($($arg),*).await,
+            DatabaseRef::Budgeted(_, _) => {
+                Err(Error::Custom("nested DatabaseRef::Budgeted".to_owned()))
+            }
         }
-    };
+    }};
 }
 
 // [spec:pgorm:def:conn.database-ref+3]
@@ -115,7 +128,14 @@ impl<M: MetricsCollector> Connection for DatabaseRef<'_, M> {
         T: ?Sized + SqlText + Sync,
         T::Kind: RunsOn<Self>,
     {
-        delegate!(self, execute, &Kinded::read(statement), params)
+        delegate!(
+            self,
+            "execute",
+            statement.sql_text(),
+            execute,
+            &Kinded::read(statement),
+            params
+        )
     }
 
     async fn execute_raw<T, P, I>(&self, statement: &T, params: I) -> Result<u64, Error>
@@ -126,7 +146,14 @@ impl<M: MetricsCollector> Connection for DatabaseRef<'_, M> {
         I: IntoIterator<Item = P> + Send,
         I::IntoIter: ExactSizeIterator,
     {
-        delegate!(self, execute_raw, &Kinded::read(statement), params)
+        delegate!(
+            self,
+            "execute_raw",
+            statement.sql_text(),
+            execute_raw,
+            &Kinded::read(statement),
+            params
+        )
     }
 
     async fn query_one<T>(
@@ -138,7 +165,14 @@ impl<M: MetricsCollector> Connection for DatabaseRef<'_, M> {
         T: ?Sized + SqlText + Sync,
         T::Kind: RunsOn<Self>,
     {
-        delegate!(self, query_one, &Kinded::read(statement), params)
+        delegate!(
+            self,
+            "query_one",
+            statement.sql_text(),
+            query_one,
+            &Kinded::read(statement),
+            params
+        )
     }
 
     async fn query_opt<T>(
@@ -150,7 +184,14 @@ impl<M: MetricsCollector> Connection for DatabaseRef<'_, M> {
         T: ?Sized + SqlText + Sync,
         T::Kind: RunsOn<Self>,
     {
-        delegate!(self, query_opt, &Kinded::read(statement), params)
+        delegate!(
+            self,
+            "query_opt",
+            statement.sql_text(),
+            query_opt,
+            &Kinded::read(statement),
+            params
+        )
     }
 
     async fn query_all<T>(
@@ -162,7 +203,14 @@ impl<M: MetricsCollector> Connection for DatabaseRef<'_, M> {
         T: ?Sized + SqlText + Sync,
         T::Kind: RunsOn<Self>,
     {
-        delegate!(self, query_all, &Kinded::read(statement), params)
+        delegate!(
+            self,
+            "query_all",
+            statement.sql_text(),
+            query_all,
+            &Kinded::read(statement),
+            params
+        )
     }
 
     async fn query_raw<T, P, I>(&self, statement: &T, params: I) -> Result<RowStream, Error>
@@ -173,7 +221,14 @@ impl<M: MetricsCollector> Connection for DatabaseRef<'_, M> {
         I: IntoIterator<Item = P> + Send,
         I::IntoIter: ExactSizeIterator,
     {
-        delegate!(self, query_raw, &Kinded::read(statement), params)
+        delegate!(
+            self,
+            "query_raw",
+            statement.sql_text(),
+            query_raw,
+            &Kinded::read(statement),
+            params
+        )
     }
 }
 
@@ -181,6 +236,6 @@ impl<M: MetricsCollector> Connection for DatabaseRef<'_, M> {
 #[async_trait::async_trait]
 impl<M: MetricsCollector> ConnectionMut for DatabaseRef<'_, M> {
     async fn run_batch(&self, sql: &str) -> Result<(), Error> {
-        delegate!(self, batch_execute, sql)
+        delegate!(self, "batch_execute", sql, batch_execute, sql)
     }
 }

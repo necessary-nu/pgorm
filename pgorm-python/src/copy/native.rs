@@ -275,7 +275,7 @@ pub(crate) fn copy_in<'py>(
         let (messages, receiver) = mpsc::channel(QUEUED);
         let (connection, settle) = match target {
             Target::Hook(_) => return Err(PyTypeError::new_err(HOOKS_COPY_NOTHING)),
-            Target::Connection(state, _) => {
+            Target::Connection(state, _, _) => {
                 let operation = Operation::begin(state.clone()).py()?;
                 let (opened, open) = oneshot::channel();
                 let (settled, settle) = oneshot::channel();
@@ -297,7 +297,7 @@ pub(crate) fn copy_in<'py>(
                     }
                 }
             }
-            Target::Transaction(state, _) => {
+            Target::Transaction(state, _, _) => {
                 let (lease, settle) =
                     crate::transactions::copy_in(&state, statement, columns.clone(), receiver)
                         .await?;
@@ -337,7 +337,7 @@ pub(crate) fn copy_out<'py>(
         let (pieces, receiver) = mpsc::channel(QUEUED);
         let (connection, transaction, holder) = match target {
             Target::Hook(_) => return Err(PyTypeError::new_err(HOOKS_COPY_NOTHING)),
-            Target::Connection(state, _) => {
+            Target::Connection(state, _, _) => {
                 let operation = Operation::begin(state.clone()).py()?;
                 let (opened, open) = oneshot::channel();
                 let stopped = CancellationToken::new();
@@ -363,7 +363,7 @@ pub(crate) fn copy_out<'py>(
                     }
                 }
             }
-            Target::Transaction(state, _) => {
+            Target::Transaction(state, _, _) => {
                 let lease =
                     crate::transactions::copy_out(&state, statement, columns.clone(), pieces)
                         .await?;

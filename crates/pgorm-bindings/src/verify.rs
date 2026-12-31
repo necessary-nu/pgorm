@@ -12,9 +12,12 @@ use pgorm::{
 /// only its hook's statements, describes none.
 // [spec:pgorm:req:bindings.verify]
 pub async fn describe<M: MetricsCollector>(
-    db: DatabaseRef<'_, M>,
+    mut db: DatabaseRef<'_, M>,
     sql: &str,
 ) -> Result<Vec<DescribedColumn>, Error> {
+    while let DatabaseRef::Budgeted(inner, _) = db {
+        db = *inner;
+    }
     match db {
         DatabaseRef::Connection(connection) => connection.describe(sql).await,
         DatabaseRef::Transaction(transaction) => transaction.describe(sql).await,
@@ -25,5 +28,8 @@ pub async fn describe<M: MetricsCollector>(
         DatabaseRef::Hook(_) => Err(Error::Query(RuntimeError::Internal(
             "a pool hook's connection runs its hook's statements and describes none".to_owned(),
         ))),
+        DatabaseRef::Budgeted(_, _) => {
+            Err(Error::Custom("nested DatabaseRef::Budgeted".to_owned()))
+        }
     }
 }

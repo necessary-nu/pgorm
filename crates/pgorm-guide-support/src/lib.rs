@@ -308,3 +308,9 @@ pub async fn seed<C: ConnectionMut>(db: &C) -> Result<(), Error> {
         .await?;
     Ok(())
 }
+
+/// The Rust N+1 mitigation guide chapter text, embedded from `docs/guide`.
+// [spec:pgorm:req:n-plus-one.documentation]
+pub fn n_plus_one_guide() -> &'static str {
+    include_str!("../../../docs/guide/26-n-plus-one.md")
+}

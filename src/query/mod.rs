@@ -1,3 +1,5 @@
+mod by_ids;
+mod dataloader;
 mod delete;
 mod disjoint;
 mod disjoint_bounds;
@@ -8,10 +10,17 @@ mod insert;
 mod insert_select;
 pub(crate) mod join;
 mod loader;
+mod loader_lateral;
+mod loader_linked;
 mod select;
 mod traits;
+mod tree;
+mod tree_batched;
+mod tree_lateral;
 mod update;
 
+pub use by_ids::*;
+pub use dataloader::*;
 pub use delete::*;
 pub(crate) use disjoint::BASE_SOURCE;
 pub use disjoint::SelectDisjoint;
@@ -23,6 +32,7 @@ pub use insert_select::*;
 pub use loader::*;
 pub use select::*;
 pub use traits::*;
+pub use tree::*;
 pub use update::*;
 
 pub use crate::{Connection, ConnectionMut, CursorSource, Transact, Value};

@@ -11,12 +11,13 @@ error[E0277]: `ReadOnlyConnection` may only read, so it cannot run this write
    = help: the following other types implement trait `ConnectionMut`:
              &DatabaseConnection
              &mut C
+             BudgetedConnection<C>
+             BudgetedTransaction<'_, T>
              DatabaseConnection
              DatabaseRef<'_, M>
              DatabaseTransaction<'_>
              HookConnection<'_>
-             pgorm::metric::InstrumentedConnection<M, C>
-             pgorm::metric::InstrumentedTransaction<'_, M, T>
+           and $N others
 note: required by a bound in `install`
   --> crates/pgorm-migration/src/migrator.rs
    |
@@ -38,12 +39,13 @@ error[E0277]: `ReadOnlyConnection` may only read, so it cannot run this write
    = help: the following other types implement trait `ConnectionMut`:
              &DatabaseConnection
              &mut C
+             BudgetedConnection<C>
+             BudgetedTransaction<'_, T>
              DatabaseConnection
              DatabaseRef<'_, M>
              DatabaseTransaction<'_>
              HookConnection<'_>
-             pgorm::metric::InstrumentedConnection<M, C>
-             pgorm::metric::InstrumentedTransaction<'_, M, T>
+           and $N others
 note: required by a bound in `adopt_legacy_ledger`
   --> crates/pgorm-migration/src/migrator.rs
    |

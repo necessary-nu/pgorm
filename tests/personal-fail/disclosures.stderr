@@ -151,12 +151,13 @@ error[E0277]: `pgorm::ReadOnly<'_, DatabaseConnection>` may only read, so it can
    = help: the following other types implement trait `ConnectionMut`:
              &DatabaseConnection
              &mut C
+             BudgetedConnection<C>
+             BudgetedTransaction<'_, T>
              DatabaseConnection
              DatabaseRef<'_, M>
              DatabaseTransaction<'_>
              HookConnection<'_>
-             pgorm::metric::InstrumentedConnection<M, C>
-             pgorm::metric::InstrumentedTransaction<'_, M, T>
+           and $N others
 note: required by a bound in `personal::inventory::calls::<impl Inventory<R, Cx>>::disclose`
   --> src/personal/inventory/calls.rs
    |

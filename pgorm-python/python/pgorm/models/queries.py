@@ -61,18 +61,68 @@ class ModelQuery(Clauses):
         """The SQL and values the query runs, or with ``terminal="count"``
         the ones ``count`` runs."""
         if terminal is None:
+            if self.recipe.includes and self.recipe.include_strategy == "lateral_json":
+                from .tree import compile_lateral_json_tree
+
+                return compile_lateral_json_tree(self)[0].inspect()
             return self.statement.inspect()
         if terminal == "count":
             return p._model_count(self.statement).inspect()
         raise TypeError('a model query inspects itself, or its "count"')
 
+    # [spec:pgorm:req:n-plus-one.tree.bindings]
+    def include(
+        self,
+        branches: Mapping[str, Any],
+        *,
+        strategy: str | None = None,
+    ) -> ModelQuery:
+        """Declare nested or multi-branch eager loading attached under each
+        branch name, executing under ``"batched"`` (default) or
+        ``"lateral_json"``."""
+        from .tree import parse_include_branches
+
+        if strategy is None:
+            resolved_strategy = self.recipe.include_strategy
+        elif type(strategy) is str:
+            resolved_strategy = p._model_parse_tree_strategy(strategy)
+        else:
+            raise TypeError("strategy must be a str")
+        existing_names = {b.name for b in self.recipe.includes}
+        added = parse_include_branches(
+            self.recipe.model,
+            self.recipe.cx,
+            branches,
+            existing_names,
+            resolved_strategy,
+        )
+        return ModelQuery(
+            replace(
+                self.recipe,
+                includes=(*self.recipe.includes, *added),
+                include_strategy=resolved_strategy,
+            )
+        )
+
     async def all(self, db: ReadDatabase) -> list[ModelRecord]:
+        if self.recipe.includes:
+            from .tree import execute_tree
+
+            return cast(list[ModelRecord], await execute_tree(db, self, "all"))
         return await decode_all(db, self.statement, self._sources())
 
     async def one(self, db: ReadDatabase) -> ModelRecord:
+        if self.recipe.includes:
+            from .tree import execute_tree
+
+            return cast(ModelRecord, await execute_tree(db, self, "one"))
         return cast(ModelRecord, await decode_single(db, self.statement, self._sources(), optional=False))
 
     async def optional(self, db: ReadDatabase) -> ModelRecord | None:
+        if self.recipe.includes:
+            from .tree import execute_tree
+
+            return cast(ModelRecord | None, await execute_tree(db, self, "optional"))
         return cast(ModelRecord | None, await decode_single(db, self.statement, self._sources(), optional=True))
 
     async def stream(self, db: ReadDatabase) -> RowStream[ModelRecord]:

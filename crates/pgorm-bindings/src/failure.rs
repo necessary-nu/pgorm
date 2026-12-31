@@ -138,6 +138,22 @@ pub enum Failure {
     Lifecycle(String),
     /// No connection came free in time: a `TimeoutError`.
     Timeout(String),
+    /// A `QueryBudget` limit or assertion was exceeded: a `QueryBudgetError`.
+    // [spec:pgorm:req:n-plus-one.budget.bindings]
+    QueryBudget {
+        /// Diagnostic message (scrubbed of bind values).
+        message: String,
+        /// `"total_queries"`, `"repeated_fingerprint"`, or `"assertion"`.
+        kind: String,
+        /// Observed count that crossed `limit`, when applicable.
+        observed: Option<usize>,
+        /// Configured limit that was exceeded, when applicable.
+        limit: Option<usize>,
+        /// Operation name (e.g. `"query_all"`), when triggered on execution.
+        operation: Option<String>,
+        /// Query fingerprint, when parsed.
+        fingerprint: Option<pgorm::metric::QueryFingerprint>,
+    },
     /// The caller cancelled the operation, which the binding reports in its
     /// language's own way.
     Cancelled,
@@ -181,6 +197,8 @@ pub enum Class {
     Lifecycle,
     /// A pool's timeout ran out.
     Timeout,
+    /// A `QueryBudget` limit or assertion failed.
+    QueryBudget,
     /// The language's own cancellation.
     Cancelled,
     /// A failed transaction whose `ROLLBACK` failed too.
@@ -204,6 +222,7 @@ impl Class {
             Self::Internal => "InternalError",
             Self::Lifecycle => "LifecycleError",
             Self::Timeout => "TimeoutError",
+            Self::QueryBudget => "QueryBudgetError",
             Self::Cancelled => "CancelledError",
             Self::RollbackFailed => "RollbackFailedError",
         }
@@ -223,6 +242,7 @@ impl Failure {
             Self::Internal(_) => Class::Internal,
             Self::Lifecycle(_) => Class::Lifecycle,
             Self::Timeout(_) => Class::Timeout,
+            Self::QueryBudget { .. } => Class::QueryBudget,
             Self::Cancelled => Class::Cancelled,
             Self::RollbackFailed { .. } => Class::RollbackFailed,
         }
@@ -239,6 +259,7 @@ impl Failure {
             | Self::Internal(message)
             | Self::Lifecycle(message)
             | Self::Timeout(message)
+            | Self::QueryBudget { message, .. }
             | Self::Bind { message, .. }
             | Self::Unreadable { message, .. }
             | Self::RollbackFailed { message, .. } => message,
@@ -365,6 +386,15 @@ pub fn classify(error: &Error, secrets: &Redactions, dialect: Dialect) -> Failur
         // `Error::Custom` of their own.
         // [spec:pgorm:req:bindings.entity-writes+2]
         // [spec:pgorm:req:bindings.personal-inventory]
+        // [spec:pgorm:req:n-plus-one.budget.bindings]
+        Error::QueryBudgetExceeded(v) => Failure::QueryBudget {
+            message: secrets.apply(&v.to_string()),
+            kind: crate::budget::violation_kind_name(v.kind).to_owned(),
+            observed: Some(v.observed),
+            limit: Some(v.limit),
+            operation: Some(v.operation.clone()),
+            fingerprint: v.fingerprint,
+        },
         Error::NothingToSet
         | Error::PrimaryKeyNotSet
         | Error::ImmutableColumn { .. }

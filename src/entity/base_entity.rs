@@ -1,7 +1,8 @@
 use crate::{
     ActiveModelBehavior, Column, Delete, DeleteMany, EntityScopes, FromQueryResult, IntoPrimaryKey,
     Model, NoColumns, NoContext, PrimaryKey, PrimaryKeyToColumn, QueryFilter, Related, Relation,
-    RelationBuilder, RelationType, ScopeContext, ScopedIn, Select, SelectGraph, Unsliced,
+    RelationBuilder, RelationType, ScopeContext, ScopedIn, Select, SelectByIds, SelectGraph,
+    Unsliced,
 };
 use pgorm_query::{
     IntoName, IntoNamedTable, IntoTableName, IntoValueTuple, Name, NamedTable, TableName,
@@ -427,6 +428,48 @@ pub trait Entity:
         Self: ScopedIn<NoContext>,
     {
         filter_by_key::<Self, _, _>(Self::find_in(entity), values)
+    }
+
+    /// Find models matching a batch of primary keys in a single parameterized
+    /// query (`WHERE pk = ANY($1)` for unary keys, `UNNEST` for composite keys).
+    ///
+    /// Empty key iterators short-circuit without querying the database. Use
+    /// [`SelectByIds::all`] for composable `Select` execution or
+    /// [`SelectByIds::all_aligned`] for results aligned 1-to-1 with `ids`.
+    // [spec:pgorm:req:n-plus-one.find-by-ids]
+    fn find_by_ids<I, T>(ids: I) -> SelectByIds<Self>
+    where
+        I: IntoIterator<Item = T>,
+        T: IntoPrimaryKey<<Self::PrimaryKey as PrimaryKey>::ValueType>,
+        Self: ScopedIn<NoContext>,
+    {
+        SelectByIds::new(Self::find(), ids)
+    }
+
+    /// [`find_by_ids`](Entity::find_by_ids) under the scope context `cx`: keys
+    /// of rows outside `cx`'s scopes are never returned.
+    // [spec:pgorm:req:n-plus-one.find-by-ids]
+    // [spec:pgorm:sem:scope.read]
+    fn find_by_ids_for<Cx, I, T>(cx: &Cx, ids: I) -> SelectByIds<Self, Cx::Activity>
+    where
+        Cx: ScopeContext,
+        I: IntoIterator<Item = T>,
+        T: IntoPrimaryKey<<Self::PrimaryKey as PrimaryKey>::ValueType>,
+        Self: ScopedIn<Cx>,
+    {
+        SelectByIds::new(Self::find_for(cx), ids)
+    }
+
+    /// [`find_by_ids`](Entity::find_by_ids) over the table `entity` names, as
+    /// [`find_in`](Entity::find_in) reads it.
+    // [spec:pgorm:req:n-plus-one.find-by-ids]
+    fn find_by_ids_in<I, T>(entity: Self, ids: I) -> SelectByIds<Self>
+    where
+        I: IntoIterator<Item = T>,
+        T: IntoPrimaryKey<<Self::PrimaryKey as PrimaryKey>::ValueType>,
+        Self: ScopedIn<NoContext>,
+    {
+        SelectByIds::new(Self::find_in(entity), ids)
     }
 
     /// Delete a model based on primary key

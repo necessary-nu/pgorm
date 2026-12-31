@@ -1,15 +1,21 @@
 use super::State;
 use crate::panics::future_into_py;
 use crate::{
-    errors::{ConstructionError, Raise},
+    errors::{ConstructionError, LifecycleError, Raise},
     execution::{Executor, Target},
     results,
     runtime::{Loop, Owned},
 };
-use pgorm::{IsolationLevel, TransactionMode};
+use pgorm::{IsolationLevel, TransactionMode, metric::QueryBudget};
 use pgorm_bindings::transaction::Retrying;
 use pyo3::{exceptions::PyTypeError, prelude::*};
-use std::{fmt, sync::Arc};
+use std::{
+    fmt,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 use tokio_util::sync::CancellationToken;
 
 pub(crate) fn mode(mode: &str, isolation: Option<&str>) -> PyResult<TransactionMode> {
@@ -41,8 +47,22 @@ pub(crate) fn mode(mode: &str, isolation: Option<&str>) -> PyResult<TransactionM
 #[pyclass(name = "_Transaction", module = "pgorm._native", frozen)]
 pub(crate) struct NativeTransaction {
     pub(crate) state: Arc<State>,
+    pub(crate) budget: Option<QueryBudget>,
+    pub(crate) detached: Arc<AtomicBool>,
     pub(crate) read_only: bool,
     pub(crate) owned: bool,
+}
+
+impl NativeTransaction {
+    pub(crate) fn ensure_attached(&self) -> PyResult<()> {
+        if self.detached.load(Ordering::SeqCst) {
+            Err(LifecycleError::new_err(
+                "the budgeted transaction scope is closed",
+            ))
+        } else {
+            Ok(())
+        }
+    }
 }
 
 impl fmt::Debug for NativeTransaction {
@@ -60,9 +80,33 @@ impl NativeTransaction {
     fn as_read_only(&self) -> Self {
         Self {
             state: self.state.clone(),
+            budget: self.budget.clone(),
+            detached: self.detached.clone(),
             read_only: true,
             owned: false,
         }
+    }
+
+    /// A non-owning budgeted view of this transaction: dropping or detaching
+    /// it never abandons the underlying transaction.
+    fn with_budget(
+        &self,
+        py: Python<'_>,
+        budget: &crate::budget::NativeQueryBudget,
+    ) -> PyResult<Self> {
+        self.state.check_owner(py)?;
+        self.ensure_attached()?;
+        Ok(Self {
+            state: self.state.clone(),
+            budget: Some(budget.inner.inner().clone()),
+            detached: Arc::new(AtomicBool::new(false)),
+            read_only: self.read_only,
+            owned: false,
+        })
+    }
+
+    fn detach(&self) {
+        self.detached.store(true, Ordering::SeqCst);
     }
 
     fn abort<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
@@ -99,12 +143,16 @@ impl NativeTransaction {
 
     fn begin<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         self.state.check_owner(py)?;
+        self.ensure_attached()?;
         let state = self.state.clone();
+        let budget = self.budget.clone();
         let read_only = self.read_only;
         future_into_py(py, async move {
             let lock = state.lock().py()?;
             Ok(Self {
                 state: state.begin(lock, &CancellationToken::new()).await.py()?,
+                budget,
+                detached: Arc::new(AtomicBool::new(false)),
                 read_only,
                 owned: true,
             })
@@ -141,7 +189,7 @@ impl NativeTransaction {
 
     fn closed(&self, py: Python<'_>) -> PyResult<bool> {
         self.state.connection().pool.check_owner(py)?;
-        Ok(self.state.closed())
+        Ok(self.detached.load(Ordering::SeqCst) || self.state.closed())
     }
 
     fn execute<'py>(
@@ -149,12 +197,17 @@ impl NativeTransaction {
         py: Python<'py>,
         query: &Bound<'_, PyAny>,
     ) -> PyResult<Bound<'py, PyAny>> {
+        self.ensure_attached()?;
         if self.read_only {
             return Err(PyTypeError::new_err(
                 "read-only transaction cannot execute write statements",
             ));
         }
-        results::execute(py, Target::Transaction(self.state.clone(), false), query)
+        results::execute(
+            py,
+            Target::Transaction(self.state.clone(), false, self.budget.clone()),
+            query,
+        )
     }
 
     fn fetch<'py>(
@@ -163,9 +216,14 @@ impl NativeTransaction {
         query: &Bound<'_, PyAny>,
         mode: &str,
     ) -> PyResult<Bound<'py, PyAny>> {
+        self.ensure_attached()?;
         results::fetch(
             py,
-            Executor::Held(Target::Transaction(self.state.clone(), self.read_only)),
+            Executor::Held(Target::Transaction(
+                self.state.clone(),
+                self.read_only,
+                self.budget.clone(),
+            )),
             query,
             mode,
         )
@@ -181,9 +239,10 @@ impl NativeTransaction {
         query: &Bound<'_, PyAny>,
         decoder: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
+        self.ensure_attached()?;
         results::open(
             py,
-            results::Source::Transaction(self.state.clone(), self.read_only),
+            results::Source::Transaction(self.state.clone(), self.read_only, self.budget.clone()),
             query,
             results::row_decoder(decoder)?,
         )
@@ -195,6 +254,7 @@ impl NativeTransaction {
         channel: &Bound<'_, PyAny>,
         payload: &Bound<'_, PyAny>,
     ) -> PyResult<Bound<'py, PyAny>> {
+        self.ensure_attached()?;
         if self.read_only {
             return Err(PyTypeError::new_err(
                 "read-only transaction cannot send notifications",
@@ -202,7 +262,7 @@ impl NativeTransaction {
         }
         crate::listen::notify(
             py,
-            Target::Transaction(self.state.clone(), false),
+            Target::Transaction(self.state.clone(), false, self.budget.clone()),
             channel,
             payload,
         )
@@ -222,6 +282,7 @@ impl Drop for NativeTransaction {
 #[pyclass(name = "_Retrying", module = "pgorm._native", frozen)]
 pub(crate) struct NativeRetrying {
     pub(crate) inner: Arc<Retrying<Loop>>,
+    pub(crate) budget: Option<QueryBudget>,
     pub(crate) read_only: bool,
 }
 
@@ -237,10 +298,13 @@ impl NativeRetrying {
     fn attempt<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         self.inner.connection().pool.check_owner(py)?;
         let inner = self.inner.clone();
+        let budget = self.budget.clone();
         let read_only = self.read_only;
         future_into_py(py, async move {
             Ok(NativeTransaction {
                 state: inner.attempt(&CancellationToken::new()).await.py()?,
+                budget,
+                detached: Arc::new(AtomicBool::new(false)),
                 read_only,
                 owned: true,
             })

@@ -140,7 +140,7 @@ pub(crate) fn copy_columns<'py>(
     };
     future_into_py(py, async move {
         let columns = match target {
-            Target::Connection(state, _) => {
+            Target::Connection(state, _, _) => {
                 let mut operation = Operation::begin(state.clone()).py()?;
                 let described = tokio::select! {
                     _ = state.closed.cancelled() => return Err(LifecycleError::new_err("the connection is closed")),
@@ -150,7 +150,7 @@ pub(crate) fn copy_columns<'py>(
                 operation.restore();
                 described.map_err(|error| database_error(error, &state.pool.secrets))?
             }
-            Target::Transaction(state, _) => {
+            Target::Transaction(state, _, _) => {
                 crate::transactions::describe_in(&state, statement).await?
             }
             Target::Hook(_) => {

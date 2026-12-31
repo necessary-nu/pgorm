@@ -221,7 +221,7 @@ pub fn connect_read_only(config: Config) -> Result<ReadOnlyPool, Error> {
 /// [`Connection`] alone, never [`ConnectionMut`](crate::ConnectionMut), and
 /// runs through the connection's statement cache as [`HookConnection`] does.
 #[derive(Debug, Clone, Copy)]
-pub struct ReadOnlyHookConnection<'a>(HookConnection<'a>);
+pub struct ReadOnlyHookConnection<'a>(pub(super) HookConnection<'a>);
 
 impl<'a> ReadOnlyHookConnection<'a> {
     pub(crate) fn new(client: &'a pgorm_pool::ClientWrapper) -> Self {
@@ -483,7 +483,7 @@ impl ReadOnlyTransaction<'_> {
 /// session is the connection's own, and nothing asks the server to refuse a
 /// write. Nothing turns it back into the connection it borrows.
 // [spec:pgorm:req:read-only.downgrade]
-pub struct ReadOnly<'a, C>(&'a C);
+pub struct ReadOnly<'a, C>(pub(super) &'a C);
 
 impl<'a, C> ReadOnly<'a, C> {
     pub(crate) fn new(connection: &'a C) -> Self {
@@ -548,9 +548,9 @@ impl<C: Connection> RunsText for Unchecked<'_, C> {}
 /// lends them: a [`DatabasePool`] lends connections that may write, a
 /// [`ReadOnlyPool`] ones that may only read. The trait is sealed.
 // [spec:pgorm:req:read-only.metrics]
-pub trait ConnectionPool: pool::Sealed {
+pub trait ConnectionPool: pool::Sealed + Sync {
     /// The connection the pool lends.
-    type Connection: Connection;
+    type Connection: Connection + Send;
 
     /// Take a connection from the pool, waiting for one to become available.
     fn get(&self) -> impl Future<Output = Result<Self::Connection, Error>> + Send;
@@ -565,7 +565,7 @@ pub trait ConnectionPool: pool::Sealed {
     fn clear_statement_caches(&self);
 }
 
-mod pool {
+pub(crate) mod pool {
     pub trait Sealed {}
 }
 

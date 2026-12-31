@@ -92,12 +92,43 @@ class RollbackFailedError(PgormError):
     cause: BaseException | None
     rollback: PgormError | None
 class TimeoutError(PgormError): ...
+class QueryBudgetError(PgormError):
+    kind: str | None
+    observed: int | None
+    limit: int | None
+    operation: str | None
+    fingerprint: QueryFingerprint | None
 class LifecycleError(PgormError): ...
 class InternalError(PgormError): ...
 
 def capabilities() -> dict[str, Any]: ...
 def _rollback_failed(cause: BaseException, rollback: BaseException) -> RollbackFailedError: ...
 def require_capability(operation: str) -> None: ...
+
+class _BudgetExemption:
+    def release(self, /) -> None: ...
+
+class _BudgetReport:
+    @property
+    def total_queries(self) -> int: ...
+    @property
+    def fingerprints(self) -> list[dict[str, Any]]: ...
+    @property
+    def violations(self) -> list[dict[str, Any]]: ...
+    def assert_within(self, /, *, max_queries: int | None = ..., max_repeated_fingerprint: int | None = ...) -> None: ...
+
+class _QueryBudget:
+    def __init__(self, *, max_queries: int | None = ..., max_repeated_fingerprint: int | None = ..., policy: str = ...) -> None: ...
+    @property
+    def policy(self) -> str: ...
+    @property
+    def max_queries(self) -> int | None: ...
+    @property
+    def max_repeated_fingerprint(self) -> int | None: ...
+    def report(self, /) -> _BudgetReport: ...
+    def assert_within(self, /, *, max_queries: int | None = ..., max_repeated_fingerprint: int | None = ...) -> None: ...
+    def allow_repeated(self, /, max_repeated: int) -> _BudgetExemption: ...
+    def with_higher_budget(self, /, *, max_queries: int | None = ..., max_repeated_fingerprint: int | None = ...) -> _BudgetExemption: ...
 
 class TypeName:
     def __init__(self, name: str, *, schema: str | None = ...) -> None: ...
@@ -154,6 +185,11 @@ from ._query_types import (
 )
 from ._models import (
     _model_result_names as _model_result_names, _model_count as _model_count,
+    _model_linked_hop_aliases as _model_linked_hop_aliases,
+    _model_validate_attach_attr as _model_validate_attach_attr,
+    _model_validate_per_parent as _model_validate_per_parent,
+    _model_parse_tree_strategy as _model_parse_tree_strategy,
+    _model_validate_lateral_json as _model_validate_lateral_json,
     _check_immutable_upsert as _check_immutable_upsert,
     _ScopeContext as _ScopeContext, _ModelScopes as _ModelScopes,
 )
@@ -217,7 +253,9 @@ from ._one_of import (
 )
 from ._writes import (
     Insert as Insert, Update as Update, Delete as Delete, RawSQL as RawSQL,
-    sql as sql, prql as prql, _raw_select as _raw_select, _batch_execute as _batch_execute,
+    sql as sql, prql as prql, _raw_select as _raw_select,
+    _batch_execute as _batch_execute, _batch_run as _batch_run,
+    _validate_batch_loader_size as _validate_batch_loader_size,
     _describe as _describe,
     Conflict as Conflict, ConflictSelect as ConflictSelect, ConflictTarget as ConflictTarget, ConflictUpdate as ConflictUpdate,
 )

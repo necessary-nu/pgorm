@@ -539,7 +539,7 @@ fn pool_copy_in(mut cx: FunctionContext) -> JsResult<JsPromise> {
 /// connection, which refuses other work until it ends.
 // [spec:pgorm:req:bindings.copy+1]
 fn connection_copy_in(mut cx: FunctionContext) -> JsResult<JsPromise> {
-    let connection = cx.argument::<JsBox<ConnectionHandle>>(0)?.0.clone();
+    let connection = cx.argument::<JsBox<ConnectionHandle>>(0)?.state.clone();
     let (copy, rows) = copy_from_rows_at(&mut cx, 1, 3)?;
     let abort = abort_argument(&mut cx, 2)?;
     let operation = match Operation::begin(connection) {
@@ -937,7 +937,7 @@ fn pool_copy_out(mut cx: FunctionContext) -> JsResult<JsPromise> {
 /// connection, which refuses other work until the stream ends or closes.
 // [spec:pgorm:req:bindings.copy+1]
 fn connection_copy_out(mut cx: FunctionContext) -> JsResult<JsPromise> {
-    let connection = cx.argument::<JsBox<ConnectionHandle>>(0)?.0.clone();
+    let connection = cx.argument::<JsBox<ConnectionHandle>>(0)?.state.clone();
     let (copy, rows) = copy_to_rows_at(&mut cx, 1, 3)?;
     let abort = abort_argument(&mut cx, 2)?;
     let operation = match Operation::begin(connection) {

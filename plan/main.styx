@@ -25044,4 +25044,291 @@ children (
             }
         )
     }
+
+    {
+        id n-plus-one
+        title "API-level N+1 query mitigations across Rust, Python and JavaScript"
+        kind @feat
+        children (
+            {
+                id n-plus-one.spec
+                title "Specify the six N+1 query mitigations and attach their rules to the WBS"
+                kind @docs
+                sealed true
+                log (
+                    {
+                        at 2026-12-29T12:26:59.6273Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+
+                    {
+                        at 2026-12-29T12:27:17.093144Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Doing → Done (nplan complete)"
+                    }
+                )
+            }
+
+            {
+                id n-plus-one.budget
+                title "Query budgets, fingerprint-based N+1 detection and test assertions in Rust"
+                kind @feat
+                implements {
+                    main ([spec:pgorm:def:n-plus-one.budget] [spec:pgorm:sem:n-plus-one.budget.enforcement])
+                }
+                deps (n-plus-one.spec)
+                log (
+                    {
+                        at 2026-12-29T14:10:26.149117Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
+            }
+
+            {
+                id n-plus-one.batch-primitives
+                title "Batched find_by_ids, load_linked and paired loader ergonomics in Rust"
+                kind @feat
+                implements {
+                    main ([spec:pgorm:req:n-plus-one.find-by-ids] [spec:pgorm:sem:n-plus-one.load-linked] [spec:pgorm:req:n-plus-one.paired-loaders])
+                }
+                deps (n-plus-one.spec)
+                log (
+                    {
+                        at 2026-12-29T13:08:33.473293Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
+            }
+
+            {
+                id n-plus-one.wire-pipeline
+                title "High-level ReadBatch wire pipelining over a single Connection in Rust"
+                kind @feat
+                implements {
+                    main ([spec:pgorm:def:n-plus-one.wire-pipeline] [spec:pgorm:sem:n-plus-one.wire-pipeline.execution] [spec:pgorm:sem:n-plus-one.wire-pipeline.errors])
+                }
+                deps (n-plus-one.spec)
+                log (
+                    {
+                        at 2026-12-29T14:22:43.942776Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
+            }
+
+            {
+                id n-plus-one.per-parent-limit
+                title "Per-parent LIMIT and OFFSET on batched loaders via PostgreSQL LATERAL and explicit Turso handling"
+                kind @feat
+                implements {
+                    main ([spec:pgorm:req:n-plus-one.per-parent-limit] [spec:pgorm:sem:n-plus-one.per-parent-lateral] [spec:pgorm:req:n-plus-one.per-parent-turso])
+                }
+                deps (n-plus-one.batch-primitives)
+                log (
+                    {
+                        at 2026-12-29T14:30:04.455494Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
+            }
+
+            {
+                id n-plus-one.dataloader
+                title "Request-scoped BatchLoader coalescing concurrent reads with memoization and isolation in Rust"
+                kind @feat
+                implements {
+                    main ([spec:pgorm:def:n-plus-one.dataloader] [spec:pgorm:sem:n-plus-one.dataloader.coalesce] [spec:pgorm:sem:n-plus-one.dataloader.isolation])
+                }
+                deps (n-plus-one.batch-primitives n-plus-one.budget)
+                log (
+                    {
+                        at 2026-12-29T14:41:20.789177Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
+            }
+
+            {
+                id n-plus-one.budget-bindings
+                title "Expose QueryBudget, QueryBudgetError and scoped allow_repeated in Python and JavaScript"
+                kind @feat
+                implements {
+                    javascript ([spec:pgorm:req:n-plus-one.budget.bindings])
+                    python ([spec:pgorm:req:n-plus-one.budget.bindings])
+                }
+                deps (n-plus-one.budget)
+                log (
+                    {
+                        at 2026-12-29T15:12:06.082309Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
+            }
+
+            {
+                id n-plus-one.batch-primitives-bindings
+                title "Expose find_by_ids, Linked.load and paired/attached loaders in Python and JavaScript"
+                kind @feat
+                implements {
+                    javascript ([spec:pgorm:req:n-plus-one.batch-primitives.bindings])
+                    python ([spec:pgorm:req:n-plus-one.batch-primitives.bindings])
+                }
+                deps (n-plus-one.batch-primitives)
+                log (
+                    {
+                        at 2026-12-29T15:37:13.057747Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
+            }
+
+            {
+                id n-plus-one.wire-pipeline-bindings
+                title "Expose single-connection batch wire pipelining on pools, connections and transactions in Python and JavaScript"
+                kind @feat
+                implements {
+                    javascript ([spec:pgorm:req:n-plus-one.wire-pipeline.bindings])
+                    python ([spec:pgorm:req:n-plus-one.wire-pipeline.bindings])
+                }
+                deps (n-plus-one.wire-pipeline)
+                log (
+                    {
+                        at 2026-12-29T15:51:12.489857Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
+            }
+
+            {
+                id n-plus-one.tree
+                title "Declarative nested and multi-branch SelectTree eager loading with batched breadth-first execution"
+                kind @feat
+                implements {
+                    main ([spec:pgorm:def:n-plus-one.tree] [spec:pgorm:sem:n-plus-one.tree.batched])
+                }
+                deps (n-plus-one.per-parent-limit n-plus-one.wire-pipeline)
+                log (
+                    {
+                        at 2026-12-29T14:46:19.70032Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
+            }
+
+            {
+                id n-plus-one.per-parent-limit-bindings
+                title "Expose limit_per_parent and offset_per_parent on relation, related and linked loaders in Python and JavaScript"
+                kind @feat
+                implements {
+                    javascript ([spec:pgorm:req:n-plus-one.per-parent-limit.bindings])
+                    python ([spec:pgorm:req:n-plus-one.per-parent-limit.bindings])
+                }
+                deps (n-plus-one.per-parent-limit n-plus-one.batch-primitives-bindings)
+                log (
+                    {
+                        at 2026-12-29T15:47:40.163289Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
+            }
+
+            {
+                id n-plus-one.dataloader-bindings
+                title "Expose request-scoped BatchLoader with event-loop and microtask coalescing in Python and JavaScript"
+                kind @feat
+                implements {
+                    javascript ([spec:pgorm:req:n-plus-one.dataloader.bindings])
+                    python ([spec:pgorm:req:n-plus-one.dataloader.bindings])
+                }
+                deps (n-plus-one.dataloader n-plus-one.batch-primitives-bindings n-plus-one.budget-bindings)
+                log (
+                    {
+                        at 2026-12-29T15:59:49.670766Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
+            }
+
+            {
+                id n-plus-one.tree-lateral-json
+                title "Opt-in single-query PostgreSQL LATERAL and jsonb_agg compilation for SelectTree"
+                kind @feat
+                implements {
+                    main ([spec:pgorm:sem:n-plus-one.tree.lateral-json])
+                }
+                deps (n-plus-one.tree)
+                log (
+                    {
+                        at 2026-12-29T15:04:58.873538Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
+            }
+
+            {
+                id n-plus-one.tree-bindings
+                title "Expose declarative include tree eager loading (batched and lateral_json) in Python and JavaScript"
+                kind @feat
+                implements {
+                    javascript ([spec:pgorm:req:n-plus-one.tree.bindings])
+                    python ([spec:pgorm:req:n-plus-one.tree.bindings])
+                }
+                deps (n-plus-one.tree-lateral-json n-plus-one.per-parent-limit-bindings n-plus-one.wire-pipeline-bindings)
+                log (
+                    {
+                        at 2026-12-29T16:03:34.313033Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
+            }
+
+            {
+                id n-plus-one.docs
+                title "Document all six N+1 mitigations with verified Rust, Python and JavaScript guides and Turso matrix updates"
+                kind @docs
+                implements {
+                    main ([spec:pgorm:req:n-plus-one.documentation])
+                }
+                deps (n-plus-one.budget-bindings n-plus-one.tree-bindings n-plus-one.dataloader-bindings)
+                log (
+                    {
+                        at 2026-12-29T16:08:27.002836Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
+            }
+        )
+    }
 )

@@ -1,6 +1,13 @@
+mod budget;
+mod budget_conn;
 mod fingerprint;
 mod pool;
 
+pub use budget::{
+    BudgetAssertionError, BudgetExemptionGuard, BudgetPolicy, BudgetReport, BudgetViolation,
+    BudgetViolationKind, FingerprintCount, NPlusOneDetector, QueryBudget,
+};
+pub use budget_conn::{BudgetedConnection, BudgetedPool, BudgetedTransaction};
 pub use fingerprint::{QueryContext, QueryFingerprint};
 pub use pool::InstrumentedPool;
 

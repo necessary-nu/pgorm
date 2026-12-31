@@ -7,15 +7,15 @@ use crate::{
         work::{Output, Work},
     },
 };
-use pgorm::metric::InstrumentedPool;
+use pgorm::metric::{InstrumentedPool, QueryBudget};
 use pgorm_bindings::Metrics;
 use pyo3::{exceptions::PyTypeError, prelude::*};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
 pub(crate) enum Target {
-    Connection(Arc<ConnectionState>, bool),
-    Transaction(Arc<State>, bool),
+    Connection(Arc<ConnectionState>, bool, Option<QueryBudget>),
+    Transaction(Arc<State>, bool, Option<QueryBudget>),
     /// A pool hook's connection, which only `HookConnection`'s own
     /// statements reach: `held` never finds one.
     Hook(Arc<crate::hooks::HookState>),
@@ -46,7 +46,7 @@ impl Target {
 
     pub(crate) fn is_read_only(&self) -> bool {
         match self {
-            Self::Connection(_, read_only) | Self::Transaction(_, read_only) => *read_only,
+            Self::Connection(_, read_only, _) | Self::Transaction(_, read_only, _) => *read_only,
             Self::Hook(_) => false,
         }
     }
@@ -54,9 +54,19 @@ impl Target {
     /// The connection or transaction `native` is, checked usable from here.
     fn held(py: Python<'_>, native: &Bound<'_, PyAny>) -> PyResult<Option<Self>> {
         let target = if let Ok(connection) = native.extract::<PyRef<'_, NativeConnection>>() {
-            Self::Connection(connection.state.clone(), connection.read_only)
+            connection.ensure_attached()?;
+            Self::Connection(
+                connection.state.clone(),
+                connection.read_only,
+                connection.budget.clone(),
+            )
         } else if let Ok(transaction) = native.extract::<PyRef<'_, NativeTransaction>>() {
-            Self::Transaction(transaction.state.clone(), transaction.read_only)
+            transaction.ensure_attached()?;
+            Self::Transaction(
+                transaction.state.clone(),
+                transaction.read_only,
+                transaction.budget.clone(),
+            )
         } else {
             return Ok(None);
         };
@@ -66,24 +76,31 @@ impl Target {
 
     pub(crate) fn check(&self, py: Python<'_>) -> PyResult<()> {
         match self {
-            Self::Connection(state, _) => {
+            Self::Connection(state, _, _) => {
                 state.pool.check_owner(py)?;
                 state.ensure_open().py()
             }
-            Self::Transaction(state, _) => state.check_owner(py),
+            Self::Transaction(state, _, _) => state.check_owner(py),
             Self::Hook(state) => state.check(py),
         }
     }
 
     pub(crate) async fn run(self, work: Work) -> PyResult<Output> {
         match self {
-            Self::Transaction(state, _) => crate::transactions::run(&state, work).await,
+            Self::Transaction(state, _, budget) => {
+                crate::transactions::run(&state, budget, work).await
+            }
             Self::Hook(state) => state.run(work).await,
-            Self::Connection(state, _) => {
+            Self::Connection(state, _, budget) => {
                 let operation = Operation::begin(state.clone()).py()?;
                 let pool = state.pool.clone();
                 ConnectionState::run(operation, &CancellationToken::new(), async |db| {
-                    work.run_classified(db.database(), &pool.secrets).await
+                    let base = db.database();
+                    let exec = match &budget {
+                        Some(b) => pgorm_bindings::Database::Budgeted(&base, b),
+                        None => base,
+                    };
+                    work.run_classified(exec, &pool.secrets).await
                 })
                 .await
                 .py()
@@ -95,8 +112,14 @@ impl Target {
 /// Where an operation on a registration runs: on a connection a pool lends it
 /// alone, or on the connection or transaction its caller holds.
 pub(crate) enum Executor {
-    /// A pool, its pgorm wrapper when it is instrumented, and whether it is read-only.
-    Pool(Arc<PoolState>, Option<InstrumentedPool<Metrics>>, bool),
+    /// A pool, its pgorm wrapper when it is instrumented, whether it is read-only,
+    /// and any scoped query budget attached to the handle.
+    Pool(
+        Arc<PoolState>,
+        Option<InstrumentedPool<Metrics>>,
+        bool,
+        Option<QueryBudget>,
+    ),
     Held(Target),
 }
 
@@ -105,7 +128,13 @@ impl Executor {
     pub(crate) fn extract(py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<Self> {
         let native = native(value);
         if let Ok(pool) = native.extract::<PyRef<'_, NativePool>>() {
-            let executor = Self::Pool(pool.state.clone(), pool.metered.clone(), pool.read_only);
+            pool.ensure_attached()?;
+            let executor = Self::Pool(
+                pool.state.clone(),
+                pool.metered.clone(),
+                pool.read_only,
+                pool.budget.clone(),
+            );
             executor.check(py)?;
             return Ok(executor);
         }
@@ -128,7 +157,7 @@ impl Executor {
 
     pub(crate) fn is_read_only(&self) -> bool {
         match self {
-            Self::Pool(_, _, read_only) => *read_only,
+            Self::Pool(_, _, read_only, _) => *read_only,
             Self::Held(target) => target.is_read_only(),
         }
     }
@@ -136,7 +165,7 @@ impl Executor {
     /// Whether what this runs on is still usable from here.
     pub(crate) fn check(&self, py: Python<'_>) -> PyResult<()> {
         match self {
-            Self::Pool(pool, _, _) => {
+            Self::Pool(pool, _, _, _) => {
                 pool.check_owner(py)?;
                 pool.ensure_open().py()
             }
@@ -149,8 +178,8 @@ impl Executor {
     pub(crate) async fn run(self, work: Work) -> PyResult<Output> {
         match self {
             Self::Held(target) => target.run(work).await,
-            Self::Pool(pool, metered, read_only) => {
-                Target::Connection(pool.lend(metered.as_ref()).await.py()?, read_only)
+            Self::Pool(pool, metered, read_only, budget) => {
+                Target::Connection(pool.lend(metered.as_ref()).await.py()?, read_only, budget)
                     .run(work)
                     .await
             }

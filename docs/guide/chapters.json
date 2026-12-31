@@ -124,6 +124,11 @@
       "id": "personal-data",
       "title": "Personal data",
       "file": "25-personal-data.md"
+    },
+    {
+      "id": "n-plus-one",
+      "title": "Mitigating N+1 queries",
+      "file": "26-n-plus-one.md"
     }
   ]
 }
