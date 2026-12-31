@@ -79,15 +79,22 @@ impl Default for CacheListener {
 }
 
 impl CacheListener {
-    /// Spawn the task `listen` returns, unless one has been started or the
-    /// listener stopped.
-    pub(crate) fn start<F>(&self, listen: impl FnOnce() -> F)
-    where
+    /// Spawn the task `listen` returns on `runtime` (or the current runtime
+    /// when `None`), unless one has been started or the listener stopped.
+    pub(crate) fn start<F>(
+        &self,
+        runtime: Option<&tokio::runtime::Handle>,
+        listen: impl FnOnce() -> F,
+    ) where
         F: Future<Output = ()> + Send + 'static,
     {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         if matches!(*state, State::Idle) {
-            *state = State::Running(tokio::spawn(listen()));
+            let task = match runtime {
+                Some(handle) => handle.spawn(listen()),
+                None => tokio::spawn(listen()),
+            };
+            *state = State::Running(task);
         }
     }
 

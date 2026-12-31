@@ -612,12 +612,14 @@ where
     }
 }
 
+type WaiterEntry<K, V> = (K, Vec<oneshot::Sender<Result<V, BatchFail>>>);
+
 fn dispatch_pending<K, V>(inner: &Arc<LoaderInner<K, V>>)
 where
     K: Eq + Hash + Clone + Send + Sync + 'static,
     V: Clone + Send + Sync + 'static,
 {
-    let chunks: Vec<Vec<(K, Vec<oneshot::Sender<Result<V, BatchFail>>>)>> = {
+    let chunks: Vec<Vec<WaiterEntry<K, V>>> = {
         let mut state = inner.state.lock().unwrap_or_else(PoisonError::into_inner);
         state.scheduled = false;
         let order = std::mem::take(&mut state.pending_order);
@@ -656,17 +658,15 @@ where
     }
 }
 
-async fn run_chunk<K, V>(
-    inner: Arc<LoaderInner<K, V>>,
-    chunk: Vec<(K, Vec<oneshot::Sender<Result<V, BatchFail>>>)>,
-) where
+async fn run_chunk<K, V>(inner: Arc<LoaderInner<K, V>>, chunk: Vec<WaiterEntry<K, V>>)
+where
     K: Eq + Hash + Clone + Send + Sync + 'static,
     V: Clone + Send + Sync + 'static,
 {
     let keys: Vec<K> = chunk.iter().map(|(k, _)| k.clone()).collect();
     let outcome = (inner.fetcher)(keys).await;
 
-    let extra_waiters: Vec<(K, Vec<oneshot::Sender<Result<V, BatchFail>>>)> = {
+    let extra_waiters: Vec<WaiterEntry<K, V>> = {
         let mut state = inner.state.lock().unwrap_or_else(PoisonError::into_inner);
         let mut extras = Vec::with_capacity(chunk.len());
         match &outcome {

@@ -198,6 +198,27 @@ impl ReadOnlyPool {
     pub fn clear_statement_caches(&self) {
         self.0.clear_statement_caches();
     }
+
+    /// The Tokio runtime this pool's connections are driven on, when built
+    /// with [`connect_read_only_with_runtime`].
+    pub fn driver_runtime(&self) -> Option<&tokio::runtime::Handle> {
+        self.0.driver_runtime()
+    }
+
+    /// Open a dedicated PostgreSQL listening connection with this pool's
+    /// configuration, TLS connector, and pinned driver runtime (if any), as
+    /// [`DatabasePool::listener`] does.
+    ///
+    /// # Errors
+    ///
+    /// As [`DatabasePool::listener`].
+    // [spec:pgorm:req:conn.listen+4]
+    pub async fn listener(
+        &self,
+        capacity: std::num::NonZeroUsize,
+    ) -> Result<(crate::Listener, crate::Notifications), Error> {
+        self.0.listener(capacity).await
+    }
 }
 
 /// A [`ReadOnlyPool`] over `config`, with the defaults [`connect`] uses.
@@ -380,6 +401,36 @@ where
     connect_with(read_only_config(config)?, tls, manager, |builder| {
         build(ReadOnlyPoolBuilder(builder)).0
     })
+    .map(ReadOnlyPool)
+}
+
+/// Like [`connect_read_only_with`], but opens every pooled connection on
+/// `runtime` and drives its I/O task there, as [`connect_with_runtime`] does.
+///
+/// # Errors
+///
+/// As [`connect_read_only_with`].
+// [spec:pgorm:req:read-only.pool]
+pub fn connect_read_only_with_runtime<T>(
+    config: Config,
+    tls: T,
+    manager: ManagerConfig,
+    runtime: tokio::runtime::Handle,
+    build: impl FnOnce(ReadOnlyPoolBuilder) -> ReadOnlyPoolBuilder,
+) -> Result<ReadOnlyPool, Error>
+where
+    T: MakeTlsConnect<Socket> + Clone + Sync + Send + 'static,
+    T::Stream: Sync + Send,
+    T::TlsConnect: Sync + Send,
+    <T::TlsConnect as TlsConnect<Socket>>::Future: Send,
+{
+    crate::connect_with_runtime(
+        read_only_config(config)?,
+        tls,
+        manager,
+        runtime,
+        |builder| build(ReadOnlyPoolBuilder(builder)).0,
+    )
     .map(ReadOnlyPool)
 }
 

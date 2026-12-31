@@ -44,7 +44,7 @@ pub(super) enum BranchKind {
     DirectMany(RelationDef),
     Via {
         rel_def: RelationDef,
-        via_rel: RelationDef,
+        via_rel: Box<RelationDef>,
     },
     Linked {
         hops: Vec<RelationDef>,
@@ -323,7 +323,10 @@ impl<P: Entity> Include<P> {
                     .then(|| "Relation target in many_via must be HasOne".to_owned());
                 Branch::new(
                     name,
-                    BranchKind::Via { rel_def, via_rel },
+                    BranchKind::Via {
+                        rel_def,
+                        via_rel: Box::new(via_rel),
+                    },
                     erase_select(select),
                     error,
                 )

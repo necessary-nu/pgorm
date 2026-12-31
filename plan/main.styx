@@ -25331,4 +25331,19 @@ children (
             }
         )
     }
+
+    {
+        id conn-runtime-pinned
+        title "Add runtime-pinned pool constructors and ReadOnlyPool::listener"
+        kind @feat
+        sealed true
+        log (
+            {
+                at 2026-12-31T04:26:40.067569872Z
+                author "brendan@necessary.nu"
+                kind @status
+                text "Todo → Done (nplan complete)"
+            }
+        )
+    }
 )
