@@ -456,7 +456,7 @@ where
                     );
                     let stmt = build_lateral_statement::<P, R>(
                         lateral_select.query,
-                        via_rel,
+                        *via_rel,
                         &from_col,
                         &unique_keys,
                         lateral_select.per_parent.limit,
@@ -491,7 +491,7 @@ where
                     source_alias(),
                 ),
                 BranchKind::Via { rel_def, via_rel } => (
-                    join_source::<R, P>(root_graph::<R>(select).keyed_hop(rel_def.rev()), via_rel),
+                    join_source::<R, P>(root_graph::<R>(select).keyed_hop(rel_def.rev()), *via_rel),
                     source_alias(),
                 ),
                 BranchKind::Linked { hops, scope_cx } => build_linked_graph::<P, R>(
@@ -575,7 +575,7 @@ where
             children,
             ..
         } = *self;
-        super::tree_lateral::compile_branch_lateral::<P, R>(
+        super::tree_lateral::compile_branch_lateral::<R>(
             name,
             kind,
             select,

@@ -261,7 +261,7 @@ fn correlate_rel(rel: RelationDef, parent_alias: &Name) -> pgorm_query::Conditio
 /// PostgreSQL `LEFT JOIN LATERAL` subquery returning one `jsonb` column `"data"`.
 // [spec:pgorm:sem:n-plus-one.tree.lateral-json]
 #[cfg(feature = "with-json")]
-pub(super) fn compile_branch_lateral<P, R>(
+pub(super) fn compile_branch_lateral<R>(
     name: String,
     kind: BranchKind,
     mut select: Select<R>,
@@ -270,7 +270,6 @@ pub(super) fn compile_branch_lateral<P, R>(
     counter: &mut usize,
 ) -> Result<CompiledLateralBranch, Error>
 where
-    P: Entity + 'static,
     R: Entity + 'static,
     R::Model: Send + Sync + 'static,
     R::ActiveModel: TryIntoModel<R::Model>,
@@ -306,7 +305,7 @@ where
             );
             select
                 .query
-                .cond_where(correlate_rel(via_rel, parent_alias));
+                .cond_where(correlate_rel(*via_rel, parent_alias));
         }
         BranchKind::Linked { hops, scope_cx } => {
             let cx = scope_cx.as_deref().map(|c| c as &dyn DynScopeContext);
