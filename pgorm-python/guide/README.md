@@ -50,6 +50,7 @@ started](01-getting-started.md) introduces and the module
 | 28. [Packaging and distribution](28-distribution.md) | *Python only.* Wheels, source distributions, platforms and notices. |
 | 29. [Personal data](29-personal-data.md) | Declare personal and classified data once, and run GDPR, UK GDPR, CCPA and APP exports, records, consent gates, erasure and retention sweeps. |
 | 30. [Mitigating N+1 queries](30-n-plus-one.md) | Budgets, batch primitives, per-parent limits, eager trees, `BatchLoader` and wire pipelining. |
+| 31. [Query ergonomics](31-query-ergonomics.md) | Pipeline extensions, ad-hoc scoped joins, and FTS / `pg_trgm` helpers. |
 
 The reference beside the guide is the package's type stubs, the `.pyi` files
 under [`python/pgorm`](../python/pgorm): they give each function's and

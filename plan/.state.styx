@@ -4510,6 +4510,13 @@ impl_evidence (
     ), rule_versions_seen (
         {id pgorm:sem:delete-returning.rust, version 0}
     )}
+    {id query-ergonomics.docs, covered_rules (
+        pgorm:req:query-ergonomics.docs
+    ), covered_claims (
+        {impl_name main, rule pgorm:req:query-ergonomics.docs}
+    ), rule_versions_seen (
+        {id pgorm:req:query-ergonomics.docs, version 0}
+    )}
     {id query-ergonomics.fts-trgm, covered_rules (
         pgorm:def:fts-trgm.query
     ), covered_claims (

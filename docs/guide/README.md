@@ -39,6 +39,7 @@ guide says what the items are for and how they fit together.
 | 24. [Python and JavaScript](self::bindings) | pgorm from Python and from JavaScript. |
 | 25. [Personal data](self::personal_data) | Declare personal data once, and export and erase a person's. |
 | 26. [Mitigating N+1 queries](self::n_plus_one) | Budgets, batch primitives, per-parent limits, eager trees, `BatchLoader` and wire pipelining. |
+| 27. [Query ergonomics](self::query_ergonomics) | Pipeline extensions, `DELETE ... RETURNING`, ad-hoc scoped joins, and FTS / `pg_trgm` helpers. |
 
 Porting an application from SeaORM? [Coming from
 SeaORM](crate::coming_from_seaorm) maps each SeaORM name to what replaces it.

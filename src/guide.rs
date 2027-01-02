@@ -89,3 +89,7 @@ pub mod personal_data {}
 // [spec:pgorm:req:n-plus-one.documentation]    executable guide for all six N+1 mitigations
 #[doc = include_str!("../docs/guide/26-n-plus-one.md")]
 pub mod n_plus_one {}
+
+// [spec:pgorm:req:query-ergonomics.docs]    executable guide for pipeline extensions, DELETE RETURNING, ad-hoc scoped joins and FTS/pg_trgm
+#[doc = include_str!("../docs/guide/27-query-ergonomics.md")]
+pub mod query_ergonomics {}

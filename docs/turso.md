@@ -134,6 +134,14 @@ PostgreSQL-specific `limit_per_parent` / `offset_per_parent` (`JOIN LATERAL`)
 and `SelectTree::LateralJson` refuse explicitly before execution. See the
 [compatibility matrix](turso-compatibility.md#operation-matrix) for evidence.
 
+For query ergonomics APIs on native Turso connections: `Pipeline::distinct_on`
+(`SELECT DISTINCT ON (...)`) and locked pipelines (`Pipeline::lock_shared`,
+`Pipeline::lock_exclusive`, `Pipeline::lock_with`) refuse explicitly before
+sending SQL rather than silently dropping `DISTINCT ON` or row locks.
+PostgreSQL full-text search helpers (`ts_headline`, `setweight`, `to_tsvector`)
+and `pg_trgm` (`similarity`, `word_similarity`, `%`, `<->`) require PostgreSQL
+extensions/functions unavailable on native Turso.
+
 ## Provenance and upgrades
 
 The native dependencies come from the Turso `0.9.0-pre.10` fork

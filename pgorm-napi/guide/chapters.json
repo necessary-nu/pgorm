@@ -159,6 +159,11 @@
       "id": "n-plus-one",
       "title": "Mitigating N+1 queries",
       "file": "31-n-plus-one.md"
+    },
+    {
+      "id": "query-ergonomics",
+      "title": "Query ergonomics",
+      "file": "32-query-ergonomics.md"
     }
   ]
 }

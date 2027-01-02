@@ -25615,6 +25615,14 @@ children (
                     query-ergonomics.fts-trgm-bindings
                     query-ergonomics.pipeline-bindings
                 )
+                log (
+                    {
+                        at 2027-01-02T03:36:10.473644Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
         )
     }
