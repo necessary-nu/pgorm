@@ -1,16 +1,18 @@
 //! The pipeline itself: a source and a sequence of whole transforms.
 
 use super::sources::Named;
+use std::marker::PhantomData;
 use std::ops::RangeInclusive;
 
 use pgorm_query::{AliasName, IntoName, Name, SqlName, Value};
 
 use crate::personal::gate::PurposeCheck;
-use crate::{Entity, NoContext, ScopeError, ScopedIn};
+use crate::{Entity, NoContext, ScopeError, ScopedIn, Unlocked};
 
 use super::adapter::{self, PlExpr, Projected};
 use super::binder::Binder;
 use super::expr::{Expr, ExprList, nodes_and_subqueries};
+use super::lock::{LockStrength, LockWait};
 use super::naming;
 use super::sets::SetOperation;
 use super::window::{self, Over};
@@ -135,8 +137,9 @@ impl Columns {
 /// # Ok::<_, pgorm::pipeline::PipelineError>(())
 /// ```
 // [spec:pgorm:req:pipeline.surface+5]
+// [spec:pgorm:req:pipeline-ext.row-locks]
 #[derive(Debug, Clone)]
-pub struct Pipeline {
+pub struct Pipeline<L = Unlocked> {
     pub(super) bindings: Vec<Vec<PlExpr>>,
     pub(super) stages: Vec<PlExpr>,
     pub(super) values: Vec<Value>,
@@ -269,6 +272,14 @@ pub struct Pipeline {
     /// predicates until compiled and substituted at [`into_sql`](Self::into_sql).
     // [spec:pgorm:sem:pipeline-ext.subquery-preds]
     pub(super) subqueries: Vec<super::subquery::EmbeddedSubquery>,
+    /// Row-level locking clause appended to the compiled SQL, if any.
+    // [spec:pgorm:req:pipeline-ext.row-locks]
+    pub(super) lock: Option<(LockStrength, LockWait)>,
+    /// Stage that forbids PostgreSQL row-level locking (`FOR UPDATE` /
+    /// `FOR SHARE`) on this pipeline's top-level query.
+    // [spec:pgorm:req:pipeline-ext.row-locks]
+    pub(super) lock_forbidden: Option<&'static str>,
+    pub(super) _lock: PhantomData<fn() -> L>,
 }
 
 /// Which rows a [`join`](Pipeline::join) keeps.
@@ -434,16 +445,16 @@ impl IntoSource for Pipeline {
 /// [`aggregate`](Grouped::aggregate).
 // [spec:pgorm:req:pipeline.surface+5]
 #[derive(Debug, Clone)]
-pub struct Grouped {
-    pipeline: Pipeline,
+pub struct Grouped<L = Unlocked> {
+    pipeline: Pipeline<L>,
     keys: Vec<PlExpr>,
 }
 
-impl Grouped {
+impl<L> Grouped<L> {
     /// Aggregate each group; the resulting relation carries the keys
     /// followed by the aggregates.
     // [spec:pgorm:req:pipeline.surface+5]
-    pub fn aggregate(mut self, aggregates: impl ExprList<'static>) -> Pipeline {
+    pub fn aggregate(mut self, aggregates: impl ExprList<'static>) -> Pipeline<L> {
         let (nodes, subqueries) = nodes_and_subqueries(aggregates);
         self.pipeline.absorb_subqueries(subqueries);
         self.finish(nodes)
@@ -451,7 +462,7 @@ impl Grouped {
 
     /// Aggregate each group, with runtime values bound in the closure.
     // [spec:pgorm:req:pipeline.params+5]
-    pub fn aggregate_with<F, const N: usize>(mut self, f: F) -> Pipeline
+    pub fn aggregate_with<F, const N: usize>(mut self, f: F) -> Pipeline<L>
     where
         F: for<'brand> FnOnce(&mut Binder<'brand>) -> [Expr<'brand>; N],
     {
@@ -469,7 +480,7 @@ impl Grouped {
         self.finish(nodes)
     }
 
-    fn finish(mut self, aggregates: Vec<PlExpr>) -> Pipeline {
+    fn finish(mut self, aggregates: Vec<PlExpr>) -> Pipeline<L> {
         for key in &mut self.keys {
             self.pipeline.settled.requalify(key);
         }
@@ -492,11 +503,12 @@ impl Grouped {
         );
         let mut grouped = self.pipeline.stage(stage).reshaping("group().aggregate()");
         grouped.columns = columns;
+        grouped.lock_forbidden.get_or_insert("group().aggregate()");
         grouped
     }
 }
 
-impl Pipeline {
+impl Pipeline<Unlocked> {
     /// Start a pipeline from a relation: an entity (schema and all), a table
     /// named some other way, or another pipeline embedded whole.
     // [spec:pgorm:req:pipeline.surface+5]
@@ -521,6 +533,9 @@ impl Pipeline {
             distinct_on_owed: false,
             deferred_error: None,
             subqueries: Vec::new(),
+            lock: None,
+            lock_forbidden: None,
+            _lock: PhantomData,
         };
         let reference = pipeline.embed(source.into_source());
         pipeline.stages.push(adapter::call("from", vec![reference]));
@@ -554,9 +569,14 @@ impl Pipeline {
             distinct_on_owed: false,
             deferred_error: None,
             subqueries: Vec::new(),
+            lock: None,
+            lock_forbidden: None,
+            _lock: PhantomData,
         }
     }
+}
 
+impl<L> Pipeline<L> {
     /// Merge an embedded relation into this pipeline; the returned expression
     /// is how the stages refer to it.
     ///
@@ -840,7 +860,7 @@ impl Pipeline {
     /// # Ok::<_, pgorm::pipeline::PipelineError>(())
     /// ```
     // [spec:pgorm:req:pipeline.surface+5]
-    pub fn group(mut self, keys: impl ExprList<'static>) -> Grouped {
+    pub fn group(mut self, keys: impl ExprList<'static>) -> Grouped<L> {
         let (keys, subqueries) = nodes_and_subqueries(keys);
         self.absorb_subqueries(subqueries);
         Grouped {
@@ -851,7 +871,7 @@ impl Pipeline {
 
     /// Group rows by keys computed with runtime values bound in the closure.
     // [spec:pgorm:req:pipeline.params+5]
-    pub fn group_with<F, const N: usize>(mut self, f: F) -> Grouped
+    pub fn group_with<F, const N: usize>(mut self, f: F) -> Grouped<L>
     where
         F: for<'brand> FnOnce(&mut Binder<'brand>) -> [Expr<'brand>; N],
     {
@@ -1131,6 +1151,7 @@ impl Pipeline {
         self.combined = None;
         let mut combined = self.stage(adapter::call(operation.verb(), vec![reference]));
         combined.combined = Some(operation);
+        combined.lock_forbidden.get_or_insert(operation.verb());
         combined
     }
 
@@ -1252,6 +1273,7 @@ impl Pipeline {
         };
         deduplicated.combined = combined;
         deduplicated.bare_star_key = bare_key;
+        deduplicated.lock_forbidden.get_or_insert("distinct");
         // The restated ordering is a stage like any other, so it discharges
         // the hoist: the binding the group lands in is then the one prqlc
         // would have minted for the `ORDER BY` anyway, rather than a second

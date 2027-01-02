@@ -1,7 +1,7 @@
 use pgorm::entity::prelude::*;
 use pgorm::pipeline::{
-    ExprOps, JoinSide, Pipeline, PipelineError, alias, by, col, count_rows, exists, filter_agg,
-    not_exists, sum, this,
+    ExprOps, JoinSide, LockStrength, LockWait, Pipeline, PipelineError, alias, by, col, count_rows,
+    exists, filter_agg, not_exists, sum, this,
 };
 use pgorm::tests_cfg::scoped::{CompanyAdmin, CompanyId, Member, UserId, company, message, note};
 
@@ -497,6 +497,138 @@ async fn pipeline_subqueries_and_recursive_loop_live() -> Result<(), String> {
         check_eq("chain_ids", chain_ids, vec![1, 2, 3, 4])?;
         check_eq("bounded_chain_ids", bounded_chain_ids, vec![3, 4])?;
         check_eq("empty_loop_refused", empty_loop_refused, true)?;
+        Ok(())
+    }
+
+    verify(produce().await)
+}
+
+// [spec:pgorm:req:pipeline-ext.row-locks/test]
+#[pgorm_macros::test]
+async fn pipeline_row_locks_live() -> Result<(), String> {
+    struct Observed {
+        shared_sql: String,
+        exclusive_sql: String,
+        skip_locked_sql: String,
+        unlocked_on_ro_count: usize,
+        locked_in_tx_bodies: Vec<String>,
+        distinct_lock_refused: bool,
+        group_lock_refused: bool,
+    }
+
+    async fn produce() -> Result<Observed, String> {
+        async {
+            let ctx = TestContext::new("pipeline_row_locks").await;
+            let db = ctx.db.get().await?;
+            db.batch_execute(
+                "CREATE TABLE company (
+                     id bigint PRIMARY KEY,
+                     name text NOT NULL
+                 );
+                 CREATE TABLE note (
+                     id bigserial PRIMARY KEY,
+                     company_id bigint NOT NULL REFERENCES company (id),
+                     author_id bigint NOT NULL,
+                     body text NOT NULL
+                 );
+                 INSERT INTO company VALUES (1, 'Acme');
+                 INSERT INTO note (company_id, author_id, body) VALUES
+                     (1, 10, 'first'),
+                     (1, 10, 'second');",
+            )
+            .await?;
+
+            let member = Member {
+                company: CompanyId(1),
+                user: UserId(10),
+            };
+            let (shared_sql, _) = Pipeline::from_for(&member, note::Entity)
+                .lock_shared()
+                .into_sql()?;
+            let (exclusive_sql, _) = Pipeline::from_for(&member, note::Entity)
+                .lock_exclusive()
+                .into_sql()?;
+            let (skip_locked_sql, _) = Pipeline::from_for(&member, note::Entity)
+                .lock_with(LockStrength::Update, LockWait::SkipLocked)
+                .into_sql()?;
+
+            // Unlocked pipeline runs on ReadOnly<'_, _>.
+            let ro = db.read_only();
+            let unlocked_rows: Vec<note::Model> =
+                Pipeline::from_for(&member, note::Entity).all(&ro).await?;
+
+            // Locked pipeline runs inside a writable transaction and executes FOR UPDATE SKIP LOCKED.
+            let tx = db.begin().await?;
+            let locked_rows: Vec<note::Model> = Pipeline::from_for(&member, note::Entity)
+                .sort(note::Column::Id)
+                .lock_with(LockStrength::Update, LockWait::SkipLocked)
+                .all(&tx)
+                .await?;
+            tx.commit().await?;
+
+            let distinct_lock_refused = matches!(
+                Pipeline::from_for(&member, note::Entity)
+                    .distinct()
+                    .lock_exclusive()
+                    .into_sql(),
+                Err(PipelineError::Compile(_))
+            );
+            let group_lock_refused = matches!(
+                Pipeline::from_for(&member, note::Entity)
+                    .group(note::Column::CompanyId)
+                    .aggregate(count_rows().as_(alias("n")))
+                    .lock_shared()
+                    .into_sql(),
+                Err(PipelineError::Compile(_))
+            );
+
+            drop(db);
+            ctx.delete().await;
+
+            Ok::<_, Error>(Observed {
+                shared_sql,
+                exclusive_sql,
+                skip_locked_sql,
+                unlocked_on_ro_count: unlocked_rows.len(),
+                locked_in_tx_bodies: locked_rows.into_iter().map(|m| m.body).collect(),
+                distinct_lock_refused,
+                group_lock_refused,
+            })
+        }
+        .await
+        .map_err(|err| err.to_string())
+    }
+
+    fn verify(res: Result<Observed, String>) -> Result<(), String> {
+        let Observed {
+            shared_sql,
+            exclusive_sql,
+            skip_locked_sql,
+            unlocked_on_ro_count,
+            locked_in_tx_bodies,
+            distinct_lock_refused,
+            group_lock_refused,
+        } = res?;
+
+        if !shared_sql.ends_with(" FOR SHARE") {
+            return Err(format!("expected FOR SHARE, got {shared_sql}"));
+        }
+        if !exclusive_sql.ends_with(" FOR UPDATE") {
+            return Err(format!("expected FOR UPDATE, got {exclusive_sql}"));
+        }
+        if !skip_locked_sql.ends_with(" FOR UPDATE SKIP LOCKED") {
+            return Err(format!(
+                "expected FOR UPDATE SKIP LOCKED, got {skip_locked_sql}"
+            ));
+        }
+        check_eq("unlocked_on_ro_count", unlocked_on_ro_count, 2)?;
+        check_eq(
+            "locked_in_tx_bodies",
+            locked_in_tx_bodies,
+            vec!["first".to_owned(), "second".to_owned()],
+        )?;
+        check_eq("distinct_lock_refused", distinct_lock_refused, true)?;
+        check_eq("group_lock_refused", group_lock_refused, true)?;
         Ok(())
     }
 

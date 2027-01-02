@@ -25514,6 +25514,14 @@ children (
                     main ([spec:pgorm:req:pipeline-ext.row-locks])
                 }
                 deps (query-ergonomics.pipeline-core)
+                log (
+                    {
+                        at 2027-01-02T03:02:18.64953Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {

@@ -4494,6 +4494,13 @@ impl_evidence (
         {id pgorm:req:pipeline-ext.eq-any, version 0}
         {id pgorm:req:pipeline-ext.join-for, version 0}
     )}
+    {id query-ergonomics.pipeline-locks, covered_rules (
+        pgorm:req:pipeline-ext.row-locks
+    ), covered_claims (
+        {impl_name main, rule pgorm:req:pipeline-ext.row-locks}
+    ), rule_versions_seen (
+        {id pgorm:req:pipeline-ext.row-locks, version 0}
+    )}
     {id query-ergonomics.pipeline-subqueries, covered_rules (
         pgorm:sem:pipeline-ext.recursive-loop
         pgorm:sem:pipeline-ext.subquery-preds

@@ -1,6 +1,9 @@
 //! PostgreSQL pipeline extensions: `DISTINCT ON`, subquery predicates,
 //! recursive `loop_step`, and row-level locks.
 
+use std::marker::PhantomData;
+
+use crate::Unlocked;
 use crate::personal::gate::PurposeCheck;
 
 use super::adapter;
@@ -10,7 +13,7 @@ use super::expr::{ExprList, nodes_and_subqueries};
 use super::naming;
 use super::subquery::EmbeddedSubquery;
 
-impl Pipeline {
+impl Pipeline<Unlocked> {
     /// Blank pipeline representing the recursive step's input inside
     /// [`Pipeline::loop_step`] / [`Pipeline::loop_step_with`].
     pub(super) fn empty_step() -> Self {
@@ -34,9 +37,14 @@ impl Pipeline {
             distinct_on_owed: false,
             deferred_error: None,
             subqueries: Vec::new(),
+            lock: None,
+            lock_forbidden: None,
+            _lock: PhantomData,
         }
     }
+}
 
+impl<L> Pipeline<L> {
     /// Record embedded sub-pipelines carried by an expression consumed by this
     /// pipeline, propagating `has_distinct_on` up to the outer pipeline.
     pub(super) fn absorb_subqueries(&mut self, subqueries: Vec<EmbeddedSubquery>) {
@@ -88,6 +96,7 @@ impl Pipeline {
         out.deduped = true;
         out.has_distinct_on = true;
         out.distinct_on_owed = true;
+        out.lock_forbidden.get_or_insert("distinct_on");
         out
     }
 }

@@ -88,7 +88,9 @@ impl Pipeline {
             }
         }
     }
+}
 
+impl<L> Pipeline<L> {
     /// Join a scoped entity `entity` directly under `cx` without wrapping the
     /// right-hand side in a sub-pipeline CTE, ANDing `entity`'s active scope
     /// and personal-data visibility gate predicates into the join `ON`

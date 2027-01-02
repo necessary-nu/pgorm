@@ -174,6 +174,7 @@ mod error;
 mod expr;
 mod ext;
 mod funcs;
+mod lock;
 mod naming;
 mod scoped;
 mod sets;
@@ -191,6 +192,7 @@ pub use funcs::{
     CastType, average, case, count, count_distinct, count_rows, filter_agg, first, lag, last, lead,
     max, min, null, rank, rank_dense, row_number, stddev, sum,
 };
+pub use lock::{LockStrength, LockWait, PipelineLock};
 pub use pgorm_query::{AliasName, alias};
 #[doc(hidden)]
 pub use scoped::ScopeFilters;

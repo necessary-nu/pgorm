@@ -229,7 +229,7 @@ impl<'brand> LoopStep<'brand> {
     }
 }
 
-impl Pipeline {
+impl<L> Pipeline<L> {
     /// Apply a recursive step (`WITH RECURSIVE`), lowering to PRQL's native
     /// `loop` transform.
     ///
@@ -297,6 +297,7 @@ impl Pipeline {
         self.deduped = false;
         self.ranged = false;
         self.reshaped.get_or_insert("loop_step");
+        self.lock_forbidden.get_or_insert("loop_step");
         self.stage(adapter::call("loop", vec![adapter::nested(step_stages)]))
     }
 }
