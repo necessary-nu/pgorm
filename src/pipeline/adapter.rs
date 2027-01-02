@@ -548,6 +548,58 @@ pub(super) fn collect_identifiers(node: &PlExpr, found: &mut Vec<String>) {
     });
 }
 
+/// Collect every relation name locally in scope inside a pipeline (`from` and
+/// `join` sources, `let` binding names, and PRQL's built-in qualifiers).
+// [spec:pgorm:sem:pipeline-ext.subquery-preds]
+pub(super) fn local_sources(
+    bindings: &[Vec<PlExpr>],
+    stages: &[PlExpr],
+) -> std::collections::BTreeSet<String> {
+    let mut sources =
+        std::collections::BTreeSet::from(["this".to_owned(), "that".to_owned(), "std".to_owned()]);
+    for idx in 0..bindings.len() {
+        sources.insert(binding_name(idx));
+    }
+    for stage in bindings.iter().flatten().chain(stages) {
+        if matches!(stage_verb(stage), Some("from" | "join"))
+            && let Some(name) = stage_source(stage)
+        {
+            sources.insert(name.to_owned());
+        }
+    }
+    sources
+}
+
+/// Rewrite qualified column references whose leading table/alias is not in
+/// `local` into safely double-quoted SQL pass-through expressions so a
+/// correlated sub-pipeline can reference outer pipeline columns through `prqlc`.
+// [spec:pgorm:sem:pipeline-ext.subquery-preds]
+pub(super) fn rewrite_outer_refs(
+    node: &mut PlExpr,
+    local: &std::collections::BTreeSet<String>,
+    outer_settled: &super::naming::Settled,
+) {
+    walk_mut(node, &mut |node| {
+        if let ExprKind::Ident(ident) = &node.kind
+            && let Some(head) = ident.path.first()
+            && !local.contains(head.as_str())
+        {
+            let mut copy = node.clone();
+            outer_settled.requalify(&mut copy);
+            if let ExprKind::Ident(rewritten) = &copy.kind {
+                let rendered = rewritten
+                    .path
+                    .iter()
+                    .chain(std::iter::once(&rewritten.name))
+                    .map(|part| format!("\"{}\"", part.replace('"', "\"\"")))
+                    .collect::<Vec<_>>()
+                    .join(".");
+                node.kind = ExprKind::SString(vec![InterpolateItem::String(rendered)]);
+            }
+        }
+    });
+}
+
 /// Lower the assembled bindings and stages through prqlc: PL → RQ →
 /// PostgreSQL SQL.
 ///

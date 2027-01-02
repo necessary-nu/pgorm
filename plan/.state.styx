@@ -4494,6 +4494,16 @@ impl_evidence (
         {id pgorm:req:pipeline-ext.eq-any, version 0}
         {id pgorm:req:pipeline-ext.join-for, version 0}
     )}
+    {id query-ergonomics.pipeline-subqueries, covered_rules (
+        pgorm:sem:pipeline-ext.recursive-loop
+        pgorm:sem:pipeline-ext.subquery-preds
+    ), covered_claims (
+        {impl_name main, rule pgorm:sem:pipeline-ext.recursive-loop}
+        {impl_name main, rule pgorm:sem:pipeline-ext.subquery-preds}
+    ), rule_versions_seen (
+        {id pgorm:sem:pipeline-ext.recursive-loop, version 0}
+        {id pgorm:sem:pipeline-ext.subquery-preds, version 0}
+    )}
     {id query-reexports-curated, covered_rules (
         pgorm:req:sql.surface
     ), covered_claims (

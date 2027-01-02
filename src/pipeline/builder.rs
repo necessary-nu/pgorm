@@ -10,7 +10,7 @@ use crate::{Entity, NoContext, ScopeError, ScopedIn};
 
 use super::adapter::{self, PlExpr, Projected};
 use super::binder::Binder;
-use super::expr::{Expr, ExprList, nodes_of};
+use super::expr::{Expr, ExprList, nodes_and_subqueries};
 use super::naming;
 use super::sets::SetOperation;
 use super::window::{self, Over};
@@ -265,6 +265,10 @@ pub struct Pipeline {
     pub(super) distinct_on_owed: bool,
     /// A construction-time error held until [`into_sql`](Self::into_sql).
     pub(super) deferred_error: Option<super::PipelineError>,
+    /// Sub-pipelines carried by `exists` / `not_exists` / `in_subquery`
+    /// predicates until compiled and substituted at [`into_sql`](Self::into_sql).
+    // [spec:pgorm:sem:pipeline-ext.subquery-preds]
+    pub(super) subqueries: Vec<super::subquery::EmbeddedSubquery>,
 }
 
 /// Which rows a [`join`](Pipeline::join) keeps.
@@ -439,8 +443,9 @@ impl Grouped {
     /// Aggregate each group; the resulting relation carries the keys
     /// followed by the aggregates.
     // [spec:pgorm:req:pipeline.surface+5]
-    pub fn aggregate(self, aggregates: impl ExprList<'static>) -> Pipeline {
-        let nodes = nodes_of(aggregates);
+    pub fn aggregate(mut self, aggregates: impl ExprList<'static>) -> Pipeline {
+        let (nodes, subqueries) = nodes_and_subqueries(aggregates);
+        self.pipeline.absorb_subqueries(subqueries);
         self.finish(nodes)
     }
 
@@ -450,10 +455,17 @@ impl Grouped {
     where
         F: for<'brand> FnOnce(&mut Binder<'brand>) -> [Expr<'brand>; N],
     {
-        let nodes = {
+        let (nodes, subqueries) = {
             let aggregates = f(&mut Binder::new(&mut self.pipeline.values));
-            aggregates.into_iter().map(|expr| expr.node).collect()
+            let mut nodes = Vec::with_capacity(N);
+            let mut subqueries = Vec::new();
+            for expr in aggregates {
+                nodes.push(expr.node);
+                subqueries.extend(expr.subqueries);
+            }
+            (nodes, subqueries)
         };
+        self.pipeline.absorb_subqueries(subqueries);
         self.finish(nodes)
     }
 
@@ -508,6 +520,7 @@ impl Pipeline {
             has_distinct_on: false,
             distinct_on_owed: false,
             deferred_error: None,
+            subqueries: Vec::new(),
         };
         let reference = pipeline.embed(source.into_source());
         pipeline.stages.push(adapter::call("from", vec![reference]));
@@ -540,6 +553,7 @@ impl Pipeline {
             has_distinct_on: false,
             distinct_on_owed: false,
             deferred_error: None,
+            subqueries: Vec::new(),
         }
     }
 
@@ -584,6 +598,7 @@ impl Pipeline {
                 }
                 self.has_distinct_on |= other.has_distinct_on;
                 self.purpose.merge(&other.purpose);
+                self.absorb_subqueries(other.subqueries);
                 // An embedded pipeline exposes whatever its own stages
                 // projected, so a star crosses the binding only if one was
                 // still there to cross.
@@ -718,8 +733,10 @@ impl Pipeline {
     /// a [`window`](Self::window) the pipeline so far is wrapped in a CTE and
     /// filtered outside it.
     // [spec:pgorm:req:pipeline.surface+5]
-    pub fn filter(self, condition: impl Into<Expr<'static>>) -> Self {
-        self.stage(adapter::call("filter", vec![condition.into().node]))
+    pub fn filter(mut self, condition: impl Into<Expr<'static>>) -> Self {
+        let expr = condition.into();
+        self.absorb_subqueries(expr.subqueries);
+        self.stage(adapter::call("filter", vec![expr.node]))
     }
 
     /// Keep rows the condition holds for, with runtime values bound in the
@@ -729,14 +746,20 @@ impl Pipeline {
     where
         F: for<'brand> FnOnce(&mut Binder<'brand>) -> Expr<'brand>,
     {
-        let node = self.bound(|binder| f(binder).node);
+        let (node, subqueries) = self.bound(|binder| {
+            let expr = f(binder);
+            (expr.node, expr.subqueries)
+        });
+        self.absorb_subqueries(subqueries);
         self.stage(adapter::call("filter", vec![node]))
     }
 
     /// Add computed columns, keeping the existing ones.
     // [spec:pgorm:req:pipeline.surface+5]
-    pub fn derive(self, columns: impl ExprList<'static>) -> Self {
-        self.derive_nodes(nodes_of(columns))
+    pub fn derive(mut self, columns: impl ExprList<'static>) -> Self {
+        let (nodes, subqueries) = nodes_and_subqueries(columns);
+        self.absorb_subqueries(subqueries);
+        self.derive_nodes(nodes)
     }
 
     /// Add computed columns, with runtime values bound in the closure.
@@ -749,7 +772,7 @@ impl Pipeline {
         self.derive_nodes(nodes)
     }
 
-    fn derive_nodes(self, nodes: Vec<PlExpr>) -> Self {
+    pub(super) fn derive_nodes(self, nodes: Vec<PlExpr>) -> Self {
         let nodes = window::written_aggregates(nodes, IMPLICIT_WINDOW);
         // The shape is recorded off the staged pipeline: appending may have
         // discharged a hoist, and what the new names trail is then the
@@ -761,8 +784,10 @@ impl Pipeline {
 
     /// Replace the projection with exactly these columns.
     // [spec:pgorm:req:pipeline.surface+5]
-    pub fn select(self, columns: impl ExprList<'static>) -> Self {
-        self.select_nodes(nodes_of(columns))
+    pub fn select(mut self, columns: impl ExprList<'static>) -> Self {
+        let (nodes, subqueries) = nodes_and_subqueries(columns);
+        self.absorb_subqueries(subqueries);
+        self.select_nodes(nodes)
     }
 
     /// Replace the projection, with runtime values bound in the closure.
@@ -815,8 +840,9 @@ impl Pipeline {
     /// # Ok::<_, pgorm::pipeline::PipelineError>(())
     /// ```
     // [spec:pgorm:req:pipeline.surface+5]
-    pub fn group(self, keys: impl ExprList<'static>) -> Grouped {
-        let keys = nodes_of(keys);
+    pub fn group(mut self, keys: impl ExprList<'static>) -> Grouped {
+        let (keys, subqueries) = nodes_and_subqueries(keys);
+        self.absorb_subqueries(subqueries);
         Grouped {
             pipeline: self,
             keys,
@@ -843,8 +869,10 @@ impl Pipeline {
     /// With a partition this compiles to `PARTITION BY` under a `group`
     /// stage; without one the window spans the whole relation.
     // [spec:pgorm:req:pipeline.surface+5]
-    pub fn window(self, columns: impl ExprList<'static>, over: Over) -> Self {
-        self.window_nodes(nodes_of(columns), over)
+    pub fn window(mut self, columns: impl ExprList<'static>, over: Over) -> Self {
+        let (nodes, subqueries) = nodes_and_subqueries(columns);
+        self.absorb_subqueries(subqueries);
+        self.window_nodes(nodes, over)
     }
 
     /// Derive columns over a window, with runtime values bound in the
@@ -894,8 +922,10 @@ impl Pipeline {
     /// Sort by these keys ([`desc`](super::ExprOps::desc) marks one
     /// descending).
     // [spec:pgorm:req:pipeline.surface+5]
-    pub fn sort(self, keys: impl ExprList<'static>) -> Self {
-        self.ordered_by(adapter::call("sort", vec![adapter::tuple(nodes_of(keys))]))
+    pub fn sort(mut self, keys: impl ExprList<'static>) -> Self {
+        let (nodes, subqueries) = nodes_and_subqueries(keys);
+        self.absorb_subqueries(subqueries);
+        self.ordered_by(adapter::call("sort", vec![adapter::tuple(nodes)]))
     }
 
     /// Sort by keys computed with runtime values bound in the closure.
@@ -941,12 +971,14 @@ impl Pipeline {
     // [spec:pgorm:req:pipeline.surface+5]
     // [spec:pgorm:sem:pipeline.self-join+1]
     pub fn join(
-        self,
+        mut self,
         side: JoinSide,
         relation: impl IntoSource,
         on: impl Into<Expr<'static>>,
     ) -> Self {
-        self.join_node(side, relation, on.into().node)
+        let expr = on.into();
+        self.absorb_subqueries(expr.subqueries);
+        self.join_node(side, relation, expr.node)
     }
 
     /// Join another relation, with runtime values bound in the closure.
@@ -955,7 +987,11 @@ impl Pipeline {
     where
         F: for<'brand> FnOnce(&mut Binder<'brand>) -> Expr<'brand>,
     {
-        let node = self.bound(|binder| on(binder).node);
+        let (node, subqueries) = self.bound(|binder| {
+            let expr = on(binder);
+            (expr.node, expr.subqueries)
+        });
+        self.absorb_subqueries(subqueries);
         self.join_node(side, relation, node)
     }
 
@@ -1230,6 +1266,17 @@ impl Pipeline {
     where
         F: for<'brand> FnOnce(&mut Binder<'brand>) -> [Expr<'brand>; N],
     {
-        self.bound(|binder| f(binder).into_iter().map(|expr| expr.node).collect())
+        let (nodes, subqueries) = self.bound(|binder| {
+            let exprs = f(binder);
+            let mut nodes = Vec::with_capacity(N);
+            let mut subqueries = Vec::new();
+            for expr in exprs {
+                nodes.push(expr.node);
+                subqueries.extend(expr.subqueries);
+            }
+            (nodes, subqueries)
+        });
+        self.absorb_subqueries(subqueries);
+        nodes
     }
 }

@@ -25497,6 +25497,14 @@ children (
                     main ([spec:pgorm:sem:pipeline-ext.subquery-preds] [spec:pgorm:sem:pipeline-ext.recursive-loop])
                 }
                 deps (query-ergonomics.pipeline-core)
+                log (
+                    {
+                        at 2027-01-02T02:57:40.087259Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {

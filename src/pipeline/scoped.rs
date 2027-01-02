@@ -184,7 +184,7 @@ impl Pipeline {
             .record_entity::<E>(cx, alias.map(|a| a.as_str().to_owned()));
 
         let mut refused = None;
-        let on_node = self.bound(|binder| {
+        let (on_node, subqueries) = self.bound(|binder| {
             let mut cond = on(binder);
             if let Some(scopes) = E::scopes() {
                 match scopes.piped(cx, qualifier.clone(), binder) {
@@ -192,7 +192,7 @@ impl Pipeline {
                     Ok(None) => {}
                     Err(err) => {
                         refused = Some(err);
-                        return cond.node;
+                        return (cond.node, cond.subqueries);
                     }
                 }
             }
@@ -203,13 +203,33 @@ impl Pipeline {
                     refused = Some(err);
                 }
             }
-            cond.node
+            (cond.node, cond.subqueries)
         });
+        self.absorb_subqueries(subqueries);
         if let Some(refusal) = refused {
             self.refused.get_or_insert(refusal);
             return self;
         }
         self.join_node(side, source, on_node)
+    }
+
+    /// Pre-lowered `join_scoped_impl` variant for [`super::LoopStep`] whose
+    /// join condition has already been built against the step's own binder.
+    pub(super) fn join_scoped_expr<Cx, E>(
+        self,
+        cx: &Cx,
+        side: JoinSide,
+        entity: E,
+        alias: Option<AliasName>,
+        on_node: super::adapter::PlExpr,
+    ) -> Self
+    where
+        Cx: ScopeContext,
+        E: ScopedIn<Cx>,
+    {
+        self.join_scoped_impl(cx, side, entity, alias, move |_| {
+            super::expr::branded(on_node)
+        })
     }
 }
 

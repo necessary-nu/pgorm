@@ -1,6 +1,7 @@
 use pgorm::entity::prelude::*;
 use pgorm::pipeline::{
-    ExprOps, JoinSide, Pipeline, PipelineError, alias, by, col, count_rows, filter_agg, sum,
+    ExprOps, JoinSide, Pipeline, PipelineError, alias, by, col, count_rows, exists, filter_agg,
+    not_exists, sum, this,
 };
 use pgorm::tests_cfg::scoped::{CompanyAdmin, CompanyId, Member, UserId, company, message, note};
 
@@ -266,6 +267,236 @@ async fn pipeline_core_extensions_live() -> Result<(), String> {
             distinct_on_winners,
             vec![(10, "mine-2".to_owned()), (11, "colleague".to_owned())],
         )?;
+        Ok(())
+    }
+
+    verify(produce().await)
+}
+
+// [spec:pgorm:sem:pipeline-ext.subquery-preds/test]
+// [spec:pgorm:sem:pipeline-ext.recursive-loop/test]
+#[pgorm_macros::test]
+async fn pipeline_subqueries_and_recursive_loop_live() -> Result<(), String> {
+    struct Observed {
+        exists_companies: Vec<String>,
+        not_exists_companies: Vec<String>,
+        in_subquery_bodies: Vec<String>,
+        not_in_subquery_bodies: Vec<String>,
+        subquery_scope_refused: bool,
+        chain_ids: Vec<i64>,
+        bounded_chain_ids: Vec<i64>,
+        empty_loop_refused: bool,
+    }
+
+    async fn produce() -> Result<Observed, String> {
+        async {
+            let ctx = TestContext::new("pipeline_subq_loop").await;
+            let db = ctx.db.get().await?;
+            db.batch_execute(
+                "CREATE TABLE company (
+                     id bigint PRIMARY KEY,
+                     name text NOT NULL
+                 );
+                 CREATE TABLE note (
+                     id bigserial PRIMARY KEY,
+                     company_id bigint NOT NULL REFERENCES company (id),
+                     author_id bigint NOT NULL,
+                     body text NOT NULL
+                 );
+                 CREATE TABLE chain_node (
+                     id bigint PRIMARY KEY,
+                     parent_id bigint NULL,
+                     depth bigint NOT NULL
+                 );
+                 INSERT INTO company VALUES (1, 'Acme'), (2, 'Globex'), (3, 'EmptyCo');
+                 INSERT INTO note (company_id, author_id, body) VALUES
+                     (1, 10, 'alpha'),
+                     (1, 11, 'beta'),
+                     (2, 20, 'gamma');
+                 INSERT INTO chain_node VALUES
+                     (1, NULL, 0),
+                     (2, 1, 1),
+                     (3, 2, 2),
+                     (4, 3, 3);",
+            )
+            .await?;
+
+            let admin1 = CompanyAdmin {
+                company: CompanyId(1),
+                users: Every::new(),
+            };
+            let member1 = Member {
+                company: CompanyId(1),
+                user: UserId(10),
+            };
+
+            // Correlated EXISTS with parameters in BOTH outer and inner pipelines.
+            let co = alias("company");
+            let sub_notes = Pipeline::from_for(&member1, note::Entity)
+                .filter(note::Column::CompanyId.eq(col(co, alias("id"))))
+                .filter_with(|b| note::Column::Body.eq(b.bind("alpha")))
+                .select(note::Column::Id);
+            let exists_companies: Vec<String> = Pipeline::from(co)
+                .filter_with(|b| {
+                    col(co, alias("id"))
+                        .gte(b.bind(1_i64))
+                        .and(exists(sub_notes))
+                })
+                .select(col(co, alias("name")))
+                .sort(col(co, alias("name")))
+                .into_tuple::<(String,)>()?
+                .all(&db)
+                .await?
+                .into_iter()
+                .map(|(n,)| n)
+                .collect();
+
+            // Correlated NOT EXISTS.
+            let any_note = Pipeline::from(alias("note"))
+                .filter(col(alias("note"), alias("company_id")).eq(col(co, alias("id"))))
+                .select(col(alias("note"), alias("id")));
+            let not_exists_companies: Vec<String> = Pipeline::from(co)
+                .filter(not_exists(any_note))
+                .select(col(co, alias("name")))
+                .sort(col(co, alias("name")))
+                .into_tuple::<(String,)>()?
+                .all(&db)
+                .await?
+                .into_iter()
+                .map(|(n,)| n)
+                .collect();
+
+            // IN (subquery) and NOT IN (subquery).
+            let author_ids =
+                Pipeline::from_for(&member1, note::Entity).select(note::Column::AuthorId);
+            let in_subquery_bodies: Vec<String> = Pipeline::from_for(&admin1, note::Entity)
+                .filter(note::Column::AuthorId.in_subquery(author_ids.clone()))
+                .select(note::Column::Body)
+                .sort(note::Column::Body)
+                .into_tuple::<(String,)>()?
+                .all(&db)
+                .await?
+                .into_iter()
+                .map(|(b,)| b)
+                .collect();
+            let not_in_subquery_bodies: Vec<String> = Pipeline::from_for(&admin1, note::Entity)
+                .filter(note::Column::AuthorId.not_in_subquery(author_ids))
+                .select(note::Column::Body)
+                .sort(note::Column::Body)
+                .into_tuple::<(String,)>()?
+                .all(&db)
+                .await?
+                .into_iter()
+                .map(|(b,)| b)
+                .collect();
+
+            // ScopeError propagation from nested sub-pipeline.
+            let bad_sub =
+                Pipeline::from_for(&UserId(10), message::Entity).select(message::Column::Id);
+            let subquery_scope_refused = matches!(
+                Pipeline::from(co).filter(exists(bad_sub)).into_sql(),
+                Err(PipelineError::Scope(ScopeError::Unpiped { .. }))
+            );
+
+            // Recursive chain walk via loop_step (4 -> 3 -> 2 -> 1).
+            let cn = alias("chain_node");
+            let id = alias("id");
+            let parent_id = alias("parent_id");
+            let depth = alias("depth");
+            let chain_ids: Vec<i64> = Pipeline::from(cn)
+                .filter_with(|b| col(cn, id).eq(b.bind(4_i64)))
+                .select((col(cn, id), col(cn, parent_id), col(cn, depth)))
+                .loop_step(|step| {
+                    step.join(JoinSide::Inner, cn, this(parent_id).eq(col(cn, id)))
+                        .select((col(cn, id), col(cn, parent_id), col(cn, depth)))
+                })
+                .select(id)
+                .sort(id)
+                .into_tuple::<(i64,)>()?
+                .all(&db)
+                .await?
+                .into_iter()
+                .map(|(v,)| v)
+                .collect();
+
+            // Recursive walk with bound parameter in BOTH anchor and step via loop_step_with.
+            let bounded_chain_ids: Vec<i64> = Pipeline::from(cn)
+                .filter_with(|b| col(cn, id).eq(b.bind(4_i64)))
+                .select((col(cn, id), col(cn, parent_id), col(cn, depth)))
+                .loop_step_with(|mut step| {
+                    let min_depth = step.bind(2_i64);
+                    step.filter(depth.gt(min_depth))
+                        .join(JoinSide::Inner, cn, this(parent_id).eq(col(cn, id)))
+                        .select((col(cn, id), col(cn, parent_id), col(cn, depth)))
+                })
+                .select(id)
+                .sort(id)
+                .into_tuple::<(i64,)>()?
+                .all(&db)
+                .await?
+                .into_iter()
+                .map(|(v,)| v)
+                .collect();
+
+            let empty_loop_refused = matches!(
+                Pipeline::from(cn).loop_step(|step| step).into_sql(),
+                Err(PipelineError::Compile(_))
+            );
+
+            drop(db);
+            ctx.delete().await;
+
+            Ok::<_, Error>(Observed {
+                exists_companies,
+                not_exists_companies,
+                in_subquery_bodies,
+                not_in_subquery_bodies,
+                subquery_scope_refused,
+                chain_ids,
+                bounded_chain_ids,
+                empty_loop_refused,
+            })
+        }
+        .await
+        .map_err(|err| err.to_string())
+    }
+
+    fn verify(res: Result<Observed, String>) -> Result<(), String> {
+        let Observed {
+            exists_companies,
+            not_exists_companies,
+            in_subquery_bodies,
+            not_in_subquery_bodies,
+            subquery_scope_refused,
+            chain_ids,
+            bounded_chain_ids,
+            empty_loop_refused,
+        } = res?;
+
+        check_eq(
+            "exists_companies",
+            exists_companies,
+            vec!["Acme".to_owned()],
+        )?;
+        check_eq(
+            "not_exists_companies",
+            not_exists_companies,
+            vec!["EmptyCo".to_owned()],
+        )?;
+        check_eq(
+            "in_subquery_bodies",
+            in_subquery_bodies,
+            vec!["alpha".to_owned()],
+        )?;
+        check_eq(
+            "not_in_subquery_bodies",
+            not_in_subquery_bodies,
+            vec!["beta".to_owned()],
+        )?;
+        check_eq("subquery_scope_refused", subquery_scope_refused, true)?;
+        check_eq("chain_ids", chain_ids, vec![1, 2, 3, 4])?;
+        check_eq("bounded_chain_ids", bounded_chain_ids, vec![3, 4])?;
+        check_eq("empty_loop_refused", empty_loop_refused, true)?;
         Ok(())
     }
 

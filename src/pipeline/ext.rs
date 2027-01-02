@@ -1,13 +1,51 @@
 //! PostgreSQL pipeline extensions: `DISTINCT ON`, subquery predicates,
 //! recursive `loop_step`, and row-level locks.
 
+use crate::personal::gate::PurposeCheck;
+
 use super::adapter;
-use super::builder::Pipeline;
+use super::builder::{Columns, Pipeline};
 use super::error::PipelineError;
-use super::expr::{ExprList, nodes_of};
+use super::expr::{ExprList, nodes_and_subqueries};
 use super::naming;
+use super::subquery::EmbeddedSubquery;
 
 impl Pipeline {
+    /// Blank pipeline representing the recursive step's input inside
+    /// [`Pipeline::loop_step`] / [`Pipeline::loop_step_with`].
+    pub(super) fn empty_step() -> Self {
+        Pipeline {
+            bindings: Vec::new(),
+            stages: Vec::new(),
+            values: Vec::new(),
+            reshaped: None,
+            deduped: false,
+            columns: Columns::Sourced { introduced: false },
+            starred: false,
+            bare_star_key: false,
+            ranged: false,
+            settled: naming::Settled::default(),
+            ordering: None,
+            combined: None,
+            read: None,
+            refused: None,
+            purpose: PurposeCheck::none(),
+            has_distinct_on: false,
+            distinct_on_owed: false,
+            deferred_error: None,
+            subqueries: Vec::new(),
+        }
+    }
+
+    /// Record embedded sub-pipelines carried by an expression consumed by this
+    /// pipeline, propagating `has_distinct_on` up to the outer pipeline.
+    pub(super) fn absorb_subqueries(&mut self, subqueries: Vec<EmbeddedSubquery>) {
+        for sub in subqueries {
+            self.has_distinct_on |= sub.pipeline.has_distinct_on;
+            self.subqueries.push(sub);
+        }
+    }
+
     /// Keep one row per distinct value of `keys`, emitting PostgreSQL
     /// `SELECT DISTINCT ON (<keys...>)`.
     ///
@@ -20,7 +58,8 @@ impl Pipeline {
     /// sending SQL.
     // [spec:pgorm:req:pipeline-ext.distinct-on]
     pub fn distinct_on(mut self, keys: impl ExprList<'static>) -> Self {
-        let mut keys = nodes_of(keys);
+        let (mut keys, subqueries) = nodes_and_subqueries(keys);
+        self.absorb_subqueries(subqueries);
         if keys.is_empty() {
             self.deferred_error.get_or_insert_with(|| {
                 PipelineError::Compile("distinct_on requires at least one key".to_owned())

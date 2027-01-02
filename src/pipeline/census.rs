@@ -89,6 +89,35 @@ fn renumbered(sql: &str, minted: usize) -> Option<(String, Vec<usize>)> {
     Some((rewritten, survivors.into_iter().collect()))
 }
 
+/// Shift every PostgreSQL `$N` parameter token in `sql` up by `offset`,
+/// leaving string literals and identifiers untouched via `pgsql_syntax::scan`.
+// [spec:pgorm:sem:pipeline-ext.subquery-preds]
+pub(super) fn shift_params(sql: &str, offset: usize) -> String {
+    if offset == 0 {
+        return sql.to_owned();
+    }
+    let Some(occurrences) = census(sql) else {
+        return sql.to_owned();
+    };
+    if occurrences.is_empty() {
+        return sql.to_owned();
+    }
+    let mut out = String::with_capacity(sql.len() + occurrences.len() * 2);
+    let mut cursor = 0;
+    for (extent, number) in occurrences {
+        if let Some(prefix) = sql.get(cursor..extent.start) {
+            out.push_str(prefix);
+        }
+        out.push('$');
+        out.push_str(&(number + offset).to_string());
+        cursor = extent.end;
+    }
+    if let Some(tail) = sql.get(cursor..) {
+        out.push_str(tail);
+    }
+    out
+}
+
 /// Every `PARAM` token in `sql`, in text order: its byte extent and number.
 ///
 /// `None` means the text could not be lexed or a token was not the `$N`

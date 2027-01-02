@@ -178,6 +178,7 @@ mod naming;
 mod scoped;
 mod sets;
 mod sources;
+mod subquery;
 mod terminal;
 mod window;
 
@@ -195,6 +196,7 @@ pub use pgorm_query::{AliasName, alias};
 pub use scoped::ScopeFilters;
 pub use sources::{Named, named_runtime};
 pub use sources::{SelectableSource, SelectedSources, SourceList};
+pub use subquery::{LoopStep, exists, not_exists};
 pub use window::{Over, by, over, sort_by};
 
 pub(crate) use adapter::Piece;

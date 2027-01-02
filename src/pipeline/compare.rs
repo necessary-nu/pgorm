@@ -7,7 +7,7 @@ use std::borrow::Cow;
 
 use pgorm_query::TypeName;
 
-use super::adapter::{self, BinOp, PlExpr};
+use super::adapter::{self, BinOp, Piece, PlExpr, UnOp};
 use super::expr::{Expr, branded};
 use super::sources::{pinned_cast, typed_cast};
 
@@ -82,6 +82,8 @@ impl Expr<'_> {
 /// are, `money * 2` being an operator of its own that `money * money` is not.
 // [spec:pgorm:sem:entity.traits.column.enum-cast+19]
 pub(super) fn bin<'brand>(lhs: Expr<'brand>, op: BinOp, rhs: Expr<'brand>) -> Expr<'brand> {
+    let mut subqueries = lhs.subqueries.clone();
+    subqueries.extend(rhs.subqueries.iter().cloned());
     let (lhs_values, rhs_values) = match op {
         BinOp::Eq
         | BinOp::Ne
@@ -92,9 +94,114 @@ pub(super) fn bin<'brand>(lhs: Expr<'brand>, op: BinOp, rhs: Expr<'brand>) -> Ex
         | BinOp::Coalesce => (lhs.values_as.clone(), rhs.values_as.clone()),
         _ => (None, None),
     };
-    branded(adapter::binary(
+    let mut out = branded(adapter::binary(
         lhs.compared_with(rhs_values.as_ref()),
         op,
         rhs.compared_with(lhs_values.as_ref()),
-    ))
+    ));
+    out.subqueries = subqueries;
+    out
+}
+
+/// Build `(lhs = ANY(rhs))` or `(lhs <> ALL(rhs))` with enum/domain array casts
+/// when `lhs` carries `compares_as` / `values_as`.
+// [spec:pgorm:req:pipeline-ext.eq-any]
+pub(super) fn quantified_array_cmp<'brand>(
+    lhs: Expr<'brand>,
+    rhs: Expr<'brand>,
+    op: &str,
+) -> Expr<'brand> {
+    let mut subqueries = lhs.subqueries.clone();
+    subqueries.extend(rhs.subqueries.iter().cloned());
+    let values_as = lhs.values_as.clone();
+    let lhs_node = lhs.compared();
+    let rhs_node = match (&rhs.operand, values_as) {
+        (Operand::Bound(pin), Some(cast)) => {
+            let pin = pin.as_deref().map(|p| format!("::{p}")).unwrap_or_default();
+            adapter::assembled(
+                vec![
+                    Piece::Text("CAST(".to_owned()),
+                    Piece::Node(rhs.node),
+                    Piece::Text(format!("{pin} AS {}[])", cast.to_sql_string())),
+                ],
+                None,
+            )
+        }
+        (Operand::BoundRange(pin), Some(cast)) => adapter::assembled(
+            vec![
+                Piece::Text("CAST(".to_owned()),
+                Piece::Node(rhs.node),
+                Piece::Text(format!("::{pin}::text AS {}[])", cast.to_sql_string())),
+            ],
+            None,
+        ),
+        _ => rhs.node,
+    };
+    let mut out = branded(adapter::assembled(
+        vec![
+            Piece::Text("(".to_owned()),
+            Piece::Node(lhs_node),
+            Piece::Text(op.to_owned()),
+            Piece::Node(rhs_node),
+            Piece::Text("))".to_owned()),
+        ],
+        None,
+    ));
+    out.subqueries = subqueries;
+    out
+}
+
+impl<'brand, R: Into<Expr<'brand>>> std::ops::Add<R> for Expr<'brand> {
+    type Output = Expr<'brand>;
+    fn add(self, rhs: R) -> Expr<'brand> {
+        bin(self, BinOp::Add, rhs.into())
+    }
+}
+
+impl<'brand, R: Into<Expr<'brand>>> std::ops::Sub<R> for Expr<'brand> {
+    type Output = Expr<'brand>;
+    fn sub(self, rhs: R) -> Expr<'brand> {
+        bin(self, BinOp::Sub, rhs.into())
+    }
+}
+
+impl<'brand, R: Into<Expr<'brand>>> std::ops::Mul<R> for Expr<'brand> {
+    type Output = Expr<'brand>;
+    fn mul(self, rhs: R) -> Expr<'brand> {
+        bin(self, BinOp::Mul, rhs.into())
+    }
+}
+
+impl<'brand, R: Into<Expr<'brand>>> std::ops::Div<R> for Expr<'brand> {
+    type Output = Expr<'brand>;
+    fn div(self, rhs: R) -> Expr<'brand> {
+        bin(self, BinOp::DivFloat, rhs.into())
+    }
+}
+
+impl<'brand, R: Into<Expr<'brand>>> std::ops::Rem<R> for Expr<'brand> {
+    type Output = Expr<'brand>;
+    fn rem(self, rhs: R) -> Expr<'brand> {
+        bin(self, BinOp::Mod, rhs.into())
+    }
+}
+
+impl<'brand> std::ops::Neg for Expr<'brand> {
+    type Output = Expr<'brand>;
+    fn neg(self) -> Expr<'brand> {
+        let subqueries = self.subqueries;
+        let mut out = branded(adapter::unary(UnOp::Neg, self.node));
+        out.subqueries = subqueries;
+        out
+    }
+}
+
+impl<'brand> std::ops::Not for Expr<'brand> {
+    type Output = Expr<'brand>;
+    fn not(self) -> Expr<'brand> {
+        let subqueries = self.subqueries;
+        let mut out = branded(adapter::unary(UnOp::Not, self.node));
+        out.subqueries = subqueries;
+        out
+    }
 }

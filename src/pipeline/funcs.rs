@@ -79,10 +79,16 @@ pub fn filter_agg<'brand>(
     agg: impl Into<Expr<'brand>>,
     predicate: impl Into<Expr<'brand>>,
 ) -> Expr<'brand> {
-    branded(adapter::call(
+    let agg = agg.into();
+    let predicate = predicate.into();
+    let mut subqueries = agg.subqueries;
+    subqueries.extend(predicate.subqueries);
+    let mut out = branded(adapter::call(
         "__pgorm_filter_agg",
-        vec![agg.into().node, predicate.into().node],
-    ))
+        vec![agg.node, predicate.node],
+    ));
+    out.subqueries = subqueries;
+    out
 }
 
 /// `ROW_NUMBER()` over the enclosing window.
@@ -146,12 +152,21 @@ where
     W: Into<Expr<'brand>>,
     T: Into<Expr<'brand>>,
 {
-    let mut pairs: Vec<_> = arms
-        .into_iter()
-        .map(|(condition, value)| (condition.into().node, value.into().node))
-        .collect();
-    pairs.push((adapter::lit_bool(true), otherwise.into().node));
-    branded(adapter::case(pairs))
+    let mut subqueries = Vec::new();
+    let mut pairs = Vec::new();
+    for (condition, value) in arms {
+        let condition = condition.into();
+        let value = value.into();
+        subqueries.extend(condition.subqueries);
+        subqueries.extend(value.subqueries);
+        pairs.push((condition.node, value.node));
+    }
+    let otherwise = otherwise.into();
+    subqueries.extend(otherwise.subqueries);
+    pairs.push((adapter::lit_bool(true), otherwise.node));
+    let mut out = branded(adapter::case(pairs));
+    out.subqueries = subqueries;
+    out
 }
 
 /// The types [`cast`](super::ExprOps::cast) can target.

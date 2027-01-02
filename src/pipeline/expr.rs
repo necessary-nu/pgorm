@@ -9,9 +9,11 @@ use pgorm_query::{AliasName, IntoName, Name, SqlName, TypeName};
 use crate::Column;
 use crate::entity::{compared_enum, compared_value_cast};
 
-use super::adapter::{self, BinOp, Piece, PlExpr, UnOp};
-use super::compare::{Operand, bin, operand};
+use super::adapter::{self, BinOp, PlExpr, UnOp};
+use super::builder::Pipeline;
+use super::compare::{Operand, bin, operand, quantified_array_cmp};
 use super::funcs::CastType;
+use super::subquery::{EmbeddedSubquery, in_subquery_expr};
 
 /// A scalar expression, branded with the lifetime of the pipeline stage that
 /// is allowed to consume it.
@@ -41,6 +43,7 @@ pub struct Expr<'brand> {
     // [spec:pgorm:sem:entity.traits.column.enum-cast+19]
     pub(super) values_as: Option<TypeName>,
     pub(super) operand: Operand,
+    pub(super) subqueries: Vec<EmbeddedSubquery>,
     pub(super) _brand: PhantomData<fn(&'brand ()) -> &'brand ()>,
 }
 
@@ -50,6 +53,7 @@ pub(super) fn branded<'brand>(node: PlExpr) -> Expr<'brand> {
         compares_as: None,
         values_as: None,
         operand: Operand::Written,
+        subqueries: Vec::new(),
         _brand: PhantomData,
     }
 }
@@ -331,6 +335,18 @@ pub trait ExprOps<'brand>: Into<Expr<'brand>> + Sized {
         quantified_array_cmp(self.into(), array.into(), " <> ALL(")
     }
 
+    /// Membership in a sub-pipeline: `self IN (<subpipeline>)`.
+    // [spec:pgorm:sem:pipeline-ext.subquery-preds]
+    fn in_subquery(self, subpipeline: Pipeline) -> Expr<'brand> {
+        in_subquery_expr(self.into(), subpipeline, false)
+    }
+
+    /// Non-membership in a sub-pipeline: `self NOT IN (<subpipeline>)`.
+    // [spec:pgorm:sem:pipeline-ext.subquery-preds]
+    fn not_in_subquery(self, subpipeline: Pipeline) -> Expr<'brand> {
+        in_subquery_expr(self.into(), subpipeline, true)
+    }
+
     /// Attach a PostgreSQL `FILTER (WHERE predicate)` clause to an aggregate
     /// expression (alias for [`filter_agg`](super::filter_agg)).
     // [spec:pgorm:req:pipeline-ext.agg-filter]
@@ -382,10 +398,14 @@ pub trait ExprOps<'brand>: Into<Expr<'brand>> + Sized {
 
     /// `CAST(self AS type)`, over the closed [`CastType`] set.
     fn cast(self, ty: CastType) -> Expr<'brand> {
-        branded(adapter::call(
+        let expr = self.into();
+        let subqueries = expr.subqueries;
+        let mut out = branded(adapter::call(
             "as",
-            vec![adapter::ident(ty.name()), self.into().node],
-        ))
+            vec![adapter::ident(ty.name()), expr.node],
+        ));
+        out.subqueries = subqueries;
+        out
     }
 
     /// Name this expression in a `derive`, `select`, `aggregate` or window
@@ -399,27 +419,40 @@ pub trait ExprOps<'brand>: Into<Expr<'brand>> + Sized {
     /// [`PipelineError::ReservedAlias`](super::PipelineError::ReservedAlias).
     fn as_(self, name: impl Into<AliasName>) -> Expr<'brand> {
         let name: AliasName = name.into();
-        branded(adapter::aliased(self.into().node, name.as_str().to_owned()))
+        let expr = self.into();
+        let subqueries = expr.subqueries;
+        let mut out = branded(adapter::aliased(expr.node, name.as_str().to_owned()));
+        out.subqueries = subqueries;
+        out
     }
 
     /// Name a projection with an owned identifier computed at runtime.
     /// Reserved-name validation is identical to [`as_`](ExprOps::as_).
     // [spec:pgorm:req:bindings.pipeline-expressions+3]
     fn as_runtime(self, name: Name) -> Expr<'brand> {
-        branded(adapter::aliased(
-            self.into().node,
-            SqlName::to_string(&*name),
-        ))
+        let expr = self.into();
+        let subqueries = expr.subqueries;
+        let mut out = branded(adapter::aliased(expr.node, SqlName::to_string(&*name)));
+        out.subqueries = subqueries;
+        out
     }
 
     /// Mark a sort key descending.
     fn desc(self) -> Expr<'brand> {
-        branded(adapter::unary(UnOp::Neg, self.into().node))
+        let expr = self.into();
+        let subqueries = expr.subqueries;
+        let mut out = branded(adapter::unary(UnOp::Neg, expr.node));
+        out.subqueries = subqueries;
+        out
     }
 
     /// Mark a sort key ascending (the default; provided for symmetry).
     fn asc(self) -> Expr<'brand> {
-        branded(adapter::unary(UnOp::Add, self.into().node))
+        let expr = self.into();
+        let subqueries = expr.subqueries;
+        let mut out = branded(adapter::unary(UnOp::Add, expr.node));
+        out.subqueries = subqueries;
+        out
     }
 }
 
@@ -533,91 +566,14 @@ pub(super) fn nodes_of<'brand>(list: impl ExprList<'brand>) -> Vec<PlExpr> {
         .collect()
 }
 
-/// Build `(lhs = ANY(rhs))` or `(lhs <> ALL(rhs))` with enum/domain array casts
-/// when `lhs` carries `compares_as` / `values_as`.
-// [spec:pgorm:req:pipeline-ext.eq-any]
-fn quantified_array_cmp<'brand>(lhs: Expr<'brand>, rhs: Expr<'brand>, op: &str) -> Expr<'brand> {
-    let values_as = lhs.values_as.clone();
-    let lhs_node = lhs.compared();
-    let rhs_node = match (&rhs.operand, values_as) {
-        (Operand::Bound(pin), Some(cast)) => {
-            let pin = pin.as_deref().map(|p| format!("::{p}")).unwrap_or_default();
-            adapter::assembled(
-                vec![
-                    Piece::Text("CAST(".to_owned()),
-                    Piece::Node(rhs.node),
-                    Piece::Text(format!("{pin} AS {}[])", cast.to_sql_string())),
-                ],
-                None,
-            )
-        }
-        (Operand::BoundRange(pin), Some(cast)) => adapter::assembled(
-            vec![
-                Piece::Text("CAST(".to_owned()),
-                Piece::Node(rhs.node),
-                Piece::Text(format!("::{pin}::text AS {}[])", cast.to_sql_string())),
-            ],
-            None,
-        ),
-        _ => rhs.node,
-    };
-    branded(adapter::assembled(
-        vec![
-            Piece::Text("(".to_owned()),
-            Piece::Node(lhs_node),
-            Piece::Text(op.to_owned()),
-            Piece::Node(rhs_node),
-            Piece::Text("))".to_owned()),
-        ],
-        None,
-    ))
-}
-
-impl<'brand, R: Into<Expr<'brand>>> std::ops::Add<R> for Expr<'brand> {
-    type Output = Expr<'brand>;
-    fn add(self, rhs: R) -> Expr<'brand> {
-        bin(self, BinOp::Add, rhs.into())
+pub(super) fn nodes_and_subqueries<'brand>(
+    list: impl ExprList<'brand>,
+) -> (Vec<PlExpr>, Vec<EmbeddedSubquery>) {
+    let mut nodes = Vec::new();
+    let mut subqueries = Vec::new();
+    for expr in list.into_exprs() {
+        nodes.push(expr.node);
+        subqueries.extend(expr.subqueries);
     }
-}
-
-impl<'brand, R: Into<Expr<'brand>>> std::ops::Sub<R> for Expr<'brand> {
-    type Output = Expr<'brand>;
-    fn sub(self, rhs: R) -> Expr<'brand> {
-        bin(self, BinOp::Sub, rhs.into())
-    }
-}
-
-impl<'brand, R: Into<Expr<'brand>>> std::ops::Mul<R> for Expr<'brand> {
-    type Output = Expr<'brand>;
-    fn mul(self, rhs: R) -> Expr<'brand> {
-        bin(self, BinOp::Mul, rhs.into())
-    }
-}
-
-impl<'brand, R: Into<Expr<'brand>>> std::ops::Div<R> for Expr<'brand> {
-    type Output = Expr<'brand>;
-    fn div(self, rhs: R) -> Expr<'brand> {
-        bin(self, BinOp::DivFloat, rhs.into())
-    }
-}
-
-impl<'brand, R: Into<Expr<'brand>>> std::ops::Rem<R> for Expr<'brand> {
-    type Output = Expr<'brand>;
-    fn rem(self, rhs: R) -> Expr<'brand> {
-        bin(self, BinOp::Mod, rhs.into())
-    }
-}
-
-impl<'brand> std::ops::Neg for Expr<'brand> {
-    type Output = Expr<'brand>;
-    fn neg(self) -> Expr<'brand> {
-        branded(adapter::unary(UnOp::Neg, self.node))
-    }
-}
-
-impl<'brand> std::ops::Not for Expr<'brand> {
-    type Output = Expr<'brand>;
-    fn not(self) -> Expr<'brand> {
-        branded(adapter::unary(UnOp::Not, self.node))
-    }
+    (nodes, subqueries)
 }

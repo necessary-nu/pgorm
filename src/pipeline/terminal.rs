@@ -123,15 +123,60 @@ impl Pipeline {
         Ok(())
     }
 
-    /// prqlc's name resolution and lowering, then the placeholder census and
-    /// purpose-limitation check.
+    /// prqlc's name resolution and lowering, then subquery substitution,
+    /// placeholder census, and purpose-limitation check.
     // [spec:pgorm:req:pipeline.params+5]
     // [spec:pgorm:req:personal.purpose]
+    // [spec:pgorm:sem:pipeline-ext.subquery-preds]
     fn compile(self) -> Result<(String, Values), PipelineError> {
-        let sql = adapter::compile(self.bindings, self.stages).map_err(PipelineError::Compile)?;
-        let (sql, values) = census::prune(sql, self.values);
-        self.purpose.check_sql(&sql).map_err(PipelineError::Scope)?;
-        Ok((sql, values))
+        let Pipeline {
+            bindings,
+            stages,
+            values,
+            settled,
+            mut purpose,
+            subqueries,
+            ..
+        } = self;
+        let sql = adapter::compile(bindings, stages).map_err(PipelineError::Compile)?;
+        let (sql, Values(mut values)) = census::prune(sql, values);
+        let sql = super::subquery::substitute_subqueries(
+            sql,
+            &mut values,
+            subqueries,
+            &settled,
+            &mut purpose,
+        )?;
+        purpose.check_sql(&sql).map_err(PipelineError::Scope)?;
+        Ok((sql, Values(values)))
+    }
+
+    /// Compile this pipeline as an embedded subquery inside an enclosing
+    /// pipeline, screening identifiers first and then rewriting qualified
+    /// references to tables outside this subquery into safe SQL identifiers
+    /// so correlated predicates compile through `prqlc`.
+    // [spec:pgorm:sem:pipeline-ext.subquery-preds]
+    pub(super) fn compile_as_subquery(
+        mut self,
+        outer_settled: &super::naming::Settled,
+    ) -> Result<(String, Values), PipelineError> {
+        if let Some(refused) = self.refused.take() {
+            return Err(PipelineError::Scope(refused));
+        }
+        if let Some(err) = self.deferred_error.take() {
+            return Err(err);
+        }
+        self.screen(true)?;
+        let local = adapter::local_sources(&self.bindings, &self.stages);
+        for binding in &mut self.bindings {
+            for stage in binding {
+                adapter::rewrite_outer_refs(stage, &local, outer_settled);
+            }
+        }
+        for stage in &mut self.stages {
+            adapter::rewrite_outer_refs(stage, &local, outer_settled);
+        }
+        self.compile()
     }
 
     /// Compile the pipeline as `M` reads it: as a reader of the columns `M`
