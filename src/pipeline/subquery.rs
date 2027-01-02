@@ -153,9 +153,8 @@ impl<'brand> LoopStep<'brand> {
     pub fn filter(mut self, condition: impl Into<Expr<'brand>>) -> Self {
         let expr = condition.into();
         self.pipeline.absorb_subqueries(expr.subqueries);
-        self.pipeline = self
-            .pipeline
-            .stage(adapter::call("filter", vec![expr.node]));
+        let nodes = super::window::written_aggregates(vec![expr.node], "");
+        self.pipeline = self.pipeline.stage(adapter::call("filter", nodes));
         self
     }
 
@@ -277,6 +276,17 @@ impl<L> Pipeline<L> {
             return self;
         }
 
+        let mut settled_for_loop = false;
+        if self.has_loop_stage
+            || self.distinct_on_owed
+            || self.combined.is_some()
+            || self.ranged
+            || self.bare_star_key
+        {
+            self.settle(&naming::Naming::default(), Some("loop_step"));
+            settled_for_loop = true;
+        }
+
         let params = self.values.len();
         let binding_count = step.bindings.len();
         let binding_offset = self.bindings.len();
@@ -287,9 +297,24 @@ impl<L> Pipeline<L> {
             }
             self.bindings.push(binding);
         }
+        let mut step_settled = self.settled.clone();
         let mut step_stages = step.stages;
         for node in &mut step_stages {
             adapter::rebase(node, params, binding_count, binding_offset);
+            if adapter::stage_verb(node) == Some("join")
+                && let Some(src) = adapter::stage_source_expr(node)
+            {
+                step_settled.rejoined(src);
+            }
+            step_settled.requalify(node);
+        }
+
+        if settled_for_loop
+            && let Some(binding) = self.stages.first().and_then(adapter::stage_source)
+            && let Some(anchor_cols) = loop_anchor_columns(&step_stages, binding)
+        {
+            self.stages
+                .push(adapter::call("select", vec![adapter::tuple(anchor_cols)]));
         }
 
         self.ordering = None;
@@ -297,6 +322,34 @@ impl<L> Pipeline<L> {
         self.ranged = false;
         self.reshaped.get_or_insert("loop_step");
         self.lock_forbidden.get_or_insert("loop_step");
-        self.stage(adapter::call("loop", vec![adapter::nested(step_stages)]))
+        self.stages
+            .push(adapter::call("loop", vec![adapter::nested(step_stages)]));
+        self.has_loop_stage = true;
+        self
     }
+}
+
+/// Mirror the recursive step's trailing `select` column list onto a freshly
+/// settled `from table_N` anchor so `prqlc`'s dead-column eliminator cannot
+/// narrow the `UNION ALL` anchor below the step's projection width.
+// [spec:pgorm:sem:pipeline-ext.recursive-loop]
+fn loop_anchor_columns(
+    step_stages: &[adapter::PlExpr],
+    binding: &str,
+) -> Option<Vec<adapter::PlExpr>> {
+    let last = step_stages.last()?;
+    if adapter::stage_verb(last) != Some("select") {
+        return None;
+    }
+    let mut copy = last.clone();
+    let items = adapter::tuple_items_mut(&mut copy)?;
+    let cols: Option<Vec<_>> = items
+        .iter()
+        .map(|item| {
+            let name = adapter::exposed_name(item)?;
+            Some(adapter::ident_in(vec![binding.to_owned()], name.to_owned()))
+        })
+        .collect();
+    let cols = cols?;
+    (!cols.is_empty()).then_some(cols)
 }

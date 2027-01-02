@@ -35,6 +35,7 @@ impl Pipeline<Unlocked> {
             purpose: PurposeCheck::none(),
             has_distinct_on: false,
             distinct_on_owed: false,
+            has_loop_stage: false,
             deferred_error: None,
             subqueries: Vec::new(),
             lock: None,
@@ -84,10 +85,26 @@ impl<L> Pipeline<L> {
         let body = match ordering {
             Some(mut sort_stage) => {
                 self.settled.requalify(&mut sort_stage);
-                adapter::nested(vec![
-                    sort_stage,
-                    adapter::call("take", vec![adapter::lit_int(1)]),
-                ])
+                if let Some(items) = adapter::tuple_items_mut(&mut sort_stage) {
+                    items.retain(|item| {
+                        let (sort_expr, _) = adapter::sort_key(item);
+                        let sort_path = adapter::column_path(&sort_expr);
+                        !keys.iter().any(|key| {
+                            sort_expr == *key
+                                || (sort_path.is_some() && sort_path == adapter::column_path(key))
+                        })
+                    });
+                }
+                let has_remaining =
+                    adapter::tuple_items_mut(&mut sort_stage).is_none_or(|items| !items.is_empty());
+                if has_remaining {
+                    adapter::nested(vec![
+                        sort_stage,
+                        adapter::call("take", vec![adapter::lit_int(1)]),
+                    ])
+                } else {
+                    adapter::call("take", vec![adapter::lit_int(1)])
+                }
             }
             None => adapter::call("take", vec![adapter::lit_int(1)]),
         };

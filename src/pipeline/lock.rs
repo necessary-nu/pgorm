@@ -174,6 +174,7 @@ impl<L> Pipeline<L> {
             purpose: self.purpose,
             has_distinct_on: self.has_distinct_on,
             distinct_on_owed: self.distinct_on_owed,
+            has_loop_stage: self.has_loop_stage,
             deferred_error: self.deferred_error,
             subqueries: self.subqueries,
             lock: Some((strength, wait)),

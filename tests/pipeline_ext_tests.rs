@@ -654,3 +654,366 @@ async fn pipeline_row_locks_live() -> Result<(), String> {
 
     verify(produce().await)
 }
+
+// [spec:pgorm:sem:pipeline-ext.recursive-loop/test]
+// [spec:pgorm:req:pipeline-ext.agg-filter/test]
+// [spec:pgorm:req:pipeline-ext.distinct-on/test]
+#[pgorm_macros::test]
+async fn pipeline_edge_cases_live() -> Result<(), String> {
+    mod chain_node {
+        use pgorm::entity::prelude::*;
+
+        #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+        #[pgorm(table_name = "chain_node")]
+        pub struct Model {
+            #[pgorm(primary_key, auto_increment = false)]
+            pub id: i64,
+            pub parent_id: Option<i64>,
+            pub company_id: i64,
+        }
+
+        #[derive(Copy, Clone, Debug, Relation)]
+        pub enum Relation {}
+    }
+
+    struct Observed {
+        chained_loop_sql: String,
+        chained_loop_ids: Vec<i64>,
+        filtered_chained_loop_ids: Vec<i64>,
+        multi_join_filter_agg_sql: String,
+        multi_join_agg_row: (String, i64, i64, i64, bool),
+        multi_join_window_vals: Vec<i64>,
+        distinct_on_repeated_key_asc: Vec<(i64, String)>,
+        distinct_on_repeated_key_desc: Vec<(i64, String)>,
+        distinct_on_key_only_sort_len: usize,
+        distinct_on_multi_key_winners: Vec<(i64, String)>,
+    }
+
+    async fn produce() -> Result<Observed, String> {
+        async {
+            let ctx = TestContext::new("pipeline_edge_cases").await;
+            let db = ctx.db.get().await?;
+            db.batch_execute(
+                "CREATE TABLE company (
+                     id bigint PRIMARY KEY,
+                     name text NOT NULL
+                 );
+                 CREATE TABLE note (
+                     id bigserial PRIMARY KEY,
+                     company_id bigint NOT NULL REFERENCES company (id),
+                     author_id bigint NOT NULL,
+                     body text NOT NULL
+                 );
+                 CREATE TABLE chain_node (
+                     id bigint PRIMARY KEY,
+                     parent_id bigint,
+                     company_id bigint NOT NULL
+                 );
+                 INSERT INTO company VALUES (1, 'Acme'), (2, 'Globex');
+                 INSERT INTO note (company_id, author_id, body) VALUES
+                     (1, 10, 'mine-1'),
+                     (1, 10, 'mine-2'),
+                     (1, 11, 'colleague'),
+                     (2, 20, 'other');
+                 INSERT INTO chain_node VALUES
+                     (1, NULL, 1),
+                     (2, 1, 1),
+                     (3, 2, 1),
+                     (10, 3, 1),
+                     (11, 10, 1);",
+            )
+            .await?;
+
+            let admin = CompanyAdmin {
+                company: CompanyId(1),
+                users: Every::new(),
+            };
+
+            // 1. Chained .loop_step(...).loop_step(...) must settle into a CTE
+            //    and compile without stack overflow.
+            let next1 = alias("next1");
+            let next2 = alias("next2");
+            let chained = Pipeline::from(chain_node::Entity)
+                .filter_with(|b| chain_node::Column::Id.eq(b.bind(1_i64)))
+                .select((chain_node::Column::Id, chain_node::Column::ParentId))
+                .loop_step_with(|step| {
+                    let mut step = step;
+                    let limit_id = step.bind(3_i64);
+                    step.join(
+                        JoinSide::Inner,
+                        chain_node::Entity.named(next1),
+                        this(chain_node::Column::Id)
+                            .eq(col(next1, chain_node::Column::ParentId))
+                            .and(col(next1, chain_node::Column::Id).lte(limit_id)),
+                    )
+                    .select((
+                        col(next1, chain_node::Column::Id),
+                        col(next1, chain_node::Column::ParentId),
+                    ))
+                })
+                .loop_step_with(|step| {
+                    let mut step = step;
+                    let min_id = step.bind(10_i64);
+                    step.join(
+                        JoinSide::Inner,
+                        chain_node::Entity.named(next2),
+                        this(chain_node::Column::Id)
+                            .eq(col(next2, chain_node::Column::ParentId))
+                            .and(col(next2, chain_node::Column::Id).gte(min_id)),
+                    )
+                    .select((
+                        col(next2, chain_node::Column::Id),
+                        col(next2, chain_node::Column::ParentId),
+                    ))
+                })
+                .select(this(chain_node::Column::Id))
+                .sort(this(chain_node::Column::Id).asc());
+
+            let (chained_loop_sql, _) = chained.clone().into_sql()?;
+            let chained_loop_ids: Vec<i64> = chained
+                .into_tuple::<(i64,)>()?
+                .all(&db)
+                .await?
+                .into_iter()
+                .map(|(id,)| id)
+                .collect();
+
+            // Chained loop_step with an intervening filter stage.
+            let n_a = alias("n_a");
+            let n_b = alias("n_b");
+            let filtered_chained_loop_ids: Vec<i64> = Pipeline::from(chain_node::Entity)
+                .filter_with(|b| chain_node::Column::Id.eq(b.bind(1_i64)))
+                .select((chain_node::Column::Id, chain_node::Column::ParentId))
+                .loop_step(|step| {
+                    step.join(
+                        JoinSide::Inner,
+                        chain_node::Entity.named(n_a),
+                        this(chain_node::Column::Id)
+                            .eq(col(n_a, chain_node::Column::ParentId))
+                            .and(col(n_a, chain_node::Column::Id).lte(3_i64)),
+                    )
+                    .select((
+                        col(n_a, chain_node::Column::Id),
+                        col(n_a, chain_node::Column::ParentId),
+                    ))
+                })
+                .filter_with(|b| this(chain_node::Column::Id).eq(b.bind(3_i64)))
+                .loop_step(|step| {
+                    step.join(
+                        JoinSide::Inner,
+                        chain_node::Entity.named(n_b),
+                        this(chain_node::Column::Id).eq(col(n_b, chain_node::Column::ParentId)),
+                    )
+                    .select((
+                        col(n_b, chain_node::Column::Id),
+                        col(n_b, chain_node::Column::ParentId),
+                    ))
+                })
+                .select(this(chain_node::Column::Id))
+                .sort(this(chain_node::Column::Id).asc())
+                .into_tuple::<(i64,)>()?
+                .all(&db)
+                .await?
+                .into_iter()
+                .map(|(id,)| id)
+                .collect();
+
+            // 2. filter_agg on a multi-table join (top-level + nested inside
+            //    coalesce, cast, arithmetic, comparison, window, and filter/HAVING).
+            let mine_cnt = alias("mine_cnt");
+            let mine_sum_zero = alias("mine_sum_zero");
+            let diff_cnt = alias("diff_cnt");
+            let has_mine = alias("has_mine");
+            let multi_join_agg = Pipeline::from_for(&admin, company::Entity)
+                .join_for(
+                    &admin,
+                    JoinSide::Inner,
+                    note::Entity,
+                    company::Column::Id.eq(note::Column::CompanyId),
+                )
+                .group(company::Column::Name)
+                .aggregate_with(|b| {
+                    let u10 = b.bind(10_i64);
+                    let u11 = b.bind(11_i64);
+                    let u99 = b.bind(99_i64);
+                    [
+                        filter_agg(count_rows(), note::Column::AuthorId.eq(u10.clone()))
+                            .as_(mine_cnt),
+                        sum(note::Column::Id)
+                            .filter(note::Column::AuthorId.eq(u99))
+                            .cast(pgorm::pipeline::CastType::BigInt)
+                            .coalesce(0_i64)
+                            .as_(mine_sum_zero),
+                        filter_agg(count_rows(), note::Column::AuthorId.eq(u10.clone()))
+                            .sub(filter_agg(count_rows(), note::Column::AuthorId.eq(u11)))
+                            .as_(diff_cnt),
+                        filter_agg(count_rows(), note::Column::AuthorId.eq(u10))
+                            .gt(0_i64)
+                            .as_(has_mine),
+                    ]
+                })
+                .filter(mine_cnt.gt(0_i64))
+                .select((
+                    company::Column::Name,
+                    mine_cnt,
+                    mine_sum_zero,
+                    diff_cnt,
+                    has_mine,
+                ));
+            let (multi_join_filter_agg_sql, _) = multi_join_agg.clone().into_sql()?;
+            let multi_join_agg_row: (String, i64, i64, i64, bool) =
+                multi_join_agg.into_tuple()?.one(&db).await?;
+
+            let win_sum = alias("win_sum");
+            let multi_join_window_vals: Vec<i64> = Pipeline::from_for(&admin, company::Entity)
+                .join_for(
+                    &admin,
+                    JoinSide::Inner,
+                    note::Entity,
+                    company::Column::Id.eq(note::Column::CompanyId),
+                )
+                .window_with(by(company::Column::Id), |b| {
+                    [sum(note::Column::Id)
+                        .filter(note::Column::AuthorId.eq(b.bind(99_i64)))
+                        .cast(pgorm::pipeline::CastType::BigInt)
+                        .coalesce(0_i64)
+                        .as_(win_sum)]
+                })
+                .select(win_sum)
+                .into_tuple::<(i64,)>()?
+                .all(&db)
+                .await?
+                .into_iter()
+                .map(|(v,)| v)
+                .collect();
+
+            // 3. distinct_on(k) when k is repeated in the preceding sort(...).
+            let distinct_on_repeated_key_asc: Vec<(i64, String)> =
+                Pipeline::from_for(&admin, note::Entity)
+                    .sort((note::Column::AuthorId.asc(), note::Column::Id.desc()))
+                    .distinct_on(note::Column::AuthorId)
+                    .sort(note::Column::AuthorId.asc())
+                    .select((note::Column::AuthorId, note::Column::Body))
+                    .into_tuple()?
+                    .all(&db)
+                    .await?;
+
+            let distinct_on_repeated_key_desc: Vec<(i64, String)> =
+                Pipeline::from_for(&admin, note::Entity)
+                    .sort((note::Column::AuthorId.desc(), note::Column::Id.desc()))
+                    .distinct_on(note::Column::AuthorId)
+                    .sort(note::Column::AuthorId.asc())
+                    .select((note::Column::AuthorId, note::Column::Body))
+                    .into_tuple()?
+                    .all(&db)
+                    .await?;
+
+            let distinct_on_key_only_sort_len = Pipeline::from_for(&admin, note::Entity)
+                .sort(note::Column::AuthorId.asc())
+                .distinct_on(note::Column::AuthorId)
+                .select(note::Column::AuthorId)
+                .into_tuple::<(i64,)>()?
+                .all(&db)
+                .await?
+                .len();
+
+            let distinct_on_multi_key_winners: Vec<(i64, String)> =
+                Pipeline::from_for(&admin, note::Entity)
+                    .sort((
+                        note::Column::CompanyId.asc(),
+                        note::Column::AuthorId.asc(),
+                        note::Column::Id.desc(),
+                    ))
+                    .distinct_on((note::Column::CompanyId, note::Column::AuthorId))
+                    .sort(note::Column::AuthorId.asc())
+                    .select((note::Column::AuthorId, note::Column::Body))
+                    .into_tuple()?
+                    .all(&db)
+                    .await?;
+
+            drop(db);
+            ctx.delete().await;
+
+            Ok::<_, Error>(Observed {
+                chained_loop_sql,
+                chained_loop_ids,
+                filtered_chained_loop_ids,
+                multi_join_filter_agg_sql,
+                multi_join_agg_row,
+                multi_join_window_vals,
+                distinct_on_repeated_key_asc,
+                distinct_on_repeated_key_desc,
+                distinct_on_key_only_sort_len,
+                distinct_on_multi_key_winners,
+            })
+        }
+        .await
+        .map_err(|err| err.to_string())
+    }
+
+    fn verify(res: Result<Observed, String>) -> Result<(), String> {
+        let Observed {
+            chained_loop_sql,
+            chained_loop_ids,
+            filtered_chained_loop_ids,
+            multi_join_filter_agg_sql,
+            multi_join_agg_row,
+            multi_join_window_vals,
+            distinct_on_repeated_key_asc,
+            distinct_on_repeated_key_desc,
+            distinct_on_key_only_sort_len,
+            distinct_on_multi_key_winners,
+        } = res?;
+
+        if !chained_loop_sql.contains("WITH RECURSIVE") {
+            return Err(format!(
+                "chained loop_step should emit WITH RECURSIVE: {chained_loop_sql}"
+            ));
+        }
+        check_eq("chained_loop_ids", chained_loop_ids, vec![1, 2, 3, 10, 11])?;
+        check_eq(
+            "filtered_chained_loop_ids",
+            filtered_chained_loop_ids,
+            vec![3, 10, 11],
+        )?;
+        if multi_join_filter_agg_sql.contains("__pgorm_filter_agg") {
+            return Err(format!(
+                "__pgorm_filter_agg leaked into SQL: {multi_join_filter_agg_sql}"
+            ));
+        }
+        check_eq(
+            "multi_join_agg_row",
+            multi_join_agg_row,
+            ("Acme".to_owned(), 2, 0, 1, true),
+        )?;
+        check_eq(
+            "multi_join_window_vals",
+            multi_join_window_vals,
+            vec![0, 0, 0],
+        )?;
+        let expected_winners = vec![(10, "mine-2".to_owned()), (11, "colleague".to_owned())];
+        check_eq(
+            "distinct_on_repeated_key_asc",
+            distinct_on_repeated_key_asc,
+            expected_winners.clone(),
+        )?;
+        check_eq(
+            "distinct_on_repeated_key_desc",
+            distinct_on_repeated_key_desc,
+            expected_winners.clone(),
+        )?;
+        check_eq(
+            "distinct_on_key_only_sort_len",
+            distinct_on_key_only_sort_len,
+            2,
+        )?;
+        check_eq(
+            "distinct_on_multi_key_winners",
+            distinct_on_multi_key_winners,
+            expected_winners,
+        )?;
+        Ok(())
+    }
+
+    verify(produce().await)
+}

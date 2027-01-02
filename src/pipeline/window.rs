@@ -264,42 +264,34 @@ pub(super) fn written_aggregates(nodes: Vec<PlExpr>, clause: &str) -> Vec<PlExpr
 fn rewritten(node: &PlExpr, clause: &[Piece], framed: bool) -> Option<PlExpr> {
     // A window function call has the shape a stage does — a bare name applied
     // to arguments — so the same reader answers for both.
-    let name = adapter::stage_verb(node)?;
-    if name == "__pgorm_filter_agg" {
-        return rewritten_filtered_agg(node, clause);
-    }
-    if name == "as" {
-        let args = adapter::call_args(node)?;
-        if let [ty, inner] = args {
-            let inner = rewritten(inner, clause, framed)?;
-            let mut wrapped = adapter::call("as", vec![ty.clone(), inner]);
-            wrapped.alias.clone_from(&node.alias);
-            return Some(wrapped);
+    if let Some(name) = adapter::stage_verb(node) {
+        if name == "__pgorm_filter_agg" {
+            return rewritten_filtered_agg(node, clause);
+        }
+        if let Some((_, sql, order, unframed)) = WRITTEN.iter().find(|(prql, ..)| *prql == name)
+            && (framed || *unframed)
+            && let Some(args) = adapter::call_args(node)
+            && !counts_rows(name, args)
+        {
+            let mut pieces = vec![Piece::Text(format!("{sql}("))];
+            for (position, arg) in order
+                .iter()
+                .filter_map(|index| args.get(*index))
+                .enumerate()
+            {
+                if position > 0 {
+                    push_text(&mut pieces, ", ");
+                }
+                let arg = rewritten(arg, clause, framed).unwrap_or_else(|| arg.clone());
+                pieces.push(Piece::Node(arg));
+            }
+            push_text(&mut pieces, ")");
+            pieces.extend(clause.iter().cloned());
+            let alias = adapter::exposed_name(node).map(str::to_owned);
+            return Some(adapter::assembled(pieces, alias));
         }
     }
-    let (_, sql, order, unframed) = WRITTEN.iter().find(|(prql, ..)| *prql == name)?;
-    if !(framed || *unframed) {
-        return None;
-    }
-    let args = adapter::call_args(node)?;
-    if counts_rows(name, args) {
-        return None;
-    }
-    let mut pieces = vec![Piece::Text(format!("{sql}("))];
-    for (position, arg) in order
-        .iter()
-        .filter_map(|index| args.get(*index))
-        .enumerate()
-    {
-        if position > 0 {
-            push_text(&mut pieces, ", ");
-        }
-        pieces.push(Piece::Node(arg.clone()));
-    }
-    push_text(&mut pieces, ")");
-    pieces.extend(clause.iter().cloned());
-    let alias = adapter::exposed_name(node).map(str::to_owned);
-    Some(adapter::assembled(pieces, alias))
+    adapter::map_children(node, &mut |child| rewritten(child, clause, framed))
 }
 
 /// Lower `__pgorm_filter_agg(agg, predicate)` to
