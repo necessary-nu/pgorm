@@ -198,6 +198,9 @@ from ._expressions import (
     literal as literal, call as call, func as func, template as template,
     tuple_expr as tuple_expr, domain_value as domain_value, current_date as current_date,
     current_time as current_time, current_timestamp as current_timestamp,
+    ts_headline as ts_headline, setweight as setweight, similarity as similarity,
+    word_similarity as word_similarity, strict_word_similarity as strict_word_similarity,
+    show_trgm as show_trgm,
 )
 from ._statements import (
     GroupingElement as GroupingElement,

@@ -117,6 +117,19 @@ export declare class Expr extends Builder {
    * values, which a bound string array is not.
    */
   pathExists(path: string | Quantified): Expr;
+  // [spec:pgorm:req:fts-trgm.bindings]
+  /** `pg_trgm` `%`: trigram similarity match. */
+  similarity(other: Operand): Expr;
+  /** `pg_trgm` `<%`: word similarity match. */
+  wordSimilarity(other: Operand): Expr;
+  /** `pg_trgm` `<<%`: strict word similarity match. */
+  strictWordSimilarity(other: Operand): Expr;
+  /** `pg_trgm` `<->`: trigram similarity distance. */
+  similarityDistance(other: Operand): Expr;
+  /** `pg_trgm` `<<->`: word similarity distance. */
+  wordSimilarityDistance(other: Operand): Expr;
+  /** `pg_trgm` `<<<->`: strict word similarity distance. */
+  strictWordSimilarityDistance(other: Operand): Expr;
   // [spec:pgorm:req:bindings.json-operators]
   /** `->`: the field `key` names, or the element an integer index does, as `jsonb`; bound unless an expression. */
   getJsonField(key: Operand): Expr;
@@ -313,7 +326,38 @@ export type FunctionName =
   | "phraseto_tsquery"
   | "websearch_to_tsquery"
   | "ts_rank"
-  | "ts_rank_cd";
+  | "ts_rank_cd"
+  | "ts_headline"
+  | "setweight"
+  | "similarity"
+  | "word_similarity"
+  | "strict_word_similarity"
+  | "show_trgm";
+
+/** Closed PostgreSQL `tsvector` weight label for {@link setweight}. */
+export type TsWeight = "A" | "B" | "C" | "D";
+
+/** PostgreSQL `TS_HEADLINE([config, ]document, query[, options])`. */
+export declare function tsHeadline(
+  document: Operand,
+  query: Operand,
+  opts?: { config?: Operand; options?: Operand },
+): Expr;
+
+/** PostgreSQL `SETWEIGHT(vector, weight)` with closed weight `"A" | "B" | "C" | "D"`. */
+export declare function setweight(vector: Operand, weight: TsWeight): Expr;
+
+/** PostgreSQL `pg_trgm` `SIMILARITY(left, right)`. */
+export declare function similarity(left: Operand, right: Operand): Expr;
+
+/** PostgreSQL `pg_trgm` `WORD_SIMILARITY(left, right)`. */
+export declare function wordSimilarity(left: Operand, right: Operand): Expr;
+
+/** PostgreSQL `pg_trgm` `STRICT_WORD_SIMILARITY(left, right)`. */
+export declare function strictWordSimilarity(left: Operand, right: Operand): Expr;
+
+/** PostgreSQL `pg_trgm` `SHOW_TRGM(text)`. */
+export declare function showTrgm(text: Operand): Expr;
 
 /**
  * A call to one of the functions pgorm-query has a constructor for; another

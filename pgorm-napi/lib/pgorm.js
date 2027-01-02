@@ -77,8 +77,14 @@ export {
   OrderBy,
   Quantified,
   scalar,
+  setweight,
+  showTrgm,
+  similarity,
+  strictWordSimilarity,
   template,
+  tsHeadline,
   tuple,
+  wordSimilarity,
 } from "./expressions.js";
 export { prql, sql } from "./raw-sql.js";
 export { fromStatement, SelectorRaw } from "./raw.js";

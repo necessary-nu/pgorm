@@ -157,6 +157,77 @@ export function call(name, ...operands) {
 }
 
 /**
+ * PostgreSQL `TS_HEADLINE([config, ]document, query[, options])`.
+ * [spec:pgorm:req:fts-trgm.bindings]
+ *
+ * @param {unknown} document
+ * @param {unknown} query
+ * @param {{ config?: unknown, options?: unknown }} [opts]
+ */
+export function tsHeadline(document, query, opts) {
+  const config = opts?.config === undefined || opts?.config === null ? undefined : operandArg(opts.config);
+  const options = opts?.options === undefined || opts?.options === null ? undefined : operandArg(opts.options);
+  return new Expr(
+    native.exprTsHeadline(config, operandArg(document), operandArg(query), options),
+    TRUSTED,
+  );
+}
+
+/**
+ * PostgreSQL `SETWEIGHT(vector, weight)` with closed weight `"A" | "B" | "C" | "D"`.
+ * [spec:pgorm:req:fts-trgm.bindings]
+ *
+ * @param {unknown} vector
+ * @param {"A" | "B" | "C" | "D"} weight
+ */
+export function setweight(vector, weight) {
+  return new Expr(native.exprSetweight(operandArg(vector), weight), TRUSTED);
+}
+
+/**
+ * PostgreSQL `pg_trgm` `SIMILARITY(left, right)`.
+ * [spec:pgorm:req:fts-trgm.bindings]
+ *
+ * @param {unknown} left
+ * @param {unknown} right
+ */
+export function similarity(left, right) {
+  return call("similarity", left, right);
+}
+
+/**
+ * PostgreSQL `pg_trgm` `WORD_SIMILARITY(left, right)`.
+ * [spec:pgorm:req:fts-trgm.bindings]
+ *
+ * @param {unknown} left
+ * @param {unknown} right
+ */
+export function wordSimilarity(left, right) {
+  return call("word_similarity", left, right);
+}
+
+/**
+ * PostgreSQL `pg_trgm` `STRICT_WORD_SIMILARITY(left, right)`.
+ * [spec:pgorm:req:fts-trgm.bindings]
+ *
+ * @param {unknown} left
+ * @param {unknown} right
+ */
+export function strictWordSimilarity(left, right) {
+  return call("strict_word_similarity", left, right);
+}
+
+/**
+ * PostgreSQL `pg_trgm` `SHOW_TRGM(text)`.
+ * [spec:pgorm:req:fts-trgm.bindings]
+ *
+ * @param {unknown} text
+ */
+export function showTrgm(text) {
+  return call("show_trgm", text);
+}
+
+/**
  * A call of the function `name`, any function the server has, each operand
  * bound unless it is an expression: Rust's `Func::named`. The name is an
  * identifier, written bare when it is a lowercase name PostgreSQL does not

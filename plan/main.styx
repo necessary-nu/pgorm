@@ -25558,6 +25558,14 @@ children (
                     python ([spec:pgorm:req:fts-trgm.bindings])
                 }
                 deps (query-ergonomics.fts-trgm)
+                log (
+                    {
+                        at 2027-01-02T03:13:56.545117Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {

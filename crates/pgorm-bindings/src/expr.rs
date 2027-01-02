@@ -2,7 +2,9 @@
 //! pgorm-query constructor and taking the argument counts the constructor
 //! does: the name selects a constructor and never reaches SQL.
 
-use pgorm::pgorm_query::{Func, FunctionCall, Name, NullTreatment, SimpleExpr, ValueWindowFunc};
+use pgorm::pgorm_query::{
+    Func, FunctionCall, Name, NullTreatment, SimpleExpr, TsWeight, Value, ValueWindowFunc,
+};
 
 use crate::{Dialect, Refusal};
 
@@ -40,7 +42,27 @@ const FUNCTIONS: &[&str] = &[
     "websearch_to_tsquery",
     "ts_rank",
     "ts_rank_cd",
+    "ts_headline",
+    "setweight",
+    "similarity",
+    "word_similarity",
+    "strict_word_similarity",
+    "show_trgm",
 ];
+
+/// Parse a PostgreSQL `tsvector` weight label (`"A"`, `"B"`, `"C"`, or `"D"`).
+// [spec:pgorm:req:fts-trgm.bindings]
+pub fn parse_ts_weight(label: &str) -> Result<TsWeight, Refusal> {
+    match label {
+        "A" | "a" => Ok(TsWeight::A),
+        "B" | "b" => Ok(TsWeight::B),
+        "C" | "c" => Ok(TsWeight::C),
+        "D" | "d" => Ok(TsWeight::D),
+        other => Err(Refusal(format!(
+            "setweight() weight must be one of \"A\", \"B\", \"C\", or \"D\", not {other:?}"
+        ))),
+    }
+}
 
 /// A general-purpose window function built by [`window_function`].
 ///
@@ -153,6 +175,20 @@ pub fn call(name: &str, args: &[SimpleExpr]) -> Result<SimpleExpr, Refusal> {
             });
         return Ok(grouping.into());
     }
+    if let ("setweight", [vector, weight]) = (name, args) {
+        let label = match weight {
+            SimpleExpr::Value(Value::String(Some(s)))
+            | SimpleExpr::Constant(Value::String(Some(s))) => s.as_str(),
+            _ => {
+                return Err(Refusal(
+                    "setweight() weight must be a string literal \"A\", \"B\", \"C\", or \"D\""
+                        .to_owned(),
+                ));
+            }
+        };
+        let parsed = parse_ts_weight(label)?;
+        return Ok(Func::setweight(vector.clone(), parsed).into());
+    }
     function(name, args).map(Into::into).ok_or_else(|| {
         let (last, rest) = FUNCTIONS.split_last().unwrap_or((&"", &[]));
         Refusal(format!(
@@ -198,12 +234,38 @@ fn function(name: &str, args: &[SimpleExpr]) -> Option<FunctionCall> {
         ("json_to_recordset", [json]) => Func::json_to_recordset(json.clone()),
         ("jsonb_to_recordset", [jsonb]) => Func::jsonb_to_recordset(jsonb.clone()),
         ("to_tsvector", [text]) => Func::to_tsvector(text.clone(), None),
+        ("to_tsvector", [config, text]) => Func::to_tsvector_config(config.clone(), text.clone()),
         ("to_tsquery", [text]) => Func::to_tsquery(text.clone(), None),
         ("plainto_tsquery", [text]) => Func::plainto_tsquery(text.clone(), None),
+        ("plainto_tsquery", [config, text]) => {
+            Func::plainto_tsquery_config(config.clone(), text.clone())
+        }
         ("phraseto_tsquery", [text]) => Func::phraseto_tsquery(text.clone(), None),
+        ("phraseto_tsquery", [config, text]) => {
+            Func::phraseto_tsquery_config(config.clone(), text.clone())
+        }
         ("websearch_to_tsquery", [text]) => Func::websearch_to_tsquery(text.clone(), None),
+        ("websearch_to_tsquery", [config, text]) => {
+            Func::websearch_to_tsquery_config(config.clone(), text.clone())
+        }
         ("ts_rank", [vector, query]) => Func::ts_rank(vector.clone(), query.clone()),
         ("ts_rank_cd", [vector, query]) => Func::ts_rank_cd(vector.clone(), query.clone()),
+        ("ts_headline", [doc, query]) => Func::ts_headline(None, doc.clone(), query.clone(), None),
+        ("ts_headline", [config, doc, query]) => {
+            Func::ts_headline(Some(config.clone()), doc.clone(), query.clone(), None)
+        }
+        ("ts_headline", [config, doc, query, options]) => Func::ts_headline(
+            Some(config.clone()),
+            doc.clone(),
+            query.clone(),
+            Some(options.clone()),
+        ),
+        ("similarity", [left, right]) => Func::similarity(left.clone(), right.clone()),
+        ("word_similarity", [left, right]) => Func::word_similarity(left.clone(), right.clone()),
+        ("strict_word_similarity", [left, right]) => {
+            Func::strict_word_similarity(left.clone(), right.clone())
+        }
+        ("show_trgm", [text]) => Func::show_trgm(text.clone()),
         _ => return None,
     })
 }
