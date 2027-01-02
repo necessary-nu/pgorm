@@ -860,6 +860,7 @@ derived_priorities (
     {id composite-key-writes, priority 1, derived_at 2026-10-09T14:17:42.819993Z}
     {id conn-copy, priority 1, derived_at 2026-10-24T06:20:32.099314Z}
     {id conn-listen, priority 2, derived_at 2026-10-24T06:20:32.099314Z}
+    {id conn-runtime-pinned, priority 0, derived_at 2026-12-31T05:55:31.13796114Z}
     {id connect-manager-options, priority 1, derived_at 2026-09-06T16:36:02.710141Z}
     {id connect-tls, priority 0, derived_at 2026-09-06T16:36:02.710141Z}
     {id constraint-drop-rename, priority 0, derived_at 2026-10-09T14:17:42.819993Z}
@@ -1699,6 +1700,7 @@ assertions (
     {id composite-key-generated-column, kind @complete, author "brendan@necessary.nu", at 2026-10-05T10:57:22.968642Z}
     {id composite-key-refusals, kind @complete, author "brendan@necessary.nu", at 2026-10-05T19:06:49.235085Z}
     {id composite-key-writes, kind @complete, author "brendan@necessary.nu", at 2026-10-05T13:28:02.338181Z}
+    {id conn-runtime-pinned, kind @complete, author "brendan@necessary.nu", at 2026-12-31T04:26:40.067569872Z}
     {id connect-manager-options, kind @complete, author "brendan@necessary.nu", at 2026-09-05T19:51:14.642639Z}
     {id connect-tls, kind @complete, author "brendan@necessary.nu", at 2026-09-05T19:51:09.445413Z}
     {id constraint-drop-rename, kind @complete, author "brendan@necessary.nu", at 2026-10-08T19:25:32.290402Z}
@@ -1721,6 +1723,7 @@ assertions (
     {id cursor-typed-secondary, kind @complete, author "brendan@necessary.nu", at 2026-10-23T20:06:32.010953Z}
     {id custom-expr-arity, kind @complete, author "brendan@necessary.nu", at 2026-09-06T13:30:59.683443Z}
     {id datetime-array-tags, kind @complete, author "brendan@necessary.nu", at 2026-09-07T13:20:35.253984Z}
+    {id db-functions.spec, kind @complete, author "brendan@necessary.nu", at 2027-01-02T02:06:39.930266Z}
     {id decide.cli, kind @complete, author "brendan@necessary.nu", at 2026-09-02T00:33:17.849875Z}
     {id decide.docs, kind @complete, author "brendan@necessary.nu", at 2026-09-01T21:53:13.404026Z}
     {id decide.schema-comments, kind @complete, author "brendan@necessary.nu", at 2026-09-02T12:38:16.477006Z}
@@ -1861,6 +1864,7 @@ assertions (
     {id minimal-feature-build, kind @complete, author "brendan@necessary.nu", at 2026-09-06T12:31:55.569282Z}
     {id money-beyond-entities, kind @complete, author "brendan@necessary.nu", at 2026-11-03T10:43:27.991145Z}
     {id multi-pool-constructor, kind @complete, author "brendan@necessary.nu", at 2026-11-05T16:14:16.428067Z}
+    {id n-plus-one.spec, kind @complete, author "brendan@necessary.nu", at 2026-12-29T12:27:17.093144Z}
     {id napi-addon-size, kind @complete, author "brendan@necessary.nu", at 2026-10-18T14:41:20.074691Z}
     {id napi-binding-decisions, kind @complete, author "brendan@necessary.nu", at 2026-10-30T15:22:24.475936Z}
     {id napi-connections, kind @complete, author "brendan@necessary.nu", at 2026-11-01T14:52:18.239639Z}
@@ -1880,6 +1884,7 @@ assertions (
     {id napi.commit-tag, kind @complete, author "brendan@necessary.nu", at 2026-12-20T14:44:19.758575Z}
     {id napi.crossing-hand-offs, kind @complete, author "brendan@necessary.nu", at 2026-12-20T16:00:18.857708Z}
     {id napi.decimal-literal, kind @complete, author "brendan@necessary.nu", at 2026-11-26T13:58:18.213996Z}
+    {id napi.drizzle-rerun, kind @complete, author "brendan@necessary.nu", at 2026-12-24T11:21:42.175006Z}
     {id napi.entity-busy-race, kind @complete, author "brendan@necessary.nu", at 2026-11-05T12:46:30.992558Z}
     {id napi.guide-gaps.binding-refusals, kind @complete, author "brendan@necessary.nu", at 2026-11-06T06:59:26.480598Z}
     {id napi.guide-gaps.connection-discard, kind @complete, author "brendan@necessary.nu", at 2026-11-05T22:36:59.752438Z}
@@ -2055,6 +2060,7 @@ assertions (
     {id query-bound-quoting-contract, kind @complete, author "brendan@necessary.nu", at 2026-09-20T12:03:02.924238Z}
     {id query-comment-renders, kind @complete, author "brendan@necessary.nu", at 2026-09-19T23:23:59.814264Z}
     {id query-dead-surface-gone, kind @complete, author "brendan@necessary.nu", at 2026-09-20T00:13:16.428035Z}
+    {id query-ergonomics.spec, kind @complete, author "brendan@necessary.nu", at 2027-01-02T02:06:49.726545Z}
     {id query-error-from, kind @complete, author "brendan@necessary.nu", at 2026-09-07T14:06:34.991306Z}
     {id query-from-entity-schema, kind @complete, author "brendan@necessary.nu", at 2026-10-26T15:06:55.399539Z}
     {id query-generated-virtual-guarded, kind @complete, author "brendan@necessary.nu", at 2026-09-19T23:41:47.316724Z}
@@ -2236,10 +2242,6 @@ assertions (
     {id view-check-dedup, kind @complete, author "brendan@necessary.nu", at 2026-10-19T13:16:21.425085Z}
     {id view-check-rule-callers, kind @complete, author "brendan@necessary.nu", at 2026-11-01T14:08:08.366707Z}
     {id window-frame-bounds, kind @complete, author "brendan@necessary.nu", at 2026-09-15T17:28:37.183269Z}
-    {id napi.drizzle-rerun, kind @complete, author "brendan@necessary.nu", at 2026-12-24T11:21:42.175006Z}
-    {id n-plus-one.spec, kind @complete, author "brendan@necessary.nu", at 2026-12-29T12:27:17.093144Z}
-    {id db-functions.spec, kind @complete, author "brendan@necessary.nu", at 2027-01-02T02:06:39.930266Z}
-    {id query-ergonomics.spec, kind @complete, author "brendan@necessary.nu", at 2027-01-02T02:06:49.726545Z}
 )
 
 impl_evidence (

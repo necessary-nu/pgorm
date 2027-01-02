@@ -32,6 +32,7 @@ pub use read_only::{
     ConnectionPool, HookFuture, HookResult, ReadOnly, ReadOnlyConnection, ReadOnlyHook,
     ReadOnlyHookConnection, ReadOnlyPool, ReadOnlyPoolBuilder, ReadOnlyTransaction, Unchecked,
     connect_read_only, connect_read_only_with, connect_read_only_with_builder,
+    connect_read_only_with_runtime,
 };
 pub use transaction::{Transact, TransactionError};
 pub(crate) use transaction::{drive, rolled_back, sealed};
@@ -159,6 +160,51 @@ fn check_statement_cache_channel(manager: &ManagerConfig) -> Result<(), Error> {
     }
 }
 
+fn validate_manager(native: bool, manager: &ManagerConfig) -> Result<(), Error> {
+    check_statement_cache_channel(manager)?;
+    if native {
+        if matches!(manager.recycling_method, RecyclingMethod::Clean) {
+            return Err(Error::Custom(
+                "native Turso does not support PostgreSQL Clean recycling".into(),
+            ));
+        }
+        if manager.statement_cache_channel.is_some() {
+            return Err(Error::Custom(
+                "native Turso does not support notification-based statement cache invalidation"
+                    .into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn finish_pool_build(
+    mgr: Manager,
+    native: bool,
+    build: impl FnOnce(PoolBuilder) -> PoolBuilder,
+) -> Result<DatabasePool, Error> {
+    let builder = build(Pool::builder(mgr));
+    #[cfg(feature = "turso")]
+    let builder = if native {
+        // Caller hooks run first. A retained stream must be refused without
+        // queuing health work behind its backpressured producer.
+        builder.post_create(Hook::sync_fn(|client, _| {
+            if client.is_closed() || !client.is_turso_clean() {
+                Err(HookError::message(
+                    "native Turso creation hook left a closed connection, unfinished work or an open transaction",
+                ))
+            } else {
+                Ok(())
+            }
+        }))
+    } else {
+        builder
+    };
+    #[cfg(not(feature = "turso"))]
+    let _ = native;
+    builder.build().map(DatabasePool).map_err(pool_build_err)
+}
+
 /// Method to create a [DatabasePool] over every knob the pool has: the TLS
 /// connector, the [`ManagerConfig`], and the [`PoolBuilder`].
 ///
@@ -218,40 +264,44 @@ where
     T::TlsConnect: Sync + Send,
     <T::TlsConnect as TlsConnect<Socket>>::Future: Send,
 {
-    check_statement_cache_channel(&manager)?;
     let native = config.is_turso();
-    if native {
-        if matches!(manager.recycling_method, RecyclingMethod::Clean) {
-            return Err(Error::Custom(
-                "native Turso does not support PostgreSQL Clean recycling".into(),
-            ));
-        }
-        if manager.statement_cache_channel.is_some() {
-            return Err(Error::Custom(
-                "native Turso does not support notification-based statement cache invalidation"
-                    .into(),
-            ));
-        }
-    }
+    validate_manager(native, &manager)?;
     let mgr = Manager::from_config(config, tls, manager);
-    let builder = build(Pool::builder(mgr));
-    #[cfg(feature = "turso")]
-    let builder = if native {
-        // Caller hooks run first. A retained stream must be refused without
-        // queuing health work behind its backpressured producer.
-        builder.post_create(Hook::sync_fn(|client, _| {
-            if client.is_closed() || !client.is_turso_clean() {
-                Err(HookError::message(
-                    "native Turso creation hook left a closed connection, unfinished work or an open transaction",
-                ))
-            } else {
-                Ok(())
-            }
-        }))
-    } else {
-        builder
-    };
-    builder.build().map(DatabasePool).map_err(pool_build_err)
+    finish_pool_build(mgr, native, build)
+}
+
+/// Like [`connect_with`], but opens every pooled connection on `runtime` and
+/// drives its I/O task there rather than on whichever runtime called
+/// [`DatabasePool::get`].
+///
+/// Useful for thread-per-core or `LocalSet` servers whose request tasks run
+/// on per-thread runtimes while sharing one pool: a connection opened by one
+/// thread stays driven by `runtime` when later checked out on another.
+/// Background tasks owned by the pool (statement-cache invalidation and
+/// [`DatabasePool::listener`] drivers) also run on `runtime`.
+///
+/// # Errors
+///
+/// As [`connect_with`].
+// [spec:pgorm:req:conn.pool+7]    runtime-pinned pool construction
+#[doc(alias = "ConnectOptions")]
+pub fn connect_with_runtime<T>(
+    config: Config,
+    tls: T,
+    manager: ManagerConfig,
+    runtime: tokio::runtime::Handle,
+    build: impl FnOnce(PoolBuilder) -> PoolBuilder,
+) -> Result<DatabasePool, Error>
+where
+    T: MakeTlsConnect<Socket> + Clone + Sync + Send + 'static,
+    T::Stream: Sync + Send,
+    T::TlsConnect: Sync + Send,
+    <T::TlsConnect as TlsConnect<Socket>>::Future: Send,
+{
+    let native = config.is_turso();
+    validate_manager(native, &manager)?;
+    let mgr = Manager::from_config_on_runtime(config, tls, manager, runtime);
+    finish_pool_build(mgr, native, build)
 }
 
 /// Method to create a [DatabasePool] on a database
@@ -378,4 +428,84 @@ where
         })
         .collect::<Result<_, Error>>()
         .map(DatabaseMultiPool)
+}
+
+impl DatabasePool {
+    /// The Tokio runtime this pool's connections are driven on, when built
+    /// with [`connect_with_runtime`](crate::connect_with_runtime).
+    pub fn driver_runtime(&self) -> Option<&tokio::runtime::Handle> {
+        self.0.manager().driver_runtime()
+    }
+}
+
+#[cfg(test)]
+mod runtime_pin_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn connect_with_runtime_records_pinned_driver_runtime() -> Result<(), Error> {
+        let cfg: Config = "postgres://postgres@localhost/example"
+            .parse()
+            .map_err(Error::Postgres)?;
+        let unpinned = connect_with(cfg.clone(), NoTls, ManagerConfig::default(), identity)?;
+        assert!(unpinned.driver_runtime().is_none());
+
+        let handle = tokio::runtime::Handle::current();
+        let pinned = connect_with_runtime(
+            cfg.clone(),
+            NoTls,
+            ManagerConfig::default(),
+            handle.clone(),
+            |builder| builder.max_size(4),
+        )?;
+        assert_eq!(pinned.status().max_size, 4);
+        assert_eq!(
+            pinned.driver_runtime().map(tokio::runtime::Handle::id),
+            Some(handle.id())
+        );
+
+        let ro_pinned = connect_read_only_with_runtime(
+            cfg,
+            NoTls,
+            ManagerConfig::default(),
+            handle.clone(),
+            |builder| builder.max_size(2),
+        )?;
+        assert_eq!(ro_pinned.status().max_size, 2);
+        assert_eq!(
+            ro_pinned.driver_runtime().map(tokio::runtime::Handle::id),
+            Some(handle.id())
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn connect_with_runtime_validates_manager_and_builder() -> Result<(), Error> {
+        let cfg: Config = "postgres://postgres@localhost/example"
+            .parse()
+            .map_err(Error::Postgres)?;
+        let handle = tokio::runtime::Handle::current();
+
+        let bad_channel = connect_with_runtime(
+            cfg.clone(),
+            NoTls,
+            ManagerConfig {
+                statement_cache_channel: Some(String::new()),
+                ..ManagerConfig::default()
+            },
+            handle.clone(),
+            identity,
+        );
+        assert!(matches!(bad_channel, Err(Error::Custom(_))));
+
+        let bad_builder = connect_read_only_with_runtime(
+            cfg,
+            NoTls,
+            ManagerConfig::default(),
+            handle,
+            |builder| builder.wait_timeout(Some(std::time::Duration::from_secs(1))),
+        );
+        assert!(matches!(bad_builder, Err(Error::Custom(_))));
+        Ok(())
+    }
 }

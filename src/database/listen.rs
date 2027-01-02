@@ -171,6 +171,7 @@ fn listening(
     client: Client,
     connection: Box<dyn RawConnection>,
     capacity: NonZeroUsize,
+    runtime: Option<&tokio::runtime::Handle>,
 ) -> (Listener, Notifications) {
     let shared = Arc::new(Shared {
         queue: Mutex::new(Queue {
@@ -179,7 +180,11 @@ fn listening(
             reader: None,
         }),
     });
-    let driver = tokio::spawn(drive(connection, shared.clone(), capacity));
+    let task = drive(connection, shared.clone(), capacity);
+    let driver = match runtime {
+        Some(handle) => handle.spawn(task),
+        None => tokio::spawn(task),
+    };
     let client = Arc::new(client);
     (
         Listener {
@@ -216,12 +221,12 @@ where
     <T::TlsConnect as TlsConnect<Socket>>::Future: Send,
 {
     let (client, connection) = ConfigConnectImpl { tls }.connect_raw(&config).await?;
-    Ok(listening(client, connection, capacity))
+    Ok(listening(client, connection, capacity, None))
 }
 
 impl DatabasePool {
     /// Open a dedicated PostgreSQL listening connection with this pool's
-    /// configuration and TLS connector.
+    /// configuration, TLS connector, and pinned driver runtime (if any).
     ///
     /// The connection is the listener's alone: it is not taken from the pool,
     /// does not count against its size, and is never returned to it.
@@ -238,7 +243,12 @@ impl DatabasePool {
         capacity: NonZeroUsize,
     ) -> Result<(Listener, Notifications), Error> {
         let (client, connection) = self.0.manager().connect_raw().await?;
-        Ok(listening(client, connection, capacity))
+        Ok(listening(
+            client,
+            connection,
+            capacity,
+            self.0.manager().driver_runtime(),
+        ))
     }
 }
 

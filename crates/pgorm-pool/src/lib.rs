@@ -133,6 +133,25 @@ impl Manager {
         Self::from_connect(pg_config, ConfigConnectImpl { tls }, config)
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    /// Create a new [`Manager`] using the given [`pgorm_driver::Config`],
+    /// `tls` connector, [`ManagerConfig`], and a pinned [`tokio::runtime::Handle`]
+    /// on which every connection is opened and driven.
+    pub fn from_config_on_runtime<T>(
+        pg_config: pgorm_driver::Config,
+        tls: T,
+        config: ManagerConfig,
+        runtime: tokio::runtime::Handle,
+    ) -> Self
+    where
+        T: MakeTlsConnect<Socket> + Clone + Sync + Send + 'static,
+        T::Stream: Sync + Send,
+        T::TlsConnect: Sync + Send,
+        <T::TlsConnect as TlsConnect<Socket>>::Future: Send,
+    {
+        Self::from_connect(pg_config, RuntimeConnect::new(tls, runtime), config)
+    }
+
     /// Create a new [`Manager`] using the given [`pgorm_driver::Config`], and
     /// `connect` impl and [`ManagerConfig`].
     pub fn from_connect(
@@ -153,6 +172,12 @@ impl Manager {
             statement_caches: StatementCaches::default(),
             listener: CacheListener::default(),
         }
+    }
+
+    /// The Tokio runtime connections opened by this manager are driven on,
+    /// when pinned to one.
+    pub fn driver_runtime(&self) -> Option<&tokio::runtime::Handle> {
+        self.connect.driver_runtime()
     }
 
     /// The tag identifying this manager's pool, either the one given in
@@ -193,7 +218,7 @@ impl Manager {
         let Some(channel) = &self.config.statement_cache_channel else {
             return;
         };
-        self.listener.start(|| {
+        self.listener.start(self.connect.driver_runtime(), || {
             cache_listener::listen_for_clears(
                 self.connect.clone(),
                 self.pg_config.clone(),
@@ -327,6 +352,14 @@ pub trait Connect: Sync + Send {
     /// opening a connection.
     fn connect_raw<'a>(&'a self, pg_config: &'a PgConfig)
     -> BoxFuture<'a, Result<Unpooled, Error>>;
+
+    /// The Tokio runtime that connections opened through this connector are
+    /// driven on, when pinned to one. Background tasks owned by the pool
+    /// (statement-cache invalidation and dedicated `LISTEN` drivers) spawn on
+    /// this runtime too when present.
+    fn driver_runtime(&self) -> Option<&tokio::runtime::Handle> {
+        None
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -382,6 +415,124 @@ where
             let (client, connection) = pg_config.connect(tls).await?;
             Ok((client, Box::new(connection) as Box<dyn RawConnection>))
         })
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+/// Provides an implementation of [`Connect`] that opens each connection on a
+/// pinned [`tokio::runtime::Handle`] and drives its I/O task there, whichever
+/// runtime checked out the connection.
+///
+/// If the pinned runtime is shutting down when a connection is requested,
+/// opening falls back to the caller's runtime so in-flight shutdown paths
+/// degrade cleanly.
+#[derive(Debug)]
+pub struct RuntimeConnect<T>
+where
+    T: MakeTlsConnect<Socket> + Clone + Sync + Send + 'static,
+    T::Stream: Sync + Send,
+    T::TlsConnect: Sync + Send,
+    <T::TlsConnect as TlsConnect<Socket>>::Future: Send,
+{
+    /// The TLS connector to use for the connection.
+    pub tls: T,
+    /// The Tokio runtime that opens and drives every connection.
+    pub runtime: tokio::runtime::Handle,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl<T> RuntimeConnect<T>
+where
+    T: MakeTlsConnect<Socket> + Clone + Sync + Send + 'static,
+    T::Stream: Sync + Send,
+    T::TlsConnect: Sync + Send,
+    <T::TlsConnect as TlsConnect<Socket>>::Future: Send,
+{
+    /// Create a [`RuntimeConnect`] pairing `tls` with `runtime`.
+    pub fn new(tls: T, runtime: tokio::runtime::Handle) -> Self {
+        Self { tls, runtime }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl<T> Connect for RuntimeConnect<T>
+where
+    T: MakeTlsConnect<Socket> + Clone + Sync + Send + 'static,
+    T::Stream: Sync + Send,
+    T::TlsConnect: Sync + Send,
+    <T::TlsConnect as TlsConnect<Socket>>::Future: Send,
+{
+    fn connect<'a>(
+        &'a self,
+        pg_config: &'a PgConfig,
+    ) -> BoxFuture<'a, Result<(PgClient, JoinHandle<()>), Error>> {
+        let (opened_tx, opened) = tokio::sync::oneshot::channel();
+        let config_for_task = pg_config.clone();
+        let tls_for_task = self.tls.clone();
+        let driver = self.runtime.spawn(async move {
+            match config_for_task.connect(tls_for_task).await {
+                Ok((client, connection)) => {
+                    if opened_tx.send(Ok(client)).is_ok()
+                        && let Err(e) = connection.await
+                    {
+                        tracing::warn!(target: "deadpool.postgres", "Connection error: {}", e);
+                    }
+                }
+                Err(e) => {
+                    let _ = opened_tx.send(Err(e));
+                }
+            }
+        });
+        let fallback_config = pg_config.clone();
+        let fallback_tls = self.tls.clone();
+        Box::pin(async move {
+            match opened.await {
+                Ok(Ok(client)) => Ok((client, driver)),
+                Ok(Err(e)) => Err(e),
+                Err(_) => {
+                    let (client, connection) = fallback_config.connect(fallback_tls).await?;
+                    let conn_task = spawn(async move {
+                        if let Err(e) = connection.await {
+                            tracing::warn!(target: "deadpool.postgres", "Connection error: {}", e);
+                        }
+                    });
+                    Ok((client, conn_task))
+                }
+            }
+        })
+    }
+
+    fn connect_raw<'a>(
+        &'a self,
+        pg_config: &'a PgConfig,
+    ) -> BoxFuture<'a, Result<Unpooled, Error>> {
+        let config = pg_config.clone();
+        let tls = self.tls.clone();
+        let runtime = self.runtime.clone();
+        Box::pin(async move {
+            if config.is_turso() {
+                return Err(Error::turso_unsupported("native notification connections"));
+            }
+            let fallback_config = config.clone();
+            let fallback_tls = tls.clone();
+            let opened = runtime
+                .spawn(async move {
+                    let (client, connection) = config.connect(tls).await?;
+                    Ok::<Unpooled, Error>((client, Box::new(connection) as Box<dyn RawConnection>))
+                })
+                .await;
+            match opened {
+                Ok(result) => result,
+                Err(_) => {
+                    let (client, connection) = fallback_config.connect(fallback_tls).await?;
+                    Ok((client, Box::new(connection) as Box<dyn RawConnection>))
+                }
+            }
+        })
+    }
+
+    fn driver_runtime(&self) -> Option<&tokio::runtime::Handle> {
+        Some(&self.runtime)
     }
 }
 

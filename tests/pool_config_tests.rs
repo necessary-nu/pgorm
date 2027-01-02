@@ -418,3 +418,165 @@ pub async fn connect_multi_errs_on_build_failure() -> Result<(), Error> {
 
     Ok(())
 }
+
+// [spec:pgorm:req:conn.pool+7/test]    a runtime-pinned pool keeps its connection alive after the opening caller's runtime exits
+#[pgorm_macros::test]
+pub async fn connect_with_runtime_survives_caller_runtime_shutdown() -> Result<(), String> {
+    struct Outcome {
+        runtime_matched: bool,
+        opener_value: i32,
+        pool_size: usize,
+        reused_value: i32,
+    }
+
+    async fn produce() -> Outcome {
+        let driver_rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .expect("build driver runtime");
+        let pool = pgorm::connect_with_runtime(
+            maintenance_config(),
+            NoTls,
+            ManagerConfig::default(),
+            driver_rt.handle().clone(),
+            |builder| builder.max_size(1),
+        )
+        .expect("build runtime-pinned pool");
+        let runtime_matched =
+            pool.driver_runtime().map(tokio::runtime::Handle::id) == Some(driver_rt.handle().id());
+
+        let opener_pool = pool.clone();
+        let opener_value = std::thread::spawn(move || {
+            let caller_rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("build opener runtime");
+            caller_rt.block_on(async {
+                let conn = opener_pool.get().await.expect("open connection");
+                conn.query_one("SELECT 1", &[])
+                    .await
+                    .expect("query on opener runtime")
+                    .get::<_, i32>(0)
+            })
+        })
+        .join()
+        .expect("opener thread finished");
+
+        let reused = pool.get().await.expect("reuse pooled connection");
+        let pool_size = pool.status().size;
+        let reused_value: i32 = reused
+            .query_one("SELECT 2", &[])
+            .await
+            .expect("query on reused connection")
+            .get(0);
+        drop(reused);
+        pool.close();
+        driver_rt.shutdown_background();
+        Outcome {
+            runtime_matched,
+            opener_value,
+            pool_size,
+            reused_value,
+        }
+    }
+
+    fn check(
+        Outcome {
+            runtime_matched,
+            opener_value,
+            pool_size,
+            reused_value,
+        }: Outcome,
+    ) -> Result<(), String> {
+        if runtime_matched && opener_value == 1 && pool_size == 1 && reused_value == 2 {
+            return Ok(());
+        }
+        Err(format!(
+            "unexpected runtime-pinned pool outcome: matched={runtime_matched}, opener={opener_value}, size={pool_size}, reused={reused_value}"
+        ))
+    }
+
+    check(produce().await)
+}
+
+// [spec:pgorm:req:conn.listen+4/test]    ReadOnlyPool::listener delivers notifications on a pinned runtime
+#[pgorm_macros::test]
+pub async fn read_only_listener_receives_notify_on_pinned_runtime() -> Result<(), String> {
+    use futures::StreamExt;
+    use std::num::NonZeroUsize;
+
+    struct Delivered {
+        expected_channel: String,
+        received_channel: String,
+        received_payload: String,
+    }
+
+    async fn produce() -> Delivered {
+        let driver_rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .expect("build driver runtime");
+        let ro_pool = pgorm::connect_read_only_with_runtime(
+            maintenance_config(),
+            NoTls,
+            ManagerConfig::default(),
+            driver_rt.handle().clone(),
+            |builder| builder.max_size(1),
+        )
+        .expect("build runtime-pinned read-only pool");
+        let rw_pool = pgorm::connect(maintenance_config());
+
+        let (listener, mut notifications) = ro_pool
+            .listener(NonZeroUsize::new(16).expect("non-zero capacity"))
+            .await
+            .expect("open listener from read-only pool");
+        let expected_channel = format!("pgorm_ro_rt_{}", std::process::id());
+        listener
+            .listen(&expected_channel)
+            .await
+            .expect("listen on channel");
+
+        let writer = rw_pool.get().await.expect("get writer connection");
+        pgorm::notify(&writer, &expected_channel, "ping")
+            .await
+            .expect("send notify");
+
+        let received = tokio::time::timeout(Duration::from_secs(5), notifications.next())
+            .await
+            .expect("notification arrives in time")
+            .expect("stream stays open")
+            .expect("notification ok");
+        let delivered = Delivered {
+            expected_channel,
+            received_channel: received.channel().to_owned(),
+            received_payload: received.payload().to_owned(),
+        };
+
+        drop(notifications);
+        drop(listener);
+        drop(writer);
+        ro_pool.close();
+        rw_pool.close();
+        driver_rt.shutdown_background();
+        delivered
+    }
+
+    fn check(
+        Delivered {
+            expected_channel,
+            received_channel,
+            received_payload,
+        }: Delivered,
+    ) -> Result<(), String> {
+        if received_channel == expected_channel && received_payload == "ping" {
+            return Ok(());
+        }
+        Err(format!(
+            "unexpected notification: channel={received_channel} (expected {expected_channel}), payload={received_payload}"
+        ))
+    }
+
+    check(produce().await)
+}

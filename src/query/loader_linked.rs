@@ -128,6 +128,18 @@ pub(super) fn primary_key_spec<E: Entity>() -> Key {
     Key::from(cols)
 }
 
+type LinkedGraph<F, R> = (SelectGraph<R, (Req<F>,)>, Name);
+
+enum LinkedLoadPlan<F: Entity, R: Entity> {
+    Empty,
+    Ready {
+        graph: Box<SelectGraph<R, (Req<F>,)>>,
+        pk_key: Key,
+        keys: Vec<ValueTuple>,
+        non_null_keys: Vec<ValueTuple>,
+    },
+}
+
 /// Build the single-query graph for [`crate::LoadRelated::load_linked`] over
 /// `select`, walking `hops` backwards under `r0..r{n-1}` and binding the last
 /// hop (the starting entity) as the single required slot `r{n-1}` without
@@ -137,7 +149,7 @@ pub(super) fn build_linked_graph<F: Entity, R: Entity>(
     mut select: Select<R>,
     hops: Vec<RelationDef>,
     cx: Option<&dyn DynScopeContext>,
-) -> Result<(SelectGraph<R, (Req<F>,)>, Name), Error> {
+) -> Result<LinkedGraph<F, R>, Error> {
     let len = hops.len();
     if len == 0 {
         return Err(query_err("Linked chain must contain at least one relation"));
@@ -173,15 +185,7 @@ fn prepare_linked_load<M, L>(
     link: L,
     select: Select<L::ToEntity>,
     cx: Option<&dyn DynScopeContext>,
-) -> Result<
-    Option<(
-        SelectGraph<L::ToEntity, (Req<M::Entity>,)>,
-        Key,
-        Vec<ValueTuple>,
-        Vec<ValueTuple>,
-    )>,
-    Error,
->
+) -> Result<LinkedLoadPlan<M::Entity, L::ToEntity>, Error>
 where
     M: Model,
     L: Linked<FromEntity = M::Entity>,
@@ -191,7 +195,7 @@ where
         return Err(query_err("Linked chain must contain at least one relation"));
     }
     if models.is_empty() {
-        return Ok(None);
+        return Ok(LinkedLoadPlan::Empty);
     }
 
     let pk_key = primary_key_spec::<M::Entity>();
@@ -211,7 +215,7 @@ where
         if let Some(refused) = select.refused {
             return Err(Error::Scope(refused));
         }
-        return Ok(None);
+        return Ok(LinkedLoadPlan::Empty);
     }
 
     let (graph, last_alias) = build_linked_graph::<M::Entity, L::ToEntity>(select, hops, cx)?;
@@ -223,7 +227,12 @@ where
         &non_null_keys,
     )?;
     let graph = QueryFilter::filter(graph, condition);
-    Ok(Some((graph, pk_key, keys, non_null_keys)))
+    Ok(LinkedLoadPlan::Ready {
+        graph: Box::new(graph),
+        pk_key,
+        keys,
+        non_null_keys,
+    })
 }
 
 // [spec:pgorm:sem:n-plus-one.load-linked]
@@ -243,7 +252,7 @@ where
     let (lateral_fut, prepared) = if select.per_parent.is_active() {
         (
             Some(load_linked_lateral::<M, L, C>(models, link, select, cx, db)),
-            Ok(None),
+            Ok(LinkedLoadPlan::Empty),
         )
     } else {
         (
@@ -257,7 +266,13 @@ where
         if let Some(fut) = lateral_fut {
             return fut.await;
         }
-        let Some((graph, pk_key, keys, non_null_keys)) = prepared? else {
+        let LinkedLoadPlan::Ready {
+            graph,
+            pk_key,
+            keys,
+            non_null_keys,
+        } = prepared?
+        else {
             return Ok(vec![Vec::new(); model_count]);
         };
 
