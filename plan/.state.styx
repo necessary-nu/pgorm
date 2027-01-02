@@ -571,7 +571,7 @@ rule_versions (
     {id pgorm:req:sql.render.update-delete, version 3}
     {id pgorm:req:sql.render.window, version 8}
     {id pgorm:req:sql.scope, version 25}
-    {id pgorm:req:sql.surface, version 46}
+    {id pgorm:req:sql.surface, version 47}
     {id pgorm:req:sql.token.quoted, version 3}
     {id pgorm:req:sql.token.scan, version 0}
     {id pgorm:req:sql.token.space, version 1}
@@ -4456,6 +4456,13 @@ impl_evidence (
         {impl_name python, rule pgorm:req:bindings.quantifiers}
     ), rule_versions_seen (
         {id pgorm:req:bindings.quantifiers, version 4}
+    )}
+    {id query-ergonomics.fts-trgm, covered_rules (
+        pgorm:def:fts-trgm.query
+    ), covered_claims (
+        {impl_name main, rule pgorm:def:fts-trgm.query}
+    ), rule_versions_seen (
+        {id pgorm:def:fts-trgm.query, version 0}
     )}
     {id query-reexports-curated, covered_rules (
         pgorm:req:sql.surface

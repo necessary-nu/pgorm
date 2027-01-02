@@ -25442,6 +25442,14 @@ children (
                     main ([spec:pgorm:def:fts-trgm.query])
                 }
                 deps (query-ergonomics.spec)
+                log (
+                    {
+                        at 2027-01-02T02:27:28.308526Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {

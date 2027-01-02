@@ -89,6 +89,7 @@ pub mod event_trigger_tests;
 pub mod execute_unprepared_tests;
 pub mod feature_tests;
 pub mod fork_pin_tests;
+pub mod fts_trgm_tests;
 pub mod generated_column_tests;
 pub mod graph_tests;
 pub mod grouping_set_tests;

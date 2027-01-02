@@ -660,6 +660,24 @@ pub trait Expression: Into<SimpleExpr> + Sized {
         /// );
         /// ```
         matches => Matches,
+        /// Express a `pg_trgm` similarity match (`%`) expression.
+        // [spec:pgorm:def:fts-trgm.query]
+        similarity => Similarity,
+        /// Express a `pg_trgm` word similarity match (`<%`) expression.
+        // [spec:pgorm:def:fts-trgm.query]
+        word_similarity => WordSimilarity,
+        /// Express a `pg_trgm` strict word similarity match (`<<%`) expression.
+        // [spec:pgorm:def:fts-trgm.query]
+        strict_word_similarity => StrictWordSimilarity,
+        /// Express a `pg_trgm` similarity distance (`<->`) expression.
+        // [spec:pgorm:def:fts-trgm.query]
+        similarity_distance => SimilarityDistance,
+        /// Express a `pg_trgm` word similarity distance (`<<->`) expression.
+        // [spec:pgorm:def:fts-trgm.query]
+        word_similarity_distance => WordSimilarityDistance,
+        /// Express a `pg_trgm` strict word similarity distance (`<<<->`) expression.
+        // [spec:pgorm:def:fts-trgm.query]
+        strict_word_similarity_distance => StrictWordSimilarityDistance,
         /// Express a postgres containment (`@>`) expression.
         ///
         /// One operator serves every type PostgreSQL defines containment for —
