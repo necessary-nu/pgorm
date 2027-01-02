@@ -268,6 +268,15 @@ fn rewritten(node: &PlExpr, clause: &[Piece], framed: bool) -> Option<PlExpr> {
     if name == "__pgorm_filter_agg" {
         return rewritten_filtered_agg(node, clause);
     }
+    if name == "as" {
+        let args = adapter::call_args(node)?;
+        if let [ty, inner] = args {
+            let inner = rewritten(inner, clause, framed)?;
+            let mut wrapped = adapter::call("as", vec![ty.clone(), inner]);
+            wrapped.alias.clone_from(&node.alias);
+            return Some(wrapped);
+        }
+    }
     let (_, sql, order, unframed) = WRITTEN.iter().find(|(prql, ..)| *prql == name)?;
     if !(framed || *unframed) {
         return None;

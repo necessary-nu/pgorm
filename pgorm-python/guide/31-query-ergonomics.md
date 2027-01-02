@@ -60,8 +60,8 @@ async def main() -> None:
         bakeries = await (
             pl.from_(Bakery)
             .filter(pl.exists(sub))
-            .select(pl.col(Bakery, "name").as_("name"))
             .sort(pl.col(Bakery, "id").asc())
+            .select(pl.col(Bakery, "name").as_("name"))
             .all(pool)
         )
         assert [r["name"] for r in bakeries] == ["Sunrise", "Moonlight"]
@@ -104,12 +104,8 @@ from bakery import Bakery, Cake
 
 async def main() -> None:
     async with p.Pool(os.environ["DATABASE_URL"]) as pool:
-        await pool.batch_execute(
-            "CREATE TEMP TABLE py_qe_node (id integer PRIMARY KEY, parent_id integer);"
-            "INSERT INTO py_qe_node VALUES (1, NULL), (2, 1), (3, 2);"
-        )
         nodes = p.Table("py_qe_node")
-        async with pool.acquire() as conn:
+        async with pool.connection() as conn:
             await conn.batch_execute(
                 "CREATE TEMP TABLE py_qe_node (id integer PRIMARY KEY, parent_id integer);"
                 "INSERT INTO py_qe_node VALUES (1, NULL), (2, 1), (3, 2);"
@@ -117,12 +113,14 @@ async def main() -> None:
             walked = await (
                 pl.from_(nodes)
                 .filter(pl.col("py_qe_node", "parent_id").is_null())
+                .select(pl.col("py_qe_node", "id"), pl.col("py_qe_node", "parent_id"))
                 .loop_step(
                     lambda step: step.join(
-                        nodes, pl.this("id") == pl.that("parent_id")
+                        pl.source(nodes).named("next_node"),
+                        pl.this("id") == pl.col("next_node", "parent_id"),
                     ).select(
-                        pl.that("id").as_("id"),
-                        pl.that("parent_id").as_("parent_id"),
+                        pl.col("next_node", "id"),
+                        pl.col("next_node", "parent_id"),
                     )
                 )
                 .select(pl.alias("id"))
@@ -180,10 +178,10 @@ async def main() -> None:
     async with p.Pool(os.environ["DATABASE_URL"]) as pool:
         await pool.batch_execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
         doc = p.bind("PostgreSQL full text search with Python and pgorm")
-        tsq = p.func("websearch_to_tsquery", p.bind("english"), p.bind("python postgresql"))
-        stmt = p.select(
-            p.ts_headline(doc, tsq, config=p.bind("english"), options=p.bind("StartSel=[, StopSel=]")).as_("excerpt"),
-            p.similarity(p.bind("postgresql"), p.bind("postgre")).as_("sim"),
+        tsq = p.call("websearch_to_tsquery", "english", "python postgresql")
+        stmt = p.Select().select(
+            p.ts_headline(doc, tsq, config="english", options="StartSel=[, StopSel=]").as_("excerpt"),
+            p.similarity("postgresql", "postgre").as_("sim"),
         )
         row = await pool.one(stmt)
         assert "[PostgreSQL]" in row["excerpt"]

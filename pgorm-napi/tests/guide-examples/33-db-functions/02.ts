@@ -3,16 +3,15 @@
 
 import assert from "node:assert/strict";
 import { functionsFromSql } from "@necessary/pgorm";
-import type { GuideContext } from "../../../guide/context.ts";
 
-export default async function example(_ctx: GuideContext): Promise<void> {
+export default async function example(): Promise<void> {
   const ddl = `
-CREATE FUNCTION fetch_items(p_company_id bigint, p_token text)
-RETURNS TABLE(id integer, label text)
-LANGUAGE sql
-STABLE
-AS $$ SELECT 1::integer, 'a'::text $$;
-`;
+  CREATE FUNCTION fetch_items(p_company_id bigint, p_token text)
+  RETURNS TABLE(id integer, label text)
+  LANGUAGE sql
+  STABLE
+  AS $$ SELECT 1::integer, 'a'::text $$;
+  `;
 
   const generated = functionsFromSql(ddl, {
     paramScopes: [["fetch_items", "p_company_id", "CompanyId"]],

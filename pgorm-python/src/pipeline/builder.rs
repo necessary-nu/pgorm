@@ -291,12 +291,12 @@ impl PyPipeline {
             let plan = scope::plain(vec![PyPipelineExpr::coerce(on)?])?;
             return self.join_for_entity(&entity, cx, plan, kind);
         }
-        typed(
+        Ok(typed(
             py,
             "join_for_model",
             (self.clone(), cx, source, on, kind, false),
         )?
-        .extract::<Self>()
+        .extract::<Self>()?)
     }
 
     /// Direct scoped join with a `Binder` callback (`Pipeline::join_for_with`).
@@ -314,12 +314,12 @@ impl PyPipeline {
             let plan = callback(function, true)?;
             return self.join_for_entity(&entity, cx, plan, kind);
         }
-        typed(
+        Ok(typed(
             py,
             "join_for_model",
             (self.clone(), cx, source, function, kind, true),
         )?
-        .extract::<Self>()
+        .extract::<Self>()?)
     }
 
     fn append(&self, source: &Bound<'_, PyAny>) -> PyResult<Self> {

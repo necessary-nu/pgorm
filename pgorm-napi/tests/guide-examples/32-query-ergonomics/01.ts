@@ -42,8 +42,8 @@ export default async function example({ pool }: GuideContext): Promise<void> {
   const bakeries = await pl
     .from(Bakery)
     .filter(pl.exists(sub))
-    .select(pl.col(Bakery, "name").as("name"))
     .sort(pl.col(Bakery, "id").asc())
+    .select(pl.col(Bakery, "name").as("name"))
     .all(pool);
   assert.deepEqual(
     bakeries.map((r) => r.name),

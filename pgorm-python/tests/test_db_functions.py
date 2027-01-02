@@ -80,8 +80,8 @@ class DbFunctionsBindingsTests(unittest.IsolatedAsyncioTestCase):
             redacted_params=[("db_fn_py_rotate_secret", "p_secret")],
         )
         self.assertIn("db_fn_py_add = pgorm.db_function(", generated)
-        self.assertIn("access='reads'", generated)
-        self.assertIn("scope='CompanyId'", generated)
+        self.assertIn('access="reads"', generated)
+        self.assertIn('scope="CompanyId"', generated)
         self.assertIn("redacted=True", generated)
 
         add_fn = pgorm.db_function(
@@ -137,7 +137,7 @@ class DbFunctionsBindingsTests(unittest.IsolatedAsyncioTestCase):
             cx = TenantContext(CompanyId(7), UserId(99))
             with self.assertRaises(TypeError):
                 await rotate_fn.call_for(ro_pool, cx, "top-secret")
-            async with ro_pool.acquire() as ro_conn:
+            async with ro_pool.connection() as ro_conn:
                 with self.assertRaises(TypeError):
                     await touch_fn.call(ro_conn, "nope")
                 async with ro_conn.transaction() as ro_tx:
@@ -168,14 +168,14 @@ class DbFunctionsBindingsTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("fail-me-secret-999", str(err_ctx.exception))
 
             # Wire-pipelined batch(...) with reads functions on a read-only pool + QueryBudget.
-            budget = pgorm.QueryBudget(max_queries=5, policy=pgorm.BudgetPolicy.Error)
-            budgeted = budget.scope(ro_pool)
-            batched = await budgeted.batch(
-                [
-                    add_fn.prepare(10, 5),
-                    items_fn.prepare_for(CompanyId(7)),
-                ]
-            )
+            budget = pgorm.QueryBudget.error(max_queries=5)
+            async with budget.attach(ro_pool) as budgeted:
+                batched = await budgeted.batch(
+                    [
+                        add_fn.prepare(10, 5),
+                        items_fn.prepare_for(CompanyId(7)),
+                    ]
+                )
             self.assertEqual(batched[0], 15)
             self.assertEqual(len(batched[1]), 2)
             self.assertGreaterEqual(budget.report().total_queries, 1)

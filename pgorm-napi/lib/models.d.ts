@@ -907,19 +907,19 @@ declare class ModelClauses {
   joinRevFor(cx: ScopeContext, relation: Relation<any, any, any>, options?: ModelJoinOptions): this;
   /** Ad-hoc INNER JOIN against a declared `Model` without a Relation, enforcing scopes and personal-data gates. */
   innerJoinEntity(
-    model: Model<any, any, any, any, any>,
+    model: Model<any>,
     on: Predicate,
     options?: { readonly alias?: string; readonly cx?: ScopeContext },
   ): this;
   /** Ad-hoc LEFT JOIN against a declared `Model` without a Relation, enforcing scopes and personal-data gates. */
   leftJoinEntity(
-    model: Model<any, any, any, any, any>,
+    model: Model<any>,
     on: Predicate,
     options?: { readonly alias?: string; readonly cx?: ScopeContext },
   ): this;
   /** Ad-hoc RIGHT JOIN against a declared `Model` without a Relation, enforcing scopes and personal-data gates. */
   rightJoinEntity(
-    model: Model<any, any, any, any, any>,
+    model: Model<any>,
     on: Predicate,
     options?: { readonly alias?: string; readonly cx?: ScopeContext },
   ): this;

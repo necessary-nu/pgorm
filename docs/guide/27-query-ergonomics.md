@@ -50,8 +50,9 @@ let rows: Vec<(String, String)> = Pipeline::from_for(&cx, company::Entity)
         company::Column::Id.eq(note::Column::CompanyId),
     )
     .filter_with(|b| note::Column::Id.eq_any(b.bind(vec![1_i64, 2, 3])))
-    .select([company::Column::Name, note::Column::Body])
-    .into_tuple(&db)
+    .select((company::Column::Name, note::Column::Body))
+    .into_tuple()?
+    .all(&db)
     .await?;
 assert_eq!(rows.len(), 1);
 assert_eq!(rows[0].0, "Acme");
@@ -61,24 +62,28 @@ assert_eq!(rows[0].0, "Acme");
 # let b_scratch = pgorm_guide_support::Scratch::bakery("qe_pipeline_agg").await;
 # let b_db = b_scratch.pool.get().await?;
 // Filtered aggregates (FILTER (WHERE ...)) and DISTINCT ON.
+let gf_count = pl::alias("gf_count");
 let stats: Vec<(i32, i64)> = Pipeline::from(cake::Entity)
     .group([cake::Column::BakeryId])
     .aggregate([pl::filter_agg(
         pl::count_rows(),
         cake::Column::GlutenFree.eq(true),
     )
-    .as_("gf_count")])
+    .as_(gf_count)])
     .sort([cake::Column::BakeryId.asc()])
-    .into_tuple(&b_db)
+    .select((cake::Column::BakeryId, gf_count))
+    .into_tuple()?
+    .all(&b_db)
     .await?;
 assert_eq!(stats, vec![(1, 2), (2, 1)]);
 
 let top_per_bakery: Vec<(i32, String)> = Pipeline::from(cake::Entity)
     .sort([cake::Column::Price.desc()])
     .distinct_on([cake::Column::BakeryId])
-    .select([cake::Column::BakeryId, cake::Column::Name])
+    .select((cake::Column::BakeryId, cake::Column::Name))
     .sort([cake::Column::BakeryId.asc()])
-    .into_tuple(&b_db)
+    .into_tuple()?
+    .all(&b_db)
     .await?;
 assert_eq!(top_per_bakery, vec![(1, "Chocolate Torte".into()), (2, "Carrot Cake".into())]);
 # drop(b_db);
@@ -106,51 +111,80 @@ at compile time:
 # let scratch = pgorm_guide_support::Scratch::bakery("qe_pipeline_subq_lock").await;
 # let db = scratch.pool.get().await?;
 use pgorm::entity::prelude::*;
-use pgorm::pipeline::{self as pl, ExprOps, JoinSide, LockStrength, LockWait, Pipeline};
+use pgorm::pipeline::{self as pl, ExprOps, IntoSource, JoinSide, LockStrength, LockWait, Pipeline};
 
 // Correlated EXISTS and IN (subquery).
 let has_gf = Pipeline::from(cake::Entity)
     .filter(cake::Column::BakeryId.eq(bakery::Column::Id))
     .filter(cake::Column::GlutenFree.eq(true));
-let gf_bakeries: Vec<String> = Pipeline::from(bakery::Entity)
+let gf_bakeries: Vec<(String,)> = Pipeline::from(bakery::Entity)
     .filter(pl::exists(has_gf))
-    .select([bakery::Column::Name])
     .sort([bakery::Column::Id.asc()])
-    .into_tuple(&db)
+    .select([bakery::Column::Name])
+    .into_tuple()?
+    .all(&db)
     .await?;
-assert_eq!(gf_bakeries, vec!["Sunrise", "Moonlight"]);
+assert_eq!(
+    gf_bakeries,
+    vec![("Sunrise".to_owned(),), ("Moonlight".to_owned(),)]
+);
 
 // Recursive WITH RECURSIVE via loop_step.
+mod tree_node {
+    use pgorm::entity::prelude::*;
+
+    #[derive(Clone, Debug, PartialEq, Eq, Entity)]
+    #[pgorm(table_name = "tree_node")]
+    pub struct Model {
+        #[pgorm(primary_key, auto_increment = false)]
+        pub id: i32,
+        pub parent_id: Option<i32>,
+    }
+
+    #[derive(Copy, Clone, Debug, Relation)]
+    pub enum Relation {}
+}
+
 db.batch_execute(
     "CREATE TABLE tree_node (id integer PRIMARY KEY, parent_id integer);
      INSERT INTO tree_node VALUES (1, NULL), (2, 1), (3, 2);",
 )
 .await?;
-let walked: Vec<(i32,)> = Pipeline::from("tree_node")
-    .filter(pl::col("tree_node", "parent_id").is_null())
+let walked: Vec<(i32,)> = Pipeline::from(tree_node::Entity)
+    .filter(tree_node::Column::ParentId.eq(pl::null()))
+    .select((tree_node::Column::Id, tree_node::Column::ParentId))
     .loop_step(|step| {
+        let next = pl::alias("next_node");
         step.join(
             JoinSide::Inner,
-            "tree_node",
-            pl::this("id").eq(pl::that("parent_id")),
+            tree_node::Entity.named(next),
+            pl::this(tree_node::Column::Id).eq(pl::col(next, tree_node::Column::ParentId)),
         )
-        .select([pl::that("id").as_("id"), pl::that("parent_id").as_("parent_id")])
+        .select((
+            pl::col(next, tree_node::Column::Id),
+            pl::col(next, tree_node::Column::ParentId),
+        ))
     })
-    .select([pl::alias("id")])
-    .sort([pl::alias("id").asc()])
-    .into_tuple(&db)
+    .select([pl::this(tree_node::Column::Id)])
+    .sort([pl::this(tree_node::Column::Id).asc()])
+    .into_tuple()?
+    .all(&db)
     .await?;
 assert_eq!(walked, vec![(1,), (2,), (3,)]);
 
 // Row-level locks require a writable handle (`ConnectionMut`).
-let tx = db.begin().await?;
-let locked: Vec<bakery::Model> = Pipeline::from(bakery::Entity)
-    .filter_with(|b| bakery::Column::Id.eq(b.bind(1_i32)))
-    .lock_with(LockStrength::Update, LockWait::SkipLocked)
-    .all(&tx)
+let mut db = db;
+let locked: Vec<bakery::Model> = db
+    .transaction(async |tx| {
+        Pipeline::from(bakery::Entity)
+            .filter_with(|b| bakery::Column::Id.eq(b.bind(1_i32)))
+            .lock_with(LockStrength::Update, LockWait::SkipLocked)
+            .into_model::<bakery::Model>()?
+            .all(tx)
+            .await
+    })
     .await?;
 assert_eq!(locked.len(), 1);
-tx.commit().await?;
 # drop(db);
 # scratch.finish().await;
 # Ok(())
@@ -175,17 +209,19 @@ columns:
 use pgorm::entity::prelude::*;
 
 // Delete a single model and get it back in one round trip.
-let one = cake::Entity::delete_by_id(5)
+let torte = cake::Entity::find_by_id(5).one(&db).await?;
+let one = Delete::one(torte.clone())?
     .exec_returning_model(&db)
     .await?;
 assert_eq!(one.name, "Chocolate Torte");
+assert!(Delete::one(torte)?.exec_returning_opt(&db).await?.is_none());
 
 // Delete many rows matching a filter and decode every deleted model.
-let many = cake::Entity::delete_many()
-    .filter(cake::Column::BakeryId.eq(2))
+let many = Delete::many(cake::Entity)
+    .filter(cake::Column::Name.eq("Vanilla Sponge"))
     .exec_returning_models(&db)
     .await?;
-assert_eq!(many.len(), 2);
+assert_eq!(many.len(), 1);
 # drop(db);
 # scratch.finish().await;
 # Ok(())
@@ -221,8 +257,8 @@ let rows: Vec<(String, String)> = company::Entity::find_for(&cx)
             .equals((note::Entity, note::Column::CompanyId)),
     )
     .select_only()
-    .column((company::Entity, company::Column::Name))
-    .column((note::Entity, note::Column::Body))
+    .column(company::Column::Name)
+    .column(note::Column::Body)
     .into_tuple()
     .all(&db)
     .await?;
@@ -261,10 +297,10 @@ db.batch_execute("CREATE EXTENSION IF NOT EXISTS pg_trgm").await?;
 let doc = Expr::val("PostgreSQL full text search with Rust and pgorm");
 let query = Func::websearch_to_tsquery_config(Expr::val("english"), Expr::val("rust postgresql"));
 let headline = Func::ts_headline(
-    Some(Expr::val("english")),
+    Some(Expr::val("english").into()),
     doc.clone(),
     query.clone(),
-    Some(Expr::val("StartSel=[, StopSel=]")),
+    Some(Expr::val("StartSel=[, StopSel=]").into()),
 );
 let weighted = Func::setweight(
     Func::to_tsvector_config(Expr::val("english"), doc),

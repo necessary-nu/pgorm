@@ -9,47 +9,38 @@ import pgorm.pipeline as pl
 
 DSN = os.environ.get("PGORM_TEST_DSN")
 
-CompanyId = pgorm.scope("company_id", pgorm.DataType.big_integer())
-UserId = pgorm.scope("user_id", pgorm.DataType.big_integer())
+class CompanyId(pgorm.Scope[int]):
+    pass
+
+
+class UserId(pgorm.Scope[int]):
+    pass
 
 
 @dataclass(frozen=True)
-class AccountRow:
-    id: int
-    company_id: int
-    name: str
+class Member(pgorm.ScopeContext):
+    company: CompanyId
+    user: UserId
 
 
-@dataclass(frozen=True)
-class EntryRow:
-    id: int
-    company_id: int
-    account_id: int
-    author_id: int
-    amount: int
-    kind: str
-
-
-Account = pgorm.model(
+Account = pgorm.Model(
     "pl_ext_py_account",
-    AccountRow,
-    columns={
-        "id": pgorm.Column(pgorm.DataType.big_integer(), primary_key=True),
-        "company_id": pgorm.Column(pgorm.DataType.big_integer(), scope=CompanyId),
-        "name": pgorm.Column(pgorm.DataType.text()),
+    {
+        "id": pgorm.Column("i64", primary_key=True),
+        "company_id": pgorm.Column("i64", scope=CompanyId),
+        "name": pgorm.Column("text"),
     },
 )
 
-Entry = pgorm.model(
+Entry = pgorm.Model(
     "pl_ext_py_entry",
-    EntryRow,
-    columns={
-        "id": pgorm.Column(pgorm.DataType.big_integer(), primary_key=True),
-        "company_id": pgorm.Column(pgorm.DataType.big_integer(), scope=CompanyId),
-        "account_id": pgorm.Column(pgorm.DataType.big_integer()),
-        "author_id": pgorm.Column(pgorm.DataType.big_integer(), scope=UserId),
-        "amount": pgorm.Column(pgorm.DataType.big_integer()),
-        "kind": pgorm.Column(pgorm.DataType.text()),
+    {
+        "id": pgorm.Column("i64", primary_key=True),
+        "company_id": pgorm.Column("i64", scope=CompanyId),
+        "account_id": pgorm.Column("i64"),
+        "author_id": pgorm.Column("i64", scope=UserId),
+        "amount": pgorm.Column("i64"),
+        "kind": pgorm.Column("text"),
     },
 )
 
@@ -57,20 +48,20 @@ Entry = pgorm.model(
 # [spec:pgorm:req:pipeline-ext.bindings/test]
 class PipelineExtBindingsTests(unittest.IsolatedAsyncioTestCase):
     async def test_pipeline_extensions_and_lock_guards(self) -> None:
-        cx = pgorm.ScopeContext(CompanyId(1), UserId(10))
+        cx = Member(CompanyId(1), UserId(10))
 
         # join_for joins directly without wrapping RHS in a CTE.
         joined = pl.from_for(cx, Account).join_for(
             cx, Entry, pl.col(Account, "id") == pl.col(Entry, "account_id")
         )
         compiled_join = joined.inspect()
-        self.assertIn("JOIN pl_ext_py_entry", compiled_join.sql)
-        self.assertNotIn("WITH ", compiled_join.sql)
+        self.assertIn("JOIN pl_ext_py_entry ON", compiled_join.sql)
+        self.assertNotIn("AS (SELECT * FROM pl_ext_py_entry", compiled_join.sql)
 
         # Missing required scope refuses join_for before SQL is sent.
         with self.assertRaises(pgorm.ConstructionError):
-            pl.from_for(pgorm.ScopeContext(CompanyId(1)), Account).join_for(
-                pgorm.ScopeContext(CompanyId(1)),
+            pl.from_for(CompanyId(1), Account).join_for(
+                CompanyId(1),
                 Entry,
                 pl.col(Account, "id") == pl.col(Entry, "account_id"),
             )
@@ -127,7 +118,7 @@ class PipelineExtBindingsTests(unittest.IsolatedAsyncioTestCase):
 
             empty = await (
                 pl.from_for(cx, Entry)
-                .filter(pl.col(Entry, "id").eq_any(pgorm.Value.array("bigint", [])))
+                .filter(pl.col(Entry, "id").eq_any(pgorm.Value.array("i64", [])))
                 .all(pool)
             )
             self.assertEqual(empty, [])
@@ -200,13 +191,14 @@ class PipelineExtBindingsTests(unittest.IsolatedAsyncioTestCase):
             walked = await (
                 pl.from_(nodes)
                 .filter(pl.col("pl_ext_py_node", "parent_id").is_null())
+                .select(pl.col("pl_ext_py_node", "id"), pl.col("pl_ext_py_node", "parent_id"))
                 .loop_step(
                     lambda step: step.join(
-                        nodes,
-                        pl.this("id") == pl.that("parent_id"),
+                        pl.source(nodes).named("next_node"),
+                        pl.this("id") == pl.col("next_node", "parent_id"),
                     ).select(
-                        pl.that("id").as_("id"),
-                        pl.that("parent_id").as_("parent_id"),
+                        pl.col("next_node", "id"),
+                        pl.col("next_node", "parent_id"),
                     )
                 )
                 .select(pl.alias("id"))
@@ -236,7 +228,7 @@ class PipelineExtBindingsTests(unittest.IsolatedAsyncioTestCase):
             ro_pool = pool.read_only()
             with self.assertRaises(TypeError):
                 await locked.all(ro_pool)
-            async with ro_pool.acquire() as ro_conn:
+            async with ro_pool.connection() as ro_conn:
                 with self.assertRaises(TypeError):
                     await locked.lock_exclusive().all(ro_conn)
                 async with ro_conn.transaction() as ro_tx:

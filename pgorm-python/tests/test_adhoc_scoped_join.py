@@ -8,50 +8,44 @@ import pgorm
 
 DSN = os.environ.get("PGORM_TEST_DSN")
 
-CompanyId = pgorm.scope("company_id", pgorm.DataType.big_integer())
-UserId = pgorm.scope("user_id", pgorm.DataType.big_integer())
+
+class CompanyId(pgorm.Scope[int]):
+    pass
+
+
+class UserId(pgorm.Scope[int]):
+    pass
 
 
 @dataclass(frozen=True)
-class CompanyRow:
-    id: int
-    name: str
+class Member(pgorm.ScopeContext):
+    company: CompanyId
+    user: UserId | pgorm.Every[UserId]
 
 
-@dataclass(frozen=True)
-class NoteRow:
-    id: int
-    company_id: int
-    author_id: int
-    body: str
-
-
-Company = pgorm.model(
+Company = pgorm.Model(
     "adhoc_company",
-    CompanyRow,
-    columns={
-        "id": pgorm.Column(pgorm.DataType.big_integer(), primary_key=True, scope=CompanyId),
-        "name": pgorm.Column(pgorm.DataType.text()),
+    {
+        "id": pgorm.Column("i64", primary_key=True, scope=CompanyId),
+        "name": pgorm.Column("text"),
     },
 )
 
-Note = pgorm.model(
+Note = pgorm.Model(
     "adhoc_note",
-    NoteRow,
-    columns={
-        "id": pgorm.Column(pgorm.DataType.big_integer(), primary_key=True),
-        "company_id": pgorm.Column(pgorm.DataType.big_integer(), scope=CompanyId),
-        "author_id": pgorm.Column(pgorm.DataType.big_integer(), scope=UserId),
-        "body": pgorm.Column(pgorm.DataType.text()),
+    {
+        "id": pgorm.Column("i64", primary_key=True),
+        "company_id": pgorm.Column("i64", scope=CompanyId),
+        "author_id": pgorm.Column("i64", scope=UserId),
+        "body": pgorm.Column("text"),
     },
 )
 
-UnscopedTag = pgorm.model(
+UnscopedTag = pgorm.Model(
     "adhoc_tag",
-    CompanyRow,
-    columns={
-        "id": pgorm.Column(pgorm.DataType.big_integer(), primary_key=True),
-        "name": pgorm.Column(pgorm.DataType.text()),
+    {
+        "id": pgorm.Column("i64", primary_key=True),
+        "name": pgorm.Column("text"),
     },
 )
 
@@ -59,15 +53,15 @@ UnscopedTag = pgorm.model(
 # [spec:pgorm:req:adhoc-scoped-join.bindings/test]
 class AdhocScopedJoinBindingsTests(unittest.IsolatedAsyncioTestCase):
     async def test_adhoc_scoped_entity_joins_live(self) -> None:
-        if not DSN:
-            self.skipTest("PGORM_TEST_DSN not set")
-
         # Unscoped join of a scoped model is refused before any SQL is sent.
         with self.assertRaises(pgorm.ConstructionError):
             UnscopedTag.find().inner_join_entity(
                 Note,
                 UnscopedTag.col("id").eq(Note.col("company_id")),
             )
+
+        if not DSN:
+            self.skipTest("PGORM_TEST_DSN not set")
 
         async with await pgorm.connect(DSN) as pool:
             await pool.batch_execute(
@@ -87,8 +81,8 @@ class AdhocScopedJoinBindingsTests(unittest.IsolatedAsyncioTestCase):
                     (3, 2, 20, 'other');
                 """
             )
-            member = {CompanyId: 1, UserId: 10}
-            admin = {CompanyId: 1, UserId: pgorm.Every(UserId)}
+            member = Member(CompanyId(1), UserId(10))
+            admin = Member(CompanyId(1), pgorm.Every(UserId))
 
             member_rows = await (
                 Company.find_for(member)
@@ -109,8 +103,8 @@ class AdhocScopedJoinBindingsTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(admin_rows), 2)
 
             left_rows = await (
-                Company.find_for({CompanyId: 1, UserId: 999})
+                Company.find_for(Member(CompanyId(1), UserId(999)))
                 .left_join_entity(Note, Company.col("id").eq(Note.col("company_id")))
                 .all(pool)
             )
-            self.assertEqual([r.name for r in left_rows], ["Acme"])
+            self.assertEqual([r["name"] for r in left_rows], ["Acme"])

@@ -48,7 +48,7 @@ impl PySource {
         }
     }
 
-    pub(super) fn source(&self) -> pl::Source {
+    pub(crate) fn source(&self) -> pl::Source {
         let source = match &self.relation {
             Relation::Table(table) => match table.name.schema() {
                 Some(schema) => {

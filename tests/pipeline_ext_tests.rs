@@ -1,7 +1,7 @@
 use pgorm::entity::prelude::*;
 use pgorm::pipeline::{
-    ExprOps, JoinSide, LockStrength, LockWait, Pipeline, PipelineError, alias, by, col, count_rows,
-    exists, filter_agg, not_exists, sum, this,
+    ExprOps, IntoSource, JoinSide, LockStrength, LockWait, Pipeline, PipelineError, alias, by, col,
+    count_rows, exists, filter_agg, not_exists, sum, this,
 };
 use pgorm::tests_cfg::scoped::{CompanyAdmin, CompanyId, Member, UserId, company, message, note};
 
@@ -120,7 +120,10 @@ async fn pipeline_core_extensions_live() -> Result<(), String> {
 
             // 2. eq_any / ne_all single array parameter + empty arrays.
             let p_two = Pipeline::from_for(&admin, note::Entity)
-                .filter_with(|b| note::Column::Body.eq_any(b.bind(vec!["mine-1", "colleague"])))
+                .filter_with(|b| {
+                    note::Column::Body
+                        .eq_any(b.bind(vec!["mine-1".to_owned(), "colleague".to_owned()]))
+                })
                 .select(note::Column::Body)
                 .sort(note::Column::Body);
             let p_empty = Pipeline::from_for(&admin, note::Entity)
@@ -158,6 +161,7 @@ async fn pipeline_core_extensions_live() -> Result<(), String> {
                             .as_(mine_count),
                         sum(note::Column::Id)
                             .filter(note::Column::AuthorId.eq(uid))
+                            .cast(pgorm::pipeline::CastType::BigInt)
                             .as_(mine_id_sum),
                     ]
                 })
@@ -233,9 +237,9 @@ async fn pipeline_core_extensions_live() -> Result<(), String> {
             distinct_on_winners,
         } = res?;
 
-        if join_for_sql.contains("WITH ") {
+        if !join_for_sql.contains("INNER JOIN note ON") {
             return Err(format!(
-                "join_for should not wrap RHS in CTE: {join_for_sql}"
+                "join_for should join RHS directly without wrapping RHS in CTE: {join_for_sql}"
             ));
         }
         check_eq(
@@ -400,6 +404,7 @@ async fn pipeline_subqueries_and_recursive_loop_live() -> Result<(), String> {
 
             // Recursive chain walk via loop_step (4 -> 3 -> 2 -> 1).
             let cn = alias("chain_node");
+            let next = alias("next_node");
             let id = alias("id");
             let parent_id = alias("parent_id");
             let depth = alias("depth");
@@ -407,8 +412,16 @@ async fn pipeline_subqueries_and_recursive_loop_live() -> Result<(), String> {
                 .filter_with(|b| col(cn, id).eq(b.bind(4_i64)))
                 .select((col(cn, id), col(cn, parent_id), col(cn, depth)))
                 .loop_step(|step| {
-                    step.join(JoinSide::Inner, cn, this(parent_id).eq(col(cn, id)))
-                        .select((col(cn, id), col(cn, parent_id), col(cn, depth)))
+                    step.join(
+                        JoinSide::Inner,
+                        cn.named(next),
+                        this(parent_id).eq(col(next, id)),
+                    )
+                    .select((
+                        col(next, id),
+                        col(next, parent_id),
+                        col(next, depth),
+                    ))
                 })
                 .select(id)
                 .sort(id)
@@ -426,8 +439,12 @@ async fn pipeline_subqueries_and_recursive_loop_live() -> Result<(), String> {
                 .loop_step_with(|mut step| {
                     let min_depth = step.bind(2_i64);
                     step.filter(depth.gt(min_depth))
-                        .join(JoinSide::Inner, cn, this(parent_id).eq(col(cn, id)))
-                        .select((col(cn, id), col(cn, parent_id), col(cn, depth)))
+                        .join(
+                            JoinSide::Inner,
+                            cn.named(next),
+                            this(parent_id).eq(col(next, id)),
+                        )
+                        .select((col(next, id), col(next, parent_id), col(next, depth)))
                 })
                 .select(id)
                 .sort(id)
@@ -558,13 +575,16 @@ async fn pipeline_row_locks_live() -> Result<(), String> {
                 Pipeline::from_for(&member, note::Entity).all(&ro).await?;
 
             // Locked pipeline runs inside a writable transaction and executes FOR UPDATE SKIP LOCKED.
-            let tx = db.begin().await?;
-            let locked_rows: Vec<note::Model> = Pipeline::from_for(&member, note::Entity)
-                .sort(note::Column::Id)
-                .lock_with(LockStrength::Update, LockWait::SkipLocked)
-                .all(&tx)
+            let mut db = db;
+            let locked_rows: Vec<note::Model> = db
+                .transaction(async |tx| {
+                    Pipeline::from_for(&member, note::Entity)
+                        .sort(note::Column::Id)
+                        .lock_with(LockStrength::Update, LockWait::SkipLocked)
+                        .all(tx)
+                        .await
+                })
                 .await?;
-            tx.commit().await?;
 
             let distinct_lock_refused = matches!(
                 Pipeline::from_for(&member, note::Entity)

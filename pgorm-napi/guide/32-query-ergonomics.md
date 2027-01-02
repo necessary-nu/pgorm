@@ -53,8 +53,8 @@ const sub = pl
 const bakeries = await pl
   .from(Bakery)
   .filter(pl.exists(sub))
-  .select(pl.col(Bakery, "name").as("name"))
   .sort(pl.col(Bakery, "id").asc())
+  .select(pl.col(Bakery, "name").as("name"))
   .all(pool);
 assert.deepEqual(
   bakeries.map((r) => r.name),
@@ -88,10 +88,14 @@ await pool.connection(async (conn) => {
   const walked = await pl
     .from(nodes)
     .filter(pl.col("js_qe_node", "parent_id").isNull())
+    .select(pl.col("js_qe_node", "id"), pl.col("js_qe_node", "parent_id"))
     .loopStep((step) =>
       step
-        .join(nodes, pl.thisColumn("id").eq(pl.thatColumn("parent_id")))
-        .select(pl.thatColumn("id").as("id"), pl.thatColumn("parent_id").as("parent_id")),
+        .join(
+          pl.source(nodes).named("next_node"),
+          pl.thisColumn("id").eq(pl.col("next_node", "parent_id")),
+        )
+        .select(pl.col("next_node", "id"), pl.col("next_node", "parent_id")),
     )
     .select(pl.alias("id"))
     .sort(pl.alias("id").asc())
@@ -127,14 +131,14 @@ Top-level `tsHeadline`, `setweight`, `similarity`, `wordSimilarity`,
 
 ```ts
 import assert from "node:assert/strict";
-import { bind, func, select, similarity, tsHeadline } from "@necessary/pgorm";
+import { bind, call, select, similarity, tsHeadline } from "@necessary/pgorm";
 
 await pool.batchExecute("CREATE EXTENSION IF NOT EXISTS pg_trgm");
 const doc = bind("PostgreSQL full text search with JavaScript and pgorm");
-const tsq = func("websearch_to_tsquery", bind("english"), bind("javascript postgresql"));
+const tsq = call("websearch_to_tsquery", "english", "javascript postgresql");
 const stmt = select(
-  tsHeadline(doc, tsq, { config: bind("english"), options: bind("StartSel=[, StopSel=]") }).as("excerpt"),
-  similarity(bind("postgresql"), bind("postgre")).as("sim"),
+  tsHeadline(doc, tsq, { config: "english", options: "StartSel=[, StopSel=]" }).as("excerpt"),
+  similarity("postgresql", "postgre").as("sim"),
 );
 const row = await pool.one(stmt);
 assert.ok(String(row.excerpt).includes("[PostgreSQL]"));

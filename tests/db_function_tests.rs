@@ -203,10 +203,10 @@ async fn typed_db_functions_and_doors_live() -> Result<(), String> {
             let redacted_error_scrubbed = !err_text.is_empty() && !err_text.contains(secret_val);
 
             // QueryBudget counts typed DB function executions.
-            let budget = QueryBudget::new().max_queries(10);
+            let budget = QueryBudget::new(Some(10), None, pgorm::metric::BudgetPolicy::Error);
             let budgeted = BudgetedConnection::new(&db, budget.clone());
             let _ = fn_add::call(&budgeted, 1, 2).await?;
-            let budget_queries_counted = budget.report().total_queries;
+            let budget_queries_counted = budget.report().total_queries();
 
             drop(db);
             ctx.delete().await;

@@ -4,24 +4,31 @@ import * as pgorm from "../lib/index.js";
 
 const DSN = process.env.PGORM_TEST_DSN;
 
-const CompanyId = pgorm.scope("company_id", pgorm.DataType.bigInteger());
-const UserId = pgorm.scope("user_id", pgorm.DataType.bigInteger());
+const CompanyId = pgorm.scope("CompanyId");
+const UserId = pgorm.scope("UserId");
 
 const Company = pgorm.model("adhoc_js_company", {
-  id: { type: pgorm.DataType.bigInteger(), primaryKey: true, scope: CompanyId },
-  name: { type: pgorm.DataType.text() },
+  columns: {
+    id: pgorm.column("i64", { primaryKey: true, scope: CompanyId }),
+    name: pgorm.column("text"),
+  },
 });
 
 const Note = pgorm.model("adhoc_js_note", {
-  id: { type: pgorm.DataType.bigInteger(), primaryKey: true },
-  companyId: { type: pgorm.DataType.bigInteger(), column: "company_id", scope: CompanyId },
-  authorId: { type: pgorm.DataType.bigInteger(), column: "author_id", scope: UserId },
-  body: { type: pgorm.DataType.text() },
+  renameAll: "snake_case",
+  columns: {
+    id: pgorm.column("i64", { primaryKey: true }),
+    companyId: pgorm.column("i64", { scope: CompanyId }),
+    authorId: pgorm.column("i64", { scope: UserId }),
+    body: pgorm.column("text"),
+  },
 });
 
 const UnscopedTag = pgorm.model("adhoc_js_tag", {
-  id: { type: pgorm.DataType.bigInteger(), primaryKey: true },
-  name: { type: pgorm.DataType.text() },
+  columns: {
+    id: pgorm.column("i64", { primaryKey: true }),
+    name: pgorm.column("text"),
+  },
 });
 
 // [spec:pgorm:req:adhoc-scoped-join.bindings/test]

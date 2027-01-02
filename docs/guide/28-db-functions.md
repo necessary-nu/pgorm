@@ -27,7 +27,7 @@ functions `reads` to accept any `C: Connection` (including
 # let scratch = pgorm_guide_support::Scratch::empty("dbfn_doors").await;
 # let db = scratch.pool.get().await?;
 use pgorm::entity::prelude::*;
-use pgorm::{Every, ReadOnly, Redacted};
+use pgorm::Redacted;
 
 db.batch_execute(
     "CREATE FUNCTION guide_add(a integer, b integer) RETURNS integer
@@ -67,8 +67,8 @@ fn guide_rotate_secret(
 #[pgorm::function(name = "guide_items", reads, returns = "rows")]
 fn guide_items(#[pgorm(scope)] company_id: CompanyId) -> Vec<ItemRow> {}
 
-// Read-only functions accept `ReadOnly` / `ReadOnlyConnection` handles.
-let ro = ReadOnly::new(&db);
+// Read-only functions accept `ReadOnlyConnection` handles.
+let ro = db.read_only();
 assert_eq!(guide_add::call(&ro, 20, 22).await?, 42);
 
 // Scoped functions expose only `call_for` / `prepare_for`.
@@ -105,15 +105,15 @@ assert_eq!(
 );
 
 // Wire-pipelined `ReadBatch` batches `reads` functions in one round trip.
-let (sum_got, items_got) = ro
+let (mut results, (sum_h, items_h)) = ro
     .pipeline_reads(|batch| {
         let a = batch.call_function(guide_add::prepare(3, 4));
         let b = batch.call_function(guide_items::prepare_for(&cx));
         (a, b)
     })
     .await?;
-assert_eq!(sum_got, 7);
-assert_eq!(items_got.len(), 1);
+assert_eq!(results.take(sum_h)?, 7);
+assert_eq!(results.take(items_h)?.len(), 1);
 # drop(db);
 # scratch.finish().await;
 # Ok(())
@@ -146,7 +146,7 @@ let ctx = FunctionWriterContext::new()
 
 let output = functions_from_sql(DDL, &ctx)?;
 let code = &output.files[0].content;
-assert!(code.contains("struct FetchBalanceRow"));
+assert!(code.contains("struct AppFetchBalanceRow"));
 assert!(code.contains("reads"));
 assert!(code.contains("Redacted"));
 # Ok::<_, pgorm_codegen::Error>(())

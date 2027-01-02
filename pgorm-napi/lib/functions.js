@@ -8,7 +8,7 @@
 // [spec:pgorm:req:db-fn.bindings]
 
 import { ConstructionError } from "./errors.js";
-import { Queryable, ReadOnlyQueryable } from "./queryable.js";
+import { BATCH_META, Queryable, ReadOnlyQueryable } from "./queryable.js";
 import { Held } from "./raw-sql.js";
 import { Redacted } from "./redacted.js";
 import { heldOf, Scope } from "./scopes.js";
@@ -101,25 +101,26 @@ export class DbFunctionCall {
     return this.#statement.inspect();
   }
 
-  /** @returns {"all" | "one" | "optional" | "execute"} */
-  get _batchMode() {
-    if (this.#returns === "scalar" || this.#returns === "row") return "one";
-    if (this.#returns === "opt_scalar" || this.#returns === "opt_row") return "optional";
-    if (this.#returns === "void") return this.#access === "writes" ? "execute" : "all";
-    return "all";
-  }
-
-  /**
-   * @param {unknown} raw
-   * @returns {unknown}
-   */
-  _decodeBatch(raw) {
-    if (this.#returns === "void") return undefined;
-    if (this.#returns === "scalar") return firstColumn(/** @type {Record<string, unknown>} */ (raw));
-    if (this.#returns === "opt_scalar") {
-      return raw === null ? null : firstColumn(/** @type {Record<string, unknown>} */ (raw));
-    }
-    return raw;
+  get [BATCH_META]() {
+    const mode = this.#returns === "scalar" || this.#returns === "row"
+      ? "one"
+      : this.#returns === "opt_scalar" || this.#returns === "opt_row"
+      ? "optional"
+      : this.#returns === "void"
+      ? (this.#access === "writes" ? "execute" : "all")
+      : "all";
+    return {
+      mode,
+      /** @param {unknown} raw */
+      decode: (raw) => {
+        if (this.#returns === "void") return undefined;
+        if (this.#returns === "scalar") return firstColumn(/** @type {Record<string, unknown>} */ (raw));
+        if (this.#returns === "opt_scalar") {
+          return raw === null ? null : firstColumn(/** @type {Record<string, unknown>} */ (raw));
+        }
+        return raw;
+      },
+    };
   }
 
   /**

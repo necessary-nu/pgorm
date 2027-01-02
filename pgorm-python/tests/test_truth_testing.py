@@ -263,6 +263,7 @@ def other_samples():
         model.insert({"id": 1}).on_conflict_do_nothing(), model.insert_many([]).on_empty_do_nothing(),
         model.insert({"id": 1}).on_empty_do_nothing().returning(),
         model.insert_many([{"id": 1}]).on_conflict_do_nothing().returning("id"),
+        p.db_function("truth_fn"), p.db_function("truth_fn").prepare(),
         *disjoint_samples(),
     ]
 

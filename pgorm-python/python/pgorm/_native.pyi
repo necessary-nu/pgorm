@@ -57,7 +57,9 @@ from ._pipeline_functions import (
     pipeline_source as pipeline_source, pipeline_literal as pipeline_literal,
     pipeline_alias as pipeline_alias, pipeline_col as pipeline_col,
     pipeline_role as pipeline_role, pipeline_function as pipeline_function,
-    pipeline_case as pipeline_case, pipeline_sources as pipeline_sources,
+    pipeline_case as pipeline_case, pipeline_exists as pipeline_exists,
+    pipeline_not_exists as pipeline_not_exists, pipeline_filter_agg as pipeline_filter_agg,
+    pipeline_sources as pipeline_sources,
     pipeline_source_tuples as pipeline_source_tuples,
     pipeline_model_col as pipeline_model_col, pipeline_tuples as pipeline_tuples,
 )

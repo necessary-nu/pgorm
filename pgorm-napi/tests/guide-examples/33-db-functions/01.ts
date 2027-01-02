@@ -56,7 +56,7 @@ export default async function example({ pool }: GuideContext): Promise<void> {
   assert.equal(await addFn.call(roPool, 20, 22), 42);
 
   const cx = { company: CompanyId(7n), user: UserId(10n) };
-  await assert.rejects(() => rotateFn.callFor(roPool, cx, "secret"), TypeError);
+  await assert.rejects(() => rotateFn.callFor(roPool as never, cx, "secret"), TypeError);
   assert.equal(await rotateFn.callFor(pool, cx, "good-secret"), "7:10");
 
   await assert.rejects(

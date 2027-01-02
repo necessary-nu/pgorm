@@ -73,46 +73,52 @@ impl BoundPipeline {
         }
     }
 
-    /// Apply a transform returning the same lock state.
-    pub fn map_same(
-        self,
-        f_unlocked: impl FnOnce(pl::Pipeline<Unlocked>) -> pl::Pipeline<Unlocked>,
-        f_locked: impl FnOnce(pl::Pipeline<Locked>) -> pl::Pipeline<Locked>,
-    ) -> Self {
-        match self {
-            Self::Unlocked(p) => Self::Unlocked(f_unlocked(p)),
-            Self::Locked(p) => Self::Locked(f_locked(p)),
-        }
-    }
-
     /// `take(rows)`.
     pub fn take(self, rows: i64) -> Self {
-        self.map_same(|p| p.take(rows), |p| p.take(rows))
+        match self {
+            Self::Unlocked(p) => Self::Unlocked(p.take(rows)),
+            Self::Locked(p) => Self::Locked(p.take(rows)),
+        }
     }
 
     /// `take_range(range)`.
     pub fn take_range(self, range: RangeInclusive<i64>) -> Self {
-        self.map_same(|p| p.take_range(range.clone()), |p| p.take_range(range))
+        match self {
+            Self::Unlocked(p) => Self::Unlocked(p.take_range(range)),
+            Self::Locked(p) => Self::Locked(p.take_range(range)),
+        }
     }
 
     /// `distinct()`.
     pub fn distinct(self) -> Self {
-        self.map_same(pl::Pipeline::distinct, pl::Pipeline::distinct)
+        match self {
+            Self::Unlocked(p) => Self::Unlocked(p.distinct()),
+            Self::Locked(p) => Self::Locked(p.distinct()),
+        }
     }
 
     /// `append(other)`.
     pub fn append(self, other: pl::Source) -> Self {
-        self.map_same(|p| p.append(other.clone()), |p| p.append(other))
+        match self {
+            Self::Unlocked(p) => Self::Unlocked(p.append(other)),
+            Self::Locked(p) => Self::Locked(p.append(other)),
+        }
     }
 
     /// `intersect(other)`.
     pub fn intersect(self, other: pl::Source) -> Self {
-        self.map_same(|p| p.intersect(other.clone()), |p| p.intersect(other))
+        match self {
+            Self::Unlocked(p) => Self::Unlocked(p.intersect(other)),
+            Self::Locked(p) => Self::Locked(p.intersect(other)),
+        }
     }
 
     /// `remove(other)`.
     pub fn remove(self, other: pl::Source) -> Self {
-        self.map_same(|p| p.remove(other.clone()), |p| p.remove(other))
+        match self {
+            Self::Unlocked(p) => Self::Unlocked(p.remove(other)),
+            Self::Locked(p) => Self::Locked(p.remove(other)),
+        }
     }
 
     /// `select_described(sources)`.
@@ -128,10 +134,10 @@ impl BoundPipeline {
 
     /// `read_columns(columns)`.
     pub fn read_columns(self, columns: Vec<(String, Option<TypeName>)>) -> Self {
-        self.map_same(
-            |p| p.read_columns(columns.clone()),
-            |p| p.read_columns(columns),
-        )
+        match self {
+            Self::Unlocked(p) => Self::Unlocked(p.read_columns(columns)),
+            Self::Locked(p) => Self::Locked(p.read_columns(columns)),
+        }
     }
 
     /// `lock_shared()`.
@@ -277,7 +283,7 @@ macro_rules! arity {
     };
     (@sizes $len:expr, $call:ident, $arguments:tt; $($size:literal),+) => {
         match $len {
-            $($size => Some($call::<$size> $arguments),)+
+            $($size => Some($call::<_, $size> $arguments),)+
             _ => None,
         }
     };
@@ -348,7 +354,10 @@ pub fn distinct_on(pipeline: BoundPipeline, plan: Plan) -> Result<BoundPipeline,
         ));
     }
     let keys = plan.plain()?;
-    Ok(pipeline.map_same(|p| p.distinct_on(keys.clone()), |p| p.distinct_on(keys)))
+    Ok(match pipeline {
+        BoundPipeline::Unlocked(p) => BoundPipeline::Unlocked(p.distinct_on(keys)),
+        BoundPipeline::Locked(p) => BoundPipeline::Locked(p.distinct_on(keys)),
+    })
 }
 
 fn group_n<L, const N: usize>(
@@ -452,5 +461,92 @@ pub fn join(
             join_inner(p, side, source, plan).map(BoundPipeline::Unlocked)
         }
         BoundPipeline::Locked(p) => join_inner(p, side, source, plan).map(BoundPipeline::Locked),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use pgorm::pgorm_query::Name;
+
+    use super::*;
+
+    #[test]
+    fn bound_pipeline_distinct_on_and_read_columns() -> Result<(), String> {
+        struct Observed {
+            distinct_sql: String,
+            read_cols_sql: String,
+            locked_read_cols_sql: String,
+            bound_distinct_refused: bool,
+        }
+
+        fn produce() -> Result<Observed, String> {
+            let table = Name::runtime("note");
+            let col_author = Name::runtime("author_id");
+
+            let plan = Plan {
+                recipes: vec![Arc::new(Recipe::Column(table.clone(), col_author))],
+                values: Vec::new(),
+            };
+            let distinct_pipe =
+                distinct_on(BoundPipeline::from(pl::Pipeline::from(table.clone())), plan)
+                    .map_err(|e| format!("{e:?}"))?;
+            let (distinct_sql, _) = distinct_pipe.into_sql().map_err(|e| format!("{e:?}"))?;
+
+            let cast_cols = vec![
+                ("id".to_owned(), None),
+                (
+                    "status".to_owned(),
+                    Some(TypeName::new(Name::runtime("text"))),
+                ),
+            ];
+            let read_cols_pipe = BoundPipeline::from(pl::Pipeline::from(table.clone()))
+                .read_columns(cast_cols.clone());
+            let (read_cols_sql, _) = read_cols_pipe.into_sql().map_err(|e| format!("{e:?}"))?;
+
+            let locked_read_cols_pipe = BoundPipeline::from(pl::Pipeline::from(table.clone()))
+                .lock_exclusive()
+                .read_columns(cast_cols);
+            let (locked_read_cols_sql, _) = locked_read_cols_pipe
+                .into_sql()
+                .map_err(|e| format!("{e:?}"))?;
+
+            let bound_plan = Plan {
+                recipes: vec![Arc::new(Recipe::Value(Value::from(1_i64)))],
+                values: Vec::new(),
+            };
+            let bound_distinct_refused =
+                distinct_on(BoundPipeline::from(pl::Pipeline::from(table)), bound_plan).is_err();
+
+            Ok(Observed {
+                distinct_sql,
+                read_cols_sql,
+                locked_read_cols_sql,
+                bound_distinct_refused,
+            })
+        }
+
+        fn verify(res: Result<Observed, String>) -> Result<(), String> {
+            let Observed {
+                distinct_sql,
+                read_cols_sql,
+                locked_read_cols_sql,
+                bound_distinct_refused,
+            } = res?;
+            if !distinct_sql.contains("DISTINCT ON") {
+                return Err(format!("expected DISTINCT ON in {distinct_sql}"));
+            }
+            if !read_cols_sql.contains("id") {
+                return Err(format!("expected projected id in {read_cols_sql}"));
+            }
+            if !locked_read_cols_sql.ends_with(" FOR UPDATE") {
+                return Err(format!("expected FOR UPDATE in {locked_read_cols_sql}"));
+            }
+            if !bound_distinct_refused {
+                return Err("distinct_on with bound values must be refused".to_owned());
+            }
+            Ok(())
+        }
+
+        verify(produce())
     }
 }

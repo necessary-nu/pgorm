@@ -226,29 +226,28 @@ def join_for_model(
             model_col(resolved, field) == value
             for field, value in resolved._scopes.condition(context)
         ]
+    gate = resolved._gate()
     if with_binder:
         if not callable(on):
             raise TypeError("join_for_with requires a synchronous callable")
         fn = on
 
         def combined(binder: p.PipelineBinder) -> p.PipelineExpr:
-            expr = fn(binder)
+            expr: p.PipelineExpr = fn(binder)
             if not scope_preds:
                 return expr
             return reduce(lambda a, b: a & b, [expr, *scope_preds])
 
-        on_arg: object = combined
-    else:
-        on_arg = (
-            reduce(lambda a, b: a & b, [on, *scope_preds])
-            if scope_preds
-            else on
-        )
-    gate = resolved._gate()
+        if gate is not None:
+            return gate.join_pipeline(
+                pipeline, resolved.table, combined, kind, context, resolved.qualifier, True
+            )
+        return pipeline.join_with(resolved.table, combined, kind=kind)
+    on_expr = on
+    if scope_preds:
+        on_expr = reduce(lambda a, b: a & b, [on, *scope_preds])  # type: ignore[operator]
     if gate is not None:
         return gate.join_pipeline(
-            pipeline, resolved.table, on_arg, kind, context, resolved.qualifier, with_binder
+            pipeline, resolved.table, on_expr, kind, context, resolved.qualifier, False
         )
-    if with_binder:
-        return pipeline.join_with(resolved.table, on_arg, kind=kind)
-    return pipeline.join(resolved.table, on_arg, kind=kind)
+    return pipeline.join(resolved.table, on_expr, kind=kind)  # type: ignore[arg-type]

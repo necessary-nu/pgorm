@@ -422,7 +422,7 @@ export class Clauses {
    * query's context (or an explicit `options.cx`).
    * [spec:pgorm:req:adhoc-scoped-join.bindings]
    *
-   * @param {import("./models.js").Model<any, any, any, any, any>} model
+   * @param {import("./models.js").Model} model
    * @param {Expr | Condition} on
    * @param {{ alias?: string, cx?: unknown }} [options]
    */
@@ -435,7 +435,7 @@ export class Clauses {
    * `Relation`, enforcing its scopes and personal-data gates.
    * [spec:pgorm:req:adhoc-scoped-join.bindings]
    *
-   * @param {import("./models.js").Model<any, any, any, any, any>} model
+   * @param {import("./models.js").Model} model
    * @param {Expr | Condition} on
    * @param {{ alias?: string, cx?: unknown }} [options]
    */
@@ -448,7 +448,7 @@ export class Clauses {
    * `Relation`, enforcing its scopes and personal-data gates.
    * [spec:pgorm:req:adhoc-scoped-join.bindings]
    *
-   * @param {import("./models.js").Model<any, any, any, any, any>} model
+   * @param {import("./models.js").Model} model
    * @param {Expr | Condition} on
    * @param {{ alias?: string, cx?: unknown }} [options]
    */

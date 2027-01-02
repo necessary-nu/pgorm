@@ -11,7 +11,9 @@ use pgsql_syntax::protobuf::{
 };
 
 use super::{Declared, DeclaredType, declare, objects, types};
-use crate::{Error, OutputFile, WriterOutput, rs_type_text};
+#[cfg(feature = "rust")]
+use crate::rs_type_text;
+use crate::{Error, OutputFile, WriterOutput};
 
 /// Polymorphic and internal pseudo-types that cannot be represented as typed
 /// Rust/Python/TypeScript parameters or return values.

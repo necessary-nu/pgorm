@@ -70,7 +70,7 @@ impl Source {
     /// The relation as a join's or a set operation's operand. A
     /// schema-qualified table is embedded under its own name, or its alias,
     /// so that its columns stay addressable by one.
-    fn source(&self) -> pl::Source {
+    pub(crate) fn source(&self) -> pl::Source {
         let source = match &self.relation {
             Relation::Table(TableName::Table(table)) => table.clone().into_source(),
             Relation::Table(TableName::SchemaTable(schema, table)) => pl::named_runtime(

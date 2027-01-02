@@ -41,6 +41,8 @@ export function registerCopy(ops) {
   copyOps = ops;
 }
 
+export const BATCH_META = Symbol("pgorm-napi batch metadata");
+
 /**
  * What every pool, connection and transaction (read-only or writable) runs
  * read statements and COPY TO through. A read-only subclass refuses any
@@ -223,10 +225,13 @@ export class ReadOnlyQueryable {
         typeof (/** @type {{ statement?: unknown }} */ (op)).statement === "object" &&
         (/** @type {{ statement?: unknown }} */ (op)).statement !== null
       ) {
-        const obj = /** @type {{ statement: unknown, _batchMode?: unknown, _decodeBatch?: (v: unknown) => unknown }} */ (op);
+        const obj = /** @type {any} */ (op);
         statement = obj.statement;
-        if (typeof obj._batchMode === "string") mode = obj._batchMode;
-        if (typeof obj._decodeBatch === "function") decoder = (v) => /** @type {(v: unknown) => unknown} */ (obj._decodeBatch)(v);
+        const meta = obj[BATCH_META];
+        if (meta) {
+          mode = meta.mode;
+          decoder = meta.decode;
+        }
       }
       if (typeof mode !== "string") throw new TypeError("batch operation mode must be a string");
       if (readOnly) {

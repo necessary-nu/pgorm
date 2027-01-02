@@ -276,7 +276,7 @@ pub struct SelectedSources<T, L = Unlocked> {
     marker: PhantomData<T>,
 }
 
-impl<T, L> fmt::Debug for SelectedSources<T, L> {
+impl<T, L: fmt::Debug> fmt::Debug for SelectedSources<T, L> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SelectedSources")
             .field("pipeline", &self.pipeline)
@@ -285,7 +285,7 @@ impl<T, L> fmt::Debug for SelectedSources<T, L> {
     }
 }
 
-impl<T, L> Clone for SelectedSources<T, L> {
+impl<T, L: Clone> Clone for SelectedSources<T, L> {
     fn clone(&self) -> Self {
         SelectedSources {
             pipeline: self.pipeline.clone(),
@@ -410,11 +410,11 @@ impl<T: SourceList, L> SelectedSources<T, L> {
     where
         C: Connection,
         L: LockRunsOn<C> + PipelineLock,
-        L::SqlKind: RunsOn<C>,
+        L::LockSqlKind: RunsOn<C>,
     {
         self.pipeline.check_turso_features(db)?;
         let (sql, values) = self.into_sql()?;
-        SelectorRaw::<_, L::SqlKind> {
+        SelectorRaw::<_, L::LockSqlKind> {
             stmt: sql,
             values,
             selector: SourcesRow::<T>(PhantomData),
@@ -436,12 +436,12 @@ impl<T: SourceList, L> SelectedSources<T, L> {
     where
         C: Connection,
         L: LockRunsOn<C> + PipelineLock,
-        L::SqlKind: RunsOn<C>,
+        L::LockSqlKind: RunsOn<C>,
     {
         self.pipeline.check_turso_features(db)?;
         self.pipeline = self.pipeline.take(1);
         let (sql, values) = self.into_sql()?;
-        SelectorRaw::<_, L::SqlKind> {
+        SelectorRaw::<_, L::LockSqlKind> {
             stmt: sql,
             values,
             selector: SourcesRow::<T>(PhantomData),
@@ -460,12 +460,12 @@ impl<T: SourceList, L> SelectedSources<T, L> {
     where
         C: Connection,
         L: LockRunsOn<C> + PipelineLock,
-        L::SqlKind: RunsOn<C>,
+        L::LockSqlKind: RunsOn<C>,
     {
         self.pipeline.check_turso_features(db)?;
         self.pipeline = self.pipeline.take(1);
         let (sql, values) = self.into_sql()?;
-        SelectorRaw::<_, L::SqlKind> {
+        SelectorRaw::<_, L::LockSqlKind> {
             stmt: sql,
             values,
             selector: SourcesRow::<T>(PhantomData),

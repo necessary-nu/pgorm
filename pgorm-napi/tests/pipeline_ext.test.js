@@ -5,42 +5,48 @@ import * as pl from "../lib/pipeline.js";
 
 const DSN = process.env.PGORM_TEST_DSN;
 
-const CompanyId = pgorm.scope("company_id", pgorm.DataType.bigInteger());
-const UserId = pgorm.scope("user_id", pgorm.DataType.bigInteger());
+const CompanyId = pgorm.scope("CompanyId");
+const UserId = pgorm.scope("UserId");
 
 const Account = pgorm.model("pl_ext_js_account", {
-  id: { type: pgorm.DataType.bigInteger(), primaryKey: true },
-  companyId: { type: pgorm.DataType.bigInteger(), column: "company_id", scope: CompanyId },
-  name: { type: pgorm.DataType.text() },
+  renameAll: "snake_case",
+  columns: {
+    id: pgorm.column("i64", { primaryKey: true }),
+    companyId: pgorm.column("i64", { scope: CompanyId }),
+    name: pgorm.column("text"),
+  },
 });
 
 const Entry = pgorm.model("pl_ext_js_entry", {
-  id: { type: pgorm.DataType.bigInteger(), primaryKey: true },
-  companyId: { type: pgorm.DataType.bigInteger(), column: "company_id", scope: CompanyId },
-  accountId: { type: pgorm.DataType.bigInteger(), column: "account_id" },
-  authorId: { type: pgorm.DataType.bigInteger(), column: "author_id", scope: UserId },
-  amount: { type: pgorm.DataType.bigInteger() },
-  kind: { type: pgorm.DataType.text() },
+  renameAll: "snake_case",
+  columns: {
+    id: pgorm.column("i64", { primaryKey: true }),
+    companyId: pgorm.column("i64", { scope: CompanyId }),
+    accountId: pgorm.column("i64"),
+    authorId: pgorm.column("i64", { scope: UserId }),
+    amount: pgorm.column("i64"),
+    kind: pgorm.column("text"),
+  },
 });
 
 // [spec:pgorm:req:pipeline-ext.bindings/test]
 describe("Pipeline extensions in JavaScript bindings", () => {
   it("supports joinFor, eqAny, aggFilter, distinctOn, subqueries, loopStep, and row locks", async (t) => {
-    const cx = pgorm.scopeContext(CompanyId(1n), UserId(10n));
+    const cx = { company: CompanyId(1n), user: UserId(10n) };
 
     const joined = pl
       .fromFor(cx, Account)
       .joinFor(cx, Entry, pl.col(Account, "id").eq(pl.col(Entry, "accountId")));
     const compiledJoin = joined.inspect();
-    assert.match(compiledJoin.sql, /JOIN pl_ext_js_entry/);
-    assert.doesNotMatch(compiledJoin.sql, /^WITH /);
+    assert.match(compiledJoin.sql, /JOIN pl_ext_js_entry ON/);
+    assert.doesNotMatch(compiledJoin.sql, /AS \(SELECT \* FROM pl_ext_js_entry/);
 
     assert.throws(
       () =>
         pl
-          .fromFor(pgorm.scopeContext(CompanyId(1n)), Account)
+          .fromFor(CompanyId(1n), Account)
           .joinFor(
-            pgorm.scopeContext(CompanyId(1n)),
+            CompanyId(1n),
             Entry,
             pl.col(Account, "id").eq(pl.col(Entry, "accountId")),
           ),
@@ -101,7 +107,7 @@ describe("Pipeline extensions in JavaScript bindings", () => {
 
       const emptyRows = await pl
         .fromFor(cx, Entry)
-        .filter(pl.col(Entry, "id").eqAny(pgorm.Value.array("bigint", [])))
+        .filter(pl.col(Entry, "id").eqAny(pgorm.Value.array("i64", [])))
         .all(pool);
       assert.deepEqual(emptyRows, []);
 
@@ -126,8 +132,8 @@ describe("Pipeline extensions in JavaScript bindings", () => {
         .sort(pl.col(Entry, "accountId").asc())
         .all(pool);
       assert.equal(aggRows.length, 2);
-      assert.equal(Number(aggRows[0].credits), 100);
-      assert.equal(Number(aggRows[0].debits), 40);
+      assert.equal(String(aggRows[0].credits), "100");
+      assert.equal(String(aggRows[0].debits), "40");
 
       // 3. distinctOn
       const latest = await pl
@@ -177,10 +183,14 @@ describe("Pipeline extensions in JavaScript bindings", () => {
       const walked = await pl
         .from(nodes)
         .filter(pl.col("pl_ext_js_node", "parent_id").isNull())
+        .select(pl.col("pl_ext_js_node", "id"), pl.col("pl_ext_js_node", "parent_id"))
         .loopStep((step) =>
           step
-            .join(nodes, pl.thisColumn("id").eq(pl.thatColumn("parent_id")))
-            .select(pl.thatColumn("id").as("id"), pl.thatColumn("parent_id").as("parent_id")),
+            .join(
+              pl.source(nodes).named("next_node"),
+              pl.thisColumn("id").eq(pl.col("next_node", "parent_id")),
+            )
+            .select(pl.col("next_node", "id"), pl.col("next_node", "parent_id")),
         )
         .select(pl.alias("id"))
         .sort(pl.alias("id").asc())

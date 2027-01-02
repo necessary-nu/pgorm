@@ -127,9 +127,9 @@ class DbFunctionCall:
         if self.returns == "void":
             return None
         if self.returns == "scalar":
-            return raw[0]
+            return next(iter(raw.values()))
         if self.returns == "opt_scalar":
-            return None if raw is None else raw[0]
+            return None if raw is None else next(iter(raw.values()))
         return raw
 
     async def run(self, db: Any) -> Any:
@@ -145,10 +145,10 @@ class DbFunctionCall:
             return None
         if self.returns == "scalar":
             row = await db.one(self.statement)
-            return row[0]
+            return next(iter(row.values()))
         if self.returns == "opt_scalar":
             row = await db.optional(self.statement)
-            return None if row is None else row[0]
+            return None if row is None else next(iter(row.values()))
         if self.returns == "row":
             return await db.one(self.statement)
         if self.returns == "opt_row":
@@ -246,17 +246,17 @@ class DbFunction:
         placeholders: list[str] = []
         values: list[Any] = []
         for param in self.params:
-            s_name = param.scope_name
-            if s_name is not None:
-                if s_name not in scope_map:
+            param_scope = param.scope_name
+            if param_scope is not None:
+                if param_scope not in scope_map:
                     raise p.ConstructionError(
-                        f"DB function {self.name} requires scope {s_name} in context"
+                        f"DB function {self.name} requires scope {param_scope} in context"
                     )
-                s_val, is_every = scope_map[s_name]
+                s_val, is_every = scope_map[param_scope]
                 if is_every:
                     if not param.optional:
                         raise p.ConstructionError(
-                            f"DB function {self.name} parameter {param.name!r} refuses Every({s_name})"
+                            f"DB function {self.name} parameter {param.name!r} refuses Every({param_scope})"
                         )
                     raw_val: Any = None
                 else:

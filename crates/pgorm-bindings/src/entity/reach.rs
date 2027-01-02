@@ -17,7 +17,7 @@ use super::{
     active::{concrete, model_of},
     adapter::{SelectAdapter, column},
 };
-use crate::{Database, scope::Scoping};
+use crate::{Database, Failure, scope::Scoping};
 
 /// What an ActiveModel's write gave: the model written, or a delete's count.
 pub(crate) enum Wrote<M> {

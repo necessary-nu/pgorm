@@ -73,23 +73,23 @@ mod sealed {
 // [spec:pgorm:req:pipeline-ext.row-locks]
 pub trait PipelineLock: sealed::Sealed {
     /// `Reads` for [`Unlocked`], `Writes` for [`Locked`].
-    type SqlKind;
+    type LockSqlKind;
 
     #[doc(hidden)]
     fn model_selector<M: FromQueryResult>(
         sql: String,
         values: Values,
-    ) -> SelectorRaw<SelectModel<M>, Self::SqlKind>;
+    ) -> SelectorRaw<SelectModel<M>, Self::LockSqlKind>;
 
     #[doc(hidden)]
     fn tuple_selector<T: TryGetableMany>(
         sql: String,
         values: Values,
-    ) -> SelectorRaw<SelectGetableTuple<T>, Self::SqlKind>;
+    ) -> SelectorRaw<SelectGetableTuple<T>, Self::LockSqlKind>;
 }
 
 impl PipelineLock for Unlocked {
-    type SqlKind = Reads;
+    type LockSqlKind = Reads;
 
     fn model_selector<M: FromQueryResult>(
         sql: String,
@@ -107,7 +107,7 @@ impl PipelineLock for Unlocked {
 }
 
 impl PipelineLock for Locked {
-    type SqlKind = Writes;
+    type LockSqlKind = Writes;
 
     fn model_selector<M: FromQueryResult>(
         sql: String,

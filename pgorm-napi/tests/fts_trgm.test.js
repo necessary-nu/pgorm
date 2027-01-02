@@ -17,7 +17,7 @@ describe("FTS and pg_trgm bindings", () => {
 
       const q = pgorm.call("websearch_to_tsquery", "english", "rust postgresql");
       const hl = await pool.one(
-        pgorm.select().expr(
+        pgorm.select(
           pgorm
             .tsHeadline("Rust and PostgreSQL work well", q, {
               config: "english",
@@ -30,7 +30,7 @@ describe("FTS and pg_trgm bindings", () => {
       assert.ok(String(hl.h).includes("[PostgreSQL]"));
 
       const weighted = await pool.one(
-        pgorm.select().expr(
+        pgorm.select(
           pgorm
             .setweight(pgorm.call("to_tsvector", "english", "invoice ledger"), "A")
             .cast("text")
@@ -40,16 +40,16 @@ describe("FTS and pg_trgm bindings", () => {
       assert.ok(String(weighted.w).includes("1A"));
 
       const trgm = await pool.one(
-        pgorm
-          .select()
-          .expr(pgorm.similarity("acme corp", "acme").as("s"))
-          .expr(pgorm.wordSimilarity("acme", "acme corp").as("ws"))
-          .expr(pgorm.strictWordSimilarity("acme", "acme corp").as("sws"))
-          .expr(pgorm.showTrgm("acme").as("t"))
-          .expr(pgorm.bind("acme corp").similarity("acme corp").as("m1"))
-          .expr(pgorm.bind("acme").wordSimilarity("acme corp").as("m2"))
-          .expr(pgorm.bind("acme").strictWordSimilarity("acme corp").as("m3"))
-          .expr(pgorm.bind("acme corp").similarityDistance("acme corp").as("d1")),
+        pgorm.select(
+          pgorm.similarity("acme corp", "acme").as("s"),
+          pgorm.wordSimilarity("acme", "acme corp").as("ws"),
+          pgorm.strictWordSimilarity("acme", "acme corp").as("sws"),
+          pgorm.showTrgm("acme").as("t"),
+          pgorm.bind("acme corp").similarity("acme corp").as("m1"),
+          pgorm.bind("acme").wordSimilarity("acme corp").as("m2"),
+          pgorm.bind("acme").strictWordSimilarity("acme corp").as("m3"),
+          pgorm.bind("acme corp").similarityDistance("acme corp").as("d1"),
+        ),
       );
       assert.ok(Number(trgm.s) > 0);
       assert.ok(Number(trgm.ws) >= 0.9);

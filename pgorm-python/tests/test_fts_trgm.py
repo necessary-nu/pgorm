@@ -19,7 +19,7 @@ class FtsTrgmBindingsTests(unittest.IsolatedAsyncioTestCase):
 
             q = pgorm.call("websearch_to_tsquery", "english", "rust postgresql")
             hl_row = await pool.one(
-                pgorm.Select().expr(
+                pgorm.Select().select(
                     pgorm.ts_headline(
                         "Rust and PostgreSQL work well",
                         q,
@@ -32,27 +32,28 @@ class FtsTrgmBindingsTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("[PostgreSQL]", hl_row["h"])
 
             weighted = await pool.one(
-                pgorm.Select().expr(
+                pgorm.Select().select(
                     pgorm.setweight(
                         pgorm.call("to_tsvector", "english", "invoice ledger"),
                         "A",
                     )
-                    .cast("text")
+                    .cast(pgorm.TypeName("text"))
                     .as_("w")
                 )
             )
             self.assertIn("1A", weighted["w"])
 
             trgm = await pool.one(
-                pgorm.Select()
-                .expr(pgorm.similarity("acme corp", "acme").as_("s"))
-                .expr(pgorm.word_similarity("acme", "acme corp").as_("ws"))
-                .expr(pgorm.strict_word_similarity("acme", "acme corp").as_("sws"))
-                .expr(pgorm.show_trgm("acme").as_("t"))
-                .expr(pgorm.bind("acme corp").similarity("acme corp").as_("m1"))
-                .expr(pgorm.bind("acme").word_similarity("acme corp").as_("m2"))
-                .expr(pgorm.bind("acme").strict_word_similarity("acme corp").as_("m3"))
-                .expr(pgorm.bind("acme corp").similarity_distance("acme corp").as_("d1"))
+                pgorm.Select().select(
+                    pgorm.similarity("acme corp", "acme").as_("s"),
+                    pgorm.word_similarity("acme", "acme corp").as_("ws"),
+                    pgorm.strict_word_similarity("acme", "acme corp").as_("sws"),
+                    pgorm.show_trgm("acme").as_("t"),
+                    pgorm.bind("acme corp").similarity("acme corp").as_("m1"),
+                    pgorm.bind("acme").word_similarity("acme corp").as_("m2"),
+                    pgorm.bind("acme").strict_word_similarity("acme corp").as_("m3"),
+                    pgorm.bind("acme corp").similarity_distance("acme corp").as_("d1"),
+                )
             )
             self.assertGreater(trgm["s"], 0.0)
             self.assertGreaterEqual(trgm["ws"], 0.9)

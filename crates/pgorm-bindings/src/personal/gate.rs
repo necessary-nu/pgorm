@@ -212,8 +212,6 @@ impl ModelGate {
         qualifier: &str,
         dialect: Dialect,
     ) -> Result<crate::pipeline::BoundPipeline, Failure> {
-        use pgorm::pipeline::ExprOps as _;
-
         self.check_context(cx, dialect)?;
         let Some(cx) = cx else {
             return crate::pipeline::join(pipeline, side, source, plan);
@@ -227,27 +225,61 @@ impl ModelGate {
         if !needs_gate {
             return crate::pipeline::join(pipeline, side, source, plan);
         }
-        let inner = self.inner.clone();
-        let qualifier = qualifier.to_owned();
+        #[allow(clippy::too_many_arguments)]
+        fn join_inner<L>(
+            p: pgorm::pipeline::Pipeline<L>,
+            side: pgorm::pipeline::JoinSide,
+            source: pgorm::pipeline::Source,
+            plan: &crate::pipeline::Plan,
+            inner: &ShapeGate,
+            scoping: &Scoping,
+            qualifier: &str,
+            refused: &mut Option<Failure>,
+            failed: &mut bool,
+        ) -> pgorm::pipeline::Pipeline<L> {
+            use pgorm::pipeline::ExprOps as _;
+
+            p.join_with(side, source, |binder| {
+                let on = plan.lower_one(binder, failed);
+                match inner.gate_piped(scoping, qualifier, binder) {
+                    Ok(Some(gate_expr)) => on.and(gate_expr),
+                    Ok(None) => on,
+                    Err(err) => {
+                        *refused = Some(Failure::Construction(err.to_string()));
+                        on
+                    }
+                }
+            })
+        }
+
         let mut refused: Option<Failure> = None;
         let mut failed = false;
-        let join_one = |binder: &mut Binder<'_>| {
-            let on = plan.lower_one(binder, &mut failed);
-            match inner.gate_piped(&scoping, &qualifier, binder) {
-                Ok(Some(gate_expr)) => on.and(gate_expr),
-                Ok(None) => on,
-                Err(err) => {
-                    refused = Some(Failure::Construction(err.to_string()));
-                    on
-                }
-            }
-        };
         let joined = match pipeline {
             crate::pipeline::BoundPipeline::Unlocked(p) => {
-                crate::pipeline::BoundPipeline::Unlocked(p.join_with(side, source, join_one))
+                crate::pipeline::BoundPipeline::Unlocked(join_inner(
+                    p,
+                    side,
+                    source,
+                    &plan,
+                    &self.inner,
+                    &scoping,
+                    qualifier,
+                    &mut refused,
+                    &mut failed,
+                ))
             }
             crate::pipeline::BoundPipeline::Locked(p) => {
-                crate::pipeline::BoundPipeline::Locked(p.join_with(side, source, join_one))
+                crate::pipeline::BoundPipeline::Locked(join_inner(
+                    p,
+                    side,
+                    source,
+                    &plan,
+                    &self.inner,
+                    &scoping,
+                    qualifier,
+                    &mut refused,
+                    &mut failed,
+                ))
             }
         };
         if let Some(err) = refused {

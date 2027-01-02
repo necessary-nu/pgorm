@@ -146,11 +146,12 @@ describe("Typed DB functions and functionsFromSql in JavaScript", () => {
       );
 
       const budget = new pgorm.QueryBudget({ maxQueries: 5, policy: pgorm.BudgetPolicy.Error });
-      const budgeted = budget.scope(roPool);
-      const batched = await budgeted.batch([
-        addFn.prepare(10, 5),
-        itemsFn.prepareFor(CompanyId(7n)),
-      ]);
+      const batched = await budget.scope(roPool, async (budgeted) =>
+        budgeted.batch([
+          addFn.prepare(10, 5),
+          itemsFn.prepareFor(CompanyId(7n)),
+        ]),
+      );
       assert.equal(batched[0], 15);
       assert.equal(batched[1].length, 2);
       assert.ok(budget.report().totalQueries >= 1);

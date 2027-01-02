@@ -15,10 +15,14 @@ export default async function example({ pool }: GuideContext): Promise<void> {
     const walked = await pl
       .from(nodes)
       .filter(pl.col("js_qe_node", "parent_id").isNull())
+      .select(pl.col("js_qe_node", "id"), pl.col("js_qe_node", "parent_id"))
       .loopStep((step) =>
         step
-          .join(nodes, pl.thisColumn("id").eq(pl.thatColumn("parent_id")))
-          .select(pl.thatColumn("id").as("id"), pl.thatColumn("parent_id").as("parent_id")),
+          .join(
+            pl.source(nodes).named("next_node"),
+            pl.thisColumn("id").eq(pl.col("next_node", "parent_id")),
+          )
+          .select(pl.col("next_node", "id"), pl.col("next_node", "parent_id")),
       )
       .select(pl.alias("id"))
       .sort(pl.alias("id").asc())

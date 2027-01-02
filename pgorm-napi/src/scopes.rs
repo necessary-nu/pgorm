@@ -30,7 +30,9 @@ pub(crate) struct ScopingHandle(pub(crate) Arc<Scoping>);
 
 impl Finalize for ScopingHandle {}
 
-const EXPORTS: &[(&str, fn(FunctionContext) -> JsResult<JsValue>)] = &[
+type ScopeExport = (&'static str, fn(FunctionContext) -> JsResult<JsValue>);
+
+const EXPORTS: &[ScopeExport] = &[
     ("scopeDeclared", declared),
     ("scopeCondition", condition),
     ("scopeFill", fill),

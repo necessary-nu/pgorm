@@ -97,7 +97,7 @@ impl<L> Pipeline<L> {
     /// condition.
     // [spec:pgorm:req:pipeline-ext.join-for]
     pub fn join_for<Cx, E>(
-        self,
+        mut self,
         cx: &Cx,
         side: JoinSide,
         entity: E,
@@ -108,7 +108,8 @@ impl<L> Pipeline<L> {
         E: ScopedIn<Cx>,
     {
         let on = on.into();
-        self.join_scoped_impl(cx, side, entity, None, move |_| on)
+        self.absorb_subqueries(on.subqueries);
+        self.join_scoped_expr(cx, side, entity, None, on.node)
     }
 
     /// [`join_for`](Self::join_for) with runtime values bound inside `on`.
@@ -126,7 +127,7 @@ impl<L> Pipeline<L> {
     /// its active scope and personal-data gate predicates by `alias`.
     // [spec:pgorm:req:pipeline-ext.join-for]
     pub fn join_as_for<Cx, E>(
-        self,
+        mut self,
         cx: &Cx,
         side: JoinSide,
         entity: E,
@@ -138,7 +139,8 @@ impl<L> Pipeline<L> {
         E: ScopedIn<Cx>,
     {
         let on = on.into();
-        self.join_scoped_impl(cx, side, entity, Some(alias.into()), move |_| on)
+        self.absorb_subqueries(on.subqueries);
+        self.join_scoped_expr(cx, side, entity, Some(alias.into()), on.node)
     }
 
     /// [`join_as_for`](Self::join_as_for) with runtime values bound inside `on`.

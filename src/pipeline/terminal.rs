@@ -235,7 +235,7 @@ impl<L> Pipeline<L> {
     /// model instead.
     // [spec:pgorm:sem:pipeline.terminal+2]
     // [spec:pgorm:req:pipeline-ext.row-locks]
-    pub fn into_model<M>(self) -> Result<SelectorRaw<SelectModel<M>, L::SqlKind>, PipelineError>
+    pub fn into_model<M>(self) -> Result<SelectorRaw<SelectModel<M>, L::LockSqlKind>, PipelineError>
     where
         M: FromQueryResult,
         L: PipelineLock,
@@ -250,7 +250,7 @@ impl<L> Pipeline<L> {
     // [spec:pgorm:req:pipeline-ext.row-locks]
     pub fn into_tuple<T>(
         self,
-    ) -> Result<SelectorRaw<SelectGetableTuple<T>, L::SqlKind>, PipelineError>
+    ) -> Result<SelectorRaw<SelectGetableTuple<T>, L::LockSqlKind>, PipelineError>
     where
         T: TryGetableMany,
         L: PipelineLock,
@@ -269,7 +269,7 @@ impl<L> Pipeline<L> {
         M: FromQueryResult,
         C: Connection,
         L: LockRunsOn<C> + PipelineLock,
-        L::SqlKind: RunsOn<C>,
+        L::LockSqlKind: RunsOn<C>,
     {
         self.check_turso_features(db)?;
         self.into_model::<M>()?.all(db).await
@@ -287,7 +287,7 @@ impl<L> Pipeline<L> {
         M: FromQueryResult,
         C: Connection,
         L: LockRunsOn<C> + PipelineLock,
-        L::SqlKind: RunsOn<C>,
+        L::LockSqlKind: RunsOn<C>,
     {
         self.check_turso_features(db)?;
         self.take(1).into_model::<M>()?.one(db).await
@@ -303,7 +303,7 @@ impl<L> Pipeline<L> {
         M: FromQueryResult,
         C: Connection,
         L: LockRunsOn<C> + PipelineLock,
-        L::SqlKind: RunsOn<C>,
+        L::LockSqlKind: RunsOn<C>,
     {
         self.check_turso_features(db)?;
         self.take(1).into_model::<M>()?.one_opt(db).await

@@ -6,8 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use pgorm_query::{AliasName, Value, Values};
 
-use super::adapter::{self, Piece, PlExpr};
-use super::binder::Binder;
+use super::adapter::{self, Piece};
 use super::builder::{IntoSource, JoinSide, Pipeline};
 use super::census;
 use super::error::PipelineError;
@@ -146,8 +145,8 @@ impl<'brand> LoopStep<'brand> {
     /// Bind a runtime value for use inside this recursive step.
     // [spec:pgorm:sem:pipeline-ext.recursive-loop]
     pub fn bind(&mut self, value: impl Into<Value>) -> Expr<'brand> {
-        let mut binder = Binder::new(&mut self.pipeline.values);
-        binder.bind(value)
+        self.pipeline.values.push(value.into());
+        branded(adapter::param(self.pipeline.values.len()))
     }
 
     /// Keep rows matching `condition` in this recursive step.
