@@ -25441,6 +25441,14 @@ children (
                     main ([spec:pgorm:sem:adhoc-scoped-join.rust])
                 }
                 deps (query-ergonomics.spec)
+                log (
+                    {
+                        at 2027-01-02T02:45:50.265261Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {

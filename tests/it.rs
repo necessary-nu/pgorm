@@ -27,6 +27,7 @@ pub mod turso_compatibility;
 
 pub mod active_enum_tests;
 pub mod active_model_tests;
+pub mod adhoc_scoped_join_tests;
 pub mod aggregate_modifier_tests;
 pub mod array_subscript_tests;
 pub mod basic;

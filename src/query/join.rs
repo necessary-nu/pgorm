@@ -1,12 +1,15 @@
+use crate::entity::entity_table;
+use crate::personal::PurposeAllowed;
 use crate::personal::gate::PurposeCheck;
 use crate::query::helper::unpack_table_name;
 use crate::{
     ColumnPairs, DynScopeContext, Entity, NoContext, QuerySelect, Related, RelationDef,
-    ScopeContext, ScopedIn, Select,
+    ScopeContext, ScopedIn, Scopes, Select,
 };
 pub use pgorm_query::JoinType;
 use pgorm_query::{
-    Asterisk, Condition, ConditionType, Expr, Expression, FromItem, Name, SelectStatement, TypeName,
+    Asterisk, Condition, ConditionType, Expr, Expression, FromItem, IntoCondition, IntoFromItem,
+    IntoName, Name, SelectStatement, TypeName,
 };
 
 // [spec:pgorm:sem:query.build.join+5]
@@ -97,6 +100,163 @@ where
     }
 }
 
+macro_rules! adhoc_entity_joins {
+    (
+        join = $join:expr,
+        plain = $plain:ident,
+        plain_doc = $plain_doc:literal,
+        aliased = $aliased:ident,
+        aliased_doc = $aliased_doc:literal,
+        scoped = $scoped:ident,
+        scoped_doc = $scoped_doc:literal,
+        scoped_aliased = $scoped_aliased:ident,
+        scoped_aliased_doc = $scoped_aliased_doc:literal,
+    ) => {
+        #[doc = $plain_doc]
+        pub fn $plain<R: Entity + ScopedIn<NoContext> + PurposeAllowed<Act>>(
+            self,
+            entity: R,
+            on: impl IntoCondition,
+        ) -> Self {
+            self.join_entity($join, entity, None::<Name>, on)
+        }
+
+        #[doc = $aliased_doc]
+        pub fn $aliased<R: Entity + ScopedIn<NoContext> + PurposeAllowed<Act>>(
+            self,
+            entity: R,
+            alias: impl IntoName,
+            on: impl IntoCondition,
+        ) -> Self {
+            self.join_entity($join, entity, Some(alias), on)
+        }
+
+        #[doc = $scoped_doc]
+        pub fn $scoped<Cx: ScopeContext, R: Entity + ScopedIn<Cx> + PurposeAllowed<Act>>(
+            self,
+            cx: &Cx,
+            entity: R,
+            on: impl IntoCondition,
+        ) -> Self {
+            self.join_entity_for(cx, $join, entity, None::<Name>, on)
+        }
+
+        #[doc = $scoped_aliased_doc]
+        pub fn $scoped_aliased<Cx: ScopeContext, R: Entity + ScopedIn<Cx> + PurposeAllowed<Act>>(
+            self,
+            cx: &Cx,
+            entity: R,
+            alias: impl IntoName,
+            on: impl IntoCondition,
+        ) -> Self {
+            self.join_entity_for(cx, $join, entity, Some(alias), on)
+        }
+    };
+}
+
+// [spec:pgorm:sem:adhoc-scoped-join.rust]
+impl<E, Act: ?Sized, L> Select<E, Act, L>
+where
+    E: Entity,
+{
+    /// Ad-hoc join of an unscoped entity `R` with explicit [`JoinType`] and
+    /// optional alias without requiring a declared [`Relation`](crate::Relation)
+    /// edge.
+    // [spec:pgorm:sem:adhoc-scoped-join.rust]
+    pub fn join_entity<R: Entity + ScopedIn<NoContext> + PurposeAllowed<Act>>(
+        self,
+        join: JoinType,
+        entity: R,
+        alias: Option<impl IntoName>,
+        on: impl IntoCondition,
+    ) -> Self {
+        join_entity(self, None, join, entity, alias.map(IntoName::into_name), on)
+    }
+
+    /// Ad-hoc join of an entity `R` under `cx` with explicit [`JoinType`] and
+    /// optional alias, ANDing `R`'s active scopes and personal-data gates into
+    /// the join (or pre-filtering the right side for `RIGHT`/`FULL` joins).
+    // [spec:pgorm:sem:adhoc-scoped-join.rust]
+    pub fn join_entity_for<Cx: ScopeContext, R: Entity + ScopedIn<Cx> + PurposeAllowed<Act>>(
+        self,
+        cx: &Cx,
+        join: JoinType,
+        entity: R,
+        alias: Option<impl IntoName>,
+        on: impl IntoCondition,
+    ) -> Self {
+        join_entity(
+            self,
+            Some(cx),
+            join,
+            entity,
+            alias.map(IntoName::into_name),
+            on,
+        )
+    }
+
+    adhoc_entity_joins!(
+        join = JoinType::InnerJoin,
+        plain = inner_join_entity,
+        plain_doc = "Inner-join an unscoped entity `R` on an explicit condition without requiring a declared [`Relation`](crate::Relation) edge.\n\nA scoped entity must be joined via [`inner_join_entity_for`](Self::inner_join_entity_for):\n\n```compile_fail\nuse pgorm::{entity::*, query::*, tests_cfg::scoped::{company, note, CompanyId}};\nlet _ = company::Entity::find_for(&CompanyId(1))\n    .inner_join_entity(note::Entity, company::Column::Id.eq_col(note::Column::CompanyId));\n```",
+        aliased = inner_join_entity_as,
+        aliased_doc = "Inner-join an unscoped entity `R` under `alias` on an explicit condition.",
+        scoped = inner_join_entity_for,
+        scoped_doc = "Inner-join an entity `R` under `cx`, ANDing `R`'s active scopes and personal-data visibility gates into the join `ON` clause without requiring a declared [`Relation`](crate::Relation) edge.",
+        scoped_aliased = inner_join_entity_as_for,
+        scoped_aliased_doc = "Inner-join an entity `R` under `cx` and `alias`, ANDing `R`'s active scopes and personal-data gates qualified by `alias` into the join `ON` clause.",
+    );
+
+    adhoc_entity_joins!(
+        join = JoinType::LeftJoin,
+        plain = left_join_entity,
+        plain_doc = "Left-join an unscoped entity `R` on an explicit condition without requiring a declared [`Relation`](crate::Relation) edge.",
+        aliased = left_join_entity_as,
+        aliased_doc = "Left-join an unscoped entity `R` under `alias` on an explicit condition.",
+        scoped = left_join_entity_for,
+        scoped_doc = "Left-join an entity `R` under `cx`, ANDing `R`'s active scopes and personal-data visibility gates into the join `ON` clause without requiring a declared [`Relation`](crate::Relation) edge.",
+        scoped_aliased = left_join_entity_as_for,
+        scoped_aliased_doc = "Left-join an entity `R` under `cx` and `alias`, ANDing `R`'s active scopes and personal-data gates qualified by `alias` into the join `ON` clause.",
+    );
+
+    adhoc_entity_joins!(
+        join = JoinType::RightJoin,
+        plain = right_join_entity,
+        plain_doc = "Right-join an unscoped entity `R` on an explicit condition without requiring a declared [`Relation`](crate::Relation) edge.",
+        aliased = right_join_entity_as,
+        aliased_doc = "Right-join an unscoped entity `R` under `alias` on an explicit condition.",
+        scoped = right_join_entity_for,
+        scoped_doc = "Right-join an entity `R` under `cx`, pre-filtering `R` by its active scopes and personal-data visibility gates so unmatched rows outside `cx` can never leak through.",
+        scoped_aliased = right_join_entity_as_for,
+        scoped_aliased_doc = "Right-join an entity `R` under `cx` and `alias`, pre-filtering `R` by its active scopes and personal-data visibility gates.",
+    );
+}
+
+/// Ad-hoc entity join sharing [`apply_join_scopes`] with [`join_side`].
+// [spec:pgorm:sem:adhoc-scoped-join.rust]
+fn join_entity<Q: QuerySelect, R: Entity>(
+    query: Q,
+    cx: Option<&dyn DynScopeContext>,
+    join: JoinType,
+    entity: R,
+    alias: Option<Name>,
+    on: impl IntoCondition,
+) -> Q {
+    let named = entity_table(&entity);
+    let table = match alias {
+        Some(alias) => named.alias(alias).into_from_item(),
+        None => named.into_from_item(),
+    };
+    apply_join_scopes(
+        query,
+        cx,
+        join,
+        table,
+        Scopes::relation_side::<R>(),
+        on.into_condition(),
+    )
+}
+
 /// `query` joined to a related entity along `rel`, through `via` first where
 /// a junction stands between, each hop scoped by `cx`.
 // [spec:pgorm:sem:query.build.join+5]
@@ -140,17 +300,28 @@ pub(crate) fn join_related_rev<Q: QuerySelect>(
 // [spec:pgorm:sem:query.build.join+5]
 // [spec:pgorm:sem:scope.join]
 pub(crate) fn join_side<Q: QuerySelect>(
-    mut query: Q,
+    query: Q,
     cx: Option<&dyn DynScopeContext>,
     join: JoinType,
     rel: RelationDef,
     joined: Joined,
 ) -> Q {
-    let (mut table, scopes) = match joined {
+    let (table, scopes) = match joined {
         Joined::To => (rel.to_tbl.clone(), rel.to_scopes),
         Joined::From => (rel.from_tbl.clone(), rel.from_scopes),
     };
-    let mut condition = join_condition(rel);
+    let condition = join_condition(rel);
+    apply_join_scopes(query, cx, join, table, scopes, condition)
+}
+
+fn apply_join_scopes<Q: QuerySelect>(
+    mut query: Q,
+    cx: Option<&dyn DynScopeContext>,
+    join: JoinType,
+    mut table: FromItem,
+    scopes: Option<Scopes>,
+    mut condition: Condition,
+) -> Q {
     if let Some(scopes) = scopes {
         let outer_qualifier = Name::clone(table.qualifier());
         let inner_table = unpack_table_name(&table).clone();
