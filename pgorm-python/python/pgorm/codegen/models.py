@@ -2,7 +2,7 @@
 reads a schema as it generates Rust entities and writes the module of
 ``Model`` declarations that describe it."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import NotRequired, TypedDict
 
 from .. import _native as p
@@ -71,3 +71,25 @@ def models_from_sql(
             unit,
         ))
     return p._models_from_sql(ddl, schema_name, sets)
+
+
+# [spec:pgorm:req:db-fn.bindings]
+def functions_from_sql(
+    ddl: str,
+    *,
+    read_only_functions: Sequence[str] = (),
+    param_scopes: Mapping[tuple[str, str], str] = {},
+    param_name_scopes: Mapping[str, str] = {},
+    redacted_params: Sequence[tuple[str, str]] = (),
+    redacted_param_names: Sequence[str] = (),
+) -> str:
+    """Generate a Python module of ``pgorm.db_function(...)`` descriptors from
+    PostgreSQL ``CREATE [OR REPLACE] FUNCTION`` DDL."""
+    if type(ddl) is not str:
+        raise TypeError("functions_from_sql reads DDL text, a str")
+    ro_list = [str(name) for name in read_only_functions]
+    ps_list = [(str(fn), str(param), str(scope)) for (fn, param), scope in param_scopes.items()]
+    pns_list = [(str(param), str(scope)) for param, scope in param_name_scopes.items()]
+    rp_list = [(str(fn), str(param)) for fn, param in redacted_params]
+    rpn_list = [str(param) for param in redacted_param_names]
+    return p._functions_from_sql(ddl, ro_list, ps_list, pns_list, rp_list, rpn_list)

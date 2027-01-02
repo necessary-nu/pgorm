@@ -33,6 +33,8 @@
       "Cursor": ["add_secondary_order_by", "after", "after_with", "all", "asc", "before", "before_with", "desc", "first", "inspect", "last"],
       "DataType": ["array", "domain"],
       "DatabaseError": [],
+      "DbFunction": ["call", "call_for", "prepare", "prepare_for"],
+      "DbFunctionCall": ["inspect", "run"],
       "DecodeError": [],
       "Delete": ["all_rows", "inspect", "returning", "using", "where", "with"],
       "Disjoint": ["change_kind", "change_kind_for", "describe", "find", "find_by_key", "find_by_key_for", "find_for", "insert", "insert_for", "update", "update_for"],
@@ -169,6 +171,7 @@
       "current_date": null,
       "current_time": null,
       "current_timestamp": null,
+      "db_function": null,
       "delete": null,
       "disjoint_entities": null,
       "disjoint_entity": null,
@@ -335,6 +338,7 @@
       "this": null
     },
     "codegen": {
+      "functions_from_sql": null,
       "models_from_sql": null
     },
     "personal": {
@@ -585,6 +589,7 @@
       "pgorm.Value.snapshot": "a value serialized for the generated campaign, a Python-only surface the operator settled on 2026-10-30 (python.value-tags)",
       "pipeline.null": "literal(None) under a name of its own, which JavaScript cannot give a function since null is a reserved word there; JavaScript writes literal(null)",
       "pgorm.ScopeContext": "a context of several scopes is a class Python subclasses, its fields the scopes, where JavaScript's is a plain object of them (python.scopes, napi.scopes)",
+      "pgorm.DbParam": "a frozen parameter descriptor dataclass in Python, where JavaScript passes plain { name, cast?, scope?, optional?, redacted? } objects (db-fn.bindings)",
       "pgorm.PersonalData": "a personal-data category constructed as PersonalData(..), where JavaScript uses personalData(..) returning PersonalCategory (python.personal-data, napi.personal-data)",
       "pgorm.ClassifiedData": "a classified-data category constructed as ClassifiedData(..), where JavaScript uses classifiedData(..) returning ClassifiedCategory (python.personal-data, napi.personal-data)",
       "pgorm.ColumnLink": "a subject link returned by any_of(..), all_of(..) or via(..), where JavaScript names the class SubjectLink (python.personal-data, napi.personal-data)",

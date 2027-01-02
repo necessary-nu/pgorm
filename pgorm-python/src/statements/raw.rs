@@ -102,3 +102,34 @@ impl RawSQL {
         format!("RawSQL(parameters={})", self.values.0.len())
     }
 }
+
+/// Build a classified `RawSQL` statement for a typed DB function descriptor,
+/// marking `Effect::Reads` or `Effect::Writes` so read-only handles enforce
+/// access before any SQL is sent and `Redacted` parameters stay scrubbed.
+// [spec:pgorm:req:db-fn.bindings]
+#[pyfunction]
+pub(crate) fn _db_function_sql(
+    template: String,
+    values: &Bound<'_, PyAny>,
+    reads: bool,
+) -> PyResult<RawSQL> {
+    if !values.is_exact_instance_of::<PyList>() && !values.is_exact_instance_of::<PyTuple>() {
+        return Err(PyTypeError::new_err(
+            "DB function parameters require a list or tuple",
+        ));
+    }
+    let mut bound = Vec::new();
+    for item in values.try_iter()? {
+        let item = item?;
+        if item.is_none() {
+            bound.push(Value::String(None));
+        } else {
+            bound.push(PyValue::coerce(&item)?.rust_value().clone());
+        }
+    }
+    RawSQL::from_checked(
+        template,
+        bound,
+        if reads { Effect::Reads } else { Effect::Writes },
+    )
+}

@@ -195,6 +195,7 @@ from .metrics import (
     QueryFingerprint,
 )
 from .results import Record, Field, RowStream, Query, ReadQuery
+from .functions import DbFunction, DbFunctionCall, DbParam, db_function
 from .models import (
     Column, column, key, redacted, immutable, ModelColumn, Model, ModelActive, ModelRecord, ModelQuery, ModelRows, ModelInsert,
     ModelInsertMany, ModelUpdate,
@@ -309,6 +310,10 @@ __all__ = [
     "Scope",
     "Every",
     "ScopeContext",
+    "DbParam",
+    "DbFunction",
+    "DbFunctionCall",
+    "db_function",
     "Subject",
     "Classification",
     "Recipient",

@@ -3,12 +3,16 @@
 //! the `modelsFromSql` that `lib/codegen.js` wraps.
 
 use neon::prelude::*;
-use pgorm_codegen::{ModelWriterOptions, TableIdent, UnkindedDisjoint, typescript_models_from_sql};
+use pgorm_codegen::{
+    FunctionWriterContext, ModelWriterOptions, TableIdent, UnkindedDisjoint,
+    typescript_functions_from_sql, typescript_models_from_sql,
+};
 
 use crate::errors::{Failure, throw};
 
 pub(crate) fn export(cx: &mut ModuleContext) -> NeonResult<()> {
-    cx.export_function("modelsFromSql", models_from_sql)
+    cx.export_function("modelsFromSql", models_from_sql)?;
+    cx.export_function("functionsFromSql", functions_from_sql)
 }
 
 /// A table as `lib/codegen.js` passes it: `[schema, name]`, the schema
@@ -64,6 +68,52 @@ fn models_from_sql(mut cx: FunctionContext) -> JsResult<JsValue> {
         unkinded_disjoint,
     };
     match typescript_models_from_sql(&ddl, options) {
+        Ok(output) => {
+            let source: String = output.files.into_iter().map(|file| file.content).collect();
+            Ok(cx.string(source).upcast())
+        }
+        Err(error) => throw(&mut cx, Failure::Construction(error.to_string())),
+    }
+}
+
+/// `functionsFromSql(ddl, readOnlyFunctions, paramScopes, paramNameScopes, redactedParams, redactedParamNames)`:
+/// TypeScript `dbFunction(...)` descriptors emitted from PostgreSQL `CREATE FUNCTION` DDL.
+// [spec:pgorm:req:db-fn.bindings]
+fn functions_from_sql(mut cx: FunctionContext) -> JsResult<JsValue> {
+    let ddl = cx.argument::<JsString>(0)?.value(&mut cx);
+    let mut ctx = FunctionWriterContext::new();
+    for item in cx.argument::<JsArray>(1)?.to_vec(&mut cx)? {
+        ctx.read_only_functions.insert(
+            item.downcast_or_throw::<JsString, _>(&mut cx)?
+                .value(&mut cx),
+        );
+    }
+    for entry in cx.argument::<JsArray>(2)?.to_vec(&mut cx)? {
+        let triple = entry.downcast_or_throw::<JsArray, _>(&mut cx)?;
+        let func = triple.get::<JsString, _, _>(&mut cx, 0)?.value(&mut cx);
+        let param = triple.get::<JsString, _, _>(&mut cx, 1)?.value(&mut cx);
+        let scope = triple.get::<JsString, _, _>(&mut cx, 2)?.value(&mut cx);
+        ctx.param_scopes.insert((func, param), scope);
+    }
+    for entry in cx.argument::<JsArray>(3)?.to_vec(&mut cx)? {
+        let pair = entry.downcast_or_throw::<JsArray, _>(&mut cx)?;
+        let param = pair.get::<JsString, _, _>(&mut cx, 0)?.value(&mut cx);
+        let scope = pair.get::<JsString, _, _>(&mut cx, 1)?.value(&mut cx);
+        ctx.param_name_scopes.insert(param, scope);
+    }
+    for entry in cx.argument::<JsArray>(4)?.to_vec(&mut cx)? {
+        let pair = entry.downcast_or_throw::<JsArray, _>(&mut cx)?;
+        let func = pair.get::<JsString, _, _>(&mut cx, 0)?.value(&mut cx);
+        let param = pair.get::<JsString, _, _>(&mut cx, 1)?.value(&mut cx);
+        ctx.redacted_params.insert((func, param));
+    }
+    for item in cx.argument::<JsArray>(5)?.to_vec(&mut cx)? {
+        ctx.redacted_param_names.insert(
+            item.downcast_or_throw::<JsString, _>(&mut cx)?
+                .value(&mut cx),
+        );
+    }
+    match typescript_functions_from_sql(&ddl, &ctx) {
         Ok(output) => {
             let source: String = output.files.into_iter().map(|file| file.content).collect();
             Ok(cx.string(source).upcast())

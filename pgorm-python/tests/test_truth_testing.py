@@ -79,7 +79,7 @@ EXEMPT = {
     # holds: they name what a query reads and are true as any declared object
     # is; the queries they start refuse.
     p.Entity, p.EntityGraph, p.EntityRelation, Model, Column, _native._ModelColumnCasts, Relation,
-    Related, Linked, pl.SourceSelection, pl.Binder,
+    Related, Linked, pl.SourceSelection, pl.Binder, p.DbParam,
     model.UniqueKey, model._DeclaredKey, model._ModelMeta, class_models._ModelProp,
     class_models._ModelMethod, class_models._FieldSpec, class_models._Redacted, class_models._Immutable, active.ModelHooks, p.PartialModel, p.FromExpr, p.Skip,
     views.EntityView, graph_views.GraphView, FieldType,

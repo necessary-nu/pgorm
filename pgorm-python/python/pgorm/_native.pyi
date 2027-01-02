@@ -8,7 +8,10 @@ from ._schema import (
     MigrationFile as MigrationFile, migration_file as migration_file,
 )
 from ._migrations import SqlMigration as SqlMigration, _Migrations as _Migrations
-from ._codegen import _models_from_sql as _models_from_sql
+from ._codegen import (
+    _functions_from_sql as _functions_from_sql,
+    _models_from_sql as _models_from_sql,
+)
 from ._schema_tables import (
     CreateTable as CreateTable, CreateIndex as CreateIndex,
     create_table as create_table, create_index as create_index, drop_table as drop_table,
@@ -256,6 +259,7 @@ from ._one_of import (
 )
 from ._writes import (
     Insert as Insert, Update as Update, Delete as Delete, RawSQL as RawSQL,
+    _db_function_sql as _db_function_sql,
     sql as sql, prql as prql, _raw_select as _raw_select,
     _batch_execute as _batch_execute, _batch_run as _batch_run,
     _validate_batch_loader_size as _validate_batch_loader_size,

@@ -2706,6 +2706,14 @@ impl_evidence (
     ), covered_claims (
         {impl_name main, rule pgorm:sem:query.graph.cursor}
     )}
+    {id db-functions.bindings, covered_rules (
+        pgorm:req:db-fn.bindings
+    ), covered_claims (
+        {impl_name javascript, rule pgorm:req:db-fn.bindings}
+        {impl_name python, rule pgorm:req:db-fn.bindings}
+    ), rule_versions_seen (
+        {id pgorm:req:db-fn.bindings, version 0}
+    )}
     {id db-functions.codegen, covered_rules (
         pgorm:def:db-fn.codegen
     ), covered_claims (

@@ -25399,6 +25399,14 @@ children (
                     python ([spec:pgorm:req:db-fn.bindings])
                 }
                 deps (db-functions.macro db-functions.codegen)
+                log (
+                    {
+                        at 2027-01-02T03:31:38.938079Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {
