@@ -87,6 +87,7 @@ pub mod entity;
 pub mod error;
 /// This module performs execution of queries on a Model or ActiveModel
 mod executor;
+pub mod function;
 pub mod guide;
 /// Holds types and methods to perform metric collection
 pub mod metric;
@@ -125,7 +126,8 @@ pub use pgorm_driver::row::RowIndex;
 #[cfg(feature = "macros")]
 pub use pgorm_macros::{
     ActiveEnum, Column, CreatedRange, Disjoint, Entity, FromQueryResult, IntoActiveModel,
-    JsonValueType, Model, OneOf, PartialModel, Relation, Scope, ScopeContext, ValueType,
+    JsonValueType, Model, OneOf, PartialModel, Relation, Scope, ScopeContext, ValueType, db_fn,
+    function,
 };
 
 /// Hold a raw SQL string literal to the PostgreSQL grammar at compile time,

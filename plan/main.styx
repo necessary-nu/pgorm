@@ -25364,6 +25364,14 @@ children (
                     )
                 }
                 deps (db-functions.spec)
+                log (
+                    {
+                        at 2027-01-02T03:05:44.619792Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {

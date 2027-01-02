@@ -26,6 +26,9 @@ use syn::{DeriveInput, Error, parse_macro_input};
 // [spec:pgorm:def:macros.derive+10]
 #[cfg(feature = "derive")]
 mod derives;
+// [spec:pgorm:def:db-fn.declare]
+#[cfg(feature = "derive")]
+mod function;
 
 /// Make an entity: on its `Model` struct, the composite derive, writing the
 /// rest of the entity; on a hand-written `Entity` struct, the `Entity` trait
@@ -1274,6 +1277,30 @@ pub fn derive_sql_name(input: TokenStream) -> TokenStream {
 pub fn derive_static_name(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     pgorm_query_derive_internals::static_name(&input, &quote::quote!(pgorm::pgorm_query))
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
+/// Bind a PostgreSQL stored function or `SECURITY DEFINER` door as a typed
+/// callable struct with compile-time parameter, return, `Redacted<T>`,
+/// `ScopeContext`, and read-only enforcement.
+// [spec:pgorm:def:db-fn.declare]
+#[cfg(feature = "derive")]
+#[proc_macro_attribute]
+pub fn function(attr: TokenStream, item: TokenStream) -> TokenStream {
+    let item = parse_macro_input!(item as syn::ItemFn);
+    function::expand_function_attr(attr.into(), item)
+        .unwrap_or_else(Error::into_compile_error)
+        .into()
+}
+
+/// Declare one or more typed PostgreSQL stored functions or `SECURITY DEFINER`
+/// doors in a single block.
+// [spec:pgorm:def:db-fn.declare]
+#[cfg(feature = "derive")]
+#[proc_macro]
+pub fn db_fn(input: TokenStream) -> TokenStream {
+    function::expand_db_fn_macro(input.into())
         .unwrap_or_else(Error::into_compile_error)
         .into()
 }

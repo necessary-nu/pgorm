@@ -61,6 +61,7 @@ pub mod created_multirange_tests;
 pub mod created_range_tests;
 pub mod crud_tests;
 pub mod cursor_tests;
+pub mod db_function_tests;
 pub mod decimal_scale_tests;
 pub mod deferred_constraint_tests;
 pub mod deferred_unique_tests;

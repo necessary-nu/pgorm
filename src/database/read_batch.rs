@@ -361,6 +361,21 @@ impl<'a, C: Connection> ReadBatch<'a, C> {
         self.push_read(move |ro| async move { ro.query_opt(statement, params).await })
     }
 
+    /// Queue a read-only typed database function call
+    /// ([`DbFunctionCall<R, Reads>`](crate::function::DbFunctionCall)) for
+    /// single-round-trip wire pipelining alongside other reads.
+    // [spec:pgorm:sem:db-fn.execution]
+    pub fn call_function<R>(
+        &mut self,
+        call: crate::function::DbFunctionCall<R, crate::Reads>,
+    ) -> ReadHandle<R::Output>
+    where
+        R: crate::function::FunctionReturn + Send + 'static,
+        R::Output: Send + 'static,
+    {
+        self.push_read(move |ro| async move { call.exec(&ro).await })
+    }
+
     /// Queue a dynamically validated read SQL statement for language bindings.
     #[doc(hidden)]
     pub fn push_verified_read_sql<P>(&mut self, sql: String, params: Vec<P>) -> ReadHandle<Vec<Row>>

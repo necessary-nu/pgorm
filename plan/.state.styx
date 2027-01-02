@@ -2706,6 +2706,22 @@ impl_evidence (
     ), covered_claims (
         {impl_name main, rule pgorm:sem:query.graph.cursor}
     )}
+    {id db-functions.macro, covered_rules (
+        pgorm:def:db-fn.declare
+        pgorm:req:db-fn.turso
+        pgorm:sem:db-fn.execution
+        pgorm:sem:db-fn.scoped
+    ), covered_claims (
+        {impl_name main, rule pgorm:def:db-fn.declare}
+        {impl_name main, rule pgorm:req:db-fn.turso}
+        {impl_name main, rule pgorm:sem:db-fn.execution}
+        {impl_name main, rule pgorm:sem:db-fn.scoped}
+    ), rule_versions_seen (
+        {id pgorm:def:db-fn.declare, version 0}
+        {id pgorm:req:db-fn.turso, version 0}
+        {id pgorm:sem:db-fn.execution, version 0}
+        {id pgorm:sem:db-fn.scoped, version 0}
+    )}
     {id decide.migration, covered_rules (
         pgorm:def:migration.runner
         pgorm:req:migration.up-only
