@@ -3,12 +3,169 @@
 //! operand was given or a binder function's placeholders, takes them through
 //! the transform's `_with` form, lowering them inside the binder closure.
 
-use std::sync::Arc;
+use std::{ops::RangeInclusive, sync::Arc};
 
-use pgorm::{pgorm_query::Value, pipeline as pl};
+use pgorm::{
+    Locked, Unlocked,
+    pgorm_query::{TypeName, Value, Values},
+    pipeline as pl,
+};
 
 use super::{Lowering, Recipe};
 use crate::Failure;
+
+/// A pipeline carrying either [`Unlocked`] or [`Locked`] lock type-state for
+/// dynamic language bindings that enforce writable-handle requirements at the
+/// boundary.
+// [spec:pgorm:req:pipeline-ext.bindings]
+#[derive(Debug, Clone)]
+pub enum BoundPipeline {
+    /// An unlocked read pipeline.
+    Unlocked(pl::Pipeline<Unlocked>),
+    /// A row-locking pipeline requiring a writable handle at execution.
+    Locked(pl::Pipeline<Locked>),
+}
+
+/// A grouped pipeline carrying either [`Unlocked`] or [`Locked`] lock state.
+#[derive(Debug, Clone)]
+pub enum BoundGrouped {
+    /// An unlocked grouped pipeline.
+    Unlocked(pl::Grouped<Unlocked>),
+    /// A locked grouped pipeline.
+    Locked(pl::Grouped<Locked>),
+}
+
+impl From<pl::Pipeline<Unlocked>> for BoundPipeline {
+    fn from(pipeline: pl::Pipeline<Unlocked>) -> Self {
+        Self::Unlocked(pipeline)
+    }
+}
+
+impl From<pl::Pipeline<Locked>> for BoundPipeline {
+    fn from(pipeline: pl::Pipeline<Locked>) -> Self {
+        Self::Locked(pipeline)
+    }
+}
+
+impl BoundPipeline {
+    /// Whether this pipeline carries a row-locking clause.
+    pub fn is_locked(&self) -> bool {
+        matches!(self, Self::Locked(_))
+    }
+
+    /// Unwrap an unlocked pipeline, refusing locked pipelines where only an
+    /// unlocked relation (CTE source, subquery, or recursive step) is valid.
+    pub fn into_unlocked(self) -> Result<pl::Pipeline<Unlocked>, Failure> {
+        match self {
+            Self::Unlocked(p) => Ok(p),
+            Self::Locked(_) => Err(Failure::Construction(
+                "a locked pipeline cannot be embedded as a source, subquery, or recursive step"
+                    .to_owned(),
+            )),
+        }
+    }
+
+    /// Compile this pipeline into SQL and bound values.
+    pub fn into_sql(self) -> Result<(String, Values), pl::PipelineError> {
+        match self {
+            Self::Unlocked(p) => p.into_sql(),
+            Self::Locked(p) => p.into_sql(),
+        }
+    }
+
+    /// Apply a transform returning the same lock state.
+    pub fn map_same(
+        self,
+        f_unlocked: impl FnOnce(pl::Pipeline<Unlocked>) -> pl::Pipeline<Unlocked>,
+        f_locked: impl FnOnce(pl::Pipeline<Locked>) -> pl::Pipeline<Locked>,
+    ) -> Self {
+        match self {
+            Self::Unlocked(p) => Self::Unlocked(f_unlocked(p)),
+            Self::Locked(p) => Self::Locked(f_locked(p)),
+        }
+    }
+
+    /// `take(rows)`.
+    pub fn take(self, rows: i64) -> Self {
+        self.map_same(|p| p.take(rows), |p| p.take(rows))
+    }
+
+    /// `take_range(range)`.
+    pub fn take_range(self, range: RangeInclusive<i64>) -> Self {
+        self.map_same(|p| p.take_range(range.clone()), |p| p.take_range(range))
+    }
+
+    /// `distinct()`.
+    pub fn distinct(self) -> Self {
+        self.map_same(pl::Pipeline::distinct, pl::Pipeline::distinct)
+    }
+
+    /// `append(other)`.
+    pub fn append(self, other: pl::Source) -> Self {
+        self.map_same(|p| p.append(other.clone()), |p| p.append(other))
+    }
+
+    /// `intersect(other)`.
+    pub fn intersect(self, other: pl::Source) -> Self {
+        self.map_same(|p| p.intersect(other.clone()), |p| p.intersect(other))
+    }
+
+    /// `remove(other)`.
+    pub fn remove(self, other: pl::Source) -> Self {
+        self.map_same(|p| p.remove(other.clone()), |p| p.remove(other))
+    }
+
+    /// `select_described(sources)`.
+    pub fn select_described(
+        self,
+        sources: Vec<pl::DescribedSource>,
+    ) -> Result<Self, pl::PipelineError> {
+        match self {
+            Self::Unlocked(p) => p.select_described(sources).map(Self::Unlocked),
+            Self::Locked(p) => p.select_described(sources).map(Self::Locked),
+        }
+    }
+
+    /// `read_columns(columns)`.
+    pub fn read_columns(self, columns: Vec<(String, Option<TypeName>)>) -> Self {
+        self.map_same(
+            |p| p.read_columns(columns.clone()),
+            |p| p.read_columns(columns),
+        )
+    }
+
+    /// `lock_shared()`.
+    pub fn lock_shared(self) -> Self {
+        Self::Locked(match self {
+            Self::Unlocked(p) => p.lock_shared(),
+            Self::Locked(p) => p.lock_shared(),
+        })
+    }
+
+    /// `lock_exclusive()`.
+    pub fn lock_exclusive(self) -> Self {
+        Self::Locked(match self {
+            Self::Unlocked(p) => p.lock_exclusive(),
+            Self::Locked(p) => p.lock_exclusive(),
+        })
+    }
+
+    /// `lock_with(strength, wait)`.
+    pub fn lock_with(self, strength: pl::LockStrength, wait: pl::LockWait) -> Self {
+        Self::Locked(match self {
+            Self::Unlocked(p) => p.lock_with(strength, wait),
+            Self::Locked(p) => p.lock_with(strength, wait),
+        })
+    }
+
+    /// `loop_step(step)`.
+    pub fn loop_step(self, step: impl FnOnce(pl::Pipeline) -> pl::Pipeline) -> Self {
+        match self {
+            Self::Unlocked(p) => Self::Unlocked(p.loop_step(step)),
+            Self::Locked(p) => Self::Locked(p.loop_step(step)),
+        }
+    }
+}
 
 /// The most expressions a stage that binds takes: pgorm's `_with` closures
 /// return a fixed-size array, which a binding dispatches up to this size.
@@ -95,6 +252,16 @@ impl Plan {
             })
     }
 
+    /// Lower this plan's one expression inside `binder`.
+    pub fn lower_one<'brand>(
+        &self,
+        binder: &mut pl::Binder<'brand>,
+        failed: &mut bool,
+    ) -> pl::Expr<'brand> {
+        let [expr] = self.lower::<1>(binder, failed);
+        expr
+    }
+
     /// The plan's one expression, for a stage that takes one.
     fn single(&self) -> Result<[pl::Expr<'static>; 1], Failure> {
         <[_; 1]>::try_from(self.plain()?).map_err(|_| unlowered())
@@ -129,12 +296,12 @@ fn finished<T>(result: Option<T>, failed: bool, count: usize) -> Result<T, Failu
     }
 }
 
-fn list_n<const N: usize>(
-    pipeline: pl::Pipeline,
+fn list_n<L, const N: usize>(
+    pipeline: pl::Pipeline<L>,
     stage: Stage,
     plan: &Plan,
     failed: &mut bool,
-) -> pl::Pipeline {
+) -> pl::Pipeline<L> {
     match stage {
         Stage::Derive => pipeline.derive_with(|binder| plan.lower::<N>(binder, failed)),
         Stage::Select => pipeline.select_with(|binder| plan.lower::<N>(binder, failed)),
@@ -143,8 +310,11 @@ fn list_n<const N: usize>(
     }
 }
 
-/// `derive`, `select`, `sort` or `window` of the plan's expressions.
-pub fn list(pipeline: pl::Pipeline, stage: Stage, plan: Plan) -> Result<pl::Pipeline, Failure> {
+fn list_inner<L>(
+    pipeline: pl::Pipeline<L>,
+    stage: Stage,
+    plan: Plan,
+) -> Result<pl::Pipeline<L>, Failure> {
     if !plan.binds() {
         let plain = plan.plain()?;
         return Ok(match stage {
@@ -160,13 +330,36 @@ pub fn list(pipeline: pl::Pipeline, stage: Stage, plan: Plan) -> Result<pl::Pipe
     finished(result, failed, count)
 }
 
-fn group_n<const N: usize>(pipeline: pl::Pipeline, plan: &Plan, failed: &mut bool) -> pl::Grouped {
+/// `derive`, `select`, `sort` or `window` of the plan's expressions.
+pub fn list(pipeline: BoundPipeline, stage: Stage, plan: Plan) -> Result<BoundPipeline, Failure> {
+    match pipeline {
+        BoundPipeline::Unlocked(p) => list_inner(p, stage, plan).map(BoundPipeline::Unlocked),
+        BoundPipeline::Locked(p) => list_inner(p, stage, plan).map(BoundPipeline::Locked),
+    }
+}
+
+/// `distinct_on` of the plan's key expressions (keys must not bind runtime
+/// parameters).
+// [spec:pgorm:req:pipeline-ext.bindings]
+pub fn distinct_on(pipeline: BoundPipeline, plan: Plan) -> Result<BoundPipeline, Failure> {
+    if plan.binds() {
+        return Err(Failure::Construction(
+            "distinct_on keys take no bound values: write columns or expressions".to_owned(),
+        ));
+    }
+    let keys = plan.plain()?;
+    Ok(pipeline.map_same(|p| p.distinct_on(keys.clone()), |p| p.distinct_on(keys)))
+}
+
+fn group_n<L, const N: usize>(
+    pipeline: pl::Pipeline<L>,
+    plan: &Plan,
+    failed: &mut bool,
+) -> pl::Grouped<L> {
     pipeline.group_with(|binder| plan.lower::<N>(binder, failed))
 }
 
-/// The pipeline grouped by the plan's keys: pgorm's `group`, or
-/// `group_with` when a key binds a value.
-pub fn group(pipeline: pl::Pipeline, plan: Plan) -> Result<pl::Grouped, Failure> {
+fn group_inner<L>(pipeline: pl::Pipeline<L>, plan: Plan) -> Result<pl::Grouped<L>, Failure> {
     if !plan.binds() {
         return Ok(pipeline.group(plan.plain()?));
     }
@@ -176,13 +369,24 @@ pub fn group(pipeline: pl::Pipeline, plan: Plan) -> Result<pl::Grouped, Failure>
     finished(result, failed, count)
 }
 
-fn aggregate_n<const N: usize>(group: pl::Grouped, plan: &Plan, failed: &mut bool) -> pl::Pipeline {
+/// The pipeline grouped by the plan's keys: pgorm's `group`, or
+/// `group_with` when a key binds a value.
+pub fn group(pipeline: BoundPipeline, plan: Plan) -> Result<BoundGrouped, Failure> {
+    match pipeline {
+        BoundPipeline::Unlocked(p) => group_inner(p, plan).map(BoundGrouped::Unlocked),
+        BoundPipeline::Locked(p) => group_inner(p, plan).map(BoundGrouped::Locked),
+    }
+}
+
+fn aggregate_n<L, const N: usize>(
+    group: pl::Grouped<L>,
+    plan: &Plan,
+    failed: &mut bool,
+) -> pl::Pipeline<L> {
     group.aggregate_with(|binder| plan.lower::<N>(binder, failed))
 }
 
-/// The group's aggregates: pgorm's `aggregate`, or `aggregate_with` when
-/// one binds a value.
-pub fn aggregate(group: pl::Grouped, plan: Plan) -> Result<pl::Pipeline, Failure> {
+fn aggregate_inner<L>(group: pl::Grouped<L>, plan: Plan) -> Result<pl::Pipeline<L>, Failure> {
     if !plan.binds() {
         return Ok(group.aggregate(plan.plain()?));
     }
@@ -192,37 +396,61 @@ pub fn aggregate(group: pl::Grouped, plan: Plan) -> Result<pl::Pipeline, Failure
     finished(result, failed, count)
 }
 
-/// The pipeline's rows the plan's one predicate keeps: pgorm's `filter`,
-/// or `filter_with` when it binds a value; a plan of any other length is
-/// refused.
-pub fn filter(pipeline: pl::Pipeline, plan: Plan) -> Result<pl::Pipeline, Failure> {
+/// The group's aggregates: pgorm's `aggregate`, or `aggregate_with` when
+/// one binds a value.
+pub fn aggregate(group: BoundGrouped, plan: Plan) -> Result<BoundPipeline, Failure> {
+    match group {
+        BoundGrouped::Unlocked(g) => aggregate_inner(g, plan).map(BoundPipeline::Unlocked),
+        BoundGrouped::Locked(g) => aggregate_inner(g, plan).map(BoundPipeline::Locked),
+    }
+}
+
+fn filter_inner<L>(pipeline: pl::Pipeline<L>, plan: Plan) -> Result<pl::Pipeline<L>, Failure> {
     if !plan.binds() {
         let [predicate] = plan.single()?;
         return Ok(pipeline.filter(predicate));
     }
     let mut failed = false;
-    let filtered = pipeline.filter_with(|binder| {
-        let [predicate] = plan.lower::<1>(binder, &mut failed);
-        predicate
-    });
+    let filtered = pipeline.filter_with(|binder| plan.lower_one(binder, &mut failed));
     finished(Some(filtered), failed, 1)
 }
 
-/// `join` of `source` on `side`, on the plan's one condition.
-pub fn join(
-    pipeline: pl::Pipeline,
+/// The pipeline's rows the plan's one predicate keeps: pgorm's `filter`,
+/// or `filter_with` when it binds a value; a plan of any other length is
+/// refused.
+pub fn filter(pipeline: BoundPipeline, plan: Plan) -> Result<BoundPipeline, Failure> {
+    match pipeline {
+        BoundPipeline::Unlocked(p) => filter_inner(p, plan).map(BoundPipeline::Unlocked),
+        BoundPipeline::Locked(p) => filter_inner(p, plan).map(BoundPipeline::Locked),
+    }
+}
+
+fn join_inner<L>(
+    pipeline: pl::Pipeline<L>,
     side: pl::JoinSide,
     source: pl::Source,
     plan: Plan,
-) -> Result<pl::Pipeline, Failure> {
+) -> Result<pl::Pipeline<L>, Failure> {
     if !plan.binds() {
         let [on] = plan.single()?;
         return Ok(pipeline.join(side, source, on));
     }
     let mut failed = false;
-    let joined = pipeline.join_with(side, source, |binder| {
-        let [on] = plan.lower::<1>(binder, &mut failed);
-        on
-    });
+    let joined = pipeline.join_with(side, source, |binder| plan.lower_one(binder, &mut failed));
     finished(Some(joined), failed, 1)
+}
+
+/// `join` of `source` on `side`, on the plan's one condition.
+pub fn join(
+    pipeline: BoundPipeline,
+    side: pl::JoinSide,
+    source: pl::Source,
+    plan: Plan,
+) -> Result<BoundPipeline, Failure> {
+    match pipeline {
+        BoundPipeline::Unlocked(p) => {
+            join_inner(p, side, source, plan).map(BoundPipeline::Unlocked)
+        }
+        BoundPipeline::Locked(p) => join_inner(p, side, source, plan).map(BoundPipeline::Locked),
+    }
 }

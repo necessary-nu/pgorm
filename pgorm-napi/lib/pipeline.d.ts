@@ -89,6 +89,16 @@ export declare class PipelineExpr {
   desc(): PipelineExpr;
   /** Membership in an explicit list, each item an operand. */
   inArray(values: readonly PipelineOperand[]): PipelineExpr;
+  /** PostgreSQL `expr = ANY($N)` over a single bound array parameter. */
+  eqAny(values: PipelineOperand): PipelineExpr;
+  /** PostgreSQL `expr <> ALL($N)` over a single bound array parameter. */
+  neAll(values: PipelineOperand): PipelineExpr;
+  /** PostgreSQL `<agg> FILTER (WHERE <predicate>)`. */
+  filter(predicate: PipelineOperand): PipelineExpr;
+  /** PostgreSQL `expr IN (<subpipeline>)`. */
+  inSubquery(subquery: Pipeline): PipelineExpr;
+  /** PostgreSQL `expr NOT IN (<subpipeline>)`. */
+  notInSubquery(subquery: Pipeline): PipelineExpr;
   cast(type: CastType): PipelineExpr;
   /**
    * Compared as the type `type` names, as a registered column of that type
@@ -175,6 +185,12 @@ export declare function first(value: PipelineOperand): PipelineExpr;
 export declare function last(value: PipelineOperand): PipelineExpr;
 export declare function lag(offset: number, value: PipelineOperand): PipelineExpr;
 export declare function lead(offset: number, value: PipelineOperand): PipelineExpr;
+/** PostgreSQL `EXISTS (<subpipeline>)`. */
+export declare function exists(subquery: Pipeline): PipelineExpr;
+/** PostgreSQL `NOT EXISTS (<subpipeline>)`. */
+export declare function notExists(subquery: Pipeline): PipelineExpr;
+/** PostgreSQL `<aggregate> FILTER (WHERE <predicate>)`. */
+export declare function aggFilter(aggregate: PipelineOperand, predicate: PipelineOperand): PipelineExpr;
 
 /**
  * Mints one stage's placeholders. It binds only while its `With` function
@@ -220,6 +236,8 @@ export declare class Over {
 }
 
 export type JoinKind = "inner" | "left" | "right" | "full";
+export type PipelineLockStrength = "update" | "noKeyUpdate" | "share" | "keyShare";
+export type PipelineLockWait = "nowait" | "skipLocked";
 
 /**
  * A pipeline: a relation built stage by stage; every stage returns a new one.
@@ -260,6 +278,20 @@ export declare class Pipeline extends Builder {
   takeRange(start: number | bigint, end: number | bigint): Pipeline;
   join(source: SourceInput, on: PipelineOperand, options?: { readonly kind?: JoinKind }): Pipeline;
   joinWith(source: SourceInput, fn: BinderScalar, options?: { readonly kind?: JoinKind }): Pipeline;
+  /** Direct scoped join of a model or registered entity under `cx` without wrapping in a CTE. */
+  joinFor(
+    cx: ScopeContext,
+    source: Model<any> | Entity<any>,
+    on: PipelineOperand,
+    options?: { readonly kind?: JoinKind },
+  ): Pipeline;
+  /** Direct scoped join with a `Binder` callback. */
+  joinForWith(
+    cx: ScopeContext,
+    source: Model<any> | Entity<any>,
+    fn: BinderScalar,
+    options?: { readonly kind?: JoinKind },
+  ): Pipeline;
   /** `UNION ALL` with another relation, its columns matched by position. */
   append(source: SourceInput): Pipeline;
   /** The rows both relations hold, each as many times as both hold it: `INTERSECT ALL`. */
@@ -267,6 +299,16 @@ export declare class Pipeline extends Builder {
   /** The rows the other relation does not cancel, each of its rows cancelling one: `EXCEPT ALL`. */
   remove(source: SourceInput): Pipeline;
   distinct(): Pipeline;
+  /** PostgreSQL `SELECT DISTINCT ON (<keys...>)`. */
+  distinctOn(...keys: PipelineOperand[]): Pipeline;
+  /** Recursive step (`WITH RECURSIVE`), lowering to PRQL `loop`. */
+  loopStep(fn: (step: Pipeline) => Pipeline): Pipeline;
+  /** Acquire PostgreSQL row locks (`FOR UPDATE`, `FOR SHARE`, etc.); requires a writable handle. */
+  lock(strength: PipelineLockStrength, options?: { readonly wait?: PipelineLockWait }): Pipeline;
+  /** Acquire `FOR SHARE` row locks; requires a writable handle. */
+  lockShared(): Pipeline;
+  /** Acquire `FOR UPDATE` row locks; requires a writable handle. */
+  lockExclusive(): Pipeline;
   /**
    * The last stage: a registered source tuple's sources, each read under the
    * qualifier given for it or its table's name, decoded into their models

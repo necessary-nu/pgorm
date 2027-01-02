@@ -25584,6 +25584,14 @@ children (
                     python ([spec:pgorm:req:pipeline-ext.bindings])
                 }
                 deps (query-ergonomics.pipeline-subqueries query-ergonomics.pipeline-locks)
+                log (
+                    {
+                        at 2027-01-02T03:20:10.094593Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {

@@ -95,6 +95,11 @@ pub fn compile_read(value: &Bound<'_, PyAny>) -> PyResult<crate::expressions::Co
             ))
         }
     } else if let Ok(query) = value.extract::<PyRef<'_, crate::pipeline::PyPipeline>>() {
+        if query.is_locked() {
+            return Err(PyTypeError::new_err(
+                "read-only connection cannot execute a locked pipeline",
+            ));
+        }
         query.compile("all")
     } else {
         Err(PyTypeError::new_err(

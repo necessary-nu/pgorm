@@ -75,8 +75,9 @@ impl PySourceSelection {
             None => None,
         };
         let qualifiers = self.factory.info().qualifiers(qualifiers).py()?;
+        let unlocked = pipeline.inner.clone().into_unlocked().py()?;
         Ok(PySelectedSources {
-            inner: self.factory.select(pipeline.inner.clone(), qualifiers),
+            inner: self.factory.select(unlocked, qualifiers),
         })
     }
 }

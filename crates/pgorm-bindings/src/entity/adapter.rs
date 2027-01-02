@@ -88,6 +88,16 @@ where
         self.reach.pipeline(cx)
     }
 
+    fn join_pipeline(
+        &self,
+        pipeline: crate::pipeline::BoundPipeline,
+        cx: &Scoping,
+        side: pgorm::pipeline::JoinSide,
+        plan: &crate::pipeline::Plan,
+    ) -> Result<crate::pipeline::BoundPipeline, Failure> {
+        self.reach.join_pipeline(pipeline, cx, side, plan)
+    }
+
     fn source(&self, cx: &Scoping) -> pgorm::pipeline::Source {
         self.reach.source(cx)
     }

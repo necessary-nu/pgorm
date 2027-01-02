@@ -30,18 +30,25 @@ pub(crate) struct ScopingHandle(pub(crate) Arc<Scoping>);
 
 impl Finalize for ScopingHandle {}
 
+const EXPORTS: &[(&str, fn(FunctionContext) -> JsResult<JsValue>)] = &[
+    ("scopeDeclared", declared),
+    ("scopeCondition", condition),
+    ("scopeFill", fill),
+    ("scopeImmutable", immutable),
+    ("scopeUpsert", upsert),
+    ("scopeJoin", join),
+    ("scopeColumn", column),
+    ("entityScoping", entity_scoping),
+    ("entityJoinScoping", entity_join_scoping),
+    ("entityScopes", entity_scopes),
+    ("entityPipelineFor", entity_pipeline_for),
+    ("entityJoinPipelineFor", entity_join_pipeline_for),
+];
+
 pub(crate) fn export(cx: &mut ModuleContext) -> NeonResult<()> {
-    cx.export_function("scopeDeclared", declared)?;
-    cx.export_function("scopeCondition", condition)?;
-    cx.export_function("scopeFill", fill)?;
-    cx.export_function("scopeImmutable", immutable)?;
-    cx.export_function("scopeUpsert", upsert)?;
-    cx.export_function("scopeJoin", join)?;
-    cx.export_function("scopeColumn", column)?;
-    cx.export_function("entityScoping", entity_scoping)?;
-    cx.export_function("entityJoinScoping", entity_join_scoping)?;
-    cx.export_function("entityScopes", entity_scopes)?;
-    cx.export_function("entityPipelineFor", entity_pipeline_for)?;
+    for &(name, func) in EXPORTS {
+        cx.export_function(name, func)?;
+    }
     Ok(())
 }
 
@@ -383,6 +390,21 @@ fn entity_pipeline_for(mut cx: FunctionContext) -> JsResult<JsValue> {
     let entity = cx.argument::<JsBox<EntityHandle>>(0)?.0.clone();
     let scoping = cx.argument::<JsBox<ScopingHandle>>(1)?.0.clone();
     Ok(cx.boxed(Node::from(entity.pipeline(&scoping))).upcast())
+}
+
+/// `entityJoinPipelineFor(pipelineNode, kind, entity, scoping, onExpr, scope | undefined)`:
+/// direct scoped join `Pipeline::join_for_with` on a registered entity.
+// [spec:pgorm:req:pipeline-ext.bindings]
+fn entity_join_pipeline_for(mut cx: FunctionContext) -> JsResult<JsValue> {
+    let pipeline = statements::pipeline::pipeline_at(&mut cx, 0)?;
+    let side = statements::pipeline::join_side_at(&mut cx, 1)?;
+    let entity = cx.argument::<JsBox<EntityHandle>>(2)?.0.clone();
+    let scoping = cx.argument::<JsBox<ScopingHandle>>(3)?.0.clone();
+    let plan = statements::pipeline::single_plan_at(&mut cx, 4, 5)?;
+    match entity.join_pipeline(pipeline, &scoping, side, &plan) {
+        Ok(joined) => Ok(cx.boxed(Node::from(joined)).upcast()),
+        Err(failure) => throw(&mut cx, failure),
+    }
 }
 
 /// `entityJoinScoping(entity, relation, context)`: how a join along

@@ -198,6 +198,69 @@ impl ModelGate {
         Ok(filtered)
     }
 
+    /// Join a gated table directly onto `pipeline` under `cx` and `qualifier`
+    /// without wrapping the right-hand side in a CTE, ANDing the caller's `on`
+    /// expression with this model's personal-data visibility gate predicate.
+    // [spec:pgorm:req:pipeline-ext.bindings]
+    pub fn join_pipeline(
+        &self,
+        pipeline: crate::pipeline::BoundPipeline,
+        side: pgorm::pipeline::JoinSide,
+        source: pgorm::pipeline::Source,
+        plan: crate::pipeline::Plan,
+        cx: Option<&Context<Value>>,
+        qualifier: &str,
+        dialect: Dialect,
+    ) -> Result<crate::pipeline::BoundPipeline, Failure> {
+        use pgorm::pipeline::ExprOps as _;
+
+        self.check_context(cx, dialect)?;
+        let Some(cx) = cx else {
+            return crate::pipeline::join(pipeline, side, source, plan);
+        };
+        let scoping = Scoping::from_context(cx);
+        let needs_gate = self
+            .inner
+            .gate_condition(&scoping, Name::runtime(qualifier))
+            .map_err(|err| Failure::Construction(err.to_string()))?
+            .is_some();
+        if !needs_gate {
+            return crate::pipeline::join(pipeline, side, source, plan);
+        }
+        let inner = self.inner.clone();
+        let qualifier = qualifier.to_owned();
+        let mut refused: Option<Failure> = None;
+        let mut failed = false;
+        let join_one = |binder: &mut Binder<'_>| {
+            let on = plan.lower_one(binder, &mut failed);
+            match inner.gate_piped(&scoping, &qualifier, binder) {
+                Ok(Some(gate_expr)) => on.and(gate_expr),
+                Ok(None) => on,
+                Err(err) => {
+                    refused = Some(Failure::Construction(err.to_string()));
+                    on
+                }
+            }
+        };
+        let joined = match pipeline {
+            crate::pipeline::BoundPipeline::Unlocked(p) => {
+                crate::pipeline::BoundPipeline::Unlocked(p.join_with(side, source, join_one))
+            }
+            crate::pipeline::BoundPipeline::Locked(p) => {
+                crate::pipeline::BoundPipeline::Locked(p.join_with(side, source, join_one))
+            }
+        };
+        if let Some(err) = refused {
+            return Err(err);
+        }
+        if failed {
+            return Err(Failure::Internal(
+                "a pipeline join condition could not be lowered".to_owned(),
+            ));
+        }
+        Ok(joined)
+    }
+
     /// Refuse a whole-model read or write under `cx` when `cx` holds an
     /// activity and any personal column of this table does not serve it.
     pub fn check_whole_model<V>(&self, cx: Option<&Context<V>>) -> Result<(), Failure> {

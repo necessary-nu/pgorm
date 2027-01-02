@@ -2,6 +2,7 @@ from typing import Any, Never
 
 from ._expressions import Condition
 from ._models import _ScopeContext
+from ._native import Join, Table
 from ._personal_inventory import _Inventory, _SubjectExport
 from ._pipeline_builder import Pipeline
 
@@ -24,6 +25,17 @@ class _ModelGate:
     ) -> Condition | None: ...
     def filter_pipeline(
         self, /, pipeline: Pipeline, cx: _ScopeContext | None, qualifier: str
+    ) -> Pipeline: ...
+    def join_pipeline(
+        self,
+        /,
+        pipeline: Pipeline,
+        table: Table,
+        on: Any,
+        kind: Join,
+        cx: _ScopeContext | None,
+        qualifier: str,
+        with_binder: bool = ...,
     ) -> Pipeline: ...
     def check_whole_model(self, /, cx: _ScopeContext | None) -> None: ...
     def check_columns(self, /, cx: _ScopeContext | None, columns: list[str]) -> None: ...

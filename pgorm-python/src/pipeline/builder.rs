@@ -4,18 +4,25 @@ use pgorm::pipeline as pl;
 use pgorm_bindings::personal::check_statement_sql;
 use pyo3::{exceptions::PyTypeError, prelude::*, types::PyTuple};
 
-use pgorm_bindings::pipeline::{self as stages, Stage};
+use pgorm_bindings::pipeline::{self as stages, BoundPipeline, Stage};
 
 use super::{
     construct::integer,
     expression::PyPipelineExpr,
+    ext::{PyGrouped, join_side, lock_strength, lock_wait, typed},
     scope::{self, callback},
     source::pipeline_source,
     window::{PyOver, plan},
 };
 use crate::{
-    errors::ConstructionError, execution::Executor, expressions::Compiled, results,
-    schema::read_type, statements::Join,
+    entities::PyEntity,
+    errors::ConstructionError,
+    execution::Executor,
+    expressions::Compiled,
+    results,
+    schema::read_type,
+    scopes::PyScopeContext,
+    statements::{Join, PyLockStrength, PyLockWait},
 };
 use pgorm::pgorm_query::Name;
 
@@ -24,32 +31,72 @@ use pgorm::pgorm_query::Name;
 #[pyclass(name = "Pipeline", module = "pgorm.pipeline", frozen, from_py_object)]
 #[derive(Clone, Debug)]
 pub struct PyPipeline {
-    pub inner: pl::Pipeline,
+    pub inner: BoundPipeline,
     pub(crate) purpose: Option<PurposeCheck>,
 }
 
 impl PyPipeline {
-    pub(crate) fn with_purpose(inner: pl::Pipeline, purpose: PurposeCheck) -> Self {
+    pub(crate) fn unlocked(inner: pl::Pipeline) -> Self {
+        Self {
+            inner: BoundPipeline::Unlocked(inner),
+            purpose: None,
+        }
+    }
+
+    pub(crate) fn with_purpose(inner: BoundPipeline, purpose: PurposeCheck) -> Self {
         Self {
             inner,
             purpose: Some(purpose),
         }
     }
 
-    fn next(&self, inner: pl::Pipeline) -> Self {
+    pub(crate) fn is_locked(&self) -> bool {
+        self.inner.is_locked()
+    }
+
+    pub(crate) fn merged_purpose(&self, other: Option<&PurposeCheck>) -> Option<PurposeCheck> {
+        match (&self.purpose, other) {
+            (None, None) => None,
+            (Some(a), None) => Some(a.clone()),
+            (None, Some(b)) => Some(b.clone()),
+            (Some(a), Some(b)) => {
+                let mut merged = a.clone();
+                merged.merge(b);
+                Some(merged)
+            }
+        }
+    }
+
+    fn join_for_entity(
+        &self,
+        entity: &PyEntity,
+        cx: &Bound<'_, PyAny>,
+        plan: pgorm_bindings::pipeline::Plan,
+        kind: Join,
+    ) -> PyResult<Self> {
+        let scoping =
+            PyScopeContext::scoping(Some(PyScopeContext::read(cx)?.get()), entity.backend.info())?;
+        let next = entity
+            .backend
+            .join_pipeline(self.inner.clone(), &scoping, join_side(kind), &plan)
+            .py()?;
+        let mut extra = None;
+        if let Some(gate) = &entity.backend.info().gate {
+            let mut purpose = PurposeCheck::new();
+            purpose.record_shape(gate, scoping.as_ref(), None);
+            extra = Some(purpose);
+        }
+        Ok(Self {
+            inner: next,
+            purpose: self.merged_purpose(extra.as_ref()),
+        })
+    }
+
+    fn next(&self, inner: BoundPipeline) -> Self {
         Self {
             inner,
             purpose: self.purpose.clone(),
         }
-    }
-}
-
-pub(super) fn join_side(kind: Join) -> pl::JoinSide {
-    match kind {
-        Join::Inner => pl::JoinSide::Inner,
-        Join::Left => pl::JoinSide::Left,
-        Join::Right => pl::JoinSide::Right,
-        Join::Full => pl::JoinSide::Full,
     }
 }
 
@@ -60,6 +107,7 @@ impl PyPipeline {
             "one" | "optional" => self.inner.clone().take(1),
             _ => return Err(PyTypeError::new_err("unknown pipeline terminal")),
         };
+        let read_only = !pipeline.is_locked();
         let (sql, values) = pipeline
             .into_sql()
             .map_err(|error| ConstructionError::new_err(error.to_string()))?;
@@ -67,22 +115,28 @@ impl PyPipeline {
         if let Some(purpose) = &self.purpose {
             check_statement_sql(purpose, &sql).py()?;
         }
-        Ok(Compiled::new(sql, values).with_read_only(true))
+        Ok(Compiled::new(sql, values).with_read_only(read_only))
     }
 
     /// `Pipeline::all`, `one` or `one_opt`: the latter two compile with the
     /// `take 1` Rust appends, and every row decodes as a statement's does.
     // [spec:pgorm:req:bindings.pipeline-terminals+1]
+    // [spec:pgorm:req:pipeline-ext.bindings]
     fn read<'py>(
         &self,
         py: Python<'py>,
         connection: &Bound<'_, PyAny>,
         terminal: &str,
     ) -> PyResult<Bound<'py, PyAny>> {
+        let executor = if self.is_locked() {
+            Executor::extract_writable(py, connection)?
+        } else {
+            Executor::extract(py, connection)?
+        };
         let compiled = Py::new(py, self.compile(terminal)?)?
             .into_bound(py)
             .into_any();
-        results::fetch(py, Executor::extract(py, connection)?, &compiled, terminal)
+        results::fetch(py, executor, &compiled, terminal)
     }
 }
 
@@ -90,10 +144,7 @@ impl PyPipeline {
 impl PyPipeline {
     #[new]
     fn new(source: &Bound<'_, PyAny>) -> PyResult<Self> {
-        Ok(Self {
-            inner: pipeline_source(source)?.pipeline(),
-            purpose: None,
-        })
+        Ok(Self::unlocked(pipeline_source(source)?.pipeline()))
     }
 
     fn filter(&self, condition: &Bound<'_, PyAny>) -> PyResult<Self> {
@@ -224,6 +275,53 @@ impl PyPipeline {
         Ok(self.next(stages::join(self.inner.clone(), join_side(kind), source, plan).py()?))
     }
 
+    /// Direct scoped join of a model or registered entity under `cx` without
+    /// wrapping the right-hand side in a CTE (`Pipeline::join_for`).
+    // [spec:pgorm:req:pipeline-ext.bindings]
+    #[pyo3(signature = (cx, source, on, *, kind=Join::Inner))]
+    fn join_for(
+        &self,
+        py: Python<'_>,
+        cx: &Bound<'_, PyAny>,
+        source: &Bound<'_, PyAny>,
+        on: &Bound<'_, PyAny>,
+        kind: Join,
+    ) -> PyResult<Self> {
+        if let Ok(entity) = source.extract::<PyRef<'_, PyEntity>>() {
+            let plan = scope::plain(vec![PyPipelineExpr::coerce(on)?])?;
+            return self.join_for_entity(&entity, cx, plan, kind);
+        }
+        typed(
+            py,
+            "join_for_model",
+            (self.clone(), cx, source, on, kind, false),
+        )?
+        .extract::<Self>()
+    }
+
+    /// Direct scoped join with a `Binder` callback (`Pipeline::join_for_with`).
+    // [spec:pgorm:req:pipeline-ext.bindings]
+    #[pyo3(signature = (cx, source, function, *, kind=Join::Inner))]
+    fn join_for_with(
+        &self,
+        py: Python<'_>,
+        cx: &Bound<'_, PyAny>,
+        source: &Bound<'_, PyAny>,
+        function: &Bound<'_, PyAny>,
+        kind: Join,
+    ) -> PyResult<Self> {
+        if let Ok(entity) = source.extract::<PyRef<'_, PyEntity>>() {
+            let plan = callback(function, true)?;
+            return self.join_for_entity(&entity, cx, plan, kind);
+        }
+        typed(
+            py,
+            "join_for_model",
+            (self.clone(), cx, source, function, kind, true),
+        )?
+        .extract::<Self>()
+    }
+
     fn append(&self, source: &Bound<'_, PyAny>) -> PyResult<Self> {
         Ok(self.next(self.inner.clone().append(pipeline_source(source)?.source())))
     }
@@ -242,6 +340,82 @@ impl PyPipeline {
 
     fn distinct(&self) -> Self {
         self.next(self.inner.clone().distinct())
+    }
+
+    /// PostgreSQL `SELECT DISTINCT ON (<keys...>)`.
+    // [spec:pgorm:req:pipeline-ext.bindings]
+    #[pyo3(signature = (*keys))]
+    fn distinct_on(&self, keys: &Bound<'_, PyTuple>) -> PyResult<Self> {
+        Ok(self.next(stages::distinct_on(self.inner.clone(), plan(keys)?).py()?))
+    }
+
+    /// Recursive step (`WITH RECURSIVE`), passing a blank step pipeline to `function`.
+    // [spec:pgorm:req:pipeline-ext.bindings]
+    fn loop_step(&self, py: Python<'_>, function: &Bound<'_, PyAny>) -> PyResult<Self> {
+        if !function.is_callable() {
+            return Err(PyTypeError::new_err(
+                "loop_step requires a synchronous callable",
+            ));
+        }
+        let mut error: Option<PyErr> = None;
+        let mut step_purpose: Option<PurposeCheck> = None;
+        let next = self.inner.clone().loop_step(|empty| {
+            let result: PyResult<pl::Pipeline> = (|| {
+                let step_obj = Py::new(py, Self::unlocked(empty.clone()))?;
+                let returned = function.call1((step_obj,))?;
+                if returned.hasattr("__await__")? {
+                    if returned.hasattr("close")? {
+                        returned.call_method0("close")?;
+                    }
+                    return Err(PyTypeError::new_err(
+                        "a loop_step function returns a Pipeline directly, never an awaitable",
+                    ));
+                }
+                let built = returned.extract::<PyRef<'_, Self>>().map_err(|_| {
+                    PyTypeError::new_err("loop_step callback must return a Pipeline")
+                })?;
+                step_purpose = built.purpose.clone();
+                built.inner.clone().into_unlocked().py()
+            })();
+            match result {
+                Ok(built) => built,
+                Err(err) => {
+                    error = Some(err);
+                    empty
+                }
+            }
+        });
+        if let Some(err) = error {
+            return Err(err);
+        }
+        Ok(Self {
+            inner: next,
+            purpose: self.merged_purpose(step_purpose.as_ref()),
+        })
+    }
+
+    /// Row-level lock (`FOR UPDATE`, `FOR SHARE`, etc.) with optional `NOWAIT`
+    /// or `SKIP LOCKED`; locked pipelines require a writable connection.
+    // [spec:pgorm:req:pipeline-ext.bindings]
+    #[pyo3(signature = (strength, *, wait=None))]
+    fn lock(&self, strength: &PyLockStrength, wait: Option<&PyLockWait>) -> Self {
+        self.next(
+            self.inner
+                .clone()
+                .lock_with(lock_strength(strength), lock_wait(wait)),
+        )
+    }
+
+    /// `FOR SHARE` row lock; requires a writable connection at execution.
+    // [spec:pgorm:req:pipeline-ext.bindings]
+    fn lock_shared(&self) -> Self {
+        self.next(self.inner.clone().lock_shared())
+    }
+
+    /// `FOR UPDATE` row lock; requires a writable connection at execution.
+    // [spec:pgorm:req:pipeline-ext.bindings]
+    fn lock_exclusive(&self) -> Self {
+        self.next(self.inner.clone().lock_exclusive())
     }
 
     // [spec:pgorm:req:bindings.pipeline-terminals+1]
@@ -377,67 +551,6 @@ impl PyPipeline {
     fn __bool__(&self) -> PyResult<bool> {
         Err(ConstructionError::new_err(
             "pipelines cannot be tested as Python booleans",
-        ))
-    }
-}
-
-/// The staged read `pgorm.pipeline` makes of `arguments` through its helper
-/// `name`, which decodes the rows as records of the binding's models.
-fn typed<'py>(
-    py: Python<'py>,
-    name: &str,
-    arguments: impl pyo3::call::PyCallArgs<'py>,
-) -> PyResult<Bound<'py, PyAny>> {
-    py.import("pgorm.pipeline._typed")?
-        .getattr(name)?
-        .call1(arguments)
-}
-
-/// The rows `statement` reads, each a tuple of its values in column order,
-/// for a staged `into_tuple()` read.
-// [spec:pgorm:req:bindings.pipeline-models+1]
-#[pyfunction]
-pub(super) fn pipeline_tuples<'py>(
-    py: Python<'py>,
-    connection: &Bound<'_, PyAny>,
-    statement: &Bound<'_, PyAny>,
-    terminal: &str,
-) -> PyResult<Bound<'py, PyAny>> {
-    results::fetch_tuples(py, Executor::extract(py, connection)?, statement, terminal)
-}
-
-#[pyclass(
-    name = "PipelineGrouped",
-    module = "pgorm.pipeline",
-    frozen,
-    from_py_object
-)]
-#[derive(Clone, Debug)]
-pub struct PyGrouped {
-    inner: pl::Grouped,
-    purpose: Option<PurposeCheck>,
-}
-
-#[pymethods]
-impl PyGrouped {
-    #[pyo3(signature = (*columns))]
-    fn aggregate(&self, columns: &Bound<'_, PyTuple>) -> PyResult<PyPipeline> {
-        Ok(PyPipeline {
-            inner: stages::aggregate(self.inner.clone(), plan(columns)?).py()?,
-            purpose: self.purpose.clone(),
-        })
-    }
-
-    fn aggregate_with(&self, function: &Bound<'_, PyAny>) -> PyResult<PyPipeline> {
-        Ok(PyPipeline {
-            inner: stages::aggregate(self.inner.clone(), callback(function, false)?).py()?,
-            purpose: self.purpose.clone(),
-        })
-    }
-
-    fn __bool__(&self) -> PyResult<bool> {
-        Err(ConstructionError::new_err(
-            "grouped pipelines require aggregation",
         ))
     }
 }

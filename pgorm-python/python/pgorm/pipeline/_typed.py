@@ -7,12 +7,14 @@ columns ``col(model, field)`` names."""
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Sequence
+from functools import reduce
 from typing import TYPE_CHECKING, Any, Generic, Literal, TypeVar
 
 from .. import _native as p
 from ..models import Model, ModelRecord, casts
 from ..models.model import unwrap_model
 from ..models.record import Source, decoder
+from ..scopes import Context, held
 
 if TYPE_CHECKING:
     from ..models.record import ReadDatabase
@@ -200,3 +202,53 @@ def select_models(
 
 def _same(pipeline: p.Pipeline) -> p.Pipeline:
     return pipeline
+
+
+# [spec:pgorm:req:pipeline-ext.bindings]
+def join_for_model(
+    pipeline: p.Pipeline,
+    cx: Context,
+    relation: object,
+    on: object,
+    kind: p.Join,
+    with_binder: bool,
+) -> p.Pipeline:
+    """Direct scoped join of a declared model onto ``pipeline`` under ``cx``
+    without wrapping the right-hand side in a CTE, ANDing scope and personal
+    gate predicates into the join ON condition."""
+    context = held(cx)
+    resolved = unwrap_model(relation)
+    if resolved is None:
+        raise TypeError("join_for joins a Model or a registered Entity")
+    scope_preds: list[p.PipelineExpr] = []
+    if resolved._scopes is not None:
+        scope_preds = [
+            model_col(resolved, field) == value
+            for field, value in resolved._scopes.condition(context)
+        ]
+    if with_binder:
+        if not callable(on):
+            raise TypeError("join_for_with requires a synchronous callable")
+        fn = on
+
+        def combined(binder: p.PipelineBinder) -> p.PipelineExpr:
+            expr = fn(binder)
+            if not scope_preds:
+                return expr
+            return reduce(lambda a, b: a & b, [expr, *scope_preds])
+
+        on_arg: object = combined
+    else:
+        on_arg = (
+            reduce(lambda a, b: a & b, [on, *scope_preds])
+            if scope_preds
+            else on
+        )
+    gate = resolved._gate()
+    if gate is not None:
+        return gate.join_pipeline(
+            pipeline, resolved.table, on_arg, kind, context, resolved.qualifier, with_binder
+        )
+    if with_binder:
+        return pipeline.join_with(resolved.table, on_arg, kind=kind)
+    return pipeline.join(resolved.table, on_arg, kind=kind)

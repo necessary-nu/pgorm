@@ -4517,6 +4517,14 @@ impl_evidence (
     ), rule_versions_seen (
         {id pgorm:req:fts-trgm.bindings, version 0}
     )}
+    {id query-ergonomics.pipeline-bindings, covered_rules (
+        pgorm:req:pipeline-ext.bindings
+    ), covered_claims (
+        {impl_name javascript, rule pgorm:req:pipeline-ext.bindings}
+        {impl_name python, rule pgorm:req:pipeline-ext.bindings}
+    ), rule_versions_seen (
+        {id pgorm:req:pipeline-ext.bindings, version 0}
+    )}
     {id query-ergonomics.pipeline-core, covered_rules (
         pgorm:req:pipeline-ext.agg-filter
         pgorm:req:pipeline-ext.distinct-on

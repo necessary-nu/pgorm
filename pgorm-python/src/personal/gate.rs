@@ -181,7 +181,7 @@ impl PyModelGate {
         let next = self
             .inner
             .filter_pipeline(
-                pipeline.inner.clone(),
+                pipeline.inner.clone().into_unlocked().py()?,
                 converted.as_ref(),
                 qualifier,
                 DIALECT,
@@ -191,7 +191,54 @@ impl PyModelGate {
             converted.as_ref(),
             (qualifier != self.inner.table()).then(|| qualifier.to_owned()),
         );
-        Ok(PyPipeline::with_purpose(next, purpose))
+        Ok(PyPipeline::with_purpose(
+            pgorm_bindings::pipeline::BoundPipeline::Unlocked(next),
+            purpose,
+        ))
+    }
+
+    /// Join this gated model's table directly onto `pipeline` under `cx` and
+    /// `qualifier` without wrapping the right-hand side in a CTE.
+    // [spec:pgorm:req:pipeline-ext.bindings]
+    #[pyo3(signature = (pipeline, table, on, kind, cx, qualifier, with_binder=false))]
+    #[allow(clippy::too_many_arguments)]
+    fn join_pipeline(
+        &self,
+        py: Python<'_>,
+        pipeline: PyRef<'_, PyPipeline>,
+        table: &Bound<'_, PyAny>,
+        on: &Bound<'_, PyAny>,
+        kind: crate::statements::Join,
+        cx: Option<PyRef<'_, PyScopeContext>>,
+        qualifier: &str,
+        with_binder: bool,
+    ) -> PyResult<PyPipeline> {
+        let converted = cx
+            .as_deref()
+            .map(|c| context_values(py, c, &self.scope_tags))
+            .transpose()?;
+        let source = crate::pipeline::pipeline_source(table)?.source();
+        let plan = crate::pipeline::join_plan(on, with_binder)?;
+        let next = self
+            .inner
+            .join_pipeline(
+                pipeline.inner.clone(),
+                crate::pipeline::join_side(kind),
+                source,
+                plan,
+                converted.as_ref(),
+                qualifier,
+                DIALECT,
+            )
+            .py()?;
+        let purpose = self.inner.purpose_check(
+            converted.as_ref(),
+            (qualifier != self.inner.table()).then(|| qualifier.to_owned()),
+        );
+        Ok(PyPipeline {
+            inner: next,
+            purpose: pipeline.merged_purpose(Some(&purpose)),
+        })
     }
 
     /// Refuse a whole-model read or write under `cx` when any personal column

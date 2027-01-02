@@ -10,12 +10,13 @@ use pyo3::{
 };
 
 use super::{
+    builder::PyPipeline,
     recipe::{Binary, Recipe, Unary},
     scope::{Scope, bindable},
 };
 use crate::{
     UnsupportedCapabilityError,
-    errors::{ConstructionError, LifecycleError},
+    errors::{ConstructionError, LifecycleError, Raise as _},
     identifiers::Identifier,
     values::{PyTypeName, PyValue},
 };
@@ -280,6 +281,39 @@ impl PyPipelineExpr {
         );
         members.push(self.clone());
         Self::compose(recipe, &members)
+    }
+
+    // [spec:pgorm:req:pipeline-ext.bindings]
+    fn eq_any(&self, values: &Bound<'_, PyAny>) -> PyResult<Self> {
+        self.binary(Binary::EqAny, values)
+    }
+
+    // [spec:pgorm:req:pipeline-ext.bindings]
+    fn ne_all(&self, values: &Bound<'_, PyAny>) -> PyResult<Self> {
+        self.binary(Binary::NeAll, values)
+    }
+
+    // [spec:pgorm:req:pipeline-ext.bindings]
+    fn filter(&self, predicate: &Bound<'_, PyAny>) -> PyResult<Self> {
+        self.binary(Binary::FilterAgg, predicate)
+    }
+
+    // [spec:pgorm:req:pipeline-ext.bindings]
+    fn in_subquery(&self, subquery: PyRef<'_, PyPipeline>) -> PyResult<Self> {
+        let sub = subquery.inner.clone().into_unlocked().py()?;
+        Self::compose(
+            Recipe::InSubquery(self.recipe.clone(), Box::new(sub)),
+            std::slice::from_ref(self),
+        )
+    }
+
+    // [spec:pgorm:req:pipeline-ext.bindings]
+    fn not_in_subquery(&self, subquery: PyRef<'_, PyPipeline>) -> PyResult<Self> {
+        let sub = subquery.inner.clone().into_unlocked().py()?;
+        Self::compose(
+            Recipe::NotInSubquery(self.recipe.clone(), Box::new(sub)),
+            std::slice::from_ref(self),
+        )
     }
 
     fn __repr__(&self) -> &'static str {

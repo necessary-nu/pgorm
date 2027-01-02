@@ -18,6 +18,9 @@ pub(super) const BINARY: &[(&str, Binary)] = &[
     ("mul", Binary::Mul),
     ("div", Binary::Div),
     ("rem", Binary::Rem),
+    ("eqAny", Binary::EqAny),
+    ("neAll", Binary::NeAll),
+    ("filterAgg", Binary::FilterAgg),
 ];
 
 pub(super) const UNARY: &[(&str, Unary)] = &[

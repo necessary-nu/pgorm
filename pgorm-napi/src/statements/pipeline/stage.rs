@@ -21,7 +21,7 @@ use super::{
     scope::{Scope, lifecycle, scope_at},
 };
 use crate::{errors::throw, models::CastsHandle};
-use pgorm_bindings::pipeline::{self as stages, Plan, Stage};
+use pgorm_bindings::pipeline::{self as stages, BoundPipeline, Plan, Stage};
 
 pub(super) const EXPORTS: &[(&str, super::super::Build)] = &[
     ("pipelineSource", source),
@@ -36,6 +36,9 @@ pub(super) const EXPORTS: &[(&str, super::super::Build)] = &[
     ("pipelineJoin", join),
     ("pipelineSet", set),
     ("pipelineDistinct", distinct),
+    ("pipelineDistinctOn", distinct_on),
+    ("pipelineLoopStep", loop_step),
+    ("pipelineLock", lock),
     ("pipelineSelectDescribed", select_described),
     ("pipelineReadColumns", read_columns),
     ("pipelineOver", over),
@@ -100,7 +103,10 @@ fn plan_at<'cx>(cx: &mut FunctionContext<'cx>, index: usize) -> NeonResult<Plan>
     plan(cx, expressions, scope)
 }
 
-fn pipeline_at<'cx>(cx: &mut FunctionContext<'cx>, index: usize) -> NeonResult<pl::Pipeline> {
+pub(crate) fn pipeline_at<'cx>(
+    cx: &mut FunctionContext<'cx>,
+    index: usize,
+) -> NeonResult<BoundPipeline> {
     let value = arg(cx, index);
     match node(cx, value) {
         Some(Node::Pipeline(part)) => match *part {
@@ -109,6 +115,35 @@ fn pipeline_at<'cx>(cx: &mut FunctionContext<'cx>, index: usize) -> NeonResult<p
         },
         _ => cx.throw_type_error("expected a Pipeline"),
     }
+}
+
+pub(crate) fn join_side_at<'cx>(
+    cx: &mut FunctionContext<'cx>,
+    index: usize,
+) -> NeonResult<pl::JoinSide> {
+    let side = super::super::args::choice(
+        cx,
+        index,
+        "a join's kind",
+        &["inner", "left", "right", "full"],
+    )?;
+    Ok(match side {
+        "inner" => pl::JoinSide::Inner,
+        "left" => pl::JoinSide::Left,
+        "right" => pl::JoinSide::Right,
+        _ => pl::JoinSide::Full,
+    })
+}
+
+pub(crate) fn single_plan_at<'cx>(
+    cx: &mut FunctionContext<'cx>,
+    expr_index: usize,
+    scope_index: usize,
+) -> NeonResult<Plan> {
+    let expr = arg(cx, expr_index);
+    let expr = operand(cx, expr)?;
+    let scope = optional_scope(cx, scope_index)?;
+    plan(cx, vec![expr], scope)
 }
 
 /// A relation: a `Table`, read under its alias when it has one, a table's
@@ -137,10 +172,15 @@ fn relation<'cx>(cx: &mut Cx<'cx>, value: Handle<'cx, JsValue>) -> NeonResult<So
             alias: table.alias,
         }),
         Some(Node::Pipeline(part)) => match *part {
-            Part::Pipeline(pipeline) => Ok(Source {
-                relation: Relation::Pipeline(Box::new(pipeline)),
-                alias: None,
-            }),
+            Part::Pipeline(pipeline) => {
+                let unlocked = pipeline
+                    .into_unlocked()
+                    .or_else(|failure| throw(cx, failure))?;
+                Ok(Source {
+                    relation: Relation::Pipeline(Box::new(unlocked)),
+                    alias: None,
+                })
+            }
             Part::Source(source) => Ok(source),
             other => cx.throw_type_error(format!(
                 "a pipeline reads a Table, a Pipeline or a Source, not {}",
@@ -153,7 +193,7 @@ fn relation<'cx>(cx: &mut Cx<'cx>, value: Handle<'cx, JsValue>) -> NeonResult<So
     }
 }
 
-fn relation_at<'cx>(cx: &mut FunctionContext<'cx>, index: usize) -> NeonResult<Source> {
+pub(crate) fn relation_at<'cx>(cx: &mut FunctionContext<'cx>, index: usize) -> NeonResult<Source> {
     let value = arg(cx, index);
     relation(cx, value)
 }
@@ -197,7 +237,7 @@ fn filter(cx: &mut FunctionContext) -> NeonResult<Node> {
 /// them, plainly when they bind nothing.
 fn list_stage(
     cx: &mut FunctionContext,
-    pipeline: pl::Pipeline,
+    pipeline: BoundPipeline,
     stage: Stage,
     index: usize,
 ) -> NeonResult<Node> {
@@ -287,19 +327,9 @@ fn take(cx: &mut FunctionContext) -> NeonResult<Node> {
 // [spec:pgorm:req:bindings.pipeline+1]
 fn join(cx: &mut FunctionContext) -> NeonResult<Node> {
     let pipeline = pipeline_at(cx, 0)?;
-    let side =
-        super::super::args::choice(cx, 1, "a join's kind", &["inner", "left", "right", "full"])?;
-    let side = match side {
-        "inner" => pl::JoinSide::Inner,
-        "left" => pl::JoinSide::Left,
-        "right" => pl::JoinSide::Right,
-        _ => pl::JoinSide::Full,
-    };
+    let side = join_side_at(cx, 1)?;
     let joined = relation_at(cx, 2)?.source();
-    let on = arg(cx, 3);
-    let on = operand(cx, on)?;
-    let scope = optional_scope(cx, 4)?;
-    let plan = plan(cx, vec![on], scope)?;
+    let plan = single_plan_at(cx, 3, 4)?;
     stages::join(pipeline, side, joined, plan)
         .or_else(|failure| throw(cx, failure))
         .map(Into::into)
@@ -322,6 +352,95 @@ fn set(cx: &mut FunctionContext) -> NeonResult<Node> {
 fn distinct(cx: &mut FunctionContext) -> NeonResult<Node> {
     let pipeline = pipeline_at(cx, 0)?;
     Ok(pipeline.distinct().into())
+}
+
+/// `pipelineDistinctOn(pipeline, keys)`.
+// [spec:pgorm:req:pipeline-ext.bindings]
+fn distinct_on(cx: &mut FunctionContext) -> NeonResult<Node> {
+    let pipeline = pipeline_at(cx, 0)?;
+    let keys = expressions_at(cx, 1)?;
+    let plan = plan(cx, keys, None)?;
+    stages::distinct_on(pipeline, plan)
+        .or_else(|failure| throw(cx, failure))
+        .map(Into::into)
+}
+
+/// `pipelineLoopStep(pipeline, callback)`: invokes `callback(emptyStepNode)` and
+/// embeds the returned step pipeline into PRQL `loop` (`WITH RECURSIVE`).
+// [spec:pgorm:req:pipeline-ext.bindings]
+fn loop_step(cx: &mut FunctionContext) -> NeonResult<Node> {
+    let pipeline = pipeline_at(cx, 0)?;
+    let callback = cx.argument::<JsFunction>(1)?;
+    let mut thrown: Option<neon::result::Throw> = None;
+    let next = pipeline.loop_step(|empty| {
+        let fallback = empty.clone();
+        let boxed = cx.boxed(Node::from(empty));
+        let returned = match callback.call_with(cx).arg(boxed).apply::<JsValue, _>(cx) {
+            Ok(value) => value,
+            Err(err) => {
+                thrown = Some(err);
+                return fallback;
+            }
+        };
+        match node(cx, returned) {
+            Some(Node::Pipeline(part)) => match *part {
+                Part::Pipeline(step) => match step.into_unlocked() {
+                    Ok(unlocked) => unlocked,
+                    Err(failure) => {
+                        thrown = throw::<()>(cx, failure).err();
+                        fallback
+                    }
+                },
+                other => {
+                    thrown = cx
+                        .throw_type_error::<_, ()>(format!(
+                            "loopStep callback must return a Pipeline, got {}",
+                            other.describe()
+                        ))
+                        .err();
+                    fallback
+                }
+            },
+            _ => {
+                thrown = cx
+                    .throw_type_error::<_, ()>("loopStep callback must return a Pipeline")
+                    .err();
+                fallback
+            }
+        }
+    });
+    if let Some(err) = thrown {
+        return Err(err);
+    }
+    Ok(next.into())
+}
+
+/// `pipelineLock(pipeline, strength, wait)`: row-level locking on a pipeline.
+// [spec:pgorm:req:pipeline-ext.bindings]
+fn lock(cx: &mut FunctionContext) -> NeonResult<Node> {
+    let pipeline = pipeline_at(cx, 0)?;
+    let strength = super::super::args::choice(
+        cx,
+        1,
+        "a lock's strength",
+        &["update", "noKeyUpdate", "share", "keyShare"],
+    )?;
+    let strength = match strength {
+        "update" => pl::LockStrength::Update,
+        "noKeyUpdate" => pl::LockStrength::NoKeyUpdate,
+        "share" => pl::LockStrength::Share,
+        _ => pl::LockStrength::KeyShare,
+    };
+    let wait_arg = arg(cx, 2);
+    let wait = if absent(cx, wait_arg) {
+        pl::LockWait::Wait
+    } else {
+        match super::super::args::choice(cx, 2, "a lock's wait", &["nowait", "skipLocked"])? {
+            "nowait" => pl::LockWait::NoWait,
+            _ => pl::LockWait::SkipLocked,
+        }
+    };
+    Ok(pipeline.lock_with(strength, wait).into())
 }
 
 /// What a pipeline reads a declared model's column as, from `[name, readAs,
