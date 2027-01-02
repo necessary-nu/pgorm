@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import * as pgorm from "../lib/index.js";
+import { dsn } from "./support.ts";
 
-const DSN = process.env.PGORM_TEST_DSN;
+const DSN = process.env.PGORM_TEST_DSN || process.env.DATABASE_URL ? dsn() : undefined;
 
 const CompanyId = pgorm.scope("CompanyId");
 const UserId = pgorm.scope("UserId");

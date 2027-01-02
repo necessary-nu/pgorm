@@ -51,15 +51,15 @@ note: required for `note::Entity` to implement `ScopedIn<NoContext>`
 25 |     #[derive(Clone, Debug, PartialEq, Entity)]
    |                                       ^^^^^^ type parameter would need to implement `ScopedIn<NoContext>`
    = note: required for `note::Entity` to implement `UnscopedFromItem`
-note: required by a bound in `DeleteMany::<E>::using`
+note: required by a bound in `DeleteMany::<E, Act>::using`
   --> $WORKSPACE/src/query/delete.rs
    |
-   | impl<E> DeleteMany<E>
+   | impl<E, Act: ?Sized> DeleteMany<E, Act>
 ...
    |     pub fn using<R>(mut self, tbl_ref: R) -> Self
    |     where
    |         R: UnscopedFromItem,
-   |            ^^^^^^^^^^^^^^^^ required by this bound in `DeleteMany::<E>::using`
+   |            ^^^^^^^^^^^^^^^^ required by this bound in `DeleteMany::<E, Act>::using`
    = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `note::Entity` is scoped by `CompanyId`, which `NoContext` does not hold
@@ -115,13 +115,13 @@ note: required for `note::Entity` to implement `ScopedIn<NoContext>`
 25 |     #[derive(Clone, Debug, PartialEq, Entity)]
    |                                       ^^^^^^ type parameter would need to implement `ScopedIn<NoContext>`
    = note: required for `note::Entity` to implement `UnscopedFromItem`
-note: required by a bound in `DeleteMany::<E>::using_as`
+note: required by a bound in `DeleteMany::<E, Act>::using_as`
   --> $WORKSPACE/src/query/delete.rs
    |
-   | impl<E> DeleteMany<E>
+   | impl<E, Act: ?Sized> DeleteMany<E, Act>
 ...
    |     pub fn using_as<R, A>(mut self, tbl_ref: R, alias: A) -> Self
    |     where
    |         R: UnscopedFromItem,
-   |            ^^^^^^^^^^^^^^^^ required by this bound in `DeleteMany::<E>::using_as`
+   |            ^^^^^^^^^^^^^^^^ required by this bound in `DeleteMany::<E, Act>::using_as`
    = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)

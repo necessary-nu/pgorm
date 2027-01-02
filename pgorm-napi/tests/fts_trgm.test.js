@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import * as pgorm from "../lib/index.js";
+import { dsn } from "./support.ts";
 
-const DSN = process.env.PGORM_TEST_DSN;
+const DSN = process.env.PGORM_TEST_DSN || process.env.DATABASE_URL ? dsn() : undefined;
 
 // [spec:pgorm:req:fts-trgm.bindings/test]
 describe("FTS and pg_trgm bindings", () => {
