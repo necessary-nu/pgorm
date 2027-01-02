@@ -391,6 +391,14 @@ pub(super) fn stage_source(node: &PlExpr) -> Option<&str> {
     exposed_name(call.args.first()?)
 }
 
+/// The source expression node of a `from` or `join` stage.
+pub(super) fn stage_source_expr(node: &PlExpr) -> Option<&PlExpr> {
+    let ExprKind::FuncCall(call) = &node.kind else {
+        return None;
+    };
+    call.args.first()
+}
+
 /// The tuple a single-argument stage carries — a projection's items, a
 /// sort's keys — reachable for replacement in place.
 // [spec:pgorm:req:pipeline.compose+2]
@@ -521,6 +529,80 @@ fn walk(node: &PlExpr, visit: &mut impl FnMut(&PlExpr)) {
         }
         _ => {}
     }
+}
+
+/// Transform direct child expressions of `node` with `rewrite`, returning
+/// `Some(rebuilt)` (preserving `node.alias`) only when at least one child was
+/// rewritten.
+// [spec:pgorm:req:pipeline-ext.agg-filter]
+pub(super) fn map_children(
+    node: &PlExpr,
+    rewrite: &mut impl FnMut(&PlExpr) -> Option<PlExpr>,
+) -> Option<PlExpr> {
+    let mut changed = false;
+    let mut map = |child: &PlExpr| match rewrite(child) {
+        Some(next) => {
+            changed = true;
+            next
+        }
+        None => child.clone(),
+    };
+    let kind = match &node.kind {
+        ExprKind::Tuple(items) => ExprKind::Tuple(items.iter().map(&mut map).collect()),
+        ExprKind::Array(items) => ExprKind::Array(items.iter().map(&mut map).collect()),
+        ExprKind::Pipeline(pipeline) => ExprKind::Pipeline(Pipeline {
+            exprs: pipeline.exprs.iter().map(&mut map).collect(),
+        }),
+        ExprKind::Range(range) => ExprKind::Range(Range {
+            start: range.start.as_deref().map(&mut map).map(Box::new),
+            end: range.end.as_deref().map(&mut map).map(Box::new),
+        }),
+        ExprKind::Binary(bin) => ExprKind::Binary(BinaryExpr {
+            left: Box::new(map(&bin.left)),
+            op: bin.op,
+            right: Box::new(map(&bin.right)),
+        }),
+        ExprKind::Unary(un) => ExprKind::Unary(UnaryExpr {
+            op: un.op,
+            expr: Box::new(map(&un.expr)),
+        }),
+        ExprKind::FuncCall(call) => ExprKind::FuncCall(FuncCall {
+            name: call.name.clone(),
+            args: call.args.iter().map(&mut map).collect(),
+            named_args: call
+                .named_args
+                .iter()
+                .map(|(k, v)| (k.clone(), map(v)))
+                .collect(),
+        }),
+        ExprKind::Case(arms) => ExprKind::Case(
+            arms.iter()
+                .map(|arm| SwitchCase {
+                    condition: Box::new(map(&arm.condition)),
+                    value: Box::new(map(&arm.value)),
+                })
+                .collect(),
+        ),
+        ExprKind::SString(items) => ExprKind::SString(
+            items
+                .iter()
+                .map(|item| match item {
+                    InterpolateItem::String(s) => InterpolateItem::String(s.clone()),
+                    InterpolateItem::Expr { expr, format } => InterpolateItem::Expr {
+                        expr: Box::new(map(expr)),
+                        format: format.clone(),
+                    },
+                })
+                .collect(),
+        ),
+        _ => return None,
+    };
+    if !changed {
+        return None;
+    }
+    let mut out = Expr::new(kind);
+    out.alias.clone_from(&node.alias);
+    Some(out)
 }
 
 /// Every alias set anywhere in `node`, in construction order.

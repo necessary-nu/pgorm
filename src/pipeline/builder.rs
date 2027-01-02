@@ -266,6 +266,10 @@ pub struct Pipeline<L = Unlocked> {
     /// so PostgreSQL's `ORDER BY` prefix rule is preserved.
     // [spec:pgorm:req:pipeline-ext.distinct-on]
     pub(super) distinct_on_owed: bool,
+    /// Whether the current stages already include a recursive `loop` stage,
+    /// requiring a CTE settle before chaining another `loop_step`.
+    // [spec:pgorm:sem:pipeline-ext.recursive-loop]
+    pub(super) has_loop_stage: bool,
     /// A construction-time error held until [`into_sql`](Self::into_sql).
     pub(super) deferred_error: Option<super::PipelineError>,
     /// Sub-pipelines carried by `exists` / `not_exists` / `in_subquery`
@@ -531,6 +535,7 @@ impl Pipeline<Unlocked> {
             purpose: PurposeCheck::none(),
             has_distinct_on: false,
             distinct_on_owed: false,
+            has_loop_stage: false,
             deferred_error: None,
             subqueries: Vec::new(),
             lock: None,
@@ -567,6 +572,7 @@ impl Pipeline<Unlocked> {
             purpose: PurposeCheck::none(),
             has_distinct_on: false,
             distinct_on_owed: false,
+            has_loop_stage: false,
             deferred_error: None,
             subqueries: Vec::new(),
             lock: None,
@@ -735,6 +741,7 @@ impl<L> Pipeline<L> {
         self.deduped = false;
         self.bare_star_key = false;
         self.distinct_on_owed = false;
+        self.has_loop_stage = false;
         self.ranged = false;
         self.columns = Columns::Sourced { introduced: false };
     }
@@ -756,7 +763,8 @@ impl<L> Pipeline<L> {
     pub fn filter(mut self, condition: impl Into<Expr<'static>>) -> Self {
         let expr = condition.into();
         self.absorb_subqueries(expr.subqueries);
-        self.stage(adapter::call("filter", vec![expr.node]))
+        let nodes = window::written_aggregates(vec![expr.node], "");
+        self.stage(adapter::call("filter", nodes))
     }
 
     /// Keep rows the condition holds for, with runtime values bound in the
@@ -771,7 +779,8 @@ impl<L> Pipeline<L> {
             (expr.node, expr.subqueries)
         });
         self.absorb_subqueries(subqueries);
-        self.stage(adapter::call("filter", vec![node]))
+        let nodes = window::written_aggregates(vec![node], "");
+        self.stage(adapter::call("filter", nodes))
     }
 
     /// Add computed columns, keeping the existing ones.
@@ -945,6 +954,7 @@ impl<L> Pipeline<L> {
     pub fn sort(mut self, keys: impl ExprList<'static>) -> Self {
         let (nodes, subqueries) = nodes_and_subqueries(keys);
         self.absorb_subqueries(subqueries);
+        let nodes = window::written_aggregates(nodes, "");
         self.ordered_by(adapter::call("sort", vec![adapter::tuple(nodes)]))
     }
 
@@ -954,7 +964,7 @@ impl<L> Pipeline<L> {
     where
         F: for<'brand> FnOnce(&mut Binder<'brand>) -> [Expr<'brand>; N],
     {
-        let nodes = self.bound_nodes(f);
+        let nodes = window::written_aggregates(self.bound_nodes(f), "");
         self.ordered_by(adapter::call("sort", vec![adapter::tuple(nodes)]))
     }
 
