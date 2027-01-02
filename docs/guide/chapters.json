@@ -134,6 +134,11 @@
       "id": "query-ergonomics",
       "title": "Query ergonomics",
       "file": "27-query-ergonomics.md"
+    },
+    {
+      "id": "db-functions",
+      "title": "Typed DB functions and SECURITY DEFINER doors",
+      "file": "28-db-functions.md"
     }
   ]
 }

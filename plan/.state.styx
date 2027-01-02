@@ -2721,6 +2721,13 @@ impl_evidence (
     ), rule_versions_seen (
         {id pgorm:def:db-fn.codegen, version 0}
     )}
+    {id db-functions.docs, covered_rules (
+        pgorm:req:db-fn.docs
+    ), covered_claims (
+        {impl_name main, rule pgorm:req:db-fn.docs}
+    ), rule_versions_seen (
+        {id pgorm:req:db-fn.docs, version 0}
+    )}
     {id db-functions.macro, covered_rules (
         pgorm:def:db-fn.declare
         pgorm:req:db-fn.turso

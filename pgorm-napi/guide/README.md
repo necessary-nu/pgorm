@@ -66,6 +66,7 @@ guide says what the exports are for and how they fit together.
 | 30. [Coming from Drizzle](30-coming-from-drizzle.md) | *JavaScript only.* Side-by-side comparison and migration guide from Drizzle ORM to `@necessary/pgorm`. |
 | 31. [Mitigating N+1 queries](31-n-plus-one.md) | Budgets, batch primitives, per-parent limits, eager trees, `BatchLoader` and wire pipelining. |
 | 32. [Query ergonomics](32-query-ergonomics.md) | Pipeline extensions, ad-hoc scoped joins, and FTS / `pg_trgm` helpers. |
+| 33. [Typed DB functions and `SECURITY DEFINER` doors](33-db-functions.md) | `dbFunction`, `scope` / `callFor`, `Redacted`, `batch`, and `functionsFromSql`. |
 
 Porting an application from Drizzle ORM? [Coming from Drizzle](30-coming-from-drizzle.md)
 maps Drizzle's schema, queries, relations, transactions and raw SQL to

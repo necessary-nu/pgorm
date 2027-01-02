@@ -93,3 +93,7 @@ pub mod n_plus_one {}
 // [spec:pgorm:req:query-ergonomics.docs]    executable guide for pipeline extensions, DELETE RETURNING, ad-hoc scoped joins and FTS/pg_trgm
 #[doc = include_str!("../docs/guide/27-query-ergonomics.md")]
 pub mod query_ergonomics {}
+
+// [spec:pgorm:req:db-fn.docs]    executable guide for typed PostgreSQL functions and SECURITY DEFINER doors
+#[doc = include_str!("../docs/guide/28-db-functions.md")]
+pub mod db_functions {}

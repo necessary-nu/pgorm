@@ -43,6 +43,7 @@ compatibility claim.
 | `Pipeline::distinct_on` | Refused | Native Turso has no PostgreSQL `SELECT DISTINCT ON (...)`; executing a pipeline containing `distinct_on` refuses explicitly before execution. |
 | Locked pipelines (`Pipeline::lock_shared`, `lock_exclusive`, `lock_with`) | Refused | Native Turso has no PostgreSQL `FOR UPDATE` / `FOR SHARE` row locking; executing a `Pipeline<Locked>` refuses explicitly before execution. |
 | PostgreSQL FTS (`ts_headline`, `setweight`) and `pg_trgm` (`similarity`, `%`, `<->`) | Engine gap | PostgreSQL full-text search functions and the `pg_trgm` extension are PostgreSQL-only and unavailable on native Turso. |
+| Typed stored functions and `SECURITY DEFINER` doors (`#[pgorm::function]`, `db_fn!`, `DbFunctionCall`) | Refused | Native Turso has no PostgreSQL stored-function or `SECURITY DEFINER` runtime; executing any typed DB function refuses explicitly before execution with no invented SQLSTATE. Covered by [DB function tests](../tests/db_function_tests.rs). |
 | Code generation | Offline generation; native runtime unverified | `pgorm-codegen` consumes DDL and generates Rust models without connecting to a database. Its existing [DDL fixtures](../pgorm-codegen/tests/sql) do not establish that every emitted type or query works natively. Generated models are subject to the same type and SQL limits above. |
 
 Driver refusals carry no invented SQLSTATE. Engine errors retain their native

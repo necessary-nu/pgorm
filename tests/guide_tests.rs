@@ -1088,3 +1088,79 @@ fn query_ergonomics_guide_covers_all_additions() -> Result<(), String> {
     }
     teaches(read())
 }
+
+// [spec:pgorm:req:db-fn.docs/test]
+#[test]
+fn db_functions_guide_covers_doors_and_codegen() -> Result<(), String> {
+    fn read() -> GuideChapterSnapshot {
+        read_guide_snapshot(
+            "db-functions",
+            "docs/guide/28-db-functions.md",
+            pgorm_guide_support::db_functions_guide(),
+            &[
+                (
+                    "pgorm-python/guide/32-db-functions.md",
+                    &[
+                        "db_function",
+                        "DbParam",
+                        "call_for",
+                        "redacted=True",
+                        "RETURNS TABLE",
+                        ".batch(",
+                        "functions_from_sql",
+                    ],
+                ),
+                (
+                    "pgorm-napi/guide/33-db-functions.md",
+                    &[
+                        "dbFunction",
+                        "callFor",
+                        "redacted: true",
+                        "RETURNS TABLE",
+                        ".batch(",
+                        "functionsFromSql",
+                    ],
+                ),
+            ],
+        )
+    }
+    fn teaches(
+        GuideChapterSnapshot {
+            id,
+            chapter_path,
+            listed,
+            chapter,
+            runnable,
+            dialects,
+            turso,
+            turso_matrix,
+        }: GuideChapterSnapshot,
+    ) -> Result<(), String> {
+        let checked = assert_guide_snapshot(
+            GuideChapterSnapshot {
+                id,
+                chapter_path,
+                listed,
+                chapter,
+                runnable,
+                dialects,
+                turso,
+                turso_matrix,
+            },
+            &[
+                "#[pgorm::function(",
+                "Redacted::new",
+                "call_for",
+                "RETURNS TABLE",
+                "call_function",
+                "functions_from_sql",
+            ],
+            &["DbFunctionCall", "SECURITY DEFINER"],
+        );
+        if let Err(reason) = checked {
+            return Err(reason);
+        }
+        Ok(())
+    }
+    teaches(read())
+}

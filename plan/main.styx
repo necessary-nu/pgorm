@@ -25417,6 +25417,14 @@ children (
                     main ([spec:pgorm:req:db-fn.docs])
                 }
                 deps (db-functions.bindings)
+                log (
+                    {
+                        at 2027-01-02T03:40:44.685103Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
         )
     }

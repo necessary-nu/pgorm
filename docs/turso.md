@@ -142,6 +142,11 @@ PostgreSQL full-text search helpers (`ts_headline`, `setweight`, `to_tsvector`)
 and `pg_trgm` (`similarity`, `word_similarity`, `%`, `<->`) require PostgreSQL
 extensions/functions unavailable on native Turso.
 
+Typed PostgreSQL stored functions and `SECURITY DEFINER` doors
+(`#[pgorm::function]`, `db_fn!`, `DbFunctionCall`) have no stored-function
+runtime on native Turso and refuse explicitly before execution without
+inventing a SQLSTATE.
+
 ## Provenance and upgrades
 
 The native dependencies come from the Turso `0.9.0-pre.10` fork
