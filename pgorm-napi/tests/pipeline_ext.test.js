@@ -101,7 +101,7 @@ describe("Pipeline extensions in JavaScript bindings", () => {
         .sort(pl.alias("entry_id").asc())
         .all(pool);
       assert.deepEqual(
-        joinedRows.map((r) => r.entry_id),
+        joinedRows.map((/** @type {Record<string, unknown>} */ r) => r.entry_id),
         [1n, 2n, 3n],
       );
 

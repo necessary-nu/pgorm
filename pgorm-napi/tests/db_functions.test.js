@@ -113,10 +113,13 @@ describe("Typed DB functions and functionsFromSql in JavaScript", () => {
       assert.equal(await addFn.call(roPool, 2, 3), 5);
 
       const cx = { company: CompanyId(7n), user: UserId(99n) };
+      // @ts-expect-error writes function refuses ReadOnlyPool statically and at runtime
       await assert.rejects(() => rotateFn.callFor(roPool, cx, "top-secret"), TypeError);
       await roPool.connection(async (roConn) => {
+        // @ts-expect-error writes function refuses ReadOnlyConnection statically and at runtime
         await assert.rejects(() => touchFn.call(roConn, "nope"), TypeError);
         await roConn.transaction(async (roTx) => {
+          // @ts-expect-error writes function refuses ReadOnlyTransaction statically and at runtime
           await assert.rejects(() => rotateFn.callFor(roTx, cx, "top-secret"), TypeError);
         });
       });
@@ -127,7 +130,9 @@ describe("Typed DB functions and functionsFromSql in JavaScript", () => {
 
       assert.equal(await touchFn.call(pool, "hello"), undefined);
 
-      const rows = await itemsFn.callFor(roPool, CompanyId(7n));
+      const rows = /** @type {Array<{ id: number; label: string }>} */ (
+        await itemsFn.callFor(roPool, CompanyId(7n))
+      );
       assert.deepEqual(
         rows.map((r) => [r.id, r.label]),
         [
@@ -145,7 +150,7 @@ describe("Typed DB functions and functionsFromSql in JavaScript", () => {
         },
       );
 
-      const budget = new pgorm.QueryBudget({ maxQueries: 5, policy: pgorm.BudgetPolicy.Error });
+      const budget = new pgorm.QueryBudget({ maxQueries: 5, policy: pgorm.BudgetPolicy.error });
       const batched = await budget.scope(roPool, async (budgeted) =>
         budgeted.batch([
           addFn.prepare(10, 5),
@@ -153,7 +158,7 @@ describe("Typed DB functions and functionsFromSql in JavaScript", () => {
         ]),
       );
       assert.equal(batched[0], 15);
-      assert.equal(batched[1].length, 2);
+      assert.equal(/** @type {unknown[]} */ (batched[1]).length, 2);
       assert.ok(budget.report().totalQueries >= 1);
     } finally {
       await pool.close();

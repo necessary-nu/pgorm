@@ -310,7 +310,9 @@ mod tests {
             refusal
                 .message()
                 .starts_with("call() has no \"lower\" taking 0 argument(s)")
-                && refusal.message().contains("ts_rank and ts_rank_cd")
+                && refusal
+                    .message()
+                    .contains("strict_word_similarity and show_trgm")
         }));
         assert!(call("drop_table", &[value]).is_err());
     }
