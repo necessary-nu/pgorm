@@ -2706,6 +2706,13 @@ impl_evidence (
     ), covered_claims (
         {impl_name main, rule pgorm:sem:query.graph.cursor}
     )}
+    {id db-functions.codegen, covered_rules (
+        pgorm:def:db-fn.codegen
+    ), covered_claims (
+        {impl_name main, rule pgorm:def:db-fn.codegen}
+    ), rule_versions_seen (
+        {id pgorm:def:db-fn.codegen, version 0}
+    )}
     {id db-functions.macro, covered_rules (
         pgorm:def:db-fn.declare
         pgorm:req:db-fn.turso

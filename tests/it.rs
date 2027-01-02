@@ -41,6 +41,7 @@ pub mod codegen_disjoint_unkinded_tests;
 pub mod codegen_domain_tests;
 pub mod codegen_enum_array_tests;
 pub mod codegen_expression_tests;
+pub mod codegen_functions_tests;
 pub mod codegen_interval_tests;
 pub mod codegen_near_miss_tests;
 pub mod codegen_one_of_tests;

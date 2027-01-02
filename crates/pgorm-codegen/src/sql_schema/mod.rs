@@ -24,9 +24,18 @@
 )]
 
 mod expr;
+mod functions;
 mod objects;
 mod table;
 mod types;
+
+#[cfg(feature = "rust")]
+pub use functions::functions_from_sql;
+pub use functions::{
+    FunctionVolatility, FunctionWriterContext, ParsedFunction, ParsedFunctionParam,
+    ParsedFunctionReturn, ParsedReturnColumn, parse_functions, python_functions_from_sql,
+    typescript_functions_from_sql,
+};
 
 #[cfg(feature = "rust")]
 use crate::{EntityTransformer, EntityWriterContext, EntityWriterOptions, WriterOutput};

@@ -25381,6 +25381,14 @@ children (
                     main ([spec:pgorm:def:db-fn.codegen])
                 }
                 deps (db-functions.macro)
+                log (
+                    {
+                        at 2027-01-02T03:10:40.684377Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {
