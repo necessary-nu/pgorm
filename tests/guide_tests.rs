@@ -446,6 +446,35 @@ const CHAPTER_NAMES: &[(&str, &[&str])] = &[
             "pipeline_reads",
         ],
     ),
+    (
+        "query-ergonomics",
+        &[
+            "join_for",
+            "eq_any",
+            "filter_agg",
+            "distinct_on",
+            "exists",
+            "loop_step",
+            "lock_with",
+            "exec_returning_model",
+            "exec_returning_models",
+            "inner_join_entity_for",
+            "ts_headline",
+            "setweight",
+            "similarity",
+        ],
+    ),
+    (
+        "db-functions",
+        &[
+            "#[pgorm::function]",
+            "db_fn!",
+            "functions_from_sql",
+            "Redacted",
+            "call_for",
+            "call_function",
+        ],
+    ),
 ];
 
 /// The names a comma-separated `{ .. }` list holds, from the line in `source`

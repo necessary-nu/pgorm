@@ -1,4 +1,4 @@
-# Typed PostgreSQL functions and `SECURITY DEFINER` doors
+# Typed DB functions and SECURITY DEFINER doors
 
 This chapter is the Python dialect of the Rust guide's
 [Typed PostgreSQL functions and `SECURITY DEFINER` doors](../../docs/guide/28-db-functions.md)

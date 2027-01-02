@@ -1,4 +1,4 @@
-# Typed PostgreSQL functions and `SECURITY DEFINER` doors
+# Typed DB functions and SECURITY DEFINER doors
 
 Applications that enforce tenant boundaries, ledger invariants, or privileged
 state transitions inside PostgreSQL often expose dozens or hundreds of
@@ -7,8 +7,9 @@ functions. Calling them with raw SQL leaves parameter count, parameter types,
 return decoding, `Redacted<T>` scrubbing, read-only safety, and `ScopeContext`
 enforcement unchecked until runtime.
 
-pgorm provides [`#[pgorm::function]`](crate::function), [`pgorm::db_fn!`](crate::db_fn),
-and [`pgorm_codegen::functions_from_sql`] so every stored function or door has
+pgorm provides the [`function`](crate::function) attribute macro
+(`#[pgorm::function]`), [`db_fn`](crate::db_fn) (`pgorm::db_fn!`), and
+[`pgorm_codegen::functions_from_sql`] so every stored function or door has
 compile-time parameter/return checking and integrates with `Connection` vs
 `ConnectionMut`, `ScopeContext`, `Redacted<T>`, `QueryBudget`, and `ReadBatch`.
 

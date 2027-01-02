@@ -18,12 +18,12 @@ error[E0277]: `ReadOnlyTransaction<'_>` may only read, so it cannot run this wri
             HookConnection<'_>
             pgorm::DatabaseConnection
           and $N others
-note: required by a bound in `pgorm::executor::delete::<impl DeleteMany<E>>::exec`
+note: required by a bound in `pgorm::executor::delete::<impl DeleteMany<E, Act>>::exec`
  --> src/executor/delete.rs
   |
-  | impl<E> DeleteMany<E>
+  | impl<E, Act: ?Sized> DeleteMany<E, Act>
 ...
   |     pub async fn exec<C>(self, db: &C) -> Result<u64, Error>
   |     where
   |         C: ConnectionMut,
-  |            ^^^^^^^^^^^^^ required by this bound in `pgorm::executor::delete::<impl DeleteMany<E>>::exec`
+  |            ^^^^^^^^^^^^^ required by this bound in `pgorm::executor::delete::<impl DeleteMany<E, Act>>::exec`
