@@ -172,6 +172,7 @@ mod compare;
 mod described;
 mod error;
 mod expr;
+mod ext;
 mod funcs;
 mod naming;
 mod scoped;
@@ -186,8 +187,8 @@ pub use described::{DescribedSource, col_shaped, col_typed};
 pub use error::PipelineError;
 pub use expr::{Expr, ExprList, ExprOps, col, that, this};
 pub use funcs::{
-    CastType, average, case, count, count_distinct, count_rows, first, lag, last, lead, max, min,
-    null, rank, rank_dense, row_number, stddev, sum,
+    CastType, average, case, count, count_distinct, count_rows, filter_agg, first, lag, last, lead,
+    max, min, null, rank, rank_dense, row_number, stddev, sum,
 };
 pub use pgorm_query::{AliasName, alias};
 #[doc(hidden)]

@@ -265,6 +265,9 @@ fn rewritten(node: &PlExpr, clause: &[Piece], framed: bool) -> Option<PlExpr> {
     // A window function call has the shape a stage does — a bare name applied
     // to arguments — so the same reader answers for both.
     let name = adapter::stage_verb(node)?;
+    if name == "__pgorm_filter_agg" {
+        return rewritten_filtered_agg(node, clause);
+    }
     let (_, sql, order, unframed) = WRITTEN.iter().find(|(prql, ..)| *prql == name)?;
     if !(framed || *unframed) {
         return None;
@@ -287,6 +290,67 @@ fn rewritten(node: &PlExpr, clause: &[Piece], framed: bool) -> Option<PlExpr> {
     push_text(&mut pieces, ")");
     pieces.extend(clause.iter().cloned());
     let alias = adapter::exposed_name(node).map(str::to_owned);
+    Some(adapter::assembled(pieces, alias))
+}
+
+/// Lower `__pgorm_filter_agg(agg, predicate)` to
+/// `<SQL_AGG>(<args>) FILTER (WHERE <predicate>)[ OVER (...)]`, rendering the
+/// inner aggregate directly so `prqlc` neither wraps `SUM` in `COALESCE` nor
+/// places `OVER (...)` before `FILTER`.
+// [spec:pgorm:req:pipeline-ext.agg-filter]
+fn rewritten_filtered_agg(node: &PlExpr, clause: &[Piece]) -> Option<PlExpr> {
+    let args = adapter::call_args(node)?;
+    let agg = args.first()?;
+    let predicate = args.get(1)?;
+    let mut pieces = Vec::new();
+    match (adapter::stage_verb(agg), adapter::call_args(agg)) {
+        (Some("sum"), Some([arg])) => {
+            pieces.push(Piece::Text("SUM(".to_owned()));
+            pieces.push(Piece::Node(arg.clone()));
+            push_text(&mut pieces, ")");
+        }
+        (Some("count"), Some(c_args)) if counts_rows("count", c_args) => {
+            pieces.push(Piece::Text("COUNT(*)".to_owned()));
+        }
+        (Some("count"), Some([arg])) => {
+            pieces.push(Piece::Text("COUNT(".to_owned()));
+            pieces.push(Piece::Node(arg.clone()));
+            push_text(&mut pieces, ")");
+        }
+        (Some("count_distinct"), Some([arg])) => {
+            pieces.push(Piece::Text("COUNT(DISTINCT ".to_owned()));
+            pieces.push(Piece::Node(arg.clone()));
+            push_text(&mut pieces, ")");
+        }
+        (Some("min"), Some([arg])) => {
+            pieces.push(Piece::Text("MIN(".to_owned()));
+            pieces.push(Piece::Node(arg.clone()));
+            push_text(&mut pieces, ")");
+        }
+        (Some("max"), Some([arg])) => {
+            pieces.push(Piece::Text("MAX(".to_owned()));
+            pieces.push(Piece::Node(arg.clone()));
+            push_text(&mut pieces, ")");
+        }
+        (Some("average"), Some([arg])) => {
+            pieces.push(Piece::Text("AVG(".to_owned()));
+            pieces.push(Piece::Node(arg.clone()));
+            push_text(&mut pieces, ")");
+        }
+        (Some("stddev"), Some([arg])) => {
+            pieces.push(Piece::Text("STDDEV(".to_owned()));
+            pieces.push(Piece::Node(arg.clone()));
+            push_text(&mut pieces, ")");
+        }
+        _ => {
+            pieces.push(Piece::Node(agg.clone()));
+        }
+    }
+    push_text(&mut pieces, " FILTER (WHERE ");
+    pieces.push(Piece::Node(predicate.clone()));
+    push_text(&mut pieces, ")");
+    pieces.extend(clause.iter().cloned());
+    let alias = node.alias.clone().or_else(|| agg.alias.clone());
     Some(adapter::assembled(pieces, alias))
 }
 

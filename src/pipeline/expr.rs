@@ -9,7 +9,7 @@ use pgorm_query::{AliasName, IntoName, Name, SqlName, TypeName};
 use crate::Column;
 use crate::entity::{compared_enum, compared_value_cast};
 
-use super::adapter::{self, BinOp, PlExpr, UnOp};
+use super::adapter::{self, BinOp, Piece, PlExpr, UnOp};
 use super::compare::{Operand, bin, operand};
 use super::funcs::CastType;
 
@@ -312,6 +312,32 @@ pub trait ExprOps<'brand>: Into<Expr<'brand>> + Sized {
         ))
     }
 
+    /// Membership in a bound array or array expression: `self = ANY(array_expr)`.
+    ///
+    /// Keeps a single prepared-statement shape regardless of list length,
+    /// handles empty arrays natively, and applies enum/domain comparison casts
+    /// matching [`in_array`](Self::in_array).
+    // [spec:pgorm:req:pipeline-ext.eq-any]
+    fn eq_any(self, array: impl Into<Expr<'brand>>) -> Expr<'brand> {
+        quantified_array_cmp(self.into(), array.into(), " = ANY(")
+    }
+
+    /// Non-membership in a bound array or array expression: `self <> ALL(array_expr)`.
+    ///
+    /// Empty arrays match all non-null rows; enum/domain comparison casts match
+    /// [`eq_any`](Self::eq_any).
+    // [spec:pgorm:req:pipeline-ext.eq-any]
+    fn ne_all(self, array: impl Into<Expr<'brand>>) -> Expr<'brand> {
+        quantified_array_cmp(self.into(), array.into(), " <> ALL(")
+    }
+
+    /// Attach a PostgreSQL `FILTER (WHERE predicate)` clause to an aggregate
+    /// expression (alias for [`filter_agg`](super::filter_agg)).
+    // [spec:pgorm:req:pipeline-ext.agg-filter]
+    fn filter(self, predicate: impl Into<Expr<'brand>>) -> Expr<'brand> {
+        super::funcs::filter_agg(self, predicate)
+    }
+
     /// Compare this expression as the type `type_name`, as an entity column
     /// whose `Column` compares as that type compares: every comparison,
     /// `in_array`, `coalesce`, `min` and `max` cast it to the type, each
@@ -505,6 +531,46 @@ pub(super) fn nodes_of<'brand>(list: impl ExprList<'brand>) -> Vec<PlExpr> {
         .into_iter()
         .map(|expr| expr.node)
         .collect()
+}
+
+/// Build `(lhs = ANY(rhs))` or `(lhs <> ALL(rhs))` with enum/domain array casts
+/// when `lhs` carries `compares_as` / `values_as`.
+// [spec:pgorm:req:pipeline-ext.eq-any]
+fn quantified_array_cmp<'brand>(lhs: Expr<'brand>, rhs: Expr<'brand>, op: &str) -> Expr<'brand> {
+    let values_as = lhs.values_as.clone();
+    let lhs_node = lhs.compared();
+    let rhs_node = match (&rhs.operand, values_as) {
+        (Operand::Bound(pin), Some(cast)) => {
+            let pin = pin.as_deref().map(|p| format!("::{p}")).unwrap_or_default();
+            adapter::assembled(
+                vec![
+                    Piece::Text("CAST(".to_owned()),
+                    Piece::Node(rhs.node),
+                    Piece::Text(format!("{pin} AS {}[])", cast.to_sql_string())),
+                ],
+                None,
+            )
+        }
+        (Operand::BoundRange(pin), Some(cast)) => adapter::assembled(
+            vec![
+                Piece::Text("CAST(".to_owned()),
+                Piece::Node(rhs.node),
+                Piece::Text(format!("::{pin}::text AS {}[])", cast.to_sql_string())),
+            ],
+            None,
+        ),
+        _ => rhs.node,
+    };
+    branded(adapter::assembled(
+        vec![
+            Piece::Text("(".to_owned()),
+            Piece::Node(lhs_node),
+            Piece::Text(op.to_owned()),
+            Piece::Node(rhs_node),
+            Piece::Text("))".to_owned()),
+        ],
+        None,
+    ))
 }
 
 impl<'brand, R: Into<Expr<'brand>>> std::ops::Add<R> for Expr<'brand> {

@@ -3,13 +3,11 @@
 use std::fmt;
 use std::marker::PhantomData;
 
-use pgorm_query::Value;
-
-use pgorm_query::{Name, SqlName};
+use pgorm_query::{AliasName, Name, SqlName, Value};
 
 use super::adapter;
 use super::binder::Binder;
-use super::builder::{Pipeline, Source, table_source};
+use super::builder::{JoinSide, Pipeline, Source, table_source};
 use super::expr::{Expr, ExprOps, entity_column};
 use crate::entity::{default_alias, held_by};
 use crate::personal::gate::gate_piped;
@@ -89,6 +87,129 @@ impl Pipeline {
                 pipeline
             }
         }
+    }
+
+    /// Join a scoped entity `entity` directly under `cx` without wrapping the
+    /// right-hand side in a sub-pipeline CTE, ANDing `entity`'s active scope
+    /// and personal-data visibility gate predicates into the join `ON`
+    /// condition.
+    // [spec:pgorm:req:pipeline-ext.join-for]
+    pub fn join_for<Cx, E>(
+        self,
+        cx: &Cx,
+        side: JoinSide,
+        entity: E,
+        on: impl Into<Expr<'static>>,
+    ) -> Self
+    where
+        Cx: ScopeContext,
+        E: ScopedIn<Cx>,
+    {
+        let on = on.into();
+        self.join_scoped_impl(cx, side, entity, None, move |_| on)
+    }
+
+    /// [`join_for`](Self::join_for) with runtime values bound inside `on`.
+    // [spec:pgorm:req:pipeline-ext.join-for]
+    pub fn join_for_with<Cx, E, F>(self, cx: &Cx, side: JoinSide, entity: E, on: F) -> Self
+    where
+        Cx: ScopeContext,
+        E: ScopedIn<Cx>,
+        F: for<'brand> FnOnce(&mut Binder<'brand>) -> Expr<'brand>,
+    {
+        self.join_scoped_impl(cx, side, entity, None, on)
+    }
+
+    /// [`join_for`](Self::join_for) reading `entity` under `alias`, qualifying
+    /// its active scope and personal-data gate predicates by `alias`.
+    // [spec:pgorm:req:pipeline-ext.join-for]
+    pub fn join_as_for<Cx, E>(
+        self,
+        cx: &Cx,
+        side: JoinSide,
+        entity: E,
+        alias: impl Into<AliasName>,
+        on: impl Into<Expr<'static>>,
+    ) -> Self
+    where
+        Cx: ScopeContext,
+        E: ScopedIn<Cx>,
+    {
+        let on = on.into();
+        self.join_scoped_impl(cx, side, entity, Some(alias.into()), move |_| on)
+    }
+
+    /// [`join_as_for`](Self::join_as_for) with runtime values bound inside `on`.
+    // [spec:pgorm:req:pipeline-ext.join-for]
+    pub fn join_as_for_with<Cx, E, F>(
+        self,
+        cx: &Cx,
+        side: JoinSide,
+        entity: E,
+        alias: impl Into<AliasName>,
+        on: F,
+    ) -> Self
+    where
+        Cx: ScopeContext,
+        E: ScopedIn<Cx>,
+        F: for<'brand> FnOnce(&mut Binder<'brand>) -> Expr<'brand>,
+    {
+        self.join_scoped_impl(cx, side, entity, Some(alias.into()), on)
+    }
+
+    // [spec:pgorm:req:pipeline-ext.join-for]
+    fn join_scoped_impl<Cx, E, F>(
+        mut self,
+        cx: &Cx,
+        side: JoinSide,
+        entity: E,
+        alias: Option<AliasName>,
+        on: F,
+    ) -> Self
+    where
+        Cx: ScopeContext,
+        E: ScopedIn<Cx>,
+        F: for<'brand> FnOnce(&mut Binder<'brand>) -> Expr<'brand>,
+    {
+        let mut source = entity_source(&entity);
+        let qualifier = match &alias {
+            Some(alias) => {
+                let name = alias.as_str().to_owned();
+                source.alias = Some(name.clone());
+                name
+            }
+            None => SqlName::to_string(&*Name::new(E::default())),
+        };
+        self.purpose
+            .record_entity::<E>(cx, alias.map(|a| a.as_str().to_owned()));
+
+        let mut refused = None;
+        let on_node = self.bound(|binder| {
+            let mut cond = on(binder);
+            if let Some(scopes) = E::scopes() {
+                match scopes.piped(cx, qualifier.clone(), binder) {
+                    Ok(Some(scope_expr)) => cond = cond.and(scope_expr),
+                    Ok(None) => {}
+                    Err(err) => {
+                        refused = Some(err);
+                        return cond.node;
+                    }
+                }
+            }
+            match gate_piped::<E>(cx, &qualifier, binder) {
+                Ok(Some(gate_expr)) => cond = cond.and(gate_expr),
+                Ok(None) => {}
+                Err(err) => {
+                    refused = Some(err);
+                }
+            }
+            cond.node
+        });
+        if let Some(refusal) = refused {
+            self.refused.get_or_insert(refusal);
+            return self;
+        }
+        self.join_node(side, source, on_node)
     }
 }
 

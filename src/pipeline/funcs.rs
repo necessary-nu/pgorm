@@ -71,6 +71,20 @@ pub fn count_distinct<'brand>(expr: impl Into<Expr<'brand>>) -> Expr<'brand> {
     unary_fn("count_distinct", expr)
 }
 
+/// Conditional aggregation: `<agg> FILTER (WHERE <predicate>)`, usable inside
+/// [`Grouped::aggregate`](super::Grouped::aggregate) and
+/// [`Pipeline::window`](super::Pipeline::window).
+// [spec:pgorm:req:pipeline-ext.agg-filter]
+pub fn filter_agg<'brand>(
+    agg: impl Into<Expr<'brand>>,
+    predicate: impl Into<Expr<'brand>>,
+) -> Expr<'brand> {
+    branded(adapter::call(
+        "__pgorm_filter_agg",
+        vec![agg.into().node, predicate.into().node],
+    ))
+}
+
 /// `ROW_NUMBER()` over the enclosing window.
 pub fn row_number<'brand>() -> Expr<'brand> {
     unary_fn("row_number", name("this"))

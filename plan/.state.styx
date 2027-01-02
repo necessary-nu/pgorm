@@ -4478,6 +4478,22 @@ impl_evidence (
     ), rule_versions_seen (
         {id pgorm:def:fts-trgm.query, version 0}
     )}
+    {id query-ergonomics.pipeline-core, covered_rules (
+        pgorm:req:pipeline-ext.agg-filter
+        pgorm:req:pipeline-ext.distinct-on
+        pgorm:req:pipeline-ext.eq-any
+        pgorm:req:pipeline-ext.join-for
+    ), covered_claims (
+        {impl_name main, rule pgorm:req:pipeline-ext.agg-filter}
+        {impl_name main, rule pgorm:req:pipeline-ext.distinct-on}
+        {impl_name main, rule pgorm:req:pipeline-ext.eq-any}
+        {impl_name main, rule pgorm:req:pipeline-ext.join-for}
+    ), rule_versions_seen (
+        {id pgorm:req:pipeline-ext.agg-filter, version 0}
+        {id pgorm:req:pipeline-ext.distinct-on, version 0}
+        {id pgorm:req:pipeline-ext.eq-any, version 0}
+        {id pgorm:req:pipeline-ext.join-for, version 0}
+    )}
     {id query-reexports-curated, covered_rules (
         pgorm:req:sql.surface
     ), covered_claims (

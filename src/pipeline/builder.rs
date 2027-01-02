@@ -254,6 +254,17 @@ pub struct Pipeline {
     /// in this pipeline or any embedded pipeline, run on the compiled SQL.
     // [spec:pgorm:req:personal.purpose]
     pub(super) purpose: PurposeCheck,
+    /// Whether this pipeline (or any embedded sub-pipeline) contains a
+    /// PostgreSQL `DISTINCT ON` stage, which native Turso refuses before execution.
+    // [spec:pgorm:req:pipeline-ext.distinct-on]
+    pub(super) has_distinct_on: bool,
+    /// Whether the stages end in a `distinct_on` that must hoist into a CTE
+    /// binding before any subsequent stage (`sort`, `take`, `filter`, `select`)
+    /// so PostgreSQL's `ORDER BY` prefix rule is preserved.
+    // [spec:pgorm:req:pipeline-ext.distinct-on]
+    pub(super) distinct_on_owed: bool,
+    /// A construction-time error held until [`into_sql`](Self::into_sql).
+    pub(super) deferred_error: Option<super::PipelineError>,
 }
 
 /// Which rows a [`join`](Pipeline::join) keeps.
@@ -494,6 +505,9 @@ impl Pipeline {
             read: None,
             refused: None,
             purpose: PurposeCheck::none(),
+            has_distinct_on: false,
+            distinct_on_owed: false,
+            deferred_error: None,
         };
         let reference = pipeline.embed(source.into_source());
         pipeline.stages.push(adapter::call("from", vec![reference]));
@@ -523,6 +537,9 @@ impl Pipeline {
             read: None,
             refused: None,
             purpose: PurposeCheck::none(),
+            has_distinct_on: false,
+            distinct_on_owed: false,
+            deferred_error: None,
         }
     }
 
@@ -562,6 +579,10 @@ impl Pipeline {
                 if let Some(refused) = other.refused {
                     self.refused.get_or_insert(refused);
                 }
+                if let Some(err) = other.deferred_error {
+                    self.deferred_error.get_or_insert(err);
+                }
+                self.has_distinct_on |= other.has_distinct_on;
                 self.purpose.merge(&other.purpose);
                 // An embedded pipeline exposes whatever its own stages
                 // projected, so a star crosses the binding only if one was
@@ -602,6 +623,9 @@ impl Pipeline {
     pub(super) fn stage(mut self, mut node: PlExpr) -> Self {
         if self.bare_star_key {
             self.settle(&naming::Naming::default(), Some("distinct"));
+        }
+        if self.distinct_on_owed {
+            self.settle(&naming::Naming::default(), Some("distinct_on"));
         }
         if self.combined.is_some() {
             self.settle(&naming::Naming::default(), None);
@@ -675,6 +699,7 @@ impl Pipeline {
         self.stages = vec![adapter::call("from", vec![adapter::ident(&name)])];
         self.deduped = false;
         self.bare_star_key = false;
+        self.distinct_on_owed = false;
         self.ranged = false;
         self.columns = Columns::Sourced { introduced: false };
     }
@@ -934,7 +959,12 @@ impl Pipeline {
         self.join_node(side, relation, node)
     }
 
-    fn join_node(mut self, side: JoinSide, relation: impl IntoSource, condition: PlExpr) -> Self {
+    pub(super) fn join_node(
+        mut self,
+        side: JoinSide,
+        relation: impl IntoSource,
+        condition: PlExpr,
+    ) -> Self {
         let reference = self.embed(relation.into_source());
         // The joined relation is in scope from here under its own name, which
         // a settle may have shadowed earlier — so the condition's references

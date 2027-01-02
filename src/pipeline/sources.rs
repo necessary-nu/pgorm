@@ -408,6 +408,7 @@ impl<T: SourceList> SelectedSources<T> {
     where
         C: Connection,
     {
+        self.pipeline.check_turso_features(db)?;
         let (sql, values) = self.into_sql()?;
         SelectorRaw::<_, Reads> {
             stmt: sql,
@@ -430,6 +431,7 @@ impl<T: SourceList> SelectedSources<T> {
     where
         C: Connection,
     {
+        self.pipeline.check_turso_features(db)?;
         self.pipeline = self.pipeline.take(1);
         let (sql, values) = self.into_sql()?;
         SelectorRaw::<_, Reads> {
@@ -450,6 +452,7 @@ impl<T: SourceList> SelectedSources<T> {
     where
         C: Connection,
     {
+        self.pipeline.check_turso_features(db)?;
         self.pipeline = self.pipeline.take(1);
         let (sql, values) = self.into_sql()?;
         SelectorRaw::<_, Reads> {

@@ -41,6 +41,9 @@ impl Pipeline {
         if let Some(refused) = self.refused.take() {
             return Err(PipelineError::Scope(refused));
         }
+        if let Some(err) = self.deferred_error.take() {
+            return Err(err);
+        }
         self.screen(true)?;
         let Some(columns) = self.read.take() else {
             return self.compile();
@@ -202,11 +205,13 @@ impl Pipeline {
     /// Compile, execute and decode every row into `M`, under the casts
     /// [`into_model`](Pipeline::into_model) writes for it.
     // [spec:pgorm:sem:pipeline.terminal+2]
+    // [spec:pgorm:req:pipeline-ext.distinct-on]
     pub async fn all<M, C>(self, db: &C) -> Result<Vec<M>, Error>
     where
         M: FromQueryResult,
         C: Connection,
     {
+        self.check_turso_features(db)?;
         self.into_model::<M>()?.all(db).await
     }
 
@@ -215,22 +220,38 @@ impl Pipeline {
     ///
     /// A `take 1` stage is appended, so at most one row leaves the server.
     // [spec:pgorm:sem:pipeline.terminal+2]
+    // [spec:pgorm:req:pipeline-ext.distinct-on]
     pub async fn one<M, C>(self, db: &C) -> Result<M, Error>
     where
         M: FromQueryResult,
         C: Connection,
     {
+        self.check_turso_features(db)?;
         self.take(1).into_model::<M>()?.one(db).await
     }
 
     /// Compile, execute and decode the first row into `M`, or `None` when
     /// there is none. Appends `take 1` like [`one`](Pipeline::one).
     // [spec:pgorm:sem:pipeline.terminal+2]
+    // [spec:pgorm:req:pipeline-ext.distinct-on]
     pub async fn one_opt<M, C>(self, db: &C) -> Result<Option<M>, Error>
     where
         M: FromQueryResult,
         C: Connection,
     {
+        self.check_turso_features(db)?;
         self.take(1).into_model::<M>()?.one_opt(db).await
+    }
+
+    pub(super) fn check_turso_features<C: Connection>(&self, db: &C) -> Result<(), Error> {
+        #[cfg(feature = "turso")]
+        if self.has_distinct_on && db.is_turso() {
+            return Err(pgorm_driver::Error::turso_unsupported(
+                "Pipeline::distinct_on (PostgreSQL DISTINCT ON)",
+            )
+            .into());
+        }
+        let _ = db;
+        Ok(())
     }
 }
