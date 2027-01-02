@@ -19,6 +19,7 @@ import {
   projected,
   qualified,
   sameTable,
+  shapeOf,
 } from "./model-shape.js";
 import { native } from "./operations.js";
 import { relationOn, shapesOf, startOf } from "./relation-parts.js";
@@ -413,6 +414,69 @@ export class Clauses {
    */
   joinRevFor(cx, relation, options) {
     return this.#join(heldOf(cx), relation, options, true);
+  }
+
+  /**
+   * Ad-hoc INNER JOIN against a declared `Model` without a pre-declared
+   * `Relation`, enforcing its scopes and personal-data gates under this
+   * query's context (or an explicit `options.cx`).
+   * [spec:pgorm:req:adhoc-scoped-join.bindings]
+   *
+   * @param {import("./models.js").Model<any, any, any, any, any>} model
+   * @param {Expr | Condition} on
+   * @param {{ alias?: string, cx?: unknown }} [options]
+   */
+  innerJoinEntity(model, on, options) {
+    return this.#joinEntity(model, on, "inner", options);
+  }
+
+  /**
+   * Ad-hoc LEFT JOIN against a declared `Model` without a pre-declared
+   * `Relation`, enforcing its scopes and personal-data gates.
+   * [spec:pgorm:req:adhoc-scoped-join.bindings]
+   *
+   * @param {import("./models.js").Model<any, any, any, any, any>} model
+   * @param {Expr | Condition} on
+   * @param {{ alias?: string, cx?: unknown }} [options]
+   */
+  leftJoinEntity(model, on, options) {
+    return this.#joinEntity(model, on, "left", options);
+  }
+
+  /**
+   * Ad-hoc RIGHT JOIN against a declared `Model` without a pre-declared
+   * `Relation`, enforcing its scopes and personal-data gates.
+   * [spec:pgorm:req:adhoc-scoped-join.bindings]
+   *
+   * @param {import("./models.js").Model<any, any, any, any, any>} model
+   * @param {Expr | Condition} on
+   * @param {{ alias?: string, cx?: unknown }} [options]
+   */
+  rightJoinEntity(model, on, options) {
+    return this.#joinEntity(model, on, "right", options);
+  }
+
+  // [spec:pgorm:req:adhoc-scoped-join.bindings]
+  /**
+   * @param {unknown} model
+   * @param {Expr | Condition} on
+   * @param {"inner" | "left" | "right"} kind
+   * @param {{ alias?: string, cx?: unknown }} [options]
+   */
+  #joinEntity(model, on, kind, { alias, cx } = {}) {
+    if (!(on instanceof Expr) && !(on instanceof Condition)) {
+      throw new TypeError("an ad-hoc entity join condition is an Expr or a Condition");
+    }
+    const shape = shapeOf(/** @type {any} */ (model));
+    const effectiveHeld = cx !== undefined ? heldOf(cx) : this.#recipe.held;
+    const qualifier = alias ?? shape.qualifier;
+    const table = alias === undefined ? shape.table : shape.table.as(alias);
+    const scoped = heldOnJoin(shape, effectiveHeld, qualifier);
+    const joinedOn = scoped !== null ? Condition.all(on, scoped) : on;
+    return this.#with(
+      { joins: [...this.#recipe.joins, { table, on: joinedOn, kind, shape, qualifier, held: effectiveHeld }] },
+      (statement) => statement.join(table, joinedOn, { kind: /** @type {any} */ (kind) }),
+    );
   }
 
   // [spec:pgorm:req:napi.scopes]

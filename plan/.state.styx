@@ -4480,6 +4480,14 @@ impl_evidence (
     ), rule_versions_seen (
         {id pgorm:req:bindings.quantifiers, version 4}
     )}
+    {id query-ergonomics.adhoc-join-bindings, covered_rules (
+        pgorm:req:adhoc-scoped-join.bindings
+    ), covered_claims (
+        {impl_name javascript, rule pgorm:req:adhoc-scoped-join.bindings}
+        {impl_name python, rule pgorm:req:adhoc-scoped-join.bindings}
+    ), rule_versions_seen (
+        {id pgorm:req:adhoc-scoped-join.bindings, version 0}
+    )}
     {id query-ergonomics.adhoc-scoped-join, covered_rules (
         pgorm:sem:adhoc-scoped-join.rust
     ), covered_claims (

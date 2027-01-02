@@ -905,6 +905,24 @@ declare class ModelClauses {
   joinRev<R extends Relation<any, any, any>>(relation: R & UnscopedModel<R["from"]>, options?: ModelJoinOptions): this;
   /** Rust's `join_rev_for`: `joinRev` with the joined table's scopes, as `cx` holds them, ANDed into the join's `ON`. */
   joinRevFor(cx: ScopeContext, relation: Relation<any, any, any>, options?: ModelJoinOptions): this;
+  /** Ad-hoc INNER JOIN against a declared `Model` without a Relation, enforcing scopes and personal-data gates. */
+  innerJoinEntity(
+    model: Model<any, any, any, any, any>,
+    on: Predicate,
+    options?: { readonly alias?: string; readonly cx?: ScopeContext },
+  ): this;
+  /** Ad-hoc LEFT JOIN against a declared `Model` without a Relation, enforcing scopes and personal-data gates. */
+  leftJoinEntity(
+    model: Model<any, any, any, any, any>,
+    on: Predicate,
+    options?: { readonly alias?: string; readonly cx?: ScopeContext },
+  ): this;
+  /** Ad-hoc RIGHT JOIN against a declared `Model` without a Relation, enforcing scopes and personal-data gates. */
+  rightJoinEntity(
+    model: Model<any, any, any, any, any>,
+    on: Predicate,
+    options?: { readonly alias?: string; readonly cx?: ScopeContext },
+  ): this;
 }
 
 /** Each column's value, in order. */

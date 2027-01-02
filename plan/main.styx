@@ -25548,6 +25548,14 @@ children (
                     python ([spec:pgorm:req:adhoc-scoped-join.bindings])
                 }
                 deps (query-ergonomics.adhoc-scoped-join)
+                log (
+                    {
+                        at 2027-01-02T03:18:08.860141Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {
