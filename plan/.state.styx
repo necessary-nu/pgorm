@@ -4457,6 +4457,13 @@ impl_evidence (
     ), rule_versions_seen (
         {id pgorm:req:bindings.quantifiers, version 4}
     )}
+    {id query-ergonomics.delete-returning, covered_rules (
+        pgorm:sem:delete-returning.rust
+    ), covered_claims (
+        {impl_name main, rule pgorm:sem:delete-returning.rust}
+    ), rule_versions_seen (
+        {id pgorm:sem:delete-returning.rust, version 0}
+    )}
     {id query-ergonomics.fts-trgm, covered_rules (
         pgorm:def:fts-trgm.query
     ), covered_claims (

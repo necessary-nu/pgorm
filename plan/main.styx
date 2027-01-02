@@ -25424,6 +25424,14 @@ children (
                     main ([spec:pgorm:sem:delete-returning.rust])
                 }
                 deps (query-ergonomics.spec)
+                log (
+                    {
+                        at 2027-01-02T02:43:31.178152Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
             }
 
             {

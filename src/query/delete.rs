@@ -1,6 +1,6 @@
 use crate::entity::entity_table;
 use crate::entity::{hold_statement, hold_statement_as, scope_condition};
-use crate::personal::gate::PurposeCheck;
+use crate::personal::{NoActivity, gate::PurposeCheck};
 use crate::{
     ActiveModel, ActiveValue, Column, Entity, Error, IntoActiveModel, Iterable, NoContext,
     PrimaryKeyToColumn, QueryFilter, ScopeContext, ScopeError, ScopedIn, Statement,
@@ -14,8 +14,8 @@ use pgorm_query::{DeleteStatement, IntoName, Name};
 pub struct Delete;
 
 /// Perform a delete operation on a model
-#[derive(Clone, Debug)]
-pub struct DeleteOne<A>
+// [spec:pgorm:sem:delete-returning.rust]
+pub struct DeleteOne<A, Act: ?Sized = NoActivity>
 where
     A: ActiveModel,
 {
@@ -23,21 +23,70 @@ where
     pub(crate) model: A,
     /// Purpose-limitation checks collected from the entity under its activity.
     pub(crate) purpose: PurposeCheck,
+    pub(crate) activity: PhantomData<fn(&Act)>,
+}
+
+impl<A, Act: ?Sized> Clone for DeleteOne<A, Act>
+where
+    A: ActiveModel + Clone,
+{
+    fn clone(&self) -> Self {
+        Self {
+            query: self.query.clone(),
+            model: self.model.clone(),
+            purpose: self.purpose.clone(),
+            activity: PhantomData,
+        }
+    }
+}
+
+impl<A, Act: ?Sized> std::fmt::Debug for DeleteOne<A, Act>
+where
+    A: ActiveModel + std::fmt::Debug,
+{
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DeleteOne")
+            .field("query", &self.query)
+            .field("model", &self.model)
+            .field("purpose", &self.purpose)
+            .finish()
+    }
 }
 
 /// Perform a delete operation on multiple models
-#[derive(Clone, Debug)]
-pub struct DeleteMany<E>
+// [spec:pgorm:sem:delete-returning.rust]
+pub struct DeleteMany<E, Act: ?Sized = NoActivity>
 where
     E: Entity,
 {
     pub(crate) query: DeleteStatement,
-    pub(crate) entity: PhantomData<E>,
+    pub(crate) entity: PhantomData<fn(&Act) -> E>,
     /// What a context that does not hold a scope of `E` was refused with,
     /// held until the statement would run.
     pub(crate) refused: Option<ScopeError>,
     /// Purpose-limitation checks collected from every entity under an activity.
     pub(crate) purpose: PurposeCheck,
+}
+
+impl<E: Entity, Act: ?Sized> Clone for DeleteMany<E, Act> {
+    fn clone(&self) -> Self {
+        Self {
+            query: self.query.clone(),
+            entity: PhantomData,
+            refused: self.refused.clone(),
+            purpose: self.purpose.clone(),
+        }
+    }
+}
+
+impl<E: Entity, Act: ?Sized> std::fmt::Debug for DeleteMany<E, Act> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DeleteMany")
+            .field("query", &self.query)
+            .field("refused", &self.refused)
+            .field("purpose", &self.purpose)
+            .finish()
+    }
 }
 
 // [spec:pgorm:sem:query.build.delete+5]
@@ -107,14 +156,15 @@ impl Delete {
     // [spec:pgorm:sem:scope.write]
     // [spec:pgorm:req:personal.gated]
     // [spec:pgorm:req:personal.purpose]
-    pub fn one_for<Cx, E, A, M>(cx: &Cx, model: M) -> Result<DeleteOne<A>, Error>
+    // [spec:pgorm:sem:delete-returning.rust]
+    pub fn one_for<Cx, E, A, M>(cx: &Cx, model: M) -> Result<DeleteOne<A, Cx::Activity>, Error>
     where
         Cx: ScopeContext,
         E: Entity + ScopedIn<Cx>,
         A: ActiveModel<Entity = E>,
         M: IntoActiveModel<A>,
     {
-        let mut one = Self::one_unscoped(E::default(), model)?;
+        let mut one = Self::one_unscoped::<E, A, M, Cx::Activity>(E::default(), model)?;
         one.purpose.record_entity::<E>(cx, None);
         if let Some(condition) = scope_condition::<E>(cx)? {
             one.query.cond_where(condition);
@@ -157,7 +207,7 @@ impl Delete {
     /// The delete of `model`'s row of the table `entity` names, by its key
     /// alone.
     // [spec:pgorm:sem:query.build.delete+5]
-    fn one_unscoped<E, A, M>(entity: E, model: M) -> Result<DeleteOne<A>, Error>
+    fn one_unscoped<E, A, M, Act: ?Sized>(entity: E, model: M) -> Result<DeleteOne<A, Act>, Error>
     where
         E: Entity,
         A: ActiveModel<Entity = E>,
@@ -169,6 +219,7 @@ impl Delete {
                 .to_owned(),
             model: model.into_active_model(),
             purpose: PurposeCheck::none(),
+            activity: PhantomData,
         };
         myself.prepare_filters()
     }
@@ -200,17 +251,18 @@ impl Delete {
     // [spec:pgorm:sem:scope.write]
     // [spec:pgorm:req:personal.gated]
     // [spec:pgorm:req:personal.purpose]
-    pub fn many_for<Cx, E>(cx: &Cx, entity: E) -> DeleteMany<E>
+    // [spec:pgorm:sem:delete-returning.rust]
+    pub fn many_for<Cx, E>(cx: &Cx, entity: E) -> DeleteMany<E, Cx::Activity>
     where
         Cx: ScopeContext,
         E: Entity + ScopedIn<Cx>,
     {
-        let mut many = Self::many_unscoped(&entity);
+        let mut many = Self::many_unscoped::<E, Cx::Activity>(&entity);
         hold_statement::<E>(cx, &mut many.query, &mut many.refused, &mut many.purpose);
         many
     }
 
-    fn many_unscoped<E>(entity: &E) -> DeleteMany<E>
+    fn many_unscoped<E, Act: ?Sized>(entity: &E) -> DeleteMany<E, Act>
     where
         E: Entity,
     {
@@ -226,7 +278,7 @@ impl Delete {
 }
 
 // [spec:pgorm:sem:query.build.delete+5]
-impl<A> DeleteOne<A>
+impl<A, Act: ?Sized> DeleteOne<A, Act>
 where
     A: ActiveModel,
 {
@@ -253,7 +305,7 @@ where
     }
 }
 
-impl<A> QueryFilter for DeleteOne<A>
+impl<A, Act: ?Sized> QueryFilter for DeleteOne<A, Act>
 where
     A: ActiveModel,
 {
@@ -264,7 +316,7 @@ where
     }
 }
 
-impl<E> QueryFilter for DeleteMany<E>
+impl<E, Act: ?Sized> QueryFilter for DeleteMany<E, Act>
 where
     E: Entity,
 {
@@ -275,7 +327,7 @@ where
     }
 }
 
-impl<A> Statement for DeleteOne<A>
+impl<A, Act: ?Sized> Statement for DeleteOne<A, Act>
 where
     A: ActiveModel,
 {
@@ -294,7 +346,7 @@ where
     }
 }
 
-impl<E> Statement for DeleteMany<E>
+impl<E, Act: ?Sized> Statement for DeleteMany<E, Act>
 where
     E: Entity,
 {
@@ -314,7 +366,7 @@ where
 }
 
 // [spec:pgorm:sem:query.build.delete+5]
-impl<E> DeleteMany<E>
+impl<E, Act: ?Sized> DeleteMany<E, Act>
 where
     E: Entity,
 {

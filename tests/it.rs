@@ -64,6 +64,7 @@ pub mod decimal_scale_tests;
 pub mod deferred_constraint_tests;
 pub mod deferred_unique_tests;
 pub mod delete_by_id_tests;
+pub mod delete_returning_tests;
 pub mod derive_boilerplate_tests;
 pub mod derive_sql_name_tests;
 pub mod derive_tests;
