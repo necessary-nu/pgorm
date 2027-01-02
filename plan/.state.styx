@@ -22,6 +22,8 @@ rule_versions (
     {id pgorm:def:conn.pool.conn-trait, version 13}
     {id pgorm:def:conn.pool.generic-client, version 1}
     {id pgorm:def:conn.pool.hook-connection, version 2}
+    {id pgorm:def:db-fn.codegen, version 0}
+    {id pgorm:def:db-fn.declare, version 0}
     {id pgorm:def:disjoint.declare, version 5}
     {id pgorm:def:disjoint.one-of, version 4}
     {id pgorm:def:entity.active-model.active-value, version 1}
@@ -50,6 +52,7 @@ rule_versions (
     {id pgorm:def:exec.stream, version 4}
     {id pgorm:def:exec.verify, version 1}
     {id pgorm:def:exec.verify.describe, version 0}
+    {id pgorm:def:fts-trgm.query, version 0}
     {id pgorm:def:gdpr.activity, version 0}
     {id pgorm:def:gdpr.category, version 0}
     {id pgorm:def:gdpr.hold, version 0}
@@ -131,6 +134,7 @@ rule_versions (
     {id pgorm:def:sql.value.kinds, version 0}
     {id pgorm:def:sql.value.tuple, version 3}
     {id pgorm:def:sql.value.value-type, version 5}
+    {id pgorm:req:adhoc-scoped-join.bindings, version 0}
     {id pgorm:req:app.checks, version 0}
     {id pgorm:req:app.policy, version 0}
     {id pgorm:req:bindings.argument-errors, version 1}
@@ -283,6 +287,9 @@ rule_versions (
     {id pgorm:req:conn.pool.statement-cache.clear, version 2}
     {id pgorm:req:conn.pool.statement-cache.listen, version 1}
     {id pgorm:req:conn.tx, version 8}
+    {id pgorm:req:db-fn.bindings, version 0}
+    {id pgorm:req:db-fn.docs, version 0}
+    {id pgorm:req:db-fn.turso, version 0}
     {id pgorm:req:entity.active-model, version 5}
     {id pgorm:req:entity.active-model.from-sugar, version 1}
     {id pgorm:req:entity.active-model.hooks, version 2}
@@ -308,6 +315,7 @@ rule_versions (
     {id pgorm:req:exec.decode.many-arity, version 0}
     {id pgorm:req:exec.paginator.page-size, version 3}
     {id pgorm:req:exec.tie-limit, version 2}
+    {id pgorm:req:fts-trgm.bindings, version 0}
     {id pgorm:req:gdpr.checks, version 0}
     {id pgorm:req:gdpr.portable, version 0}
     {id pgorm:req:gdpr.processor-records, version 0}
@@ -427,6 +435,12 @@ rule_versions (
     {id pgorm:req:personal.restriction, version 0}
     {id pgorm:req:personal.retention-clock, version 0}
     {id pgorm:req:personal.verify, version 0}
+    {id pgorm:req:pipeline-ext.agg-filter, version 0}
+    {id pgorm:req:pipeline-ext.bindings, version 0}
+    {id pgorm:req:pipeline-ext.distinct-on, version 0}
+    {id pgorm:req:pipeline-ext.eq-any, version 0}
+    {id pgorm:req:pipeline-ext.join-for, version 0}
+    {id pgorm:req:pipeline-ext.row-locks, version 0}
     {id pgorm:req:pipeline.compose, version 2}
     {id pgorm:req:python.acceptance, version 1}
     {id pgorm:req:python.cancellation, version 1}
@@ -450,6 +464,7 @@ rule_versions (
     {id pgorm:req:python.typing, version 2}
     {id pgorm:req:python.value-tags, version 1}
     {id pgorm:req:python.values, version 7}
+    {id pgorm:req:query-ergonomics.docs, version 0}
     {id pgorm:req:query.build, version 3}
     {id pgorm:req:query.build.insert.uniform-columns, version 4}
     {id pgorm:req:query.graph.aliases, version 2}
@@ -574,6 +589,7 @@ rule_versions (
     {id pgorm:req:turso.python, version 1}
     {id pgorm:req:turso.rows, version 0}
     {id pgorm:req:turso.values, version 0}
+    {id pgorm:sem:adhoc-scoped-join.rust, version 0}
     {id pgorm:sem:codegen.entity.compact.attrs, version 14}
     {id pgorm:sem:codegen.entity.compact.model, version 3}
     {id pgorm:sem:codegen.entity.context, version 4}
@@ -609,6 +625,9 @@ rule_versions (
     {id pgorm:sem:conn.tx.deferred, version 0}
     {id pgorm:sem:conn.tx.guard, version 7}
     {id pgorm:sem:conn.tx.retry, version 4}
+    {id pgorm:sem:db-fn.execution, version 0}
+    {id pgorm:sem:db-fn.scoped, version 0}
+    {id pgorm:sem:delete-returning.rust, version 0}
     {id pgorm:sem:disjoint.evolve, version 2}
     {id pgorm:sem:disjoint.evolve.frozen, version 0}
     {id pgorm:sem:disjoint.read, version 2}
@@ -676,6 +695,8 @@ rule_versions (
     {id pgorm:sem:personal.regimes-several, version 0}
     {id pgorm:sem:personal.scoped-functions, version 0}
     {id pgorm:sem:personal.sweep, version 0}
+    {id pgorm:sem:pipeline-ext.recursive-loop, version 0}
+    {id pgorm:sem:pipeline-ext.subquery-preds, version 0}
     {id pgorm:sem:pipeline.described, version 1}
     {id pgorm:sem:pipeline.qualify, version 5}
     {id pgorm:sem:pipeline.select-sources, version 6}
@@ -864,6 +885,11 @@ derived_priorities (
     {id cursor-typed-secondary, priority 3, derived_at 2026-10-24T06:20:32.099314Z}
     {id custom-expr-arity, priority 0, derived_at 2026-09-06T16:36:02.710141Z}
     {id datetime-array-tags, priority 0, derived_at 2026-09-07T15:33:15.757479Z}
+    {id db-functions.bindings, priority 3, derived_at 2027-01-02T02:08:49.904132Z}
+    {id db-functions.codegen, priority 2, derived_at 2027-01-02T02:08:49.904132Z}
+    {id db-functions.docs, priority 4, derived_at 2027-01-02T02:08:49.904132Z}
+    {id db-functions.macro, priority 1, derived_at 2027-01-02T02:08:49.904132Z}
+    {id db-functions.spec, priority 0, derived_at 2027-01-02T02:08:49.904132Z}
     {id decide.schema-comments, priority 1, derived_at 2026-09-02T14:40:48.714779Z}
     {id decide.statement, priority 0, derived_at 2026-09-02T10:37:35.415375Z}
     {id decide.turso, priority 0, derived_at 2026-09-02T00:45:23.577997Z}
@@ -1350,6 +1376,17 @@ derived_priorities (
     {id query-bound-quoting-contract, priority 0, derived_at 2026-09-20T16:56:53.160541Z}
     {id query-comment-renders, priority 0, derived_at 2026-09-20T16:56:53.160541Z}
     {id query-dead-surface-gone, priority 0, derived_at 2026-09-20T16:56:53.160541Z}
+    {id query-ergonomics.adhoc-join-bindings, priority 2, derived_at 2027-01-02T02:08:49.904132Z}
+    {id query-ergonomics.adhoc-scoped-join, priority 1, derived_at 2027-01-02T02:08:49.904132Z}
+    {id query-ergonomics.delete-returning, priority 1, derived_at 2027-01-02T02:08:49.904132Z}
+    {id query-ergonomics.docs, priority 4, derived_at 2027-01-02T02:08:49.904132Z}
+    {id query-ergonomics.fts-trgm, priority 1, derived_at 2027-01-02T02:08:49.904132Z}
+    {id query-ergonomics.fts-trgm-bindings, priority 2, derived_at 2027-01-02T02:08:49.904132Z}
+    {id query-ergonomics.pipeline-bindings, priority 3, derived_at 2027-01-02T02:08:49.904132Z}
+    {id query-ergonomics.pipeline-core, priority 1, derived_at 2027-01-02T02:08:49.904132Z}
+    {id query-ergonomics.pipeline-locks, priority 2, derived_at 2027-01-02T02:08:49.904132Z}
+    {id query-ergonomics.pipeline-subqueries, priority 2, derived_at 2027-01-02T02:08:49.904132Z}
+    {id query-ergonomics.spec, priority 0, derived_at 2027-01-02T02:08:49.904132Z}
     {id query-error-from, priority 0, derived_at 2026-09-07T15:33:15.757479Z}
     {id query-from-entity-schema, priority 0, derived_at 2026-10-26T20:21:09.753689Z}
     {id query-generated-virtual-guarded, priority 0, derived_at 2026-09-20T16:56:53.160541Z}
@@ -2201,6 +2238,8 @@ assertions (
     {id window-frame-bounds, kind @complete, author "brendan@necessary.nu", at 2026-09-15T17:28:37.183269Z}
     {id napi.drizzle-rerun, kind @complete, author "brendan@necessary.nu", at 2026-12-24T11:21:42.175006Z}
     {id n-plus-one.spec, kind @complete, author "brendan@necessary.nu", at 2026-12-29T12:27:17.093144Z}
+    {id db-functions.spec, kind @complete, author "brendan@necessary.nu", at 2027-01-02T02:06:39.930266Z}
+    {id query-ergonomics.spec, kind @complete, author "brendan@necessary.nu", at 2027-01-02T02:06:49.726545Z}
 )
 
 impl_evidence (
