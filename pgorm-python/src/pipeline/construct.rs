@@ -6,13 +6,14 @@ use pyo3::{
 };
 
 use super::{
+    builder::PyPipeline,
     expression::{PyPipelineExpr, alias_name},
-    recipe::{Function, Literal, Recipe},
+    recipe::{Binary, Function, Literal, Recipe},
 };
 use crate::{
     UnsupportedCapabilityError,
     entities::PyEntityColumn,
-    errors::ConstructionError,
+    errors::{ConstructionError, Raise as _},
     schema::{PyModelColumnCasts, column_type},
     values::{PyValue, Tag, TagPy},
 };
@@ -239,4 +240,32 @@ pub(super) fn pipeline_case(
         operands.extend([condition, value]);
     }
     PyPipelineExpr::compose(Recipe::Case(pairs, fallback.recipe), &operands)
+}
+
+// [spec:pgorm:req:pipeline-ext.bindings]
+#[pyfunction]
+pub(super) fn pipeline_exists(subquery: PyRef<'_, PyPipeline>) -> PyResult<PyPipelineExpr> {
+    let sub = subquery.inner.clone().into_unlocked().py()?;
+    PyPipelineExpr::compose(Recipe::Exists(Box::new(sub)), &[])
+}
+
+// [spec:pgorm:req:pipeline-ext.bindings]
+#[pyfunction]
+pub(super) fn pipeline_not_exists(subquery: PyRef<'_, PyPipeline>) -> PyResult<PyPipelineExpr> {
+    let sub = subquery.inner.clone().into_unlocked().py()?;
+    PyPipelineExpr::compose(Recipe::NotExists(Box::new(sub)), &[])
+}
+
+// [spec:pgorm:req:pipeline-ext.bindings]
+#[pyfunction]
+pub(super) fn pipeline_filter_agg(
+    aggregate: &Bound<'_, PyAny>,
+    predicate: &Bound<'_, PyAny>,
+) -> PyResult<PyPipelineExpr> {
+    let left = PyPipelineExpr::coerce(aggregate)?;
+    let right = PyPipelineExpr::coerce(predicate)?;
+    PyPipelineExpr::compose(
+        Recipe::Binary(Binary::FilterAgg, left.recipe.clone(), right.recipe.clone()),
+        &[left, right],
+    )
 }

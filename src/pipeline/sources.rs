@@ -16,14 +16,15 @@ use pgorm_query::{Name, SqlName, Values};
 use crate::executor::result_name::result_column_name;
 use crate::query::graph::{source_prefix, source_read_cast};
 use crate::{
-    Connection, DecodeRow, Entity, Error, FromQueryResult, Iterable, QueryResult, Reads,
-    SelectorRaw, StaticName,
+    Connection, DecodeRow, Entity, Error, FromQueryResult, Iterable, LockRunsOn, QueryResult,
+    RunsOn, SelectorRaw, StaticName, Unlocked,
 };
 
 use super::adapter::{self, Piece, PlExpr};
 use super::builder::{IntoSource, Pipeline, Source};
 use super::error::PipelineError;
 use super::expr::{Expr, entity_column};
+use super::lock::PipelineLock;
 use super::naming::Naming;
 use super::sets::SetOperation;
 
@@ -269,13 +270,13 @@ impl<T: SourceList> DecodeRow for SourcesRow<T> {
 /// [`into_sql`](SelectedSources::into_sql) with
 /// [`PipelineError::ReshapedSources`] naming the offending stage.
 // [spec:pgorm:sem:pipeline.select-sources+6]
-pub struct SelectedSources<T> {
-    pipeline: Pipeline,
+pub struct SelectedSources<T, L = Unlocked> {
+    pipeline: Pipeline<L>,
     projection: Vec<PlExpr>,
     marker: PhantomData<T>,
 }
 
-impl<T> fmt::Debug for SelectedSources<T> {
+impl<T, L: fmt::Debug> fmt::Debug for SelectedSources<T, L> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SelectedSources")
             .field("pipeline", &self.pipeline)
@@ -284,7 +285,7 @@ impl<T> fmt::Debug for SelectedSources<T> {
     }
 }
 
-impl<T> Clone for SelectedSources<T> {
+impl<T, L: Clone> Clone for SelectedSources<T, L> {
     fn clone(&self) -> Self {
         SelectedSources {
             pipeline: self.pipeline.clone(),
@@ -294,7 +295,7 @@ impl<T> Clone for SelectedSources<T> {
     }
 }
 
-impl Pipeline {
+impl<L> Pipeline<L> {
     /// Select the listed sources' entity models: the pipeline's complement
     /// to the source graph, for row-shaped reads the graph excludes — right
     /// and full joins, aggregates beside models, arbitrary composed
@@ -366,7 +367,7 @@ impl Pipeline {
     /// refuses the unresolvable columns as [`PipelineError::Compile`] — the
     /// terminal checks stage shape, not membership.
     // [spec:pgorm:sem:pipeline.select-sources+6]
-    pub fn select_sources<T: SourceList>(self, sources: T) -> SelectedSources<T> {
+    pub fn select_sources<T: SourceList>(self, sources: T) -> SelectedSources<T, L> {
         SelectedSources {
             projection: sources.projection(),
             pipeline: self,
@@ -375,7 +376,7 @@ impl Pipeline {
     }
 }
 
-impl<T: SourceList> SelectedSources<T> {
+impl<T: SourceList, L> SelectedSources<T, L> {
     /// Refuse a reshaped pipeline by the stage that reshaped it, before
     /// prqlc gets to answer with an opaque unresolved-name diagnostic;
     /// otherwise append the projection stage.
@@ -386,7 +387,7 @@ impl<T: SourceList> SelectedSources<T> {
     /// per-source qualifiers it is written in have nothing left to resolve
     /// against.
     // [spec:pgorm:sem:pipeline.select-sources+6]
-    fn into_pipeline(self) -> Result<Pipeline, PipelineError> {
+    fn into_pipeline(self) -> Result<Pipeline<L>, PipelineError> {
         appended_projection(self.pipeline, self.projection, T::LEN)
     }
 
@@ -404,12 +405,16 @@ impl<T: SourceList> SelectedSources<T> {
     /// Compile, execute and decode every row as one `Option<Model>` per
     /// listed source.
     // [spec:pgorm:sem:pipeline.select-sources+6]
+    // [spec:pgorm:req:pipeline-ext.row-locks]
     pub async fn all<C>(self, db: &C) -> Result<Vec<T::Row>, Error>
     where
         C: Connection,
+        L: LockRunsOn<C> + PipelineLock,
+        L::LockSqlKind: RunsOn<C>,
     {
+        self.pipeline.check_turso_features(db)?;
         let (sql, values) = self.into_sql()?;
-        SelectorRaw::<_, Reads> {
+        SelectorRaw::<_, L::LockSqlKind> {
             stmt: sql,
             values,
             selector: SourcesRow::<T>(PhantomData),
@@ -426,13 +431,17 @@ impl<T: SourceList> SelectedSources<T> {
     /// A `take 1` stage is appended to the pipeline before the projection,
     /// as on [`Pipeline::one`], so at most one row leaves the server.
     // [spec:pgorm:sem:pipeline.select-sources+6]
+    // [spec:pgorm:req:pipeline-ext.row-locks]
     pub async fn one<C>(mut self, db: &C) -> Result<T::Row, Error>
     where
         C: Connection,
+        L: LockRunsOn<C> + PipelineLock,
+        L::LockSqlKind: RunsOn<C>,
     {
+        self.pipeline.check_turso_features(db)?;
         self.pipeline = self.pipeline.take(1);
         let (sql, values) = self.into_sql()?;
-        SelectorRaw::<_, Reads> {
+        SelectorRaw::<_, L::LockSqlKind> {
             stmt: sql,
             values,
             selector: SourcesRow::<T>(PhantomData),
@@ -446,13 +455,17 @@ impl<T: SourceList> SelectedSources<T> {
     /// Compile, execute and decode the first row, or `None` when there is
     /// none. Appends `take 1` like [`one`](SelectedSources::one).
     // [spec:pgorm:sem:pipeline.select-sources+6]
+    // [spec:pgorm:req:pipeline-ext.row-locks]
     pub async fn one_opt<C>(mut self, db: &C) -> Result<Option<T::Row>, Error>
     where
         C: Connection,
+        L: LockRunsOn<C> + PipelineLock,
+        L::LockSqlKind: RunsOn<C>,
     {
+        self.pipeline.check_turso_features(db)?;
         self.pipeline = self.pipeline.take(1);
         let (sql, values) = self.into_sql()?;
-        SelectorRaw::<_, Reads> {
+        SelectorRaw::<_, L::LockSqlKind> {
             stmt: sql,
             values,
             selector: SourcesRow::<T>(PhantomData),
@@ -471,11 +484,11 @@ impl<T: SourceList> SelectedSources<T> {
 /// whose result no longer answers to each source's name.
 // [spec:pgorm:sem:pipeline.select-sources+6]
 // [spec:pgorm:sem:pipeline.described+1]
-pub(super) fn appended_projection(
-    mut pipeline: Pipeline,
+pub(super) fn appended_projection<L>(
+    mut pipeline: Pipeline<L>,
     mut projection: Vec<PlExpr>,
     sources: usize,
-) -> Result<Pipeline, PipelineError> {
+) -> Result<Pipeline<L>, PipelineError> {
     let reshaped = pipeline
         .reshaped
         .or_else(|| pipeline.bare_star_key.then_some("distinct"))

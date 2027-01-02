@@ -117,7 +117,7 @@ impl DescribedSource {
     }
 }
 
-impl Pipeline {
+impl<L> Pipeline<L> {
     /// [`select_sources`](Pipeline::select_sources) for sources no entity
     /// describes: the pipeline with one final projection stage holding, for
     /// the i-th listed source, each of its columns in the order listed,
@@ -153,7 +153,7 @@ impl Pipeline {
     pub fn select_described(
         self,
         sources: impl IntoIterator<Item = DescribedSource>,
-    ) -> Result<Pipeline, PipelineError> {
+    ) -> Result<Pipeline<L>, PipelineError> {
         let mut projection = Vec::new();
         let mut count = 0;
         for (index, source) in sources.into_iter().enumerate() {

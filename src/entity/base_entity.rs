@@ -529,7 +529,8 @@ pub trait Entity:
     /// Panics if arity of input values don't match arity of primary key
     // [spec:pgorm:req:entity.traits.crud+6]
     // [spec:pgorm:sem:scope.write]
-    fn delete_by_id_for<Cx, T>(cx: &Cx, values: T) -> DeleteMany<Self>
+    // [spec:pgorm:sem:delete-returning.rust]
+    fn delete_by_id_for<Cx, T>(cx: &Cx, values: T) -> DeleteMany<Self, Cx::Activity>
     where
         Cx: ScopeContext,
         T: IntoPrimaryKey<<Self::PrimaryKey as PrimaryKey>::ValueType>,

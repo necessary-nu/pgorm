@@ -79,7 +79,7 @@ EXEMPT = {
     # holds: they name what a query reads and are true as any declared object
     # is; the queries they start refuse.
     p.Entity, p.EntityGraph, p.EntityRelation, Model, Column, _native._ModelColumnCasts, Relation,
-    Related, Linked, pl.SourceSelection, pl.Binder,
+    Related, Linked, pl.SourceSelection, pl.Binder, p.DbParam,
     model.UniqueKey, model._DeclaredKey, model._ModelMeta, class_models._ModelProp,
     class_models._ModelMethod, class_models._FieldSpec, class_models._Redacted, class_models._Immutable, active.ModelHooks, p.PartialModel, p.FromExpr, p.Skip,
     views.EntityView, graph_views.GraphView, FieldType,
@@ -263,6 +263,7 @@ def other_samples():
         model.insert({"id": 1}).on_conflict_do_nothing(), model.insert_many([]).on_empty_do_nothing(),
         model.insert({"id": 1}).on_empty_do_nothing().returning(),
         model.insert_many([{"id": 1}]).on_conflict_do_nothing().returning("id"),
+        p.db_function("truth_fn"), p.db_function("truth_fn").prepare(),
         *disjoint_samples(),
     ]
 

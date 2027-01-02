@@ -172,11 +172,14 @@ mod compare;
 mod described;
 mod error;
 mod expr;
+mod ext;
 mod funcs;
+mod lock;
 mod naming;
 mod scoped;
 mod sets;
 mod sources;
+mod subquery;
 mod terminal;
 mod window;
 
@@ -186,14 +189,16 @@ pub use described::{DescribedSource, col_shaped, col_typed};
 pub use error::PipelineError;
 pub use expr::{Expr, ExprList, ExprOps, col, that, this};
 pub use funcs::{
-    CastType, average, case, count, count_distinct, count_rows, first, lag, last, lead, max, min,
-    null, rank, rank_dense, row_number, stddev, sum,
+    CastType, average, case, count, count_distinct, count_rows, filter_agg, first, lag, last, lead,
+    max, min, null, rank, rank_dense, row_number, stddev, sum,
 };
+pub use lock::{LockStrength, LockWait, PipelineLock};
 pub use pgorm_query::{AliasName, alias};
 #[doc(hidden)]
 pub use scoped::ScopeFilters;
 pub use sources::{Named, named_runtime};
 pub use sources::{SelectableSource, SelectedSources, SourceList};
+pub use subquery::{LoopStep, exists, not_exists};
 pub use window::{Over, by, over, sort_by};
 
 pub(crate) use adapter::Piece;

@@ -8,7 +8,10 @@ from ._schema import (
     MigrationFile as MigrationFile, migration_file as migration_file,
 )
 from ._migrations import SqlMigration as SqlMigration, _Migrations as _Migrations
-from ._codegen import _models_from_sql as _models_from_sql
+from ._codegen import (
+    _functions_from_sql as _functions_from_sql,
+    _models_from_sql as _models_from_sql,
+)
 from ._schema_tables import (
     CreateTable as CreateTable, CreateIndex as CreateIndex,
     create_table as create_table, create_index as create_index, drop_table as drop_table,
@@ -54,7 +57,9 @@ from ._pipeline_functions import (
     pipeline_source as pipeline_source, pipeline_literal as pipeline_literal,
     pipeline_alias as pipeline_alias, pipeline_col as pipeline_col,
     pipeline_role as pipeline_role, pipeline_function as pipeline_function,
-    pipeline_case as pipeline_case, pipeline_sources as pipeline_sources,
+    pipeline_case as pipeline_case, pipeline_exists as pipeline_exists,
+    pipeline_not_exists as pipeline_not_exists, pipeline_filter_agg as pipeline_filter_agg,
+    pipeline_sources as pipeline_sources,
     pipeline_source_tuples as pipeline_source_tuples,
     pipeline_model_col as pipeline_model_col, pipeline_tuples as pipeline_tuples,
 )
@@ -198,6 +203,9 @@ from ._expressions import (
     literal as literal, call as call, func as func, template as template,
     tuple_expr as tuple_expr, domain_value as domain_value, current_date as current_date,
     current_time as current_time, current_timestamp as current_timestamp,
+    ts_headline as ts_headline, setweight as setweight, similarity as similarity,
+    word_similarity as word_similarity, strict_word_similarity as strict_word_similarity,
+    show_trgm as show_trgm,
 )
 from ._statements import (
     GroupingElement as GroupingElement,
@@ -253,6 +261,7 @@ from ._one_of import (
 )
 from ._writes import (
     Insert as Insert, Update as Update, Delete as Delete, RawSQL as RawSQL,
+    _db_function_sql as _db_function_sql,
     sql as sql, prql as prql, _raw_select as _raw_select,
     _batch_execute as _batch_execute, _batch_run as _batch_run,
     _validate_batch_loader_size as _validate_batch_loader_size,

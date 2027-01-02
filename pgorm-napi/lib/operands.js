@@ -216,6 +216,61 @@ export class Operand extends Builder {
   }
 
   /**
+   * `pg_trgm` `%`: trigram similarity match.
+   * [spec:pgorm:req:fts-trgm.bindings]
+   *
+   * @param {unknown} other
+   */
+  similarity(other) {
+    return binary(this, "similarity", other);
+  }
+
+  /**
+   * `pg_trgm` `<%`: word similarity match.
+   *
+   * @param {unknown} other
+   */
+  wordSimilarity(other) {
+    return binary(this, "wordSimilarity", other);
+  }
+
+  /**
+   * `pg_trgm` `<<%`: strict word similarity match.
+   *
+   * @param {unknown} other
+   */
+  strictWordSimilarity(other) {
+    return binary(this, "strictWordSimilarity", other);
+  }
+
+  /**
+   * `pg_trgm` `<->`: trigram similarity distance.
+   *
+   * @param {unknown} other
+   */
+  similarityDistance(other) {
+    return binary(this, "similarityDistance", other);
+  }
+
+  /**
+   * `pg_trgm` `<<->`: word similarity distance.
+   *
+   * @param {unknown} other
+   */
+  wordSimilarityDistance(other) {
+    return binary(this, "wordSimilarityDistance", other);
+  }
+
+  /**
+   * `pg_trgm` `<<<->`: strict word similarity distance.
+   *
+   * @param {unknown} other
+   */
+  strictWordSimilarityDistance(other) {
+    return binary(this, "strictWordSimilarityDistance", other);
+  }
+
+  /**
    * `->`: the field `key` names, or the array element an integer index does,
    * as `jsonb`; the key is bound unless it is an expression.
    * [spec:pgorm:req:bindings.json-operators]

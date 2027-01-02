@@ -17,7 +17,7 @@ use super::{
     active::{concrete, model_of},
     adapter::{SelectAdapter, column},
 };
-use crate::{Database, scope::Scoping};
+use crate::{Database, Failure, scope::Scoping};
 
 /// What an ActiveModel's write gave: the model written, or a delete's count.
 pub(crate) enum Wrote<M> {
@@ -52,6 +52,13 @@ pub(crate) trait Reach<E: Entity>: fmt::Debug + Send + Sync + 'static {
     /// The pipeline reading the entity's rows: `Pipeline::from_for`, its
     /// scopes and gates a filter stage, or the instance's table.
     fn pipeline(&self, cx: &Scoping) -> pipeline::Pipeline;
+    fn join_pipeline(
+        &self,
+        pipeline: crate::pipeline::BoundPipeline,
+        cx: &Scoping,
+        side: pipeline::JoinSide,
+        plan: &crate::pipeline::Plan,
+    ) -> Result<crate::pipeline::BoundPipeline, Failure>;
     /// The entity as another pipeline's source: the instance's table, or a
     /// scoped/gated entity's pipeline embedded, as Rust joins one.
     fn source(&self, cx: &Scoping) -> pipeline::Source;
@@ -210,6 +217,33 @@ where
         pipeline::Pipeline::from(self.0)
     }
 
+    fn join_pipeline(
+        &self,
+        pipeline: crate::pipeline::BoundPipeline,
+        _: &Scoping,
+        side: pipeline::JoinSide,
+        plan: &crate::pipeline::Plan,
+    ) -> Result<crate::pipeline::BoundPipeline, Failure> {
+        let mut failed = false;
+        let entity = self.0;
+        let joined = match pipeline {
+            crate::pipeline::BoundPipeline::Unlocked(p) => {
+                crate::pipeline::BoundPipeline::Unlocked(
+                    p.join_with(side, entity, |binder| plan.lower_one(binder, &mut failed)),
+                )
+            }
+            crate::pipeline::BoundPipeline::Locked(p) => crate::pipeline::BoundPipeline::Locked(
+                p.join_with(side, entity, |binder| plan.lower_one(binder, &mut failed)),
+            ),
+        };
+        if failed {
+            return Err(Failure::Internal(
+                "a pipeline join condition could not be lowered".to_owned(),
+            ));
+        }
+        Ok(joined)
+    }
+
     fn source(&self, _: &Scoping) -> pipeline::Source {
         pipeline::IntoSource::into_source(self.0)
     }
@@ -310,6 +344,37 @@ where
 
     fn pipeline(&self, cx: &Scoping) -> pipeline::Pipeline {
         pipeline::Pipeline::from_for(cx, E::default())
+    }
+
+    fn join_pipeline(
+        &self,
+        pipeline: crate::pipeline::BoundPipeline,
+        cx: &Scoping,
+        side: pipeline::JoinSide,
+        plan: &crate::pipeline::Plan,
+    ) -> Result<crate::pipeline::BoundPipeline, Failure> {
+        let mut failed = false;
+        let joined = match pipeline {
+            crate::pipeline::BoundPipeline::Unlocked(p) => {
+                crate::pipeline::BoundPipeline::Unlocked(p.join_for_with(
+                    cx,
+                    side,
+                    E::default(),
+                    |binder| plan.lower_one(binder, &mut failed),
+                ))
+            }
+            crate::pipeline::BoundPipeline::Locked(p) => crate::pipeline::BoundPipeline::Locked(
+                p.join_for_with(cx, side, E::default(), |binder| {
+                    plan.lower_one(binder, &mut failed)
+                }),
+            ),
+        };
+        if failed {
+            return Err(Failure::Internal(
+                "a pipeline join condition could not be lowered".to_owned(),
+            ));
+        }
+        Ok(joined)
     }
 
     fn source(&self, cx: &Scoping) -> pipeline::Source {

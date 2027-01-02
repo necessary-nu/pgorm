@@ -18,10 +18,12 @@ use pgorm::{
     pgorm_query::{Name, TableName, Values},
     pipeline::{self as pl, IntoSource},
 };
+use pgorm_bindings::pipeline::{BoundGrouped, BoundPipeline};
 
 use super::{Node, args::refuse};
 use recipe::Recipe;
 use scope::{Scope, lifecycle};
+pub(crate) use stage::{join_side_at, pipeline_at, relation_at, single_plan_at};
 
 /// Every pipeline export, by module.
 pub(super) const EXPORTS: &[&[(&str, super::Build)]] =
@@ -68,7 +70,7 @@ impl Source {
     /// The relation as a join's or a set operation's operand. A
     /// schema-qualified table is embedded under its own name, or its alias,
     /// so that its columns stay addressable by one.
-    fn source(&self) -> pl::Source {
+    pub(crate) fn source(&self) -> pl::Source {
         let source = match &self.relation {
             Relation::Table(TableName::Table(table)) => table.clone().into_source(),
             Relation::Table(TableName::SchemaTable(schema, table)) => pl::named_runtime(
@@ -91,9 +93,9 @@ impl Source {
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone)]
 pub(crate) enum Part {
-    Pipeline(pl::Pipeline),
+    Pipeline(BoundPipeline),
     /// A pipeline grouped and not yet aggregated, which is no relation.
-    Grouped(pl::Grouped),
+    Grouped(BoundGrouped),
     Expr(PlExpr),
     Source(Source),
     Over(pl::Over),
@@ -120,9 +122,15 @@ impl From<Part> for Node {
     }
 }
 
+impl From<BoundPipeline> for Node {
+    fn from(pipeline: BoundPipeline) -> Self {
+        Part::Pipeline(pipeline).into()
+    }
+}
+
 impl From<pl::Pipeline> for Node {
     fn from(pipeline: pl::Pipeline) -> Self {
-        Part::Pipeline(pipeline).into()
+        Part::Pipeline(BoundPipeline::Unlocked(pipeline)).into()
     }
 }
 

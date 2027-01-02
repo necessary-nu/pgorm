@@ -27,13 +27,14 @@ class ReadRawStatements:
         ``"optional"``, or ``"execute"``. On read-only handles any write
         statement or ``"execute"`` mode is refused with ``TypeError`` before
         any statement runs."""
+        from .functions import DbFunctionCall
         from .models.queries import ModelQuery
         from .models.record import ModelRecord
 
         if not isinstance(operations, (list, tuple)):
             raise TypeError("batch takes a list or tuple of operations")
         compiled: list[tuple[Any, str]] = []
-        decoders: list[tuple[Any, tuple[str, ...]] | None] = []
+        decoders: list[Any] = []
         for entry in operations:
             if isinstance(entry, tuple) and len(entry) == 2:
                 stmt, mode = entry
@@ -43,7 +44,10 @@ class ReadRawStatements:
                 raise TypeError("batch operation mode must be a str")
             if isinstance(stmt, ModelQuery):
                 compiled.append((stmt.statement, mode))
-                decoders.append((stmt.model, stmt.recipe.fields))
+                decoders.append(("model", stmt.model, stmt.recipe.fields))
+            elif isinstance(stmt, DbFunctionCall):
+                compiled.append((stmt.statement, stmt._batch_mode()))
+                decoders.append(("fn", stmt))
             else:
                 compiled.append((stmt, mode))
                 decoders.append(None)
@@ -53,8 +57,10 @@ class ReadRawStatements:
         for item, decoder in zip(raw_results, decoders):
             if decoder is None:
                 out.append(item)
+            elif decoder[0] == "fn":
+                out.append(decoder[1]._decode_batch(item))
             else:
-                model, fields = decoder
+                _, model, fields = decoder
                 if isinstance(item, list):
                     out.append([ModelRecord(model, rec, fields) for rec in item])
                 elif item is None:

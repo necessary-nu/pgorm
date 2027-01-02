@@ -38,6 +38,10 @@ pub(super) const EXPORTS: &[(&str, super::super::Build)] = &[
     ("pipelineIn", membership),
     ("pipelineFunction", function),
     ("pipelineCase", case),
+    ("pipelineExists", exists),
+    ("pipelineNotExists", not_exists),
+    ("pipelineInSubquery", in_subquery),
+    ("pipelineNotInSubquery", not_in_subquery),
 ];
 
 /// A pipeline expression an argument is, if it is one.
@@ -411,4 +415,49 @@ fn case(cx: &mut FunctionContext) -> NeonResult<Node> {
         .collect();
     operands.push(&otherwise);
     compose(cx, recipe, &operands)
+}
+
+fn subquery_at<'cx>(cx: &mut FunctionContext<'cx>, index: usize) -> NeonResult<pl::Pipeline> {
+    let pipeline = super::stage::pipeline_at(cx, index)?;
+    pipeline
+        .into_unlocked()
+        .or_else(|failure| throw(cx, failure))
+}
+
+/// `pipelineExists(subpipeline)`.
+// [spec:pgorm:req:pipeline-ext.bindings]
+fn exists(cx: &mut FunctionContext) -> NeonResult<Node> {
+    let sub = subquery_at(cx, 0)?;
+    compose(cx, Recipe::Exists(Box::new(sub)), &[])
+}
+
+/// `pipelineNotExists(subpipeline)`.
+// [spec:pgorm:req:pipeline-ext.bindings]
+fn not_exists(cx: &mut FunctionContext) -> NeonResult<Node> {
+    let sub = subquery_at(cx, 0)?;
+    compose(cx, Recipe::NotExists(Box::new(sub)), &[])
+}
+
+/// `pipelineInSubquery(expr, subpipeline)`.
+// [spec:pgorm:req:pipeline-ext.bindings]
+fn in_subquery(cx: &mut FunctionContext) -> NeonResult<Node> {
+    let inner = operand_at(cx, 0)?;
+    let sub = subquery_at(cx, 1)?;
+    compose(
+        cx,
+        Recipe::InSubquery(inner.recipe.clone(), Box::new(sub)),
+        &[&inner],
+    )
+}
+
+/// `pipelineNotInSubquery(expr, subpipeline)`.
+// [spec:pgorm:req:pipeline-ext.bindings]
+fn not_in_subquery(cx: &mut FunctionContext) -> NeonResult<Node> {
+    let inner = operand_at(cx, 0)?;
+    let sub = subquery_at(cx, 1)?;
+    compose(
+        cx,
+        Recipe::NotInSubquery(inner.recipe.clone(), Box::new(sub)),
+        &[&inner],
+    )
 }

@@ -25,6 +25,7 @@ pub(super) const EXPORTS: &[(&str, super::NativeFn)] = &[
     ("personalGateCondition", gate_condition),
     ("personalGateJoinCondition", gate_join_condition),
     ("personalGatePipeline", gate_pipeline),
+    ("personalGateJoinPipeline", gate_join_pipeline),
     ("personalGateCheckWholeModel", gate_check_whole_model),
     ("personalGateCheckColumns", gate_check_columns),
     ("personalGateCheckSql", gate_check_sql),
@@ -103,7 +104,10 @@ fn gate_pipeline(mut cx: FunctionContext) -> JsResult<JsValue> {
     let node_box = cx.argument::<JsBox<Node>>(1)?;
     let pipeline = match &**node_box {
         Node::Pipeline(part) => match part.as_ref() {
-            PipelinePart::Pipeline(p) => p.clone(),
+            PipelinePart::Pipeline(p) => match p.clone().into_unlocked() {
+                Ok(unlocked) => unlocked,
+                Err(failure) => return throw(&mut cx, failure),
+            },
             _ => return cx.throw_type_error("expected a Pipeline node"),
         },
         _ => return cx.throw_type_error("expected a Pipeline node"),
@@ -115,6 +119,30 @@ fn gate_pipeline(mut cx: FunctionContext) -> JsResult<JsValue> {
         .filter_pipeline(pipeline, ctx.as_ref(), &qualifier, DIALECT)
     {
         Ok(filtered) => Ok(cx.boxed(Node::from(filtered)).upcast()),
+        Err(failure) => throw(&mut cx, failure),
+    }
+}
+
+/// `personalGateJoinPipeline(gate, pipelineNode, kind, sourceNode, onExpr, scope | undefined, context | null, qualifier)` -> `Node::Pipeline`.
+// [spec:pgorm:req:pipeline-ext.bindings]
+fn gate_join_pipeline(mut cx: FunctionContext) -> JsResult<JsValue> {
+    let gate = cx.argument::<JsBox<ModelGateHandle>>(0)?;
+    let pipeline = statements::pipeline::pipeline_at(&mut cx, 1)?;
+    let side = statements::pipeline::join_side_at(&mut cx, 2)?;
+    let source = statements::pipeline::relation_at(&mut cx, 3)?.source();
+    let plan = statements::pipeline::single_plan_at(&mut cx, 4, 5)?;
+    let ctx = context_values_at(&mut cx, 6)?;
+    let qualifier = cx.argument::<JsString>(7)?.value(&mut cx);
+    match gate.0.join_pipeline(
+        pipeline,
+        side,
+        source,
+        plan,
+        ctx.as_ref(),
+        &qualifier,
+        DIALECT,
+    ) {
+        Ok(joined) => Ok(cx.boxed(Node::from(joined)).upcast()),
         Err(failure) => throw(&mut cx, failure),
     }
 }

@@ -263,6 +263,72 @@ class Clauses:
         scopes, as ``cx`` holds them, ANDed into the join's ``ON``."""
         return self._join(held(cx), relation, kind, alias, reverse=True)
 
+    # [spec:pgorm:req:adhoc-scoped-join.bindings]
+    def inner_join_entity(
+        self,
+        model: Model,
+        on: p.Expr | p.Condition,
+        *,
+        alias: str | None = None,
+        cx: Context | None = None,
+    ) -> Self:
+        """Ad-hoc INNER JOIN against ``model`` without a declared Relation,
+        enforcing ``model``'s scopes and personal-data gates under the query's
+        context (or explicit ``cx``)."""
+        return self._join_entity(model, on, p.Join.Inner, alias, cx)
+
+    # [spec:pgorm:req:adhoc-scoped-join.bindings]
+    def left_join_entity(
+        self,
+        model: Model,
+        on: p.Expr | p.Condition,
+        *,
+        alias: str | None = None,
+        cx: Context | None = None,
+    ) -> Self:
+        """Ad-hoc LEFT JOIN against ``model`` without a declared Relation,
+        enforcing ``model``'s scopes and personal-data gates under the query's
+        context (or explicit ``cx``)."""
+        return self._join_entity(model, on, p.Join.Left, alias, cx)
+
+    # [spec:pgorm:req:adhoc-scoped-join.bindings]
+    def right_join_entity(
+        self,
+        model: Model,
+        on: p.Expr | p.Condition,
+        *,
+        alias: str | None = None,
+        cx: Context | None = None,
+    ) -> Self:
+        """Ad-hoc RIGHT JOIN against ``model`` without a declared Relation,
+        enforcing ``model``'s scopes and personal-data gates under the query's
+        context (or explicit ``cx``)."""
+        return self._join_entity(model, on, p.Join.Right, alias, cx)
+
+    # [spec:pgorm:req:adhoc-scoped-join.bindings]
+    def _join_entity(
+        self,
+        model: Model,
+        on: p.Expr | p.Condition,
+        kind: p.Join,
+        alias: str | None,
+        cx: Context | None,
+    ) -> Self:
+        from .model import Model as DeclaredModel
+
+        if not isinstance(model, DeclaredModel):
+            raise TypeError("an ad-hoc entity join requires a Model")
+        pred = predicate_of(on)
+        cond = pred if isinstance(pred, p.Condition) else p.Condition.all(pred)
+        effective_cx = held(cx) if cx is not None else self.recipe.cx
+        table, qualifier = _joined_table(model, alias)
+        if effective_cx is None and model._scopes is not None:
+            model._scopes.join()
+        scoped = model._held(effective_cx, qualifier, join=True)
+        if scoped is not None:
+            cond = p.Condition.all(cond, scoped)
+        return self._joined(Joined(model, table, qualifier, cond, kind, cx=effective_cx))
+
     # [spec:pgorm:req:python.scopes]
     def _join(
         self,

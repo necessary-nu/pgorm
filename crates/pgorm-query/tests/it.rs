@@ -13,5 +13,7 @@ pub mod derive;
 #[cfg(feature = "tests-cfg")]
 pub mod error;
 #[cfg(feature = "tests-cfg")]
+pub mod fts_trgm;
+#[cfg(feature = "tests-cfg")]
 pub mod postgres;
 pub mod surface;

@@ -25333,6 +25333,309 @@ children (
     }
 
     {
+        id db-functions
+        title "Typed PostgreSQL functions and SECURITY DEFINER doors across Rust, codegen, Python and JavaScript"
+        kind @feat
+        children (
+            {
+                id db-functions.spec
+                title "Specify typed PostgreSQL functions and SECURITY DEFINER doors and attach rules to the WBS"
+                kind @docs
+                sealed true
+                log (
+                    {
+                        at 2027-01-02T02:06:39.930266Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Done (nplan complete)"
+                    }
+                )
+            }
+
+            {
+                id db-functions.macro
+                title "Declarative Rust typed DB function and SECURITY DEFINER door macro with Scope, Redacted, ReadOnly and ReadBatch support"
+                implements {
+                    main (
+                        [spec:pgorm:def:db-fn.declare]
+                        [spec:pgorm:sem:db-fn.execution]
+                        [spec:pgorm:sem:db-fn.scoped]
+                        [spec:pgorm:req:db-fn.turso]
+                    )
+                }
+                deps (db-functions.spec)
+                log (
+                    {
+                        at 2027-01-02T03:05:44.619792Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
+            }
+
+            {
+                id db-functions.codegen
+                title "Add functions_from_sql DDL codegen over CREATE FUNCTION in pgorm-codegen"
+                implements {
+                    main ([spec:pgorm:def:db-fn.codegen])
+                }
+                deps (db-functions.macro)
+                log (
+                    {
+                        at 2027-01-02T03:10:40.684377Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
+            }
+
+            {
+                id db-functions.bindings
+                title "Expose typed db_function / dbFunction doors, Scope/Redacted enforcement and functions_from_sql in Python and JavaScript"
+                implements {
+                    javascript ([spec:pgorm:req:db-fn.bindings])
+                    python ([spec:pgorm:req:db-fn.bindings])
+                }
+                deps (db-functions.macro db-functions.codegen)
+                log (
+                    {
+                        at 2027-01-02T03:31:38.938079Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
+            }
+
+            {
+                id db-functions.docs
+                title "Document typed DB functions and SECURITY DEFINER doors across Rust, Python and JavaScript guides and Turso matrix"
+                kind @docs
+                implements {
+                    main ([spec:pgorm:req:db-fn.docs])
+                }
+                deps (db-functions.bindings)
+                log (
+                    {
+                        at 2027-01-02T03:40:44.685103Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
+            }
+        )
+    }
+
+    {
+        id query-ergonomics
+        title "Pipeline extensions, DELETE RETURNING, ad-hoc scoped Select joins, and FTS / pg_trgm helpers"
+        kind @feat
+        children (
+            {
+                id query-ergonomics.spec
+                title "Specify pipeline extensions, DELETE RETURNING, ad-hoc scoped joins and FTS/trigram helpers and attach rules to the WBS"
+                kind @docs
+                sealed true
+                log (
+                    {
+                        at 2027-01-02T02:06:49.726545Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Done (nplan complete)"
+                    }
+                )
+            }
+
+            {
+                id query-ergonomics.delete-returning
+                title "Add DeleteOne::exec_returning_model, exec_returning_opt and DeleteMany::exec_returning_models in Rust"
+                implements {
+                    main ([spec:pgorm:sem:delete-returning.rust])
+                }
+                deps (query-ergonomics.spec)
+                log (
+                    {
+                        at 2027-01-02T02:43:31.178152Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
+            }
+
+            {
+                id query-ergonomics.adhoc-scoped-join
+                title "Add ad-hoc scoped entity joins on Select<E> without pre-declared Relation edges in Rust"
+                implements {
+                    main ([spec:pgorm:sem:adhoc-scoped-join.rust])
+                }
+                deps (query-ergonomics.spec)
+                log (
+                    {
+                        at 2027-01-02T02:45:50.265261Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
+            }
+
+            {
+                id query-ergonomics.fts-trgm
+                title "Add ts_headline, setweight, named-config FTS and pg_trgm function/operator helpers to pgorm-query"
+                implements {
+                    main ([spec:pgorm:def:fts-trgm.query])
+                }
+                deps (query-ergonomics.spec)
+                log (
+                    {
+                        at 2027-01-02T02:27:28.308526Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
+            }
+
+            {
+                id query-ergonomics.pipeline-core
+                title "Add Pipeline join_for, eq_any, filtered aggregates and distinct_on in Rust"
+                implements {
+                    main (
+                        [spec:pgorm:req:pipeline-ext.join-for]
+                        [spec:pgorm:req:pipeline-ext.eq-any]
+                        [spec:pgorm:req:pipeline-ext.agg-filter]
+                        [spec:pgorm:req:pipeline-ext.distinct-on]
+                    )
+                }
+                deps (query-ergonomics.spec)
+                log (
+                    {
+                        at 2027-01-02T02:52:51.760036Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
+            }
+
+            {
+                id query-ergonomics.pipeline-subqueries
+                title "Add Pipeline EXISTS/NOT EXISTS/IN(subquery) predicates and recursive loop (WITH RECURSIVE) in Rust"
+                implements {
+                    main ([spec:pgorm:sem:pipeline-ext.subquery-preds] [spec:pgorm:sem:pipeline-ext.recursive-loop])
+                }
+                deps (query-ergonomics.pipeline-core)
+                log (
+                    {
+                        at 2027-01-02T02:57:40.087259Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
+            }
+
+            {
+                id query-ergonomics.pipeline-locks
+                title "Add compile-time locked Pipeline<Locked> row locking (FOR UPDATE/FOR SHARE) requiring ConnectionMut"
+                implements {
+                    main ([spec:pgorm:req:pipeline-ext.row-locks])
+                }
+                deps (query-ergonomics.pipeline-core)
+                log (
+                    {
+                        at 2027-01-02T03:02:18.64953Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
+            }
+
+            {
+                id query-ergonomics.adhoc-join-bindings
+                title "Expose ad-hoc scoped ModelQuery entity joins in Python and JavaScript"
+                implements {
+                    javascript ([spec:pgorm:req:adhoc-scoped-join.bindings])
+                    python ([spec:pgorm:req:adhoc-scoped-join.bindings])
+                }
+                deps (query-ergonomics.adhoc-scoped-join)
+                log (
+                    {
+                        at 2027-01-02T03:18:08.860141Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
+            }
+
+            {
+                id query-ergonomics.fts-trgm-bindings
+                title "Expose ts_headline, setweight, named-config FTS and pg_trgm helpers in Python and JavaScript"
+                implements {
+                    javascript ([spec:pgorm:req:fts-trgm.bindings])
+                    python ([spec:pgorm:req:fts-trgm.bindings])
+                }
+                deps (query-ergonomics.fts-trgm)
+                log (
+                    {
+                        at 2027-01-02T03:13:56.545117Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
+            }
+
+            {
+                id query-ergonomics.pipeline-bindings
+                title "Expose pipeline join_for, eq_any, filtered aggregates, distinct_on, subqueries, loop and row locks in Python and JavaScript"
+                implements {
+                    javascript ([spec:pgorm:req:pipeline-ext.bindings])
+                    python ([spec:pgorm:req:pipeline-ext.bindings])
+                }
+                deps (query-ergonomics.pipeline-subqueries query-ergonomics.pipeline-locks)
+                log (
+                    {
+                        at 2027-01-02T03:20:10.094593Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
+            }
+
+            {
+                id query-ergonomics.docs
+                title "Document pipeline extensions, DELETE RETURNING, ad-hoc scoped joins and FTS/pg_trgm across guides and Turso matrix"
+                kind @docs
+                implements {
+                    main ([spec:pgorm:req:query-ergonomics.docs])
+                }
+                deps (
+                    query-ergonomics.delete-returning
+                    query-ergonomics.adhoc-join-bindings
+                    query-ergonomics.fts-trgm-bindings
+                    query-ergonomics.pipeline-bindings
+                )
+                log (
+                    {
+                        at 2027-01-02T03:36:10.473644Z
+                        author "brendan@necessary.nu"
+                        kind @status
+                        text "Todo → Doing (nplan start)"
+                    }
+                )
+            }
+        )
+    }
+
+    {
         id conn-runtime-pinned
         title "Add runtime-pinned pool constructors and ReadOnlyPool::listener"
         kind @feat

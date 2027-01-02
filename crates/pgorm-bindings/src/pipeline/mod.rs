@@ -12,7 +12,10 @@ mod stage;
 
 use std::{fmt, sync::Arc};
 
-pub use stage::{BOUND_LIST, Plan, Stage, aggregate, filter, group, join, list};
+pub use stage::{
+    BOUND_LIST, BoundGrouped, BoundPipeline, Plan, Stage, aggregate, distinct_on, filter, group,
+    join, list,
+};
 
 use pgorm::{
     TableColumn,
@@ -68,6 +71,12 @@ pub enum Binary {
     Div,
     /// `%`, the remainder.
     Rem,
+    /// `= ANY($N)` array membership.
+    EqAny,
+    /// `<> ALL($N)` negated array membership.
+    NeAll,
+    /// `<agg> FILTER (WHERE <predicate>)` filtered aggregate.
+    FilterAgg,
 }
 
 impl Binary {
@@ -87,6 +96,9 @@ impl Binary {
             Self::Mul => left.mul(right),
             Self::Div => left.div(right),
             Self::Rem => left.rem(right),
+            Self::EqAny => left.eq_any(right),
+            Self::NeAll => left.ne_all(right),
+            Self::FilterAgg => left.filter(right),
         }
     }
 }
@@ -233,6 +245,14 @@ pub enum Recipe {
     Function(Function, Arc<Self>),
     /// `CASE` of its arms, and the value no arm matched.
     Case(Vec<(Arc<Self>, Arc<Self>)>, Arc<Self>),
+    /// `EXISTS (<subpipeline>)`.
+    Exists(Box<pl::Pipeline>),
+    /// `NOT EXISTS (<subpipeline>)`.
+    NotExists(Box<pl::Pipeline>),
+    /// `<expr> IN (<subpipeline>)`.
+    InSubquery(Arc<Self>, Box<pl::Pipeline>),
+    /// `<expr> NOT IN (<subpipeline>)`.
+    NotInSubquery(Arc<Self>, Box<pl::Pipeline>),
 }
 
 /// What lowering a recipe binds with: the stage's binder and the
@@ -265,7 +285,9 @@ impl Recipe {
             | Self::Named(inner, _)
             | Self::Cast(inner, _)
             | Self::ComparesAs(inner, _)
-            | Self::Function(_, inner) => inner.binds(),
+            | Self::Function(_, inner)
+            | Self::InSubquery(inner, _)
+            | Self::NotInSubquery(inner, _) => inner.binds(),
             Self::In(inner, items) => inner.binds() || items.iter().any(|item| item.binds()),
             Self::Case(arms, otherwise) => {
                 otherwise.binds()
@@ -282,7 +304,9 @@ impl Recipe {
             | Self::This(_)
             | Self::That(_)
             | Self::CountRows
-            | Self::RowNumber => false,
+            | Self::RowNumber
+            | Self::Exists(_)
+            | Self::NotExists(_) => false,
         }
     }
 
@@ -332,6 +356,10 @@ impl Recipe {
                 }
                 pl::case(lowered, otherwise.lower(with)?)
             }
+            Self::Exists(sub) => pl::exists((**sub).clone()),
+            Self::NotExists(sub) => pl::not_exists((**sub).clone()),
+            Self::InSubquery(inner, sub) => inner.lower(with)?.in_subquery((**sub).clone()),
+            Self::NotInSubquery(inner, sub) => inner.lower(with)?.not_in_subquery((**sub).clone()),
         })
     }
 }

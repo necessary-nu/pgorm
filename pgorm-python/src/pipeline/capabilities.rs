@@ -23,10 +23,22 @@ pub(crate) fn operations() -> serde_json::Map<String, serde_json::Value> {
         ("pipeline.window", "Pipeline::{window,window_with} / Over"),
         ("pipeline.sort", "Pipeline::{sort,sort_with}"),
         ("pipeline.take", "Pipeline::{take,take_range}"),
-        ("pipeline.join", "Pipeline::{join,join_with}"),
+        (
+            "pipeline.join",
+            "Pipeline::{join,join_with,join_for,join_for_with}",
+        ),
         (
             "pipeline.set",
-            "Pipeline::{append,intersect,remove,distinct}",
+            "Pipeline::{append,intersect,remove,distinct,distinct_on}",
+        ),
+        (
+            "pipeline.subquery",
+            "exists / not_exists / ExprOps::{in_subquery,not_in_subquery}",
+        ),
+        ("pipeline.loop_step", "Pipeline::loop_step"),
+        (
+            "pipeline.lock",
+            "Pipeline::{lock_shared,lock_exclusive,lock_with}",
         ),
         ("pipeline.inspect", "Pipeline::into_sql"),
         (

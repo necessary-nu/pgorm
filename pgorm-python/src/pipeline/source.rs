@@ -48,7 +48,7 @@ impl PySource {
         }
     }
 
-    pub(super) fn source(&self) -> pl::Source {
+    pub(crate) fn source(&self) -> pl::Source {
         let source = match &self.relation {
             Relation::Table(table) => match table.name.schema() {
                 Some(schema) => {
@@ -92,13 +92,13 @@ impl PySource {
 }
 
 #[pyfunction]
-pub(super) fn pipeline_source(value: &Bound<'_, PyAny>) -> PyResult<PySource> {
+pub(crate) fn pipeline_source(value: &Bound<'_, PyAny>) -> PyResult<PySource> {
     if let Ok(source) = value.extract::<PyRef<'_, PySource>>() {
         return Ok(source.clone());
     }
     if let Ok(pipeline) = value.extract::<PyRef<'_, PyPipeline>>() {
         return Ok(PySource {
-            relation: Relation::Pipeline(Box::new(pipeline.inner.clone())),
+            relation: Relation::Pipeline(Box::new(pipeline.inner.clone().into_unlocked().py()?)),
             alias: None,
         });
     }

@@ -32,3 +32,18 @@ export interface ModelsFromSqlOptions {
  * {@link ConstructionError} naming it.
  */
 export declare function modelsFromSql(ddl: string, options?: ModelsFromSqlOptions): string;
+
+/** Configuration options for {@link functionsFromSql}. */
+export interface FunctionsFromSqlOptions {
+  readonly readOnlyFunctions?: readonly string[];
+  readonly paramScopes?: readonly (readonly [fn: string, param: string, scope: string])[];
+  readonly paramNameScopes?: Readonly<Record<string, string>>;
+  readonly redactedParams?: readonly (readonly [fn: string, param: string])[];
+  readonly redactedParamNames?: readonly string[];
+}
+
+/**
+ * Generate a TypeScript module of `dbFunction(...)` descriptors from
+ * PostgreSQL `CREATE [OR REPLACE] FUNCTION` DDL.
+ */
+export declare function functionsFromSql(ddl: string, options?: FunctionsFromSqlOptions): string;

@@ -14,9 +14,13 @@ import { native } from "./operations.js";
 import { col, PipelineExpr } from "./pipeline-expressions.js";
 import { heldOf } from "./scopes.js";
 import { modelRead, selectModels, tupleRead } from "./pipeline-reads.js";
+import { Binder, joinForImpl, loopStepImpl, Over, Source } from "./pipeline-ext.js";
 import { SourceSelection, selectSourcesOf } from "./entity-sources.js";
 
+export { Binder, Over, Source };
+
 export {
+  aggFilter,
   alias,
   average,
   caseWhen,
@@ -24,6 +28,7 @@ export {
   count,
   countDistinct,
   countRows,
+  exists,
   first,
   lag,
   last,
@@ -31,6 +36,7 @@ export {
   literal,
   max,
   min,
+  notExists,
   PipelineExpr,
   rank,
   rankDense,
@@ -62,31 +68,6 @@ function relation(source) {
   const gate = gateOf(shape);
   if (gate !== null) native.personalGateCheckContext(gate, null);
   return arg(shape.table);
-}
-
-/** Mints a stage's placeholders; it binds only while its `With` function runs. */
-export class Binder {
-  /** @type {unknown} */
-  #scope;
-
-  /**
-   * @param {unknown} scope
-   * @param {symbol} [token]
-   */
-  constructor(scope, token) {
-    trusted(token, "Binder", "a pipeline stage's With form");
-    this.#scope = scope;
-  }
-
-  /**
-   * One placeholder for one value, usable only in the expressions the
-   * function returns to its stage.
-   *
-   * @param {unknown} value
-   */
-  bind(value) {
-    return new PipelineExpr(native.pipelineBind(this.#scope, arg(value)), TRUSTED);
-  }
 }
 
 /**
@@ -176,61 +157,6 @@ export class Grouped extends Handle {
     return scoped(fn, false, (list, scope) =>
       pipelineOf(native.pipelineAggregate(arg(this), list, scope), /** @type {any} */ (this.#purpose))
     );
-  }
-}
-
-/** A relation read under a name of its own. */
-export class Source extends Handle {
-  /**
-   * @param {unknown} handle
-   * @param {symbol} [token]
-   */
-  constructor(handle, token) {
-    trusted(token, "Source", "pipeline.source(relation)");
-    super(handle);
-  }
-
-  /** @param {string} name */
-  named(name) {
-    return new Source(native.pipelineNamed(arg(this), name), TRUSTED);
-  }
-}
-
-/** A window: its partition, ordering and frame. */
-export class Over extends Handle {
-  /**
-   * @param {unknown} handle
-   * @param {symbol} [token]
-   */
-  constructor(handle, token) {
-    trusted(token, "Over", "pipeline.over()");
-    super(handle);
-  }
-
-  /** @param {...unknown} keys */
-  by(...keys) {
-    return new Over(native.pipelineOverKeys(arg(this), "by", args(keys)), TRUSTED);
-  }
-
-  /** @param {...unknown} keys */
-  sortBy(...keys) {
-    return new Over(native.pipelineOverKeys(arg(this), "sortBy", args(keys)), TRUSTED);
-  }
-
-  /**
-   * @param {number | bigint | null} start
-   * @param {number | bigint | null} end
-   */
-  rows(start, end) {
-    return new Over(native.pipelineOverFrame(arg(this), "rows", start, end), TRUSTED);
-  }
-
-  /**
-   * @param {number | bigint | null} start
-   * @param {number | bigint | null} end
-   */
-  range(start, end) {
-    return new Over(native.pipelineOverFrame(arg(this), "range", start, end), TRUSTED);
   }
 }
 
@@ -397,6 +323,43 @@ export class Pipeline extends Builder {
     });
   }
 
+  /**
+   * Direct scoped join of a model or registered entity under `cx` without
+   * wrapping the right-hand side in a CTE (`Pipeline::join_for`).
+   * [spec:pgorm:req:pipeline-ext.bindings]
+   *
+   * @param {unknown} cx
+   * @param {unknown} source
+   * @param {unknown} on
+   * @param {{ kind?: "inner" | "left" | "right" | "full" }} [options]
+   */
+  joinFor(cx, source, on, { kind = "inner" } = {}) {
+    return joinForImpl(this, cx, source, on, kind, false, {
+      scoped,
+      pipelineOf,
+      purposeOf: (p) => pipelinePurpose.get(p),
+      checkPurpose: checkPipelinePurpose,
+    });
+  }
+
+  /**
+   * Direct scoped join with a `Binder` callback (`Pipeline::join_for_with`).
+   * [spec:pgorm:req:pipeline-ext.bindings]
+   *
+   * @param {unknown} cx
+   * @param {unknown} source
+   * @param {BinderFunction} fn
+   * @param {{ kind?: "inner" | "left" | "right" | "full" }} [options]
+   */
+  joinForWith(cx, source, fn, { kind = "inner" } = {}) {
+    return joinForImpl(this, cx, source, fn, kind, true, {
+      scoped,
+      pipelineOf,
+      purposeOf: (p) => pipelinePurpose.get(p),
+      checkPurpose: checkPipelinePurpose,
+    });
+  }
+
   /** @param {SourceInput} source */
   append(source) {
     const merged = [
@@ -483,6 +446,57 @@ export class Pipeline extends Builder {
 
   distinct() {
     return pipelineOf(native.pipelineDistinct(arg(this)), pipelinePurpose.get(this));
+  }
+
+  /**
+   * PostgreSQL `SELECT DISTINCT ON (<keys...>)`.
+   * [spec:pgorm:req:pipeline-ext.bindings]
+   *
+   * @param {...unknown} keys
+   */
+  distinctOn(...keys) {
+    return pipelineOf(native.pipelineDistinctOn(arg(this), args(keys)), pipelinePurpose.get(this));
+  }
+
+  /**
+   * Recursive step (`WITH RECURSIVE`), passing a blank step pipeline to `fn`.
+   * [spec:pgorm:req:pipeline-ext.bindings]
+   *
+   * @param {(step: Pipeline) => Pipeline} fn
+   */
+  loopStep(fn) {
+    return loopStepImpl(this, fn, Pipeline, {
+      pipelineOf,
+      purposeOf: (p) => pipelinePurpose.get(p),
+    });
+  }
+
+  /**
+   * Row-level lock (`FOR UPDATE`, `FOR SHARE`, etc.) with optional `wait`
+   * (`"nowait"` or `"skipLocked"`); locked pipelines require a writable handle.
+   * [spec:pgorm:req:pipeline-ext.bindings]
+   *
+   * @param {"update" | "noKeyUpdate" | "share" | "keyShare"} strength
+   * @param {{ wait?: "nowait" | "skipLocked" }} [options]
+   */
+  lock(strength, { wait } = {}) {
+    return pipelineOf(native.pipelineLock(arg(this), strength, wait), pipelinePurpose.get(this));
+  }
+
+  /**
+   * `FOR SHARE` row lock; requires a writable handle at execution.
+   * [spec:pgorm:req:pipeline-ext.bindings]
+   */
+  lockShared() {
+    return this.lock("share");
+  }
+
+  /**
+   * `FOR UPDATE` row lock; requires a writable handle at execution.
+   * [spec:pgorm:req:pipeline-ext.bindings]
+   */
+  lockExclusive() {
+    return this.lock("update");
   }
 
   // [spec:pgorm:req:bindings.pipeline-terminals+1]

@@ -446,6 +446,35 @@ const CHAPTER_NAMES: &[(&str, &[&str])] = &[
             "pipeline_reads",
         ],
     ),
+    (
+        "query-ergonomics",
+        &[
+            "join_for",
+            "eq_any",
+            "filter_agg",
+            "distinct_on",
+            "exists",
+            "loop_step",
+            "lock_with",
+            "exec_returning_model",
+            "exec_returning_models",
+            "inner_join_entity_for",
+            "ts_headline",
+            "setweight",
+            "similarity",
+        ],
+    ),
+    (
+        "db-functions",
+        &[
+            "#[pgorm::function]",
+            "db_fn!",
+            "functions_from_sql",
+            "Redacted",
+            "call_for",
+            "call_function",
+        ],
+    ),
 ];
 
 /// The names a comma-separated `{ .. }` list holds, from the line in `source`
@@ -847,116 +876,318 @@ fn personal_data_chapter_teaches_the_inventory() -> Result<(), String> {
     teaches(read())
 }
 
+struct GuideChapterSnapshot {
+    id: &'static str,
+    chapter_path: &'static str,
+    listed: bool,
+    chapter: String,
+    runnable: Vec<String>,
+    dialects: Vec<(&'static str, String, &'static [&'static str])>,
+    turso: String,
+    turso_matrix: String,
+}
+
+fn read_guide_snapshot(
+    id: &'static str,
+    chapter_path: &'static str,
+    chapter: &'static str,
+    dialects: &[(&'static str, &'static [&'static str])],
+) -> GuideChapterSnapshot {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let listed = chapters().iter().any(|c| c.id == id);
+    let runnable = fences(chapter)
+        .into_iter()
+        .filter(|(info, _)| is_rust(info) && !info.contains("compile_fail"))
+        .map(|(_, lines)| lines.join("\n"))
+        .collect();
+    let dialects = dialects
+        .iter()
+        .map(|(path, markers)| {
+            (
+                *path,
+                std::fs::read_to_string(root.join(path)).unwrap_or_default(),
+                *markers,
+            )
+        })
+        .collect();
+    let turso = std::fs::read_to_string(root.join("docs/turso.md")).unwrap_or_default();
+    let turso_matrix =
+        std::fs::read_to_string(root.join("docs/turso-compatibility.md")).unwrap_or_default();
+    GuideChapterSnapshot {
+        id,
+        chapter_path,
+        listed,
+        chapter: chapter.to_owned(),
+        runnable,
+        dialects,
+        turso,
+        turso_matrix,
+    }
+}
+
+fn assert_guide_snapshot(
+    snapshot: GuideChapterSnapshot,
+    rust_markers: &[&str],
+    turso_notes: &[&str],
+) -> Result<(), String> {
+    let GuideChapterSnapshot {
+        id,
+        chapter_path,
+        listed,
+        chapter,
+        runnable,
+        dialects,
+        turso,
+        turso_matrix,
+    } = snapshot;
+    if !listed {
+        return Err(format!("chapters.json does not list {id}"));
+    }
+    for marker in rust_markers {
+        if !chapter.contains(marker) {
+            return Err(format!("{chapter_path} omits {marker}"));
+        }
+        if !runnable.iter().any(|body| body.contains(marker)) {
+            return Err(format!(
+                "no runnable example in {chapter_path} exercises {marker}"
+            ));
+        }
+    }
+    for (path, text, markers) in &dialects {
+        for marker in *markers {
+            if !text.contains(marker) {
+                return Err(format!("{path} omits {marker}"));
+            }
+        }
+    }
+    for note in turso_notes {
+        if !turso.contains(note) || !turso_matrix.contains(note) {
+            return Err(format!("Turso docs omit {note}"));
+        }
+    }
+    Ok(())
+}
+
 // [spec:pgorm:req:n-plus-one.documentation/test]    N+1 guide chapter exists across Rust, Python and JavaScript with runnable examples covering all six mitigations and updated Turso notes
 #[test]
 fn n_plus_one_chapter_covers_all_mitigations() -> Result<(), String> {
-    struct Taught {
-        listed: bool,
-        chapter: String,
-        runnable: Vec<String>,
-        dialects: Vec<(&'static str, String, &'static [&'static str])>,
-        turso: String,
-        turso_matrix: String,
+    fn read() -> GuideChapterSnapshot {
+        read_guide_snapshot(
+            "n-plus-one",
+            "docs/guide/26-n-plus-one.md",
+            pgorm_guide_support::n_plus_one_guide(),
+            &[
+                (
+                    "pgorm-python/guide/30-n-plus-one.md",
+                    &[
+                        "QueryBudget",
+                        "find_by_ids",
+                        "limit_per_parent",
+                        ".include(",
+                        "lateral_json",
+                        "BatchLoader",
+                        ".batch(",
+                    ],
+                ),
+                (
+                    "pgorm-napi/guide/31-n-plus-one.md",
+                    &[
+                        "QueryBudget",
+                        "findByIds",
+                        "limitPerParent",
+                        ".include(",
+                        "lateral_json",
+                        "BatchLoader",
+                        ".batch(",
+                    ],
+                ),
+            ],
+        )
     }
-    fn read() -> Taught {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let listed = chapters().iter().any(|chapter| chapter.id == "n-plus-one");
-        let chapter = pgorm_guide_support::n_plus_one_guide().to_owned();
-        let runnable = fences(&chapter)
-            .into_iter()
-            .filter(|(info, _)| is_rust(info) && !info.contains("compile_fail"))
-            .map(|(_, lines)| lines.join("\n"))
-            .collect();
-        let dialects = vec![
-            (
-                "pgorm-python/guide/30-n-plus-one.md",
-                std::fs::read_to_string(root.join("pgorm-python/guide/30-n-plus-one.md"))
-                    .unwrap_or_default(),
-                &[
-                    "QueryBudget",
-                    "find_by_ids",
-                    "limit_per_parent",
-                    ".include(",
-                    "lateral_json",
-                    "BatchLoader",
-                    ".batch(",
-                ][..],
-            ),
-            (
-                "pgorm-napi/guide/31-n-plus-one.md",
-                std::fs::read_to_string(root.join("pgorm-napi/guide/31-n-plus-one.md"))
-                    .unwrap_or_default(),
-                &[
-                    "QueryBudget",
-                    "findByIds",
-                    "limitPerParent",
-                    ".include(",
-                    "lateral_json",
-                    "BatchLoader",
-                    ".batch(",
-                ][..],
-            ),
-        ];
-        let turso = std::fs::read_to_string(root.join("docs/turso.md")).unwrap_or_default();
-        let turso_matrix =
-            std::fs::read_to_string(root.join("docs/turso-compatibility.md")).unwrap_or_default();
-        Taught {
-            listed,
-            chapter,
-            runnable,
-            dialects,
-            turso,
-            turso_matrix,
-        }
+    fn teaches(snapshot: GuideChapterSnapshot) -> Result<(), String> {
+        assert_guide_snapshot(
+            snapshot,
+            &[
+                "QueryBudget",
+                "find_by_ids",
+                "load_linked",
+                "limit_per_parent",
+                "SelectTree",
+                "LateralJson",
+                "BatchLoader",
+                "pipeline_reads",
+            ],
+            &[
+                "find_by_ids",
+                "ReadBatch",
+                "limit_per_parent",
+                "LateralJson",
+            ],
+        )
+    }
+    teaches(read())
+}
+
+// [spec:pgorm:req:query-ergonomics.docs/test]
+#[test]
+fn query_ergonomics_guide_covers_all_additions() -> Result<(), String> {
+    fn read() -> GuideChapterSnapshot {
+        read_guide_snapshot(
+            "query-ergonomics",
+            "docs/guide/27-query-ergonomics.md",
+            pgorm_guide_support::query_ergonomics_guide(),
+            &[
+                (
+                    "pgorm-python/guide/31-query-ergonomics.md",
+                    &[
+                        "join_for",
+                        "eq_any",
+                        "filter_agg",
+                        "distinct_on",
+                        "exists",
+                        "loop_step",
+                        ".lock(",
+                        "inner_join_entity",
+                        "ts_headline",
+                        "similarity",
+                    ],
+                ),
+                (
+                    "pgorm-napi/guide/32-query-ergonomics.md",
+                    &[
+                        "joinFor",
+                        "eqAny",
+                        "aggFilter",
+                        "distinctOn",
+                        "exists",
+                        "loopStep",
+                        ".lock(",
+                        "innerJoinEntity",
+                        "tsHeadline",
+                        "similarity",
+                    ],
+                ),
+            ],
+        )
     }
     fn teaches(
-        Taught {
+        GuideChapterSnapshot {
+            id,
+            chapter_path,
             listed,
             chapter,
             runnable,
             dialects,
             turso,
             turso_matrix,
-        }: Taught,
+        }: GuideChapterSnapshot,
     ) -> Result<(), String> {
-        if !listed {
-            return Err("chapters.json does not list n-plus-one".to_owned());
+        let checked = assert_guide_snapshot(
+            GuideChapterSnapshot {
+                id,
+                chapter_path,
+                listed,
+                chapter,
+                runnable,
+                dialects,
+                turso,
+                turso_matrix,
+            },
+            &[
+                "join_for",
+                "eq_any",
+                "filter_agg",
+                "distinct_on",
+                "pl::exists",
+                "loop_step",
+                "lock_with",
+                "exec_returning_model",
+                "exec_returning_models",
+                "inner_join_entity_for",
+                "ts_headline",
+                "setweight",
+                "similarity",
+            ],
+            &["distinct_on", "lock_exclusive", "ts_headline", "pg_trgm"],
+        );
+        if let Err(reason) = checked {
+            return Err(reason);
         }
-        for marker in [
-            "QueryBudget",
-            "find_by_ids",
-            "load_linked",
-            "limit_per_parent",
-            "SelectTree",
-            "LateralJson",
-            "BatchLoader",
-            "pipeline_reads",
-        ] {
-            if !chapter.contains(marker) {
-                return Err(format!("docs/guide/26-n-plus-one.md omits {marker}"));
-            }
-            if !runnable.iter().any(|body| body.contains(marker)) {
-                return Err(format!(
-                    "no runnable example in 26-n-plus-one.md exercises {marker}"
-                ));
-            }
-        }
-        for (path, text, markers) in &dialects {
-            for marker in *markers {
-                if !text.contains(marker) {
-                    return Err(format!("{path} omits {marker}"));
-                }
-            }
-        }
-        for note in [
-            "find_by_ids",
-            "ReadBatch",
-            "limit_per_parent",
-            "LateralJson",
-        ] {
-            if !turso.contains(note) || !turso_matrix.contains(note) {
-                return Err(format!("Turso docs omit {note}"));
-            }
+        Ok(())
+    }
+    teaches(read())
+}
+
+// [spec:pgorm:req:db-fn.docs/test]
+#[test]
+fn db_functions_guide_covers_doors_and_codegen() -> Result<(), String> {
+    fn read() -> GuideChapterSnapshot {
+        read_guide_snapshot(
+            "db-functions",
+            "docs/guide/28-db-functions.md",
+            pgorm_guide_support::db_functions_guide(),
+            &[
+                (
+                    "pgorm-python/guide/32-db-functions.md",
+                    &[
+                        "db_function",
+                        "DbParam",
+                        "call_for",
+                        "redacted=True",
+                        "RETURNS TABLE",
+                        ".batch(",
+                        "functions_from_sql",
+                    ],
+                ),
+                (
+                    "pgorm-napi/guide/33-db-functions.md",
+                    &[
+                        "dbFunction",
+                        "callFor",
+                        "redacted: true",
+                        "RETURNS TABLE",
+                        ".batch(",
+                        "functionsFromSql",
+                    ],
+                ),
+            ],
+        )
+    }
+    fn teaches(
+        GuideChapterSnapshot {
+            id,
+            chapter_path,
+            listed,
+            chapter,
+            runnable,
+            dialects,
+            turso,
+            turso_matrix,
+        }: GuideChapterSnapshot,
+    ) -> Result<(), String> {
+        let checked = assert_guide_snapshot(
+            GuideChapterSnapshot {
+                id,
+                chapter_path,
+                listed,
+                chapter,
+                runnable,
+                dialects,
+                turso,
+                turso_matrix,
+            },
+            &[
+                "#[pgorm::function(",
+                "Redacted::new",
+                "call_for",
+                "RETURNS TABLE",
+                "call_function",
+                "functions_from_sql",
+            ],
+            &["DbFunctionCall", "SECURITY DEFINER"],
+        );
+        if let Err(reason) = checked {
+            return Err(reason);
         }
         Ok(())
     }

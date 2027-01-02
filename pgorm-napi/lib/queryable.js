@@ -41,6 +41,8 @@ export function registerCopy(ops) {
   copyOps = ops;
 }
 
+export const BATCH_META = Symbol("pgorm-napi batch metadata");
+
 /**
  * What every pool, connection and transaction (read-only or writable) runs
  * read statements and COPY TO through. A read-only subclass refuses any
@@ -188,12 +190,16 @@ export class ReadOnlyQueryable {
     const readOnly = !(this instanceof Queryable);
     /** @type {[string, unknown, readonly unknown[]][]} */
     const entries = [];
+    /** @type {(((raw: unknown) => unknown) | null)[]} */
+    const decoders = [];
     for (const op of operations) {
       let statement = op;
       /** @type {unknown} */
       let params = undefined;
       /** @type {unknown} */
       let mode = "all";
+      /** @type {((raw: unknown) => unknown) | null} */
+      let decoder = null;
       if (Array.isArray(op)) {
         if (op.length < 1 || op.length > 3) {
           throw new TypeError("a batch tuple is [statement, params?, mode?]");
@@ -219,7 +225,13 @@ export class ReadOnlyQueryable {
         typeof (/** @type {{ statement?: unknown }} */ (op)).statement === "object" &&
         (/** @type {{ statement?: unknown }} */ (op)).statement !== null
       ) {
-        statement = (/** @type {{ statement: unknown }} */ (op)).statement;
+        const obj = /** @type {any} */ (op);
+        statement = obj.statement;
+        const meta = obj[BATCH_META];
+        if (meta) {
+          mode = meta.mode;
+          decoder = meta.decode;
+        }
       }
       if (typeof mode !== "string") throw new TypeError("batch operation mode must be a string");
       if (readOnly) {
@@ -230,18 +242,26 @@ export class ReadOnlyQueryable {
       }
       const [sql, values] = statementArgs(statement, params, undefined);
       entries.push([mode, sql, values]);
+      decoders.push(decoder);
     }
     const job = native.batchJob(entries, tagged);
     const raw = /** @type {[string, any][]} */ (
       await abortable(signal, (token) => this[JOB](job, token), () => this[LATE]())
     );
-    return raw.map(([kind, payload]) => {
-      if (kind === "execute") return payload;
-      if (kind === "optional_none") return null;
-      const [names, columns, , count] = payload;
-      const rows = records(names, columns, count);
-      if (kind === "all") return rows;
-      return rows[0] ?? null;
+    return raw.map(([kind, payload], index) => {
+      const decode = decoders[index];
+      /** @type {unknown} */
+      let value;
+      if (kind === "execute") {
+        value = payload;
+      } else if (kind === "optional_none") {
+        value = null;
+      } else {
+        const [names, columns, , count] = payload;
+        const rows = records(names, columns, count);
+        value = kind === "all" ? rows : rows[0] ?? null;
+      }
+      return decode ? decode(value) : value;
     });
   }
 }

@@ -277,7 +277,7 @@ error[E0277]: `pgorm_guide_support::privacy::customer::Entity` holds data whose 
 note: required by a bound in `Pipeline::from`
    --> src/pipeline/builder.rs
     |
-    | impl Pipeline {
+    | impl Pipeline<Unlocked> {
 ...
     |     pub fn from(source: impl IntoSource) -> Self {
     |                              ^^^^^^^^^^ required by this bound in `Pipeline::from`

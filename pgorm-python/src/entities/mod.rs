@@ -188,7 +188,7 @@ impl PyEntity {
             purpose.record_shape(gate, cx.as_ref(), None);
         }
         Ok(crate::pipeline::PyPipeline::with_purpose(
-            self.backend.pipeline(&cx),
+            pgorm_bindings::pipeline::BoundPipeline::Unlocked(self.backend.pipeline(&cx)),
             purpose,
         ))
     }

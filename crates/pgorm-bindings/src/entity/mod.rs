@@ -273,6 +273,15 @@ pub trait EntityBackend: Debug + Send + Sync {
     /// The pipeline reading the entity's rows under `cx`:
     /// `Pipeline::from_for`, or `Pipeline::from` the registered instance.
     fn pipeline(&self, cx: &Scoping) -> pgorm::pipeline::Pipeline;
+    /// Direct scoped join of this entity onto `pipeline` under `cx` without
+    /// wrapping the right-hand side in a CTE (`Pipeline::join_for_with`).
+    fn join_pipeline(
+        &self,
+        pipeline: crate::pipeline::BoundPipeline,
+        cx: &Scoping,
+        side: pgorm::pipeline::JoinSide,
+        plan: &crate::pipeline::Plan,
+    ) -> Result<crate::pipeline::BoundPipeline, Failure>;
     /// The entity as another pipeline's source under `cx`: a scoped
     /// entity's pipeline embedded, or the registered instance's own
     /// `IntoSource`.

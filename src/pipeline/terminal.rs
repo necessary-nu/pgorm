@@ -3,17 +3,18 @@
 use pgorm_query::Values;
 
 use crate::{
-    Connection, Error, FromQueryResult, Reads, SelectGetableTuple, SelectModel, SelectorRaw,
-    TryGetableMany, database::Kinded,
+    Connection, Error, FromQueryResult, LockRunsOn, RunsOn, SelectGetableTuple, SelectModel,
+    SelectorRaw, TryGetableMany,
 };
 
 use super::adapter;
 use super::builder::Pipeline;
 use super::census;
 use super::error::{PipelineError, RESERVED, unquotable};
+use super::lock::PipelineLock;
 use super::sources::typed_cast;
 
-impl Pipeline {
+impl<L> Pipeline<L> {
     /// Compile the pipeline to PostgreSQL SQL and the values bound along the
     /// way, in placeholder order.
     ///
@@ -40,6 +41,14 @@ impl Pipeline {
     pub fn into_sql(mut self) -> Result<(String, Values), PipelineError> {
         if let Some(refused) = self.refused.take() {
             return Err(PipelineError::Scope(refused));
+        }
+        if let Some(err) = self.deferred_error.take() {
+            return Err(err);
+        }
+        if let (Some(_), Some(stage)) = (self.lock, self.lock_forbidden) {
+            return Err(PipelineError::Compile(format!(
+                "row locking is not allowed on a pipeline with `{stage}`"
+            )));
         }
         self.screen(true)?;
         let Some(columns) = self.read.take() else {
@@ -120,15 +129,66 @@ impl Pipeline {
         Ok(())
     }
 
-    /// prqlc's name resolution and lowering, then the placeholder census and
-    /// purpose-limitation check.
+    /// prqlc's name resolution and lowering, then subquery substitution,
+    /// placeholder census, and purpose-limitation check.
     // [spec:pgorm:req:pipeline.params+5]
     // [spec:pgorm:req:personal.purpose]
+    // [spec:pgorm:sem:pipeline-ext.subquery-preds]
     fn compile(self) -> Result<(String, Values), PipelineError> {
-        let sql = adapter::compile(self.bindings, self.stages).map_err(PipelineError::Compile)?;
-        let (sql, values) = census::prune(sql, self.values);
-        self.purpose.check_sql(&sql).map_err(PipelineError::Scope)?;
-        Ok((sql, values))
+        let Pipeline {
+            bindings,
+            stages,
+            values,
+            settled,
+            mut purpose,
+            subqueries,
+            lock,
+            ..
+        } = self;
+        let sql = adapter::compile(bindings, stages).map_err(PipelineError::Compile)?;
+        let (sql, Values(mut values)) = census::prune(sql, values);
+        let mut sql = super::subquery::substitute_subqueries(
+            sql,
+            &mut values,
+            subqueries,
+            &settled,
+            &mut purpose,
+        )?;
+        if let Some((strength, wait)) = lock {
+            sql.push(' ');
+            sql.push_str(strength.sql());
+            sql.push_str(wait.sql());
+        }
+        purpose.check_sql(&sql).map_err(PipelineError::Scope)?;
+        Ok((sql, Values(values)))
+    }
+
+    /// Compile this pipeline as an embedded subquery inside an enclosing
+    /// pipeline, screening identifiers first and then rewriting qualified
+    /// references to tables outside this subquery into safe SQL identifiers
+    /// so correlated predicates compile through `prqlc`.
+    // [spec:pgorm:sem:pipeline-ext.subquery-preds]
+    pub(super) fn compile_as_subquery(
+        mut self,
+        outer_settled: &super::naming::Settled,
+    ) -> Result<(String, Values), PipelineError> {
+        if let Some(refused) = self.refused.take() {
+            return Err(PipelineError::Scope(refused));
+        }
+        if let Some(err) = self.deferred_error.take() {
+            return Err(err);
+        }
+        self.screen(true)?;
+        let local = adapter::local_sources(&self.bindings, &self.stages);
+        for binding in &mut self.bindings {
+            for stage in binding {
+                adapter::rewrite_outer_refs(stage, &local, outer_settled);
+            }
+        }
+        for stage in &mut self.stages {
+            adapter::rewrite_outer_refs(stage, &local, outer_settled);
+        }
+        self.compile()
     }
 
     /// Compile the pipeline as `M` reads it: as a reader of the columns `M`
@@ -174,39 +234,44 @@ impl Pipeline {
     /// [`select_sources`](Pipeline::select_sources) decodes each source's
     /// model instead.
     // [spec:pgorm:sem:pipeline.terminal+2]
-    pub fn into_model<M>(self) -> Result<SelectorRaw<SelectModel<M>, Reads>, PipelineError>
+    // [spec:pgorm:req:pipeline-ext.row-locks]
+    pub fn into_model<M>(self) -> Result<SelectorRaw<SelectModel<M>, L::LockSqlKind>, PipelineError>
     where
         M: FromQueryResult,
+        L: PipelineLock,
     {
         let (sql, values) = self.into_sql_for::<M>()?;
-        Ok(SelectorRaw::<SelectModel<M>>::from_statement(
-            &Kinded::read(sql.as_str()),
-            values,
-        ))
+        Ok(L::model_selector(sql, values))
     }
 
     /// Compile and stage the pipeline for decoding into a tuple by column
     /// position.
     // [spec:pgorm:sem:pipeline.terminal+2]
-    pub fn into_tuple<T>(self) -> Result<SelectorRaw<SelectGetableTuple<T>, Reads>, PipelineError>
+    // [spec:pgorm:req:pipeline-ext.row-locks]
+    pub fn into_tuple<T>(
+        self,
+    ) -> Result<SelectorRaw<SelectGetableTuple<T>, L::LockSqlKind>, PipelineError>
     where
         T: TryGetableMany,
+        L: PipelineLock,
     {
         let (sql, values) = self.into_sql()?;
-        Ok(SelectorRaw::<SelectGetableTuple<T>>::into_tuple(
-            &Kinded::read(sql.as_str()),
-            values,
-        ))
+        Ok(L::tuple_selector(sql, values))
     }
 
     /// Compile, execute and decode every row into `M`, under the casts
     /// [`into_model`](Pipeline::into_model) writes for it.
     // [spec:pgorm:sem:pipeline.terminal+2]
+    // [spec:pgorm:req:pipeline-ext.distinct-on]
+    // [spec:pgorm:req:pipeline-ext.row-locks]
     pub async fn all<M, C>(self, db: &C) -> Result<Vec<M>, Error>
     where
         M: FromQueryResult,
         C: Connection,
+        L: LockRunsOn<C> + PipelineLock,
+        L::LockSqlKind: RunsOn<C>,
     {
+        self.check_turso_features(db)?;
         self.into_model::<M>()?.all(db).await
     }
 
@@ -215,22 +280,52 @@ impl Pipeline {
     ///
     /// A `take 1` stage is appended, so at most one row leaves the server.
     // [spec:pgorm:sem:pipeline.terminal+2]
+    // [spec:pgorm:req:pipeline-ext.distinct-on]
+    // [spec:pgorm:req:pipeline-ext.row-locks]
     pub async fn one<M, C>(self, db: &C) -> Result<M, Error>
     where
         M: FromQueryResult,
         C: Connection,
+        L: LockRunsOn<C> + PipelineLock,
+        L::LockSqlKind: RunsOn<C>,
     {
+        self.check_turso_features(db)?;
         self.take(1).into_model::<M>()?.one(db).await
     }
 
     /// Compile, execute and decode the first row into `M`, or `None` when
     /// there is none. Appends `take 1` like [`one`](Pipeline::one).
     // [spec:pgorm:sem:pipeline.terminal+2]
+    // [spec:pgorm:req:pipeline-ext.distinct-on]
+    // [spec:pgorm:req:pipeline-ext.row-locks]
     pub async fn one_opt<M, C>(self, db: &C) -> Result<Option<M>, Error>
     where
         M: FromQueryResult,
         C: Connection,
+        L: LockRunsOn<C> + PipelineLock,
+        L::LockSqlKind: RunsOn<C>,
     {
+        self.check_turso_features(db)?;
         self.take(1).into_model::<M>()?.one_opt(db).await
+    }
+
+    pub(super) fn check_turso_features<C: Connection>(&self, db: &C) -> Result<(), Error> {
+        #[cfg(feature = "turso")]
+        if db.is_turso() {
+            if self.has_distinct_on {
+                return Err(pgorm_driver::Error::turso_unsupported(
+                    "Pipeline::distinct_on (PostgreSQL DISTINCT ON)",
+                )
+                .into());
+            }
+            if self.lock.is_some() {
+                return Err(pgorm_driver::Error::turso_unsupported(
+                    "Pipeline row locks (FOR UPDATE / FOR SHARE)",
+                )
+                .into());
+            }
+        }
+        let _ = db;
+        Ok(())
     }
 }

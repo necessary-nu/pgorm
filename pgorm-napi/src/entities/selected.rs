@@ -113,7 +113,9 @@ fn sources_select(mut cx: FunctionContext) -> JsResult<JsValue> {
     let value = cx.argument::<JsValue>(1)?;
     let pipeline: pl::Pipeline = match statements::node(&mut cx, value) {
         Some(Node::Pipeline(part)) => match *part {
-            Part::Pipeline(pipeline) => pipeline,
+            Part::Pipeline(pipeline) => pipeline
+                .into_unlocked()
+                .or_else(|failure| crate::errors::throw(&mut cx, failure))?,
             other => {
                 let what = other.describe();
                 return cx

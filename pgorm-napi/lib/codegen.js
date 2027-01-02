@@ -50,3 +50,43 @@ export function modelsFromSql(ddl, options = {}) {
   });
   return /** @type {string} */ (native.modelsFromSql(ddl, schemaName, sets));
 }
+
+/**
+ * Generate a TypeScript module of `dbFunction(...)` descriptors from
+ * PostgreSQL `CREATE [OR REPLACE] FUNCTION` DDL.
+ * [spec:pgorm:req:db-fn.bindings]
+ *
+ * @param {string} ddl
+ * @param {{
+ *   readOnlyFunctions?: readonly string[],
+ *   paramScopes?: readonly (readonly [string, string, string])[],
+ *   paramNameScopes?: Readonly<Record<string, string>>,
+ *   redactedParams?: readonly (readonly [string, string])[],
+ *   redactedParamNames?: readonly string[],
+ * }} [options]
+ * @returns {string}
+ */
+export function functionsFromSql(ddl, options = {}) {
+  if (typeof ddl !== "string") throw new TypeError("functionsFromSql reads DDL text, a string");
+  const {
+    readOnlyFunctions = [],
+    paramScopes = [],
+    paramNameScopes = {},
+    redactedParams = [],
+    redactedParamNames = [],
+    ...unknown
+  } = options;
+  const extra = Object.keys(unknown);
+  if (extra.length > 0) throw new TypeError(`functionsFromSql takes no option ${extra[0]}`);
+  const pnsPairs = Object.entries(paramNameScopes);
+  return /** @type {string} */ (
+    native.functionsFromSql(
+      ddl,
+      [...readOnlyFunctions],
+      paramScopes.map(([fn, param, scope]) => [fn, param, scope]),
+      pnsPairs,
+      redactedParams.map(([fn, param]) => [fn, param]),
+      [...redactedParamNames],
+    )
+  );
+}

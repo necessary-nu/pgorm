@@ -44,18 +44,12 @@ fn every_binary_operator_is_spelled_or_left_out() {
         BinOper::JsonPathExists,
     ];
     // `As` is a projection's alias, no operator a program applies; the rest
-    // are pgorm-query's pg_trgm, JSON, time zone and pgvector operators and
-    // its raw one, which the module does not spell.
+    // are pgorm-query's JSON, time zone and pgvector operators and its raw
+    // one, which the module does not spell.
     assert_eq!(
         BinOper::missing_from(&spelled(&expr::BINARY, elsewhere)),
         [
             "As",
-            "Similarity",
-            "WordSimilarity",
-            "StrictWordSimilarity",
-            "SimilarityDistance",
-            "WordSimilarityDistance",
-            "StrictWordSimilarityDistance",
             "GetJsonField",
             "CastJsonField",
             "GetJsonPath",

@@ -314,3 +314,15 @@ pub async fn seed<C: ConnectionMut>(db: &C) -> Result<(), Error> {
 pub fn n_plus_one_guide() -> &'static str {
     include_str!("../../../docs/guide/26-n-plus-one.md")
 }
+
+/// The Rust query ergonomics guide chapter text, embedded from `docs/guide`.
+// [spec:pgorm:req:query-ergonomics.docs]
+pub fn query_ergonomics_guide() -> &'static str {
+    include_str!("../../../docs/guide/27-query-ergonomics.md")
+}
+
+/// The Rust typed DB functions guide chapter text, embedded from `docs/guide`.
+// [spec:pgorm:req:db-fn.docs]
+pub fn db_functions_guide() -> &'static str {
+    include_str!("../../../docs/guide/28-db-functions.md")
+}

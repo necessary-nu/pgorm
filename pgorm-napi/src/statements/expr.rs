@@ -30,6 +30,8 @@ pub(super) const EXPORTS: &[(&str, super::Build)] = &[
     ("exprQuantified", quantified),
     ("exprBinary", binary),
     ("exprPathExists", path_exists),
+    ("exprTsHeadline", ts_headline),
+    ("exprSetweight", setweight),
     ("exprLogic", logic),
     ("exprUnary", unary),
     ("exprIn", membership),
@@ -279,7 +281,8 @@ fn unquantifiable<T>(cx: &mut FunctionContext, operator: &str) -> NeonResult<T> 
 }
 
 // [spec:pgorm:req:bindings.ranges]
-pub(super) const BINARY: [(&str, BinOper); 26] = [
+// [spec:pgorm:req:fts-trgm.bindings]
+pub(super) const BINARY: [(&str, BinOper); 32] = [
     ("eq", BinOper::Equal),
     ("ne", BinOper::NotEqual),
     ("lt", BinOper::SmallerThan),
@@ -306,6 +309,15 @@ pub(super) const BINARY: [(&str, BinOper); 26] = [
     ("iregex", BinOper::RegexCaseInsensitive),
     ("notIregex", BinOper::NotRegexCaseInsensitive),
     ("matches", BinOper::Matches),
+    ("similarity", BinOper::Similarity),
+    ("wordSimilarity", BinOper::WordSimilarity),
+    ("strictWordSimilarity", BinOper::StrictWordSimilarity),
+    ("similarityDistance", BinOper::SimilarityDistance),
+    ("wordSimilarityDistance", BinOper::WordSimilarityDistance),
+    (
+        "strictWordSimilarityDistance",
+        BinOper::StrictWordSimilarityDistance,
+    ),
 ];
 
 /// `exprBinary(expr, operator, operand)`: a comparison or arithmetic, the
@@ -346,6 +358,41 @@ fn path_exists(cx: &mut FunctionContext) -> NeonResult<Node> {
     }
     let path = crate::values::read::text(cx, path, "a JSON path")?;
     Ok(Node::Expr(Expr::expr(expr).json_path_exists(path)))
+}
+
+/// `exprTsHeadline(config, document, query, options)`
+// [spec:pgorm:req:fts-trgm.bindings]
+fn ts_headline(cx: &mut FunctionContext) -> NeonResult<Node> {
+    let config_val = arg(cx, 0);
+    let config = if config_val.is_a::<JsUndefined, _>(cx) || config_val.is_a::<JsNull, _>(cx) {
+        None
+    } else {
+        Some(operand(cx, config_val)?)
+    };
+    let document = operand_at(cx, 1)?;
+    let query = operand_at(cx, 2)?;
+    let options_val = arg(cx, 3);
+    let options = if options_val.is_a::<JsUndefined, _>(cx) || options_val.is_a::<JsNull, _>(cx) {
+        None
+    } else {
+        Some(operand(cx, options_val)?)
+    };
+    Ok(Node::Expr(
+        Func::ts_headline(config, document, query, options).into(),
+    ))
+}
+
+/// `exprSetweight(vector, weight)`
+// [spec:pgorm:req:fts-trgm.bindings]
+fn setweight(cx: &mut FunctionContext) -> NeonResult<Node> {
+    let vector = operand_at(cx, 0)?;
+    let weight_val = arg(cx, 1);
+    let label = crate::values::read::text(cx, weight_val, "setweight weight")?;
+    let weight = match pgorm_bindings::parse_ts_weight(&label) {
+        Ok(w) => w,
+        Err(refusal) => return refuse(cx, refusal.into_message()),
+    };
+    Ok(Node::Expr(Func::setweight(vector, weight).into()))
 }
 
 /// `exprLogic(expr, "and" | "or", other)`: both sides expressions, never a
